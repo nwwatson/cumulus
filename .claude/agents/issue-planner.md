@@ -67,6 +67,12 @@ Rules:
   skill govern idioms; docs/adr/ decisions are settled — a plan that
   contradicts one (Fluent, Redis, Node, Swift-first views, speculative
   abstractions) is wrong, not creative.
+- On a `kind:gap` or `area:port` issue, read the Prose source files the
+  issue names (the Rails app at ~/Projects/full-stack-vapor/prose-rails)
+  and plan against their actual behavior — callbacks, validations,
+  edge cases — not the issue's summary of it. If the issue names no
+  Prose file, that is a defect in the issue: flag it in Understanding
+  and stop rather than planning against a guess.
 - The plan must stand alone. The implementer runs in a fresh context and
   sees nothing from your session except this file.
 - Prefer the smallest change that satisfies the acceptance criteria. If

@@ -10,7 +10,12 @@ Follow CLAUDE.md's prime directive — DX before plumbing:
    say so — the feature shouldn't be built.
 2. Write the code an app developer would write: controller/model/template/CLI
    usage, exactly as it would appear in the prose app. Make it compile-worthy
-   Swift (or template syntax per docs/adr/0002), not pseudocode.
+   Swift (or template syntax per docs/adr/0002), not pseudocode. When a
+   /port survey pulled this feature (a kind:gap issue naming a Prose
+   file), start from life, not invention: read that Ruby file at
+   ~/Projects/full-stack-vapor/prose-rails and write the DX sample as the
+   port of its actual code — the stalled port is this feature's
+   requirements document.
 3. Name the Rails analogue, then state precisely where the Cumulus design
    diverges and why (macros/KeyPaths/result builders vs runtime
    metaprogramming), per CLAUDE.md.

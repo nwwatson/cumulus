@@ -47,7 +47,7 @@ Hand-work outside the pipeline uses the craft commands directly:
 | Draft PR open | `/implement-issue <n> review` |
 | Trivial issue, plan pre-approved or `complexity:low` | `/implement-issue <n> all` |
 | Exploratory/manual coding in a session | `/tdd <feature>`; `/golden <case>` for compiler behavior |
-| Bringing a Prose file across | `/port <path>` — gaps become `kind:gap` issues, never workarounds |
+| Bringing a Prose file across | `/port <path> survey` to census and file the gaps; `/port <path> execute` once nothing blocks |
 | About to commit anything | `/preflight` |
 
 ## A milestone, start to finish
@@ -67,10 +67,11 @@ Hand-work outside the pipeline uses the craft commands directly:
    Review findings never get fixed in the review stage — amend the plan,
    re-run `build`, so the diff stays traceable.
 4. **Port-driven pull.** For app-facing milestones (M1+), start from the
-   Prose side with `/port`; the moment the port hits a missing framework
-   capability, stop — file it (`kind:gap`, sized per the rubric), run it
-   through the pipeline, then resume the port. App code never contains
-   framework workarounds.
+   Prose side with `/port <file> survey` — it censuses the gaps, files
+   them (`kind:gap`, `needs-adr` where the API is new), and returns
+   BLOCKED or CLEAR. Blocking gaps run through `/design-api` and
+   `/implement-issue`; then `/port <file> execute` writes the port. App
+   code never contains framework workarounds.
 5. **Close the milestone** when its epic's acceptance line (PRD §5) demos:
    run the demo script, tick the epic, and only then expand the next one.
 
