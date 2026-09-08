@@ -3,7 +3,7 @@ description: Port a Ruby file from the Prose Rails app to its Cumulus equivalent
 ---
 Prose file to port: $ARGUMENTS
 
-Context: the Rails app lives at ~/Development/github/nwwatson/prose; the
+Context: the Rails app lives at ~/Projects/full-stack-vapor/prose-rails; the
 Swift port consumes Cumulus via a path dependency. Porting is how the
 framework discovers its real requirements.
 

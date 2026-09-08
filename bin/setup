@@ -18,14 +18,7 @@ else
   echo "         brew tap mongodb/brew && brew install mongodb-community && brew services start mongodb-community"
 fi
 
-echo "== Resolving and building =="
-swift build
-
-echo "== Running tests =="
-swift test
-
-echo "== Format check =="
-swift format lint --strict --recursive Sources Tests Plugins || {
-  echo "hint: run 'swift format --in-place --recursive Sources Tests Plugins'"; exit 1; }
+echo "== Running the verification gate =="
+bin/check
 
 echo "Setup complete."

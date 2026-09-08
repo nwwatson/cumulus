@@ -1,3 +1,5 @@
+# Local twin of this pipeline: bin/check (same three steps, one script).
+# If you change a step here, change it there.
 name: CI
 
 on:

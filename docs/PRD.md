@@ -4,6 +4,10 @@
 
 Cumulus is a batteries-included, Rails-style full-stack layer on top of Vapor. Vapor stays the HTTP/routing foundation; Cumulus supplies the conventions, generators, and subsystems that make a solo developer productive: an ODM on MongoDB, HTML-first compiled templates, Hotwire integration, Mongo-backed jobs and caching, mailers, an asset pipeline, and a CLI. It is a personal toolkit first — no API-stability promises, no community-adoption goals for v1. Every feature must be justified by the driving application; nothing lands speculatively.
 
+## References
+
+* The `prose` Ruby on Rails application is located at `../prose-rails`
+
 ## 1. Goals
 
 1. Rebuild **Prose** (the existing Rails 8.1 blog/newsletter/membership application) on Cumulus, milestone by milestone, until the Swift version can replace the Rails version in production.

@@ -49,6 +49,11 @@ that violate them, don't relitigate them silently.
 - Branch + PR even solo; CI (lint, macOS, Linux+Mongo) gates merges to main.
 - Before any commit: `/preflight` (swift format lint → swift build →
   swift test).
+- Issue flow: `/expand-milestone <n>` turns the CURRENT milestone's epic
+  into issues (only the current one — later milestones stay coarse, per
+  docs/PLAN.md); `/implement-issue <n>` runs plan → build → review with
+  approval gates between stages. `needs-adr` on an issue means
+  `/design-api` runs before any code.
 - Porting Prose: use `/port`; when the port reveals a framework gap, stop,
   file the gap as an issue/ADR, fix the framework, then continue the port.
   App code never gets pasted into framework targets.

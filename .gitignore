@@ -7,3 +7,4 @@ DerivedData/
 .netrc
 .env
 .env.*
+.claude/worktrees/

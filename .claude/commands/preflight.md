@@ -1,19 +1,19 @@
 ---
-description: Format, build, and test before committing — the merge gate, run locally
+description: Run the verification gate (bin/check) before committing — format, build, test
 ---
-Run the full local gate from the repo root, in order, stopping at the first
-failure:
+Run the repo's verification gate from the root:
 
-1. `swift format lint --strict --recursive Sources Tests Plugins` — on
-   failure, run `swift format --in-place --recursive Sources Tests Plugins`,
-   review the diff, and re-lint.
-2. `swift build --build-tests`
-3. `swift test` — note which Mongo-dependent suites skipped if MongoDB isn't
-   running locally, and say so in the summary.
-4. Report: pass/fail per step, test counts (passed/skipped), and any
-   warnings introduced by the change (warnings are debt — list them, don't
-   hide them).
+1. `bin/check` — the single source of truth for the gate. It runs, in
+   order: `swift format lint --strict` over Sources/Tests/Plugins,
+   `swift build --build-tests`, `swift test`.
+2. If the lint step fails: run
+   `swift format --in-place --recursive Sources Tests Plugins`, review
+   the resulting diff, and run `bin/check` again.
+3. Report: pass/fail per step, test counts (passed/skipped — name any
+   Mongo-dependent suites that skipped because MongoDB isn't running),
+   and any warnings introduced by the change (warnings are debt — list
+   them, don't hide them).
 
-Only after all steps pass, stage and propose the commit (imperative subject;
-body names the milestone served). Never commit generated build products or
-weaken the gate to get to green.
+Only after the gate passes, stage and propose the commit (imperative
+subject; body names the milestone served). Never commit generated build
+products or weaken the gate to get to green.
