@@ -1,0 +1,43 @@
+# - `mongodb` uses the official `mongodb-atlas-local` image, which bundles the
+#   database (`mongod`) and the search engine (`mongot`) into a single-node
+#   replica set — the same `$vectorSearch` / `$search` / search-index-management
+#   API as Atlas, but running entirely on localhost.
+#
+#   docker compose up -d      # start (first run pulls the images)
+#   docker compose ps         # check health (wait for "healthy")
+#   docker compose down       # stop, keep data
+#   docker compose down -v    # stop and wipe data + indexes
+#
+# Connect Mongo with:  mongodb://localhost:27017/?directConnection=true
+# (matches MONGODB_URI in .env).
+services:
+  mongodb:
+    image: mongodb/mongodb-atlas-local:8.0
+    container_name: cumulus-mongodb
+    hostname: mongodb
+    environment:
+      # Surface mongot/runner logs on the container's stderr so `docker compose
+      # logs` shows search-engine activity (index builds, etc.).
+      - MONGOT_LOG_FILE=/dev/stderr
+      - RUNNER_LOG_FILE=/dev/stderr
+    ports:
+      - "27017:27017"
+    volumes:
+      # Optional: any .js/.sh files dropped in ./init run once on first startup
+      # (e.g. seed data or index bootstrap). Empty by default.
+      - ./init:/docker-entrypoint-initdb.d
+      # Named volumes persist the database and search indexes across restarts.
+      - mongodb-data:/data/db
+      - mongodb-config:/data/configdb
+      - mongot-data:/data/mongot
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+volumes:
+  mongodb-data:
+  mongodb-config:
+  mongot-data:

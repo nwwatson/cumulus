@@ -1,0 +1,64 @@
+// swift-tools-version:6.1
+import PackageDescription
+
+let package = Package(
+    name: "cumulus",
+    platforms: [.macOS(.v15)],
+    products: [
+        .library(
+            name: "Cumulus",
+            targets: [
+                "CumulusCore", "CumulusData", "CumulusView",
+                "CumulusQueue", "CumulusMail", "CumulusAssets",
+            ]
+        ),
+        .library(name: "CumulusTemplates", targets: ["CumulusTemplates"]),
+        .executable(name: "cumulus", targets: ["cumulus-cli"]),
+        .plugin(name: "CumulusTemplatePlugin", targets: ["CumulusTemplatePlugin"]),
+    ],
+    dependencies: [
+        .package(url: "https://github.com/vapor/vapor.git", from: "4.106.0"),
+        .package(url: "https://github.com/orlandos-nl/MongoKitten.git", from: "7.2.0"),
+        .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.3.0"),
+    ],
+    targets: [
+        // MARK: Framework
+        .target(
+            name: "CumulusCore",
+            dependencies: [.product(name: "Vapor", package: "vapor")]
+        ),
+        .target(
+            name: "CumulusData",
+            dependencies: [
+                "CumulusCore",
+                .product(name: "MongoKitten", package: "MongoKitten"),
+            ]
+        ),
+        .target(name: "CumulusView", dependencies: ["CumulusCore"]),
+        // The template compiler is dependency-free on purpose: it must stay
+        // fast to build and usable from both the build plugin and the CLI.
+        .target(name: "CumulusTemplates"),
+        .target(name: "CumulusQueue", dependencies: ["CumulusCore", "CumulusData"]),
+        .target(name: "CumulusMail", dependencies: ["CumulusCore", "CumulusView"]),
+        .target(name: "CumulusAssets", dependencies: ["CumulusCore"]),
+
+        // MARK: Build plugin (not yet attached to any target; wired up in M0
+        // once the compiler emits real code)
+        .plugin(name: "CumulusTemplatePlugin", capability: .buildTool()),
+
+        // MARK: CLI
+        .executableTarget(
+            name: "cumulus-cli",
+            dependencies: [
+                .product(name: "ArgumentParser", package: "swift-argument-parser")
+            ],
+            path: "Sources/cumulus"
+        ),
+
+        // MARK: Tests
+        .testTarget(name: "CumulusCoreTests", dependencies: ["CumulusCore"]),
+        .testTarget(name: "CumulusViewTests", dependencies: ["CumulusView"]),
+        .testTarget(name: "CumulusTemplatesTests", dependencies: ["CumulusTemplates"]),
+        .testTarget(name: "CumulusDataTests", dependencies: ["CumulusData"]),
+    ]
+)

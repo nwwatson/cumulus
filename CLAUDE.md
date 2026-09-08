@@ -1,0 +1,62 @@
+# Cumulus — working agreement
+
+Cumulus is a Rails-style full-stack layer on Vapor: Mongo-native ODM
+(MongoKitten, no Fluent), HTML-first templates compiled to Swift, Hotwire,
+Mongo-backed jobs/cache, mailers, asset pipeline, CLI. Read docs/PRD.md before
+non-trivial work; decisions in docs/adr/ are settled — challenge additions
+that violate them, don't relitigate them silently.
+
+## Prime directives
+
+1. **DX before plumbing.** For any new feature, first write the code an app
+   developer would write in the Prose port (the API surface), name the Rails
+   analogue, and state where Swift's compile-time machinery (macros, result
+   builders, KeyPaths, generics) makes the design deliberately different —
+   runtime metaprogramming is not available. Use `/design-api`; record the
+   result as an ADR. Only then implement.
+2. **No speculative features.** Every change serves a named milestone
+   (M0–M5, PRD §5) pulled by a real Prose need. No SQL adapters, no i18n,
+   no "someone might want" APIs.
+3. **Honest about gaps.** If a Swift package for something doesn't exist,
+   say so and record the plan; never invent a dependency.
+4. **More magic than it's worth** is a valid and expected review verdict.
+
+## Swift conventions
+
+- Swift 6 language mode, strict concurrency, all targets. No `@unchecked
+  Sendable` without a comment proving why. Prefer structs + protocols;
+  actors only for genuinely shared mutable state.
+- Public API is documented with `///` including the Rails analogue where one
+  exists. Real types, no stringly-typed APIs; errors are typed structs/enums.
+- The dependency graph stays: Vapor, MongoKitten, swift-argument-parser.
+  Adding a dependency requires an ADR.
+- CumulusTemplates stays dependency-free (it runs inside the build plugin).
+- Formatting is swift-format with the repo's .swift-format; run it, don't
+  hand-align.
+
+## Testing
+
+- Swift Testing (`@Test`, `#expect`, `@Suite`) — not XCTest.
+- Template compiler work is golden-file driven: template in →
+  generated Swift + rendered HTML out (`/golden`).
+- ODM/queue tests run against a real MongoDB on localhost
+  (`CUMULUS_TEST_MONGO_URL`, default mongodb://localhost:27017/cumulus_test);
+  never mock the driver. Tests that need Mongo skip cleanly when it's absent.
+- Generators are tested by generating into a temp dir and building the result.
+
+## Workflow
+
+- Branch + PR even solo; CI (lint, macOS, Linux+Mongo) gates merges to main.
+- Before any commit: `/preflight` (swift format lint → swift build →
+  swift test).
+- Porting Prose: use `/port`; when the port reveals a framework gap, stop,
+  file the gap as an issue/ADR, fix the framework, then continue the port.
+  App code never gets pasted into framework targets.
+- Commit messages: imperative subject, body says which milestone it serves.
+
+## Layout
+
+Targets: CumulusCore (boot/routing/controllers), CumulusData (ODM),
+CumulusView (render runtime), CumulusTemplates (+ CumulusTemplatePlugin),
+CumulusQueue, CumulusMail, CumulusAssets, cumulus-cli (Sources/cumulus).
+Tests mirror targets. Template language spec: docs/adr/0002.
