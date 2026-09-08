@@ -1,0 +1,7 @@
+@template(posts: [Post])
+<Card title="Recent">
+  @for post in posts {
+    <p class="card__row">{ post.title }</p>
+  }
+</Card>
+<Card title="Empty" />

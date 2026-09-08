@@ -9,7 +9,7 @@ Authoritative sources: docs/PRD.md (scope, subsystem specs), docs/adr/
 (settled decisions), CLAUDE.md (workflow). This skill is the quick idiom
 reference so generated code matches the house style.
 
-## Template language (see ADR 0002 for rationale)
+## Template language (see ADR 0002 for syntax, ADR 0004 for slots)
 
 Files are HTML-first, compiled to Swift. Anatomy:
 
@@ -30,6 +30,28 @@ Files are HTML-first, compiled to Swift. Anatomy:
 </article>
 ```
 
+Wrapping templates — layouts and components that take content — declare a slot
+and render it. There is no separate layout language: it is the same anatomy.
+
+```html
+<!-- app/views/layouts/public.html -->
+@template(title: String, children: Slot)
+<!DOCTYPE html>
+<html>
+  <head><title>{ title }</title></head>
+  <body><main class="site-main">@children</main></body>   <!-- @children, not { children } -->
+</html>
+
+<!-- app/views/components/card.html -->
+@template(title: String, children: Slot)
+<section class="card"><h2>{ title }</h2><div class="card__body">@children</div></section>
+```
+
+Calling them: `@layout(Layouts.Public(title: post.title))` in the page header
+supplies the body; `<Card title="Recent">…</Card>` supplies the children.
+`<Card title="Empty" />` is legal and renders an empty slot. Passing children
+to a component that declares none is a compile error.
+
 Rules that must hold in every template you write:
 - `{ expr }` is Swift, HTML-escaped unless the value is `SafeHTML`. There is
   no raw()/unsafe helper — if you need raw output, the value's type must be
@@ -41,6 +63,9 @@ Rules that must hold in every template you write:
   prefer a component over any repeated markup.
 - Forms bind KeyPaths: `<TextField field={ \.title } label="Title" />` inside
   `<Form model={ draft } …>`. Never name fields with strings.
+- A template that wraps content declares `children: Slot` in its header and
+  renders it with `@children` — same rule in layouts and components. `children`
+  is a reserved prop name. Named slots do not exist yet; file a gap.
 
 ## ODM idioms (CumulusData, see ADR 0001)
 
