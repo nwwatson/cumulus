@@ -1,0 +1,17 @@
+# Fixtures for testing the harness itself
+
+Several of these are **deliberately wrong** — they exist to prove the
+comparison, the diff, and each failure message actually fire. They are kept
+out of `../Goldens/` so the real corpus stays all-passing.
+
+| Fixture | Proves |
+|---|---|
+| `passing` | a correct fixture reports no failures |
+| `mismatched-tokens` | a changed token stream fails, with a readable diff |
+| `pinned-diagnostics` | the diagnostics fixture kind (#8) passes when pinned |
+| `unpinned-diagnostics` | input that fails to compile with nothing pinned is a failure |
+| `unexpected-success` | pinned diagnostics that no longer fire is a failure |
+| `unavailable-stage` | pinning a stage the compiler cannot run is a failure |
+| `no-expectations` | a fixture pinning nothing at all is a failure |
+| `pending` | a `PENDING` fixture pinning nothing passes, and update mode leaves it alone |
+| `stale-pending` | a `PENDING` marker alongside a real expectation is a failure |

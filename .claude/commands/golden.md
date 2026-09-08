@@ -3,22 +3,31 @@ description: Add or refresh golden-file tests for the template compiler
 ---
 Target template/case: $ARGUMENTS
 
-Golden tests are the template compiler's contract. Layout (create on first
-use): Tests/CumulusTemplatesTests/Goldens/<case>/ containing
-`input.html` (template source), `expected.swift` (generated code), and
-`expected.html` (rendered output given the fixture props documented at the
-top of input.html as a comment).
+Golden tests are the template compiler's contract. The harness lives in
+Tests/CumulusTemplatesTests/GoldenHarness/ and runs every directory under
+Tests/CumulusTemplatesTests/Goldens/ as its own test case. Read
+Goldens/README.md for the fixture layout — briefly: `input.html` plus any
+companion templates, and one expectation file per stage that exists
+(`expected.tokens`, `expected.swift`, `expected.html`), or
+`expected.diagnostics` when the input must be REJECTED.
 
 1. For a NEW case: write input.html exercising exactly one feature of the
-   syntax (docs/adr/0002) — interpolation, escaping, @if/@for, a component
-   call, a layout, a form field. Small and single-purpose.
-2. Run the compiler over it; review the generated Swift BY HAND for
-   correctness (escaping via HTMLBuffer.text, #sourceLocation lines, prop
-   struct shape) before blessing it as expected.swift. Never bless output
-   you haven't read.
-3. Add/extend the test that walks the Goldens directory, compiles each
-   input, and diffs against expectations with a readable failure diff.
+   syntax (docs/adr/0002, slots in 0004) — interpolation, escaping, @if/@for,
+   a component call, a layout, a form field. Small and single-purpose.
+   Document the props in an HTML comment at the top, and keep that comment
+   brace-free: it is lexed like any other text, so `{ … }` inside it becomes
+   an interpolation in expected.tokens.
+2. Generate expectations with `CUMULUS_UPDATE_GOLDENS=1 swift test` (CI never
+   sets it), then review the result BY HAND for correctness — escaping via
+   HTMLBuffer.text, #sourceLocation lines, prop struct shape — before
+   committing it. Never bless output you haven't read.
+3. If the stage your fixture needs does not exist yet, commit the input with a
+   `PENDING` file naming the blocking issue and no expectations. The harness
+   skips it and fails if it ever pins one, so the marker cannot go stale.
 4. For a REFRESH after an intentional codegen change: regenerate, then show
-   the expected.swift diff in the conversation and justify every hunk —
-   an unexplained hunk is a bug, not a refresh.
-5. Run /preflight when done.
+   the expected.* diff in the conversation and justify every hunk — an
+   unexplained hunk is a bug, not a refresh.
+5. New compiler stage? Add a case to `GoldenStage`, teach
+   `GoldenCompiler.produce` to run it, and discovery, diffing, and update mode
+   apply unchanged.
+6. Run /preflight when done.

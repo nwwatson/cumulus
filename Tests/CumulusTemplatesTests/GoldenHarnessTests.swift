@@ -1,0 +1,129 @@
+import Foundation
+import Testing
+
+/// The harness testing itself (#9): every failure mode gets a deliberately
+/// wrong fixture, so a silent comparison can never masquerade as a green run.
+@Suite("Golden harness")
+struct GoldenHarnessTests {
+    private func fixture(_ name: String) -> GoldenFixture {
+        GoldenFixture(
+            name: name,
+            directory: GoldenCorpus.harnessFixtures.appendingPathComponent(name, isDirectory: true)
+        )
+    }
+
+    @Test("a correct fixture reports no failures")
+    func passingFixture() {
+        #expect(GoldenRunner.check(fixture("passing")).isEmpty)
+    }
+
+    @Test("a changed token stream fails with a readable diff")
+    func mismatchProducesDiff() throws {
+        let failures = GoldenRunner.check(fixture("mismatched-tokens"))
+        let message = try #require(failures.first)
+
+        #expect(failures.count == 1)
+        #expect(message.contains("expected.tokens"))
+        #expect(message.contains("--- expected"))
+        #expect(message.contains("+++ actual"))
+        // The wrong line is removed and the right one added — not just a
+        // "files differ" verdict.
+        #expect(message.contains("- interpolation \"post.headline\""))
+        #expect(message.contains("+ interpolation \"post.title\""))
+    }
+
+    @Test("a pinned diagnostic passes when it still fires")
+    func diagnosticsFixtureKind() {
+        #expect(GoldenRunner.check(fixture("pinned-diagnostics")).isEmpty)
+    }
+
+    @Test("a compile failure with nothing pinned is a failure")
+    func unpinnedDiagnostics() throws {
+        let message = try #require(GoldenRunner.check(fixture("unpinned-diagnostics")).first)
+        #expect(message.contains("no expected.diagnostics is checked in"))
+        #expect(message.contains("Unterminated"))
+    }
+
+    @Test("pinned diagnostics that stop firing is a failure")
+    func unexpectedSuccess() throws {
+        let message = try #require(GoldenRunner.check(fixture("unexpected-success")).first)
+        #expect(message.contains("compiled cleanly"))
+    }
+
+    @Test("pinning a stage the compiler cannot run is a failure")
+    func unavailableStage() throws {
+        let message = try #require(GoldenRunner.check(fixture("unavailable-stage")).first)
+        #expect(message.contains("expected.swift"))
+        #expect(message.contains("cannot run"))
+    }
+
+    @Test("a fixture pinning nothing is a failure")
+    func noExpectations() throws {
+        let message = try #require(GoldenRunner.check(fixture("no-expectations")).first)
+        #expect(message.contains("no expectations checked in"))
+    }
+
+    @Test("a PENDING marker beside a real expectation is a failure")
+    func stalePending() throws {
+        let message = try #require(GoldenRunner.check(fixture("stale-pending")).first)
+        #expect(message.contains("marked PENDING"))
+        #expect(message.contains("expected.tokens"))
+    }
+
+    @Test("a PENDING fixture with no expectations passes")
+    func pendingFixture() {
+        #expect(GoldenRunner.check(fixture("pending")).isEmpty)
+    }
+
+    @Test("update mode refuses to bless a PENDING fixture")
+    func updateSkipsPending() throws {
+        #expect(try GoldenRunner.update(fixture("pending")).isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: fixture("pending").url(for: .tokens).path))
+    }
+
+    @Test("update mode rewrites the expectation in place")
+    func updateModeBlessesOutput() throws {
+        let scratch = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("cumulus-golden-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.copyItem(at: fixture("mismatched-tokens").directory, to: scratch)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+
+        let copy = GoldenFixture(name: "mismatched-tokens", directory: scratch)
+        #expect(!GoldenRunner.check(copy).isEmpty)
+
+        let touched = try GoldenRunner.update(copy)
+        #expect(touched == ["expected.tokens"])
+        #expect(GoldenRunner.check(copy).isEmpty)
+
+        let blessed = try String(contentsOf: copy.url(for: .tokens), encoding: .utf8)
+        #expect(blessed.contains("interpolation \"post.title\""))
+        #expect(blessed.hasSuffix("\n"), "expectations end with exactly one newline")
+
+        // Idempotent: a second pass touches nothing.
+        #expect(try GoldenRunner.update(copy).isEmpty)
+    }
+
+    @Test("update mode removes a diagnostic that no longer fires")
+    func updateModeRemovesStaleDiagnostics() throws {
+        let scratch = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("cumulus-golden-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.copyItem(at: fixture("unexpected-success").directory, to: scratch)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+
+        let copy = GoldenFixture(name: "unexpected-success", directory: scratch)
+        let touched = try GoldenRunner.update(copy)
+
+        #expect(touched.contains("expected.diagnostics (removed)"))
+        #expect(!FileManager.default.fileExists(atPath: copy.diagnosticsURL.path))
+        #expect(GoldenRunner.check(copy).isEmpty)
+    }
+
+    @Test("the diff marks only the lines that moved")
+    func diffFormatting() {
+        let diff = GoldenDiff.format(expected: "a\nb\nc", actual: "a\nx\nc", label: "expected.tokens")
+        #expect(diff.contains("  a"))
+        #expect(diff.contains("- b"))
+        #expect(diff.contains("+ x"))
+        #expect(diff.contains("  c"))
+    }
+}
