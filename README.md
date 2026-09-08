@@ -9,6 +9,7 @@ production Rails app (Prose); nothing lands here that the port doesn't need.
 
 - **What and why:** [docs/PRD.md](docs/PRD.md)
 - **Decisions:** [docs/adr/](docs/adr/)
+- **How the work is tracked:** [docs/PLAN.md](docs/PLAN.md)
 - **Get started:** `bin/setup`
 - **Dev conventions (humans and agents):** [CLAUDE.md](CLAUDE.md)
 

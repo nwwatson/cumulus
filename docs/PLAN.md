@@ -1,0 +1,86 @@
+# Cumulus — development plan
+
+How the PRD becomes tracked work. [docs/PRD.md](PRD.md) says *what* and *why*;
+[docs/adr/](adr/) records settled decisions; this file says *how the work is
+organised*. Issues live at
+[nwwatson/cumulus/issues](https://github.com/nwwatson/cumulus/issues).
+
+## The ladder
+
+Milestones map 1:1 to PRD §5. Each is a running, deployable artifact with a
+demo script, and each has a tracking epic listing its issues.
+
+| Milestone | Epic | Acceptance |
+|---|---|---|
+| M0 — Compiler + skeleton | [#17](https://github.com/nwwatson/cumulus/issues/17) | clone → `bin/setup` → `cumulus dev` → edited template rebuilds and renders |
+| M1 — Public Prose, read-only | [#18](https://github.com/nwwatson/cumulus/issues/18) | prose-swift serves the real blog content read-only, production-shaped |
+| M2 — Admin CRUD | [#19](https://github.com/nwwatson/cumulus/issues/19) | write and publish a post through the Swift admin |
+| M3 — Jobs, mail, subscribers | [#20](https://github.com/nwwatson/cumulus/issues/20) | a scheduled newsletter reaches a real inbox |
+| M4 — Interactivity | [#21](https://github.com/nwwatson/cumulus/issues/21) | comment/love flows without full page loads; version restore works |
+| M5 — The long tail | [#22](https://github.com/nwwatson/cumulus/issues/22) | Rails Prose can be turned off |
+
+## How deep the backlog goes
+
+**Only the current milestone is expanded into detailed issues.** Later
+milestones carry a coarse checklist on their epic until their turn comes.
+
+This is not laziness — it is PRD §5's sequencing rule: *within a milestone,
+framework work is pulled by app need — port the app page first, hit the gap,
+fix the framework, continue*. Issues written months ahead of the port that
+reveals them would be guesses, and stale guesses cost more than an empty
+milestone. When a milestone closes, its successor's epic gets expanded.
+
+## Labels
+
+| Axis | Values |
+|---|---|
+| area | `area:templates` `area:odm` `area:core` `area:view` `area:queue` `area:mail` `area:assets` `area:cli` `area:ci` `area:docs` `area:port` |
+| kind | `kind:feature` `kind:api-design` `kind:gap` `kind:risk` `kind:chore` `kind:epic` |
+| state | `blocked` `needs-adr` |
+
+`kind:gap` is the one to reach for while porting: when the port reveals
+something the framework cannot do, stop, file the gap, fix the framework, then
+continue (CLAUDE.md). `needs-adr` means `/design-api` runs before any code.
+
+## Issue anatomy
+
+`.github/ISSUE_TEMPLATE/task.md` encodes the working agreement, so an issue is
+pickup-ready cold:
+
+- **Milestone & why now** — the Prose need that pulls it. No named need, no issue.
+- **App-developer API** — the code someone writes in the port, *before*
+  implementation. Prime directive 1.
+- **Rails analogue / deliberate divergence** — and where Swift's compile-time
+  machinery makes it different on purpose.
+- **Acceptance criteria** — testable checkboxes.
+- **Tests** — golden file, Mongo integration, generator-builds-output, or unit.
+- **Out of scope** — the anti-speculation fence.
+
+## Working an issue
+
+1. `needs-adr`? Run `/design-api`, land the ADR, then code.
+2. Branch, then `/tdd` — Swift Testing, red before green.
+3. Template compiler work is `/golden` driven.
+4. `/preflight` before every commit: format lint → build → test.
+5. PR body names the milestone; CI (lint, macOS, Linux+Mongo) gates the merge.
+
+## Standing risks
+
+Tracked as issues rather than prose, so they cannot be forgotten:
+
+- The template compiler is the critical path — diagnostics
+  ([#8](https://github.com/nwwatson/cumulus/issues/8)) and plugin incrementality
+  ([#10](https://github.com/nwwatson/cumulus/issues/10)) decide whether the
+  ADR-0002 bet pays off.
+- No Swift HTML sanitizer exists
+  ([#16](https://github.com/nwwatson/cumulus/issues/16)) — it is the entire XSS
+  boundary and must be settled before M5 stores user rich text.
+- Remaining PRD §6 risks (MongoKitten bus factor, image processing, macro build
+  cost, WebSocket Turbo streams) get issues when their milestone is expanded.
+
+## The Prose port
+
+The port lives in its own repo, created by `cumulus new prose`
+([#12](https://github.com/nwwatson/cumulus/issues/12)) and consuming Cumulus as
+a local path dependency. Until that repo exists, port tasks are filed here with
+`area:port`. App code never enters framework targets.
