@@ -1,0 +1,8 @@
+@template(post: Post)
+@layout(Layouts.Public(title: post.title))
+<article>
+  <h1 class="post-detail__title">{ post.title }</h1>
+  @if let subtitle = post.subtitle {
+    <p class="post-detail__subtitle">{ subtitle }</p>
+  }
+</article>
