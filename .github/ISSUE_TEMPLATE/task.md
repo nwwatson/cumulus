@@ -24,7 +24,7 @@ assignees: ''
      result builders, KeyPaths, generics) makes this deliberately different.
      "More magic than it's worth" is a valid verdict. -->
 
-## Acceptance criteria
+## Acceptance Criteria
 - [ ]
 - [ ]
 
