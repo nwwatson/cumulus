@@ -44,7 +44,14 @@ template-compiler plans must build on rather than re-derive:
 **Why:** These were each a judgment call or a verified language fact;
 re-deciding them per issue would fork the golden corpus.
 
-**How to apply:** Cite this when planning #5 (emits `buffer.text` only),
+- Codegen is the one stage that sees text and interpolations together
+  with no golden-format fallout, so markup-context logic (attribute
+  quoting, #5) lives there as text rewriting, never in the lexer/tokens.
+  No existing fixture interpolates inside a plain HTML tag, so
+  context-sensitive codegen changes must leave every existing
+  `expected.swift` byte-identical — a moved golden means a false positive.
+
+**How to apply:** Cite this when planning #5 (emits `buffer.text`, plus attribute quotes),
 #6/#7 (naming + delete the `notYetSupported` paths), #8 (payload
 positions, end-to-end `#sourceLocation` test), #10 (the plugin writes what
 `TemplateCodegen.emit()` returns). Verify against `Sources/CumulusTemplates`

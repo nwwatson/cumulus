@@ -13,6 +13,16 @@ are the shared failure channel (a fixture either compiles clean or has
 `expected.diagnostics`, never both). New stages plug in by adding a
 `GoldenStage` case plus a `GoldenCompiler.produce` branch.
 
+Quirk to plan around: `GoldenRunner.update` writes *every* stage that
+produced output before the throw, so a fixture rejected at codegen (lexer
+and parser succeed) gets `expected.tokens`/`expected.ast` written beside
+`expected.diagnostics` in update mode. The corpus convention is
+diagnostics-only for `diagnostic-*` fixtures; plans must tell the
+implementer to delete the extra files by hand (check mode passes either
+way). The `.html` stage stays `nil` until #10, so "golden proof of rendered
+output" means `expected.swift` + a verbatim copy in
+`Tests/CumulusViewTests/CompiledGoldens/` with an inline render test.
+
 **Why:** The harness exists so downstream compiler issues cannot drift from
 locked syntax; blessing output for a stage that does not exist would pin
 nonsense.
