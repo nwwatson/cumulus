@@ -1,1 +1,1 @@
-text          "<!-- props: none — literal braces in HTML text are backslash-escaped (ADR 0002) -->\n<style>.banner { color: red; }</style>\n"
+1:1 text          "<!-- props: none — literal braces in HTML text are backslash-escaped (ADR 0002) -->\n<style>.banner { color: red; }</style>\n"

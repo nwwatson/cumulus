@@ -1,1 +1,1 @@
-error: offset 15: Unterminated interpolation that never fires
+error: 1:5: Unterminated interpolation that never fires

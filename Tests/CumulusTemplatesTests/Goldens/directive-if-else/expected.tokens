@@ -1,0 +1,18 @@
+1:1 text          "<!-- props: currentUser: User? — a conditional chain, each arm opening a block -->\n"
+2:1 directive     @if "let user = currentUser"
+2:28 blockOpen
+2:29 text          "\n  <p>Hi "
+3:9 interpolation "user.name"
+3:22 text          "</p>\n"
+4:1 blockClose
+4:2 text          " "
+4:3 directive     @else "if isPreview"
+4:22 blockOpen
+4:23 text          "\n  <p>Preview</p>\n"
+6:1 blockClose
+6:2 text          " "
+6:3 directive     @else ""
+6:9 blockOpen
+6:10 text          "\n  <a href=\"/sign-in\">Sign in</a>\n"
+8:1 blockClose
+8:2 text          "\n"

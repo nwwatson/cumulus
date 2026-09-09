@@ -1,5 +1,10 @@
-/// Scans template source into tokens. `\{` and `\}` escape literal braces in
-/// HTML text (the accepted cost of brace-delimited control flow).
+/// Scans template source into tokens.
+///
+/// The ERB analogue is `ERB::Compiler`'s scanner. Two divergences: `\{` and
+/// `\}` escape literal braces in HTML text (the accepted cost of
+/// brace-delimited control flow, ADR 0002), and every Swift payload is
+/// captured verbatim — the lexer delimits constructs, it never interprets the
+/// Swift inside them.
 public struct Lexer: Sendable {
     public let source: String
 
@@ -7,65 +12,301 @@ public struct Lexer: Sendable {
         self.source = source
     }
 
+    /// Scans the whole template, throwing on the first construct it cannot
+    /// delimit. Collecting several diagnostics is #8's job.
     public func tokenize() throws -> [Token] {
-        let characters = Array(source)
-        var tokens: [Token] = []
-        var text = ""
-        var index = 0
+        var scanner = TemplateScanner(source: source)
+        return try scanner.scan()
+    }
+}
 
-        func flushText() {
-            if !text.isEmpty {
-                tokens.append(.text(text))
-                text = ""
+/// The mutable scanning state behind `Lexer`, kept separate so the public type
+/// stays an immutable value.
+private struct TemplateScanner {
+    private var cursor: Cursor
+    private var tokens: [Token] = []
+    /// Pending HTML, accumulated as whole runs rather than per character;
+    /// only an escape (`\{`) forces a split.
+    private var text: String = ""
+    private var runStart: Int = 0
+    private var textPosition = SourcePosition(line: 1, column: 1, offset: 0)
+
+    init(source: String) {
+        cursor = Cursor(source)
+    }
+
+    mutating func scan() throws -> [Token] {
+        while let character = cursor.peek() {
+            switch character {
+            case "\\" where isEscapedBrace:
+                closeRun()
+                cursor.advance()  // backslash
+                if let brace = cursor.advance() { text.append(brace) }
+                runStart = cursor.offset
+            case "{":
+                try scanInterpolation()
+            case "}":
+                try closeBlock()
+            case "@" where directiveWord != nil:
+                try scanAtConstruct()
+            case "<" where isComponentTag:
+                try scanComponentTag()
+            default:
+                cursor.advance()
             }
         }
-
-        while index < characters.count {
-            let character = characters[index]
-
-            // Escaped brace: emit the literal, drop the backslash.
-            if character == "\\", index + 1 < characters.count,
-                characters[index + 1] == "{" || characters[index + 1] == "}"
-            {
-                text.append(characters[index + 1])
-                index += 2
-                continue
-            }
-
-            if character == "{" {
-                flushText()
-                index += 1
-                var depth = 1
-                var expression = ""
-                while index < characters.count {
-                    let inner = characters[index]
-                    if inner == "{" { depth += 1 }
-                    if inner == "}" {
-                        depth -= 1
-                        if depth == 0 { break }
-                    }
-                    expression.append(inner)
-                    index += 1
-                }
-                guard depth == 0 else {
-                    throw LexError(message: "Unterminated '{ … }' interpolation", offset: index)
-                }
-                index += 1  // consume closing brace
-                tokens.append(.interpolation(Self.trim(expression)))
-                continue
-            }
-
-            if character == "}" {
-                throw LexError(message: "Unmatched '}' — escape literal braces as \\}", offset: index)
-            }
-
-            text.append(character)
-            index += 1
+        if let unclosed = openBlocks.last {
+            throw LexError.unclosedBlock(keyword: unclosed.keyword, position: unclosed.position)
         }
-
         flushText()
         return tokens
     }
+
+    // MARK: Text
+
+    private var isEscapedBrace: Bool {
+        guard let next = cursor.peek(1) else { return false }
+        return next == "{" || next == "}"
+    }
+
+    /// Adds the source since the last split to the pending text.
+    private mutating func closeRun() {
+        text += cursor.slice(from: runStart, to: cursor.offset)
+    }
+
+    /// Emits the pending text, if any, and restarts the run at the cursor.
+    private mutating func flushText() {
+        closeRun()
+        if !text.isEmpty {
+            tokens.append(Token(kind: .text(text), position: textPosition))
+            text = ""
+        }
+        runStart = cursor.offset
+        textPosition = cursor.position
+    }
+
+    /// Emits a non-text token, flushing whatever text preceded it.
+    private mutating func emit(_ kind: TokenKind, at position: SourcePosition) {
+        tokens.append(Token(kind: kind, position: position))
+        runStart = cursor.offset
+        textPosition = cursor.position
+    }
+
+    // MARK: Interpolation
+
+    private mutating func scanInterpolation() throws {
+        let open = cursor.position
+        flushText()
+        cursor.advance()  // '{'
+        guard let expression = try SwiftSourceScanner.scanBalanced(until: "}", from: &cursor) else {
+            throw LexError.unterminatedInterpolation(position: open)
+        }
+        cursor.advance()  // '}'
+        emit(.interpolation(Self.trim(expression)), at: open)
+    }
+
+    // MARK: @-constructs
+
+    /// The identifier following `@`, when it names a construct this language
+    /// knows. A word the table does not hold — `@media`, `@apply`, the domain
+    /// in `nick@example.com`, or `@iffy` — is ordinary text, which is what
+    /// keeps CSS and email addresses out of the lexer's way.
+    private var directiveWord: String? {
+        var length = 0
+        while let character = cursor.peek(1 + length), Self.isIdentifier(character) {
+            length += 1
+        }
+        guard length > 0 else { return nil }
+        let word = cursor.slice(from: cursor.offset + 1, to: cursor.offset + 1 + length)
+        return Self.knownWords.contains(word) ? word : nil
+    }
+
+    private static let knownWords: Set<String> =
+        Set(["template", "layout", "children"]).union(DirectiveKeyword.allCases.map(\.rawValue))
+
+    private static func isIdentifier(_ character: Character) -> Bool {
+        character.isLetter || character.isNumber || character == "_"
+    }
+
+    /// Directive blocks currently open, so a `}` in text can be told from the
+    /// one that closes an `@if`. Matching `@else` to its `@if` is the
+    /// parser's job (#3), not this stack's.
+    private var openBlocks: [(keyword: DirectiveKeyword, position: SourcePosition)] = []
+
+    private mutating func closeBlock() throws {
+        guard openBlocks.popLast() != nil else {
+            throw LexError.unmatchedClosingBrace(position: cursor.position)
+        }
+        let position = cursor.position
+        flushText()
+        cursor.advance()  // '}'
+        emit(.blockClose, at: position)
+    }
+
+    private mutating func scanAtConstruct() throws {
+        guard let word = directiveWord else { return }
+        let at = cursor.position
+
+        switch word {
+        case "template", "layout":
+            let construct: LexError.HeaderConstruct = word == "template" ? .template : .layout
+            // Only a `(` makes it a header; `@layout` alone is prose.
+            guard cursor.peek(1 + word.count) == "(" else {
+                cursor.advance()
+                return
+            }
+            flushText()
+            cursor.advance(1 + word.count + 1)  // '@', keyword, '('
+            guard let arguments = try SwiftSourceScanner.scanBalanced(until: ")", from: &cursor)
+            else {
+                throw LexError.unterminatedArgumentList(construct: construct, position: at)
+            }
+            cursor.advance()  // ')'
+            let source = Self.trim(arguments)
+            emit(construct == .template ? .templateHeader(source) : .layout(source), at: at)
+        case "children":
+            flushText()
+            cursor.advance(1 + word.count)
+            emit(.children, at: at)
+        default:
+            // The word table is closed, so this is a control-flow keyword.
+            guard let keyword = DirectiveKeyword(rawValue: word) else {
+                cursor.advance()
+                return
+            }
+            flushText()
+            cursor.advance(1 + word.count)  // '@' and the keyword
+            guard let control = try SwiftSourceScanner.scanBalanced(until: "{", from: &cursor) else {
+                throw LexError.directiveMissingBlock(keyword: keyword, position: at)
+            }
+            emit(.directive(keyword: keyword, control: Self.trim(control)), at: at)
+            let brace = cursor.position
+            cursor.advance()  // '{'
+            emit(.blockOpen, at: brace)
+            openBlocks.append((keyword: keyword, position: at))
+        }
+    }
+
+    // MARK: Components
+
+    /// A `<` opens a component only when a capitalized ASCII name follows it,
+    /// optionally after `/`. Every other `<` — `<div>`, `<!DOCTYPE`, `<!--`,
+    /// `a < b` inside a `<script>` — is text, which is what keeps ordinary
+    /// HTML out of the lexer's way.
+    private var isComponentTag: Bool {
+        let offset = cursor.peek(1) == "/" ? 2 : 1
+        guard let character = cursor.peek(offset) else { return false }
+        return character.isUppercase && character.isASCII
+    }
+
+    private mutating func scanComponentTag() throws {
+        let open = cursor.position
+        flushText()
+        cursor.advance()  // '<'
+        let isClosing = cursor.match("/")
+        let name = takeIdentifier()
+
+        if isClosing {
+            skipWhitespace()
+            guard cursor.match(">") else {
+                throw LexError.unterminatedComponentTag(name: name, position: open)
+            }
+            emit(.componentClose(name: name), at: open)
+            return
+        }
+
+        emit(.componentOpen(name: name), at: open)
+
+        while true {
+            skipWhitespace()
+            if cursor.matches("/>") {
+                let end = cursor.position
+                cursor.advance(2)
+                emit(.componentTagEnd(selfClosing: true), at: end)
+                return
+            }
+            if cursor.peek() == ">" {
+                let end = cursor.position
+                cursor.advance()
+                emit(.componentTagEnd(selfClosing: false), at: end)
+                return
+            }
+            guard !cursor.isAtEnd else {
+                throw LexError.unterminatedComponentTag(name: name, position: open)
+            }
+            try scanComponentAttribute(component: name, tag: open)
+        }
+    }
+
+    private mutating func scanComponentAttribute(
+        component: String,
+        tag: SourcePosition
+    ) throws {
+        let start = cursor.position
+        let attribute = takeIdentifier()
+        func missingValue() -> LexError {
+            .componentAttributeMissingValue(
+                attribute: attribute.isEmpty ? String(cursor.peek() ?? " ") : attribute,
+                component: component,
+                position: start
+            )
+        }
+
+        // HTML permits whitespace — including a newline — on both sides of an
+        // attribute's `=`, and editors and formatters produce it. `Cursor`
+        // keeps line and column honest across the skip.
+        guard !attribute.isEmpty else { throw missingValue() }
+        skipWhitespace()
+        guard cursor.match("=") else { throw missingValue() }
+        skipWhitespace()
+
+        let brace = cursor.position
+        if cursor.match("{") {
+            guard let expression = try SwiftSourceScanner.scanBalanced(until: "}", from: &cursor)
+            else {
+                throw LexError.unterminatedAttributeExpression(
+                    attribute: attribute,
+                    component: component,
+                    position: brace
+                )
+            }
+            cursor.advance()  // '}'
+            emit(
+                .componentAttribute(name: attribute, value: .expression(Self.trim(expression))),
+                at: start
+            )
+            return
+        }
+
+        guard let quote = cursor.peek(), quote == "\"" || quote == "'" else { throw missingValue() }
+        cursor.advance()
+        let valueStart = cursor.offset
+        while let character = cursor.peek(), character != quote {
+            cursor.advance()
+        }
+        let literal = cursor.slice(from: valueStart, to: cursor.offset)
+        guard cursor.match(quote) else {
+            throw LexError.unterminatedComponentTag(name: component, position: tag)
+        }
+        emit(.componentAttribute(name: attribute, value: .literal(literal)), at: start)
+    }
+
+    /// Consumes an identifier — a component or attribute name — at the cursor.
+    private mutating func takeIdentifier() -> String {
+        let start = cursor.offset
+        while let character = cursor.peek(), Self.isIdentifier(character) {
+            cursor.advance()
+        }
+        return cursor.slice(from: start, to: cursor.offset)
+    }
+
+    private mutating func skipWhitespace() {
+        while let character = cursor.peek(), character.isWhitespace {
+            cursor.advance()
+        }
+    }
+
+    // MARK: Helpers
 
     private static func trim(_ string: String) -> String {
         var result = Substring(string)

@@ -42,28 +42,57 @@ enum GoldenCompiler {
         }
     }
 
-    /// One token per line, `String(reflecting:)`-quoted so newlines and tabs
-    /// stay visible in a PR diff.
+    /// One token per line, led by `line:col` and `String(reflecting:)`-quoted
+    /// so newlines and tabs stay visible in a PR diff.
     static func describe(_ tokens: [Token]) -> String {
         let lines = tokens.map { token -> String in
-            switch token {
-            case .text(let value):
-                return "text          \(String(reflecting: value))"
-            case .interpolation(let value):
-                return "interpolation \(String(reflecting: value))"
-            }
+            "\(token.position.line):\(token.position.column) \(describe(token.kind))"
         }
         return lines.joined(separator: "\n")
     }
 
+    private static func describe(_ kind: TokenKind) -> String {
+        switch kind {
+        case .text(let value):
+            return "text          \(String(reflecting: value))"
+        case .interpolation(let value):
+            return "interpolation \(String(reflecting: value))"
+        case .templateHeader(let value):
+            return "template      \(String(reflecting: value))"
+        case .layout(let value):
+            return "layout        \(String(reflecting: value))"
+        case .children:
+            return "children"
+        case .directive(let keyword, let control):
+            return "directive     @\(keyword.rawValue) \(String(reflecting: control))"
+        case .blockOpen:
+            return "blockOpen"
+        case .blockClose:
+            return "blockClose"
+        case .componentOpen(let name):
+            return "componentOpen \(name)"
+        case .componentAttribute(let name, let value):
+            switch value {
+            case .expression(let expression):
+                return "attribute     \(name) expression \(String(reflecting: expression))"
+            case .literal(let literal):
+                return "attribute     \(name) literal \(String(reflecting: literal))"
+            }
+        case .componentTagEnd(let selfClosing):
+            return "tagEnd        \(selfClosing ? "/>" : ">")"
+        case .componentClose(let name):
+            return "componentClose \(name)"
+        }
+    }
+
     /// How a thrown compiler error is written into `expected.diagnostics`.
     ///
-    /// #8 replaces the offset with a template line and column; the format
+    /// #8 prefixes the template path and adds a source snippet; the format
     /// stays one diagnostic per line so fixtures keep reading well.
     static func describe(_ error: Error) -> String {
         guard let lexError = error as? LexError else {
             return "error: \(error)"
         }
-        return "error: offset \(lexError.offset): \(lexError.message)"
+        return "error: \(lexError.position): \(lexError.message)"
     }
 }

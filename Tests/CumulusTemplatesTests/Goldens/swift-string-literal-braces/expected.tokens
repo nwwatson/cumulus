@@ -1,0 +1,7 @@
+1:1 text          "<!-- props: tags: [Tag] — braces hidden in Swift strings and comments must not close the expression -->\n<p>"
+2:4 interpolation "tags.map { $0.name }.joined(separator: \"} {\")"
+2:53 text          "</p>\n<p>"
+3:4 interpolation "/* } not the end */ tags.count"
+3:38 text          "</p>\n<p>"
+4:4 interpolation "#\"raw } string\"#"
+4:24 text          "</p>\n"
