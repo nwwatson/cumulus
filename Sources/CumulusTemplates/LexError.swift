@@ -5,7 +5,7 @@
 /// ERB's analogue is a bare `SyntaxError`; the divergence is that Cumulus
 /// reports the template construct, never the Swift inside it — the Swift
 /// compiler type-checks that later through `#sourceLocation`.
-public enum LexError: Error, Equatable, Sendable {
+public enum LexError: TemplateDiagnostic, Equatable, Sendable {
     /// A `{ … }` interpolation that never closes. Position: the opening `{`.
     case unterminatedInterpolation(position: SourcePosition)
     /// `@template(` or `@layout(` whose argument list never closes.

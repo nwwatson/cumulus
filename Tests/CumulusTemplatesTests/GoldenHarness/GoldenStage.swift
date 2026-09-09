@@ -10,6 +10,8 @@ import Foundation
 enum GoldenStage: String, CaseIterable, Sendable {
     /// Lexer output — the token stream, one token per line.
     case tokens
+    /// Parser output — the AST, one node per line, nested by indentation.
+    case ast
     /// Codegen output — the generated Swift `Template` struct. Awaits #4.
     case swift
     /// Render output — the HTML the generated template produces. Awaits #14.
@@ -32,6 +34,8 @@ enum GoldenCompiler {
         switch stage {
         case .tokens:
             return describe(try Lexer(source: source).tokenize())
+        case .ast:
+            return describe(try Parser(tokens: try Lexer(source: source).tokenize()).parse())
         case .swift:
             // Awaits #4 — codegen emits no Swift yet.
             return nil
@@ -85,14 +89,103 @@ enum GoldenCompiler {
         }
     }
 
+    /// One node per line, led by `line:col` and indented by nesting depth, so
+    /// a tree reads as a tree in a PR diff. Swift payloads are
+    /// `String(reflecting:)`-quoted, exactly as the token stage quotes them.
+    static func describe(_ ast: TemplateAST) -> String {
+        var lines: [String] = []
+        describe(ast.nodes, depth: 0, into: &lines)
+        return lines.joined(separator: "\n")
+    }
+
+    private static func describe(_ nodes: [TemplateNode], depth: Int, into lines: inout [String]) {
+        for node in nodes {
+            switch node.kind {
+            case .text(let value):
+                lines.append(line(node.position, depth, "text", String(reflecting: value)))
+            case .interpolation(let swift):
+                lines.append(line(node.position, depth, "interpolation", String(reflecting: swift)))
+            case .layout(let swift):
+                lines.append(line(node.position, depth, "layout", String(reflecting: swift)))
+            case .children:
+                lines.append(line(node.position, depth, "children", ""))
+            case .header(let props):
+                lines.append(line(node.position, depth, "template", ""))
+                for prop in props {
+                    lines.append(
+                        line(
+                            prop.position,
+                            depth + 1,
+                            "prop",
+                            "\(prop.label): \(prop.type)\(prop.isOptional ? " optional" : "")"
+                        )
+                    )
+                }
+            case .directive(let keyword, let condition, let children, let elseBranch):
+                lines.append(
+                    line(
+                        node.position, depth, "directive",
+                        "@\(keyword.rawValue) \(String(reflecting: condition))")
+                )
+                describe(children, depth: depth + 1, into: &lines)
+                describe(elseBranch, depth: depth, into: &lines)
+            case .component(let name, let attributes, let children):
+                lines.append(line(node.position, depth, "component", name))
+                for attribute in attributes {
+                    lines.append(
+                        line(attribute.position, depth + 1, "attribute", describe(attribute))
+                    )
+                }
+                describe(children, depth: depth + 1, into: &lines)
+            }
+        }
+    }
+
+    /// Arms sit at the directive's own indentation, the way `} else if {`
+    /// does in Swift, so a chain reads as one construct.
+    private static func describe(_ branch: ElseBranch?, depth: Int, into lines: inout [String]) {
+        switch branch {
+        case nil:
+            return
+        case .elseIf(let condition, let children, let next, let position):
+            lines.append(line(position, depth, "elseIf", String(reflecting: condition)))
+            describe(children, depth: depth + 1, into: &lines)
+            describe(next, depth: depth, into: &lines)
+        case .elseBlock(let children, let position):
+            lines.append(line(position, depth, "else", ""))
+            describe(children, depth: depth + 1, into: &lines)
+        }
+    }
+
+    private static func describe(_ attribute: ComponentAttribute) -> String {
+        switch attribute.value {
+        case .expression(let expression):
+            return "\(attribute.name) expression \(String(reflecting: expression))"
+        case .literal(let literal):
+            return "\(attribute.name) literal \(String(reflecting: literal))"
+        }
+    }
+
+    private static func line(
+        _ position: SourcePosition,
+        _ depth: Int,
+        _ kind: String,
+        _ detail: String
+    ) -> String {
+        let indent = String(repeating: "  ", count: depth)
+        let padding = kind.count < 13 ? String(repeating: " ", count: 13 - kind.count) : ""
+        let body = detail.isEmpty ? kind : "\(kind)\(padding) \(detail)"
+        return "\(position.line):\(position.column) \(indent)\(body)"
+    }
+
     /// How a thrown compiler error is written into `expected.diagnostics`.
     ///
     /// #8 prefixes the template path and adds a source snippet; the format
     /// stays one diagnostic per line so fixtures keep reading well.
     static func describe(_ error: Error) -> String {
-        guard let lexError = error as? LexError else {
+        guard let diagnostic = error as? TemplateDiagnostic else {
             return "error: \(error)"
         }
-        return "error: \(lexError.position): \(lexError.message)"
+        return "error: \(diagnostic.position): \(diagnostic.message)"
     }
 }

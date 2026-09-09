@@ -1,0 +1,146 @@
+import Foundation
+import Testing
+
+@testable import CumulusTemplates
+
+/// The `@template(…)` prop splitter in isolation.
+///
+/// It is the one place in this compiler that has to split Swift *type* syntax
+/// with no Swift parser behind it — nested generics, function arrows and
+/// tuples all hide commas — so it gets its own suite, the way
+/// `SwiftSourceScannerTests` isolates the lexer's risky unit.
+@Suite("Template props")
+struct TemplatePropTests {
+    private static let origin = SourcePosition(line: 1, column: 11, offset: 10)
+
+    private func props(_ source: String) throws -> [TemplateProp] {
+        try TemplateProp.parseList(source, startingAt: Self.origin)
+    }
+
+    private func error(_ source: String) throws -> ParseError {
+        try #require(
+            #expect(throws: ParseError.self) {
+                _ = try TemplateProp.parseList(source, startingAt: Self.origin)
+            }
+        )
+    }
+
+    @Test func anEmptyHeaderDeclaresNoProps() throws {
+        #expect(try props("").isEmpty)
+        #expect(try props("   ").isEmpty)
+    }
+
+    @Test func splitsTheIssueExample() throws {
+        let parsed = try props(
+            "post: Post, currentUser: User?, tags: [String], "
+                + "index: Dictionary<String, [Int]>, render: (Int) -> String"
+        )
+        #expect(parsed.map(\.label) == ["post", "currentUser", "tags", "index", "render"])
+        #expect(
+            parsed.map(\.type) == [
+                "Post", "User?", "[String]", "Dictionary<String, [Int]>", "(Int) -> String",
+            ])
+        #expect(parsed.map(\.isOptional) == [false, true, false, false, false])
+    }
+
+    @Test func commasNestedInsideTypesDoNotSplit() throws {
+        #expect(try props("pair: (Int, String)").map(\.type) == ["(Int, String)"])
+        #expect(try props("byID: [String: Post]").map(\.type) == ["[String: Post]"])
+        #expect(
+            try props("f: (Int, String) -> Bool").map(\.type) == ["(Int, String) -> Bool"]
+        )
+        #expect(
+            try props("m: Dictionary<String, Array<Dictionary<Int, String>>>").count == 1
+        )
+        #expect(try props("f: (Int) -> (String, Bool)").count == 1)
+    }
+
+    @Test func aCommentCannotHideACommaEither() throws {
+        let parsed = try props("post: Post /* a, b */, user: User")
+        #expect(parsed.map(\.label) == ["post", "user"])
+    }
+
+    @Test func aCommaInsideAStringLiteralDoesNotSplit() throws {
+        // The only way a string literal reaches a prop list is a default
+        // value, which is rejected — but it must be rejected as *one* prop,
+        // which is what proves the comma stayed hidden.
+        #expect(
+            try error(#"a: String, b: String = "x, y""#)
+                == .propDefaultValueUnsupported(
+                    label: "b",
+                    position: SourcePosition(line: 1, column: 22, offset: 21)
+                )
+        )
+    }
+
+    @Test func trailingCommasAndWhitespaceAreTolerated() throws {
+        #expect(try props("post: Post,").map(\.label) == ["post"])
+        let spaced = try props("  post :  Post  ,\n  currentUser:User?  ")
+        #expect(spaced.map(\.label) == ["post", "currentUser"])
+        #expect(spaced.map(\.type) == ["Post", "User?"])
+    }
+
+    @Test(
+        arguments: [
+            ("User?", true),
+            ("[User]?", true),
+            ("[User?]", false),
+            ("Optional<User>", true),
+            ("Swift.Optional<User>", true),
+            ("(Int, String)?", true),
+            ("T?", true),
+            ("User!", false),
+            ("Post", false),
+            ("[String: Post?]", false),
+        ] as [(String, Bool)]
+    )
+    func optionalityIsDecidedTextually(_ row: (type: String, isOptional: Bool)) throws {
+        let parsed = try props("value: \(row.type)")
+        #expect(parsed.count == 1)
+        #expect(parsed.first?.isOptional == row.isOptional, "\(row.type)")
+    }
+
+    @Test func propsCarryTheirOwnPositions() throws {
+        let parsed = try props("post: Post, currentUser: User?")
+        #expect(parsed.map(\.position.description) == ["1:11", "1:23"])
+        #expect(parsed.map(\.position.offset) == [10, 22])
+    }
+
+    @Test func aPropOnALaterLineKeepsThatLinesOwnColumn() throws {
+        let parsed = try props("post: Post,\n  user: User")
+        #expect(parsed.map(\.position.description) == ["1:11", "2:3"])
+    }
+
+    @Test func aPropWithNoTypeIsADiagnostic() throws {
+        #expect(try error("post") == .malformedProp(source: "post", position: Self.origin))
+        #expect(try error("post:") == .propMissingType(label: "post", position: Self.origin))
+        #expect(
+            try error("post Post") == .malformedProp(source: "post Post", position: Self.origin)
+        )
+    }
+
+    @Test func anEmptyEntryIsADiagnostic() throws {
+        #expect(
+            try error("post: Post,, user: User")
+                == .malformedProp(
+                    source: "",
+                    position: SourcePosition(line: 1, column: 22, offset: 21)
+                )
+        )
+    }
+
+    @Test func aDefaultValueIsRejectedOutright() throws {
+        #expect(
+            try error("limit: Int = 3")
+                == .propDefaultValueUnsupported(label: "limit", position: Self.origin)
+        )
+    }
+
+    @Test func childrenIsReservedForTheSlot() throws {
+        #expect(try props("children: Slot").map(\.type) == ["Slot"])
+        #expect(
+            try error("children: String")
+                == .reservedPropName(label: "children", position: Self.origin)
+        )
+    }
+}
