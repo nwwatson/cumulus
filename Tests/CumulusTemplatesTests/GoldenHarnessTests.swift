@@ -91,8 +91,10 @@ struct GoldenHarnessTests {
         let copy = GoldenFixture(name: "mismatched-tokens", directory: scratch)
         #expect(!GoldenRunner.check(copy).isEmpty)
 
+        // Update mode blesses every stage the compiler can run, in pipeline
+        // order — which is how a fixture picks up a stage as one lands.
         let touched = try GoldenRunner.update(copy)
-        #expect(touched == ["expected.tokens"])
+        #expect(touched == ["expected.tokens", "expected.ast"])
         #expect(GoldenRunner.check(copy).isEmpty)
 
         let blessed = try String(contentsOf: copy.url(for: .tokens), encoding: .utf8)

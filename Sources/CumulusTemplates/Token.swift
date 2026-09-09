@@ -11,12 +11,14 @@ public enum TokenKind: Equatable, Sendable {
     /// `{ expr }` — the Swift expression source, whitespace-trimmed.
     case interpolation(String)
     /// `@template(post: Post, children: Slot)` — the raw prop list, exactly as
-    /// written. The ERB analogue is `locals:` magic comments; here it is the
-    /// template's complete typed contract (ADR 0002).
-    case templateHeader(String)
+    /// written, plus where that list starts. The ERB analogue is `locals:`
+    /// magic comments; here it is the template's complete typed contract
+    /// (ADR 0002).
+    case templateHeader(RawSwift)
     /// `@layout(Layouts.Public(title: post.title))` — the raw Swift that
-    /// constructs the layout. The Rails analogue is `layout "public"`.
-    case layout(String)
+    /// constructs the layout, plus where that Swift starts. The Rails
+    /// analogue is `layout "public"`.
+    case layout(RawSwift)
     /// `@children` — renders the slot this template declared (ADR 0004). The
     /// Rails analogue is `yield`.
     case children
@@ -53,6 +55,30 @@ public struct Token: Equatable, Sendable {
 
     public init(kind: TokenKind, position: SourcePosition) {
         self.kind = kind
+        self.position = position
+    }
+}
+
+/// A Swift payload captured from an `@…(…)` argument list, with the position
+/// of its first character.
+///
+/// `Token.position` is where the *construct* starts — the `@` of
+/// `@template(` — which is the line a diagnostic about the header names. The
+/// payload can start somewhere else entirely: the argument list is trimmed, so
+/// a header written across several lines has its first prop on a later line
+/// than its `@`. Only the lexer's `Cursor` knows where that is, so it records
+/// it here rather than leaving the parser to recompute it from a character
+/// count, which is only right for a single-line header.
+///
+/// There is no Rails analogue: ERB positions a tag, not the source inside it.
+public struct RawSwift: Equatable, Sendable {
+    /// The captured Swift, whitespace-trimmed.
+    public let source: String
+    /// Where `source`'s first character sits in the template.
+    public let position: SourcePosition
+
+    public init(source: String, position: SourcePosition) {
+        self.source = source
         self.position = position
     }
 }

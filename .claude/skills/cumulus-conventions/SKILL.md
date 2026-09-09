@@ -58,6 +58,10 @@ Rules that must hold in every template you write:
   SafeHTML (sanitized upstream).
 - Control flow is literal Swift after `@` (`@if let`, `@for … where`,
   ternaries inside braces). Never invent template-only syntax.
+- `@case` and `@default` live directly inside a `@switch` block — nothing but
+  whitespace may sit between `@switch x {` and its first `@case` — and
+  `@template` props take no default values (`@template(limit: Int)`, never
+  `= 10`); both are what Swift itself forces on the generated code.
 - Literal `{` `}` in text must be written `\{` `\}`.
 - Components = other templates, invoked as capitalized tags; props are typed;
   prefer a component over any repeated markup.

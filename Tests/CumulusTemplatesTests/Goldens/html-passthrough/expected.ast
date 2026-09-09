@@ -1,0 +1,1 @@
+1:1 text          "<!DOCTYPE html>\n<!-- props: none — ordinary HTML is never scanned; only { } need escaping -->\n<html lang=\"en\">\n  <head>\n    <script>if (a < b && c > d) alert(\"hi @media\");</script>\n    <style>.banner { color: red; }</style>\n  </head>\n  <body><a href=\"/posts?a=1&b=2\" data-json=\'<x>\'>nick@example.com</a></body>\n</html>\n"

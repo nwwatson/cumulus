@@ -8,13 +8,15 @@ stage, all plain text so they read in a PR diff:
 | File | Stage | Landed by |
 |---|---|---|
 | `expected.tokens` | lexer | #9 (extended by #2) |
+| `expected.ast` | parser — the node tree, indented by nesting | #3 |
 | `expected.swift` | codegen — the generated `Template` struct | #4 |
 | `expected.html` | rendered output | #14 |
 | `expected.diagnostics` | the input is expected to be **rejected** | #8 |
 
 Each token line leads with the token's `line:column` — positions are part of
 the lexer's contract (#8 formats diagnostics from them), so a position that
-moves is a golden diff.
+moves is a golden diff. Each AST line leads with the position of the token
+that *opened* the node, so the two files line up construct for construct.
 
 A fixture pins whichever of these its stage can produce; a fixture pinning
 nothing at all is a failure, and so is one pinning a stage that does not exist

@@ -1,6 +1,6 @@
-1:1 template      "post: Post, currentUser: User?"
+1:1 template      1:11 "post: Post, currentUser: User?"
 1:42 text          "\n"
-2:1 layout        "Layouts.Public(title: post.title)"
+2:1 layout        2:9 "Layouts.Public(title: post.title)"
 2:43 text          "\n<main class=\"site-main\">"
 3:25 children
 3:34 text          "</main>\n"
