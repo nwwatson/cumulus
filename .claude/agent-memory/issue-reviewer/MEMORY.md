@@ -3,3 +3,4 @@
 - [Lexer fragile areas](cumulus-lexer-fragile-areas.md) — SwiftSourceScanner brace-hiders to probe; silent truncation is the failure mode.
 - [Position arithmetic](cumulus-position-arithmetic.md) — the recurring defect: positions recomposed by character count after an earlier stage trimmed the payload.
 - [Parser diagnostic wording](cumulus-parser-diagnostic-wording.md) — crossed-nesting and dangling-@else messages name a remedy that is already in the source.
+- [View runtime probes](cumulus-view-runtime-probes.md) — HTMLBuffer PRs: replica-probe CoW/allocation comments, non-ASCII rows for bridged tests, scratch compile-negatives.
