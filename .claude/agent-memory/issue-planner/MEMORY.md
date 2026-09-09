@@ -1,3 +1,3 @@
 - [Cumulus project shape](project_cumulus_shape.md) — milestone ladder, M0 compiler dependency chain, where the issue ledger and ADRs live.
 - [Golden harness contract](project_golden_harness.md) — PENDING/pin rules and format-change fallout that constrain template-compiler plans.
-- [Template compiler seams](project_templates_compiler_seams.md) — dependency-free rule, lexer/parser division of labour, typed-positioned-error house shape.
+- [View runtime contract](project_view_runtime_contract.md) — HTMLBuffer raw/text shape, RenderContext growth fence, #14/#5/#6 ownership split.

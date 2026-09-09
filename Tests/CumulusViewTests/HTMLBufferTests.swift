@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import CumulusView
@@ -30,3 +31,178 @@ struct HTMLBufferTests {
         #expect(Hello(name: "Nick & co").renderedHTML() == "<h1>Nick &amp; co</h1>")
     }
 }
+
+@Suite("HTMLBuffer static chunks")
+struct HTMLBufferStaticChunkTests {
+    @Test func staticChunksAppendVerbatim() {
+        var buffer = HTMLBuffer()
+        buffer.raw("<p class=\"card\" data-x='y'>a & b\nrésumé 😀</p>")
+        #expect(buffer.content == "<p class=\"card\" data-x='y'>a & b\nrésumé 😀</p>")
+    }
+
+    @Test func interleavedRawAndTextPreserveOrder() {
+        var buffer = HTMLBuffer()
+        buffer.raw("<h1>")
+        buffer.text("Nick & co")
+        buffer.raw("</h1><p>")
+        buffer.raw(SafeHTML(trusted: "<em>ok</em>"))
+        buffer.text("<end>")
+        buffer.raw("</p>")
+        #expect(buffer.content == "<h1>Nick &amp; co</h1><p><em>ok</em>&lt;end&gt;</p>")
+    }
+}
+
+/// Byte-level escaping must never split a multi-byte scalar, so the rows put
+/// non-ASCII either side of an escape byte on purpose.
+private let escapingRows: [(input: String, expected: String)] = [
+    ("&", "&amp;"),
+    ("<", "&lt;"),
+    (">", "&gt;"),
+    ("\"", "&quot;"),
+    ("'", "&#39;"),
+    ("&<>\"'", "&amp;&lt;&gt;&quot;&#39;"),
+    ("plain text, no escapes", "plain text, no escapes"),
+    ("", ""),
+    ("é&é", "é&amp;é"),
+    ("😀&😀", "😀&amp;😀"),
+    ("e\u{301}&e\u{301}", "e\u{301}&amp;e\u{301}"),
+    ("日本語&日本語", "日本語&amp;日本語"),
+    ("&é", "&amp;é"),
+    ("é&", "é&amp;"),
+]
+
+@Suite("HTMLBuffer escaping")
+struct HTMLBufferEscapingTests {
+    @Test(arguments: escapingRows)
+    func escapesTheFiveCharacters(row: (input: String, expected: String)) {
+        var buffer = HTMLBuffer()
+        buffer.text(row.input)
+        #expect(buffer.content == row.expected)
+    }
+
+    @Test(arguments: escapingRows)
+    func escapeFunctionMatchesTextOverload(row: (input: String, expected: String)) {
+        var buffer = HTMLBuffer()
+        buffer.text(row.input)
+        #expect(HTMLBuffer.escape(row.input) == buffer.content)
+    }
+
+    @Test func handlesInputLongerThanTheDefaultReservation() {
+        let unit = "abc&déf<"
+        let input = String(repeating: unit, count: 100_000)
+        let expected = String(repeating: "abc&amp;déf&lt;", count: 100_000)
+        var buffer = HTMLBuffer()
+        buffer.text(input)
+        #expect(buffer.content == expected)
+    }
+
+    @Test func escapingIsIdempotentPerAppendNotAcrossAppends() {
+        var buffer = HTMLBuffer()
+        buffer.text("a&b")
+        buffer.text("c<d")
+        #expect(buffer.content == "a&amp;bc&lt;d")
+    }
+}
+
+@Suite("HTMLBuffer interpolation")
+struct HTMLBufferInterpolationTests {
+    /// A `description` containing `<` pins the order: describe, then escape.
+    private struct Money: CustomStringConvertible {
+        let cents: Int
+        var description: String { "<\(cents)>" }
+    }
+
+    @Test func stringIsEscaped() {
+        var buffer = HTMLBuffer()
+        buffer.text("a & b")
+        #expect(buffer.content == "a &amp; b")
+    }
+
+    @Test func safeHTMLIsRawAndMatchesRawOverload() {
+        var text = HTMLBuffer()
+        text.text(SafeHTML(trusted: "<em>ok</em>"))
+        var raw = HTMLBuffer()
+        raw.raw(SafeHTML(trusted: "<em>ok</em>"))
+        #expect(text.content == "<em>ok</em>")
+        #expect(text.content == raw.content)
+    }
+
+    @Test func describableValuesAreDescribedThenEscaped() {
+        var buffer = HTMLBuffer()
+        buffer.text(42)
+        buffer.text(1.5)
+        buffer.text(true)
+        buffer.text("a<b"[...])
+        buffer.text(Character("<"))
+        buffer.text(Money(cents: 99))
+        #expect(buffer.content == "421.5truea&lt;b&lt;&lt;99&gt;")
+    }
+
+    @Test func optionalStringRendersValueOrNothing() {
+        var some = HTMLBuffer()
+        some.text(String?("a & b"))
+        #expect(some.content == "a &amp; b")
+
+        var none = HTMLBuffer()
+        none.text(String?.none)
+        #expect(none.content == "")
+    }
+
+    @Test func optionalDescribableRendersValueOrNothing() {
+        var some = HTMLBuffer()
+        some.text(Int?(42))
+        #expect(some.content == "42")
+
+        var none = HTMLBuffer()
+        none.text(Int?.none)
+        #expect(none.content == "")
+    }
+
+    @Test func optionalSafeHTMLRendersRawOrNothing() {
+        var some = HTMLBuffer()
+        some.text(SafeHTML?(SafeHTML(trusted: "<em>ok</em>")))
+        #expect(some.content == "<em>ok</em>")
+
+        var none = HTMLBuffer()
+        none.text(SafeHTML?.none)
+        #expect(none.content == "")
+    }
+
+    @Test func optionalsNeverRenderTheOptionalWrapper() {
+        var buffer = HTMLBuffer()
+        buffer.text(Int?(7))
+        buffer.text(String?("x"))
+        #expect(!buffer.content.contains("Optional"))
+    }
+}
+
+#if canImport(Darwin)
+    @Suite("HTMLBuffer bridged strings")
+    struct HTMLBufferBridgedStringTests {
+        /// A `String` with no contiguous UTF-8 storage takes the escaper's
+        /// fallback path, which must produce the same bytes as the fast one.
+        ///
+        /// Not every bridged string reaches it: a pure-ASCII `NSString` is
+        /// contiguous after bridging, so only the non-ASCII rows exercise the
+        /// fallback. `someRowIsNonContiguous` guards that at least one still
+        /// does. The bridge itself is Darwin-only, hence the `#if`.
+        @Test(arguments: escapingRows)
+        func bridgedStringsEscapeIdentically(row: (input: String, expected: String)) {
+            let bridged = NSString(string: row.input) as String
+            var buffer = HTMLBuffer()
+            buffer.text(bridged)
+            #expect(buffer.content == row.expected)
+        }
+
+        /// Fails loudly if the corpus stops covering the fallback — whether
+        /// because the rows changed or because the stdlib started handing back
+        /// contiguous storage for every bridged string.
+        @Test func someRowIsNonContiguous() {
+            let nonContiguous = escapingRows.filter { row in
+                let bridged = NSString(string: row.input) as String
+                return bridged.utf8.withContiguousStorageIfAvailable { _ in true } == nil
+            }
+            #expect(!nonContiguous.isEmpty)
+        }
+    }
+#endif
