@@ -474,6 +474,53 @@ struct ParserPositionTests {
         let ast = try parse("@template(post: Post, currentUser: User?)")
         #expect(ast.header?.map(\.position.description) == ["1:11", "1:23"])
     }
+
+    @Test("a gap after '@template(' shifts the first prop's column")
+    func whitespaceAfterTheParenIsNotPartOfTheFirstProp() throws {
+        let ast = try parse("@template(  post: Post)")
+        #expect(ast.header?.map(\.position.description) == ["1:13"])
+        #expect(ast.header?.map(\.position.offset) == [12])
+    }
+
+    @Test("a multi-line header reports each prop on its own line")
+    func propsInAMultiLineHeaderCarryTheirOwnLines() throws {
+        let source = """
+            @template(
+              post: Post,
+              currentUser: User?
+            )
+            <h1>x</h1>
+            """
+        let ast = try parse(source)
+        #expect(ast.header?.map(\.position.description) == ["2:3", "3:3"])
+        #expect(ast.header?.map(\.position.offset) == [13, 27])
+    }
+
+    @Test("a multi-line header below other content keeps its base line")
+    func propsInAMultiLineHeaderAfterFillerKeepTheirBaseLine() throws {
+        let source = """
+            <p>filler</p>
+            <p>filler</p>
+            @template(
+                post: Post,
+                currentUser: User?
+            )
+            """
+        let ast = try parse(source)
+        #expect(ast.header?.map(\.position.description) == ["4:5", "5:5"])
+        #expect(ast.header?.map(\.position.offset) == [43, 59])
+    }
+
+    @Test("tabs and non-ASCII in a multi-line header still count characters")
+    func propsInAMultiLineHeaderCountCharactersNotBytes() throws {
+        let source = "@template(\n\tpost: Post,\n\tnaïve: Café?\n)\n"
+        let ast = try parse(source)
+        let props = try #require(ast.header)
+        #expect(props.map(\.label) == ["post", "naïve"])
+        #expect(props.map(\.position.description) == ["2:2", "3:2"])
+        #expect(props.map(\.position.offset) == [12, 25])
+        #expect(props.map(\.isOptional) == [false, true])
+    }
 }
 
 /// One `@Test` per `ParseError`, asserting the whole error value including its
@@ -624,6 +671,17 @@ struct ParserErrorTests {
         #expect(
             try error("<Card>@layout(B())</Card>")
                 == .layoutNotAtTopLevel(position: SourcePosition(line: 1, column: 7, offset: 6))
+        )
+    }
+
+    @Test("a malformed prop in a multi-line header points at its own line")
+    func aMalformedPropInAMultiLineHeaderPointsAtItsOwnLine() throws {
+        #expect(
+            try error("@template(\n    post: Post,\n    oops\n)")
+                == .malformedProp(
+                    source: "oops",
+                    position: SourcePosition(line: 3, column: 5, offset: 31)
+                )
         )
     }
 

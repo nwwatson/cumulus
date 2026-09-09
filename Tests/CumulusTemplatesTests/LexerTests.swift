@@ -6,13 +6,37 @@ import Testing
 /// One row of the lexer table: source in, expected token kinds out.
 ///
 /// Positions are asserted separately (`Lexer positions`) so a row stays
-/// readable as the token *stream* it is meant to pin.
+/// readable as the token *stream* it is meant to pin — including the payload
+/// position a raw-Swift token carries, which a row writes `.unpinned`.
 struct LexCase: Sendable, CustomTestStringConvertible {
     let name: String
     let source: String
     let expected: [TokenKind]
 
     var testDescription: String { name }
+}
+
+extension RawSwift {
+    /// A payload whose *position* this expectation deliberately does not pin,
+    /// so a token-stream row stays about the stream. Payload positions are
+    /// asserted in `Lexer positions`, and the reader compares tokens through
+    /// `unpinningPayloadPosition`.
+    static func unpinned(_ source: String) -> RawSwift {
+        RawSwift(source: source, position: SourcePosition(line: 0, column: 0, offset: -1))
+    }
+}
+
+extension TokenKind {
+    /// The same kind with a raw-Swift payload position replaced by the
+    /// `.unpinned` sentinel, for the suites that pin the stream rather than
+    /// positions.
+    var unpinningPayloadPosition: TokenKind {
+        switch self {
+        case .templateHeader(let raw): return .templateHeader(.unpinned(raw.source))
+        case .layout(let raw): return .layout(.unpinned(raw.source))
+        default: return self
+        }
+    }
 }
 
 @Suite("Lexer")
@@ -41,12 +65,17 @@ struct LexerTests {
         LexCase(
             name: "template header",
             source: "@template(post: Post, currentUser: User?)\n<h1>hi</h1>",
-            expected: [.templateHeader("post: Post, currentUser: User?"), .text("\n<h1>hi</h1>")]
+            expected: [
+                .templateHeader(.unpinned("post: Post, currentUser: User?")),
+                .text("\n<h1>hi</h1>"),
+            ]
         ),
         LexCase(
             name: "layout declaration",
             source: "@layout(Layouts.Public(title: post.title))\n",
-            expected: [.layout("Layouts.Public(title: post.title)"), .text("\n")]
+            expected: [
+                .layout(.unpinned("Layouts.Public(title: post.title)")), .text("\n"),
+            ]
         ),
         LexCase(
             name: "children directive",
@@ -252,7 +281,7 @@ struct LexerTests {
     @Test(arguments: cases)
     func lexes(_ testCase: LexCase) throws {
         let tokens = try Lexer(source: testCase.source).tokenize()
-        #expect(tokens.map(\.kind) == testCase.expected)
+        #expect(tokens.map { $0.kind.unpinningPayloadPosition } == testCase.expected)
     }
 }
 
@@ -297,6 +326,68 @@ struct LexerPositionTests {
             tokens.map(\.position.description) == [
                 "1:1", "2:3", "5:3", "8:1",
             ])
+    }
+
+    @Test("a raw-Swift payload carries where the payload starts, not the '@'")
+    func rawSwiftPayloadsCarryTheirOwnStart() throws {
+        let tokens = try Lexer(source: "@template(post: Post)\n@layout(Public())").tokenize()
+        #expect(
+            tokens.map(\.position.description) == ["1:1", "1:22", "2:1"])
+        guard case .templateHeader(let header) = tokens[0].kind,
+            case .layout(let layout) = tokens[2].kind
+        else {
+            Issue.record("expected a header and a layout token")
+            return
+        }
+        #expect(header.position == SourcePosition(line: 1, column: 11, offset: 10))
+        #expect(layout.position == SourcePosition(line: 2, column: 9, offset: 30))
+    }
+
+    @Test("a multi-line header's payload starts on the line its first prop is on")
+    func aMultiLineHeaderPayloadStartsWhereTheFirstPropIs() throws {
+        let tokens = try Lexer(source: "@template(\n  post: Post\n)").tokenize()
+        guard case .templateHeader(let header) = tokens[0].kind else {
+            Issue.record("expected a header token")
+            return
+        }
+        #expect(tokens[0].position == SourcePosition(line: 1, column: 1, offset: 0))
+        #expect(header.source == "post: Post")
+        #expect(header.position == SourcePosition(line: 2, column: 3, offset: 13))
+    }
+
+    @Test("a multi-line layout's payload starts where its Swift does")
+    func aMultiLineLayoutPayloadStartsWhereItsSwiftDoes() throws {
+        let source = """
+            @layout(
+                Layouts.Public(
+                    title: post.title
+                )
+            )
+            """
+        let tokens = try Lexer(source: source).tokenize()
+        guard case .layout(let layout) = tokens[0].kind else {
+            Issue.record("expected a layout token")
+            return
+        }
+        #expect(layout.position == SourcePosition(line: 2, column: 5, offset: 13))
+        #expect(layout.source == "Layouts.Public(\n        title: post.title\n    )")
+    }
+
+    @Test("an empty argument list positions its payload at the closing paren")
+    func anEmptyArgumentListPositionsItsPayloadAtTheCloser() throws {
+        guard
+            case .templateHeader(let inline) =
+                try Lexer(source: "@template()").tokenize()[0].kind,
+            case .templateHeader(let wrapped) =
+                try Lexer(source: "@template(\n)").tokenize()[0].kind
+        else {
+            Issue.record("expected header tokens")
+            return
+        }
+        #expect(inline.source.isEmpty)
+        #expect(inline.position == SourcePosition(line: 1, column: 11, offset: 10))
+        #expect(wrapped.source.isEmpty)
+        #expect(wrapped.position == SourcePosition(line: 2, column: 1, offset: 11))
     }
 
     @Test func carriageReturnLineFeedIsOneLineBreak() throws {
@@ -435,7 +526,7 @@ struct LexerFullSyntaxTests {
     private func kinds(ofGolden path: String) throws -> [TokenKind] {
         let url = GoldenCorpus.goldens.appendingPathComponent(path)
         let source = try String(contentsOf: url, encoding: .utf8)
-        return try Lexer(source: source).tokenize().map(\.kind)
+        return try Lexer(source: source).tokenize().map { $0.kind.unpinningPayloadPosition }
     }
 
     @Test("the template from issue #2")
@@ -454,10 +545,10 @@ struct LexerFullSyntaxTests {
             """#
 
         #expect(
-            try Lexer(source: source).tokenize().map(\.kind) == [
-                .templateHeader("post: Post, currentUser: User?"),
+            try Lexer(source: source).tokenize().map({ $0.kind.unpinningPayloadPosition }) == [
+                .templateHeader(.unpinned("post: Post, currentUser: User?")),
                 .text("\n"),
-                .layout("Layouts.Public(title: post.title)"),
+                .layout(.unpinned("Layouts.Public(title: post.title)")),
                 .text("\n\n<article>\n  <h1>"),
                 .interpolation("post.title"),
                 .text("</h1>\n  "),
@@ -490,9 +581,9 @@ struct LexerFullSyntaxTests {
     func layoutBasicPage() throws {
         #expect(
             try kinds(ofGolden: "layout-basic/input.html") == [
-                .templateHeader("post: Post"),
+                .templateHeader(.unpinned("post: Post")),
                 .text("\n"),
-                .layout("Layouts.Public(title: post.title)"),
+                .layout(.unpinned("Layouts.Public(title: post.title)")),
                 .text("\n<article>\n  <h1 class=\"post-detail__title\">"),
                 .interpolation("post.title"),
                 .text("</h1>\n  "),
@@ -511,7 +602,7 @@ struct LexerFullSyntaxTests {
     func layoutBasicLayout() throws {
         #expect(
             try kinds(ofGolden: "layout-basic/layout.html") == [
-                .templateHeader("title: String, children: Slot"),
+                .templateHeader(.unpinned("title: String, children: Slot")),
                 .text("\n<!DOCTYPE html>\n<html>\n  <head><title>"),
                 .interpolation("title"),
                 .text("</title></head>\n  <body><main class=\"site-main\">"),
@@ -525,7 +616,7 @@ struct LexerFullSyntaxTests {
     func componentChildrenPage() throws {
         #expect(
             try kinds(ofGolden: "component-children/input.html") == [
-                .templateHeader("posts: [Post]"),
+                .templateHeader(.unpinned("posts: [Post]")),
                 .text("\n"),
                 .componentOpen(name: "Card"),
                 .componentAttribute(name: "title", value: .literal("Recent")),
@@ -552,7 +643,7 @@ struct LexerFullSyntaxTests {
     func componentChildrenComponent() throws {
         #expect(
             try kinds(ofGolden: "component-children/card.html") == [
-                .templateHeader("title: String, children: Slot"),
+                .templateHeader(.unpinned("title: String, children: Slot")),
                 .text("\n<section class=\"card\">\n  <h2 class=\"card__title\">"),
                 .interpolation("title"),
                 .text("</h2>\n  <div class=\"card__body\">"),

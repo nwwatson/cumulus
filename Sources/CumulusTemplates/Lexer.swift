@@ -157,13 +157,19 @@ private struct TemplateScanner {
             }
             flushText()
             cursor.advance(1 + word.count + 1)  // '@', keyword, '('
+            // The cursor, not arithmetic on `at`, says where the payload
+            // starts: leading whitespace is skipped here rather than trimmed
+            // afterwards, so a header written across several lines reports its
+            // props on the lines they are written on.
+            skipWhitespace()
+            let payload = cursor.position
             guard let arguments = try SwiftSourceScanner.scanBalanced(until: ")", from: &cursor)
             else {
                 throw LexError.unterminatedArgumentList(construct: construct, position: at)
             }
             cursor.advance()  // ')'
-            let source = Self.trim(arguments)
-            emit(construct == .template ? .templateHeader(source) : .layout(source), at: at)
+            let raw = RawSwift(source: Self.trim(arguments), position: payload)
+            emit(construct == .template ? .templateHeader(raw) : .layout(raw), at: at)
         case "children":
             flushText()
             cursor.advance(1 + word.count)

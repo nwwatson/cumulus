@@ -54,11 +54,15 @@ extension TemplateProp {
     /// `render: (Int, String) -> Bool` are each one prop. A trailing comma is
     /// tolerated, as Swift tolerates one in an argument list.
     ///
-    /// Positions: an entry on the prop list's first line is reported relative
-    /// to `start`, later lines carry their own columns. The lexer trims the
-    /// whitespace just inside `@template(`, so a header written
-    /// `@template( post: Post)` reports its first prop one column early — a
-    /// caret off by the width of that gap, never a wrong line.
+    /// Positions: `start` is where the lexer's cursor found the list's first
+    /// character — not a count of `@template(`'s width — so an entry on the
+    /// list's first line is reported at `start` plus its own column offset,
+    /// and an entry on any later line carries that line's number and its own
+    /// column, counted in `Character`s through newlines and tabs. A prop's
+    /// reported line and column are therefore the ones a developer's editor
+    /// shows for that prop, in a single-line and a multi-line header alike,
+    /// including a header written `@template(  post: Post)` with a gap after
+    /// the paren.
     public static func parseList(
         _ source: String,
         startingAt start: SourcePosition

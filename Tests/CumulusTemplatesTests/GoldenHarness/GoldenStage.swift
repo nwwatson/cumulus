@@ -47,7 +47,10 @@ enum GoldenCompiler {
     }
 
     /// One token per line, led by `line:col` and `String(reflecting:)`-quoted
-    /// so newlines and tabs stay visible in a PR diff.
+    /// so newlines and tabs stay visible in a PR diff. A raw-Swift payload
+    /// (`@template`, `@layout`) shows a second `line:col` before its source:
+    /// that is where the payload itself starts, which is what prop positions
+    /// are measured from and need not be on the token's own line.
     static func describe(_ tokens: [Token]) -> String {
         let lines = tokens.map { token -> String in
             "\(token.position.line):\(token.position.column) \(describe(token.kind))"
@@ -61,10 +64,10 @@ enum GoldenCompiler {
             return "text          \(String(reflecting: value))"
         case .interpolation(let value):
             return "interpolation \(String(reflecting: value))"
-        case .templateHeader(let value):
-            return "template      \(String(reflecting: value))"
-        case .layout(let value):
-            return "layout        \(String(reflecting: value))"
+        case .templateHeader(let raw):
+            return "template      \(raw.position) \(String(reflecting: raw.source))"
+        case .layout(let raw):
+            return "layout        \(raw.position) \(String(reflecting: raw.source))"
         case .children:
             return "children"
         case .directive(let keyword, let control):

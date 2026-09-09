@@ -502,3 +502,89 @@ that four downstream issues are written against, adds a second error taxonomy
 plus the protocol that unifies it, splits Swift type syntax with no Swift
 parser available, and adds a golden stage whose ten blessed files become the
 contract for codegen.
+
+---
+
+## Amendment 2 — fix prop position provenance (PR #34 review)
+
+Added after the review of PR #34
+(`docs/reviews/issue-3-pr-34.md`), which found one blocking defect. The
+six non-blocking diagnostic-wording items in that review are
+**deliberately out of scope here** — they are wording, this is
+correctness, and mixing them would blur the diff.
+
+### The defect
+
+Every prop in a multi-line `@template(…)` header reports the wrong line.
+A header opening on line 3 with `post` on line 4 reports `3:11`;
+`currentUser`, actually on line 5, reports `4:3`.
+
+Two pieces disagree about where the payload starts. `Lexer.trim`
+(Lexer.swift:311) drops leading whitespace and newlines from the captured
+argument list, while `Parser` (Parser.swift:349) recomposes the prop-list
+start as the header token's position plus `"@template(".count`. That
+arithmetic is correct only when the payload begins immediately after the
+paren — that is, only for single-line headers, which is exactly the shape
+every existing test uses (`aPropOnALaterLineKeepsThatLinesOwnColumn`
+starts its list on line 1).
+
+It is user-visible today, not merely latent for #8: a malformed prop on
+line 4 emits `error: 3:5: …`, a caret pointing at a different, *valid*
+prop. And `TemplateProp.parseList`'s doc asserts the drift is "never a
+wrong line", which is false — a wrong doc on position data that #4, #7
+and #8 are documented as trusting is worse than the bug.
+
+### The fix: carry the position, do not recompute it
+
+Do **not** patch the arithmetic to account for trimming. Remove the
+arithmetic. The lexer holds a `Cursor` that already tracks line and column
+correctly through newlines, tabs and grapheme clusters; it is the only
+component entitled to say where a byte is, and the parser should never do
+character math on a `SourcePosition` again.
+
+**Change:** `Lexer` captures the `SourcePosition` of the first
+non-whitespace character of the argument list — the position `trim`
+skipped to — and the token carries it alongside the trimmed source, so
+`.templateHeader` and `.layout` each carry `(source, payloadPosition)`.
+Shape that however reads best (an associated value, or a small
+`RawSwift { source, position }` struct used by both cases); the
+requirement is that the parser reads a position rather than deriving one.
+`Parser.templatePrefix` and the `+ "@template(".count` arithmetic are
+deleted, and `TemplateProp.parseList` takes the payload position as its
+origin.
+
+Note that prop positions *within* the payload are still derived by walking
+the payload string, which is correct — that walk starts from a true
+position instead of a guessed one. Whether that walk itself handles
+newlines inside the prop list is part of this fix: the multi-line header
+is the whole point.
+
+**Fallout:** `.templateHeader` / `.layout` change shape, so
+`GoldenCompiler.describe(_ tokens:)` may render them differently. If the
+token line format moves, `template-header/expected.tokens` and any other
+fixture with a header moves with it — regenerate and read every hunk. No
+`expected.ast` may change except where a position was genuinely wrong.
+
+### Tests
+
+- A multi-line `@template(` header — the opening paren on its own line,
+  props on subsequent lines, the closing paren on its own — asserting each
+  prop's line and column against the source, in the parser positions
+  suite. This is the case the existing suite structurally could not catch.
+- The same header preceded by filler lines, so a wrong *base* line is
+  caught as well as a wrong offset.
+- A multi-line header with a malformed prop, asserting the diagnostic's
+  reported position is the offending prop's own line.
+- Tabs and a non-ASCII prop label or type in a multi-line header.
+- A multi-line `@layout(…)` too, since it shares the mechanism.
+
+### Doc correction
+
+`TemplateProp.parseList`'s "never a wrong line" claim is deleted. Whatever
+the fixed behaviour actually guarantees is what the doc states — verified,
+not asserted.
+
+### Verification
+
+`bin/check` green. No `expected.ast` moves except a genuinely corrected
+position; every `expected.tokens` hunk read if the token format changes.

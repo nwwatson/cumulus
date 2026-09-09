@@ -102,14 +102,14 @@ private struct TokenReader {
                 try rejectInsideSwitch(context, at: token.position)
                 advance()
                 nodes.append(TemplateNode(kind: .children, position: token.position))
-            case .templateHeader(let source):
+            case .templateHeader(let raw):
                 try rejectInsideSwitch(context, at: token.position)
                 advance()
-                nodes.append(try headerNode(source, at: token.position))
-            case .layout(let swift):
+                nodes.append(try headerNode(raw, at: token.position))
+            case .layout(let raw):
                 try rejectInsideSwitch(context, at: token.position)
                 advance()
-                nodes.append(try layoutNode(swift, at: token.position))
+                nodes.append(try layoutNode(raw.source, at: token.position))
             case .directive(let keyword, let control):
                 nodes.append(
                     try directiveNode(keyword, control, at: token.position, in: context)
@@ -345,26 +345,18 @@ private struct TokenReader {
 
     // MARK: Header and layout
 
-    /// The prop list starts just past `@template(` — the only arithmetic in
-    /// the parser, and it is on a token's own position rather than on a
-    /// character count of the source.
-    private static let templatePrefix = "@template("
-
+    /// The header node's own position is the `@`; its props are positioned
+    /// from `raw.position`, which the lexer's cursor recorded. The parser does
+    /// no arithmetic on a `SourcePosition`.
     private mutating func headerNode(
-        _ source: String,
+        _ raw: RawSwift,
         at position: SourcePosition
     ) throws -> TemplateNode {
         guard depth == 0 else { throw ParseError.headerNotAtTopLevel(position: position) }
         guard !hasHeader else { throw ParseError.duplicateHeader(position: position) }
         hasHeader = true
 
-        let width = Self.templatePrefix.count
-        let start = SourcePosition(
-            line: position.line,
-            column: position.column + width,
-            offset: position.offset + width
-        )
-        let props = try TemplateProp.parseList(source, startingAt: start)
+        let props = try TemplateProp.parseList(raw.source, startingAt: raw.position)
         return TemplateNode(kind: .header(props: props), position: position)
     }
 
