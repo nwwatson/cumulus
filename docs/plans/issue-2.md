@@ -309,3 +309,78 @@ tracking through Swift raw/multiline strings, nested comments and nested
 interpolations is genuinely subtle, and this change simultaneously reshapes
 `Token`, `LexError`, and every checked-in golden expectation that downstream
 issues will be measured against.
+
+---
+
+## Amendment 1 — post-review follow-ups (PR #33)
+
+Added after the review of PR #33
+(`docs/reviews/issue-2-pr-33.md`, no blocking findings). These three
+non-blocking findings are folded back into the plan so the fixes stay
+traceable to a plan rather than arriving as unrecorded drive-by edits.
+Scope is unchanged: no acceptance criterion is affected, and nothing here
+touches parsing, the AST, or Swift validation.
+
+### A1.1 — Name the regex-literal gap in `SwiftSourceScanner`'s doc comment
+
+A bare Swift regex literal truncates the captured expression silently:
+`{ a = /}/ }` captures `" a = /"`, because `/` is scanned as a division
+operator and the `}` inside the literal closes the block.
+
+This is **not** a defect against the acceptance criterion, which
+enumerates string literals, comments and closures — all of which are
+handled correctly — and disambiguating a bare regex literal from division
+requires parser feedback that a delimiting lexer does not have. Swift's
+own lexer has the same dependency.
+
+It *is* a documentation defect. `SwiftSourceScanner`'s doc comment
+enumerates precisely what the scanner understands, and a reader will
+reasonably infer that anything not listed cannot bite them. Silent
+truncation is the failure mode the Risks section calls the whole risk of
+this unit, so the one construct that still causes it must be named.
+
+**Change:** extend the `SwiftSourceScanner` doc comment with an explicit
+"Not understood" paragraph naming bare regex literals, stating the
+consequence (silent truncation at the first `}` inside the literal) and
+the workaround (`Regex { … }` or a `let` outside the template). No
+behaviour change. Extended delimiters (`#/…/#`) are *not* claimed as
+handled unless a test proves it — verify, then document whichever way it
+lands.
+
+**Follow-up, not this PR:** file an issue for actual regex-literal
+support, blocked on nothing but only worth doing if a real Prose template
+needs it (CLAUDE.md: no speculative features).
+
+### A1.2 — Attribute errors must blame the real fault
+
+`<Card title={ x` reports `unterminatedComponentTag` ("expected '>' or
+'/>'") with the caret on the `<`. The actual fault is an unterminated
+attribute expression: the scanner consumed to EOF looking for the closing
+`}`, and the tag loop then found no terminator. The reported construct
+and position both point away from the bug, which violates the criterion's
+intent that a `LexError` name the construct and point at the offending
+line/column — met in the letter here, but not in spirit.
+
+**Change:** when the attribute-value scanner reaches EOF without closing
+its `{`, raise `unterminatedAttributeExpression(attribute:component:)` at
+the position of the opening `{`, rather than falling through to the tag
+loop's terminator check. Add a diagnostics golden.
+
+### A1.3 — Allow HTML-legal whitespace around `=` in component attributes
+
+`<Card title = "x">` is rejected. HTML permits whitespace on both sides of
+the attribute `=`, editors and formatters produce it, and rejecting it
+buys nothing: the token stream is identical either way. Components should
+not be stricter than the HTML they are embedded in without a reason.
+
+**Change:** skip whitespace before and after `=` in the component
+attribute loop. Note that a newline is legal there too, so this must not
+disturb line/column tracking — the existing `Cursor` handles that, but the
+test must include a newline case to prove it. Add a row to the component
+attribute table test and extend the `component-call` golden input.
+
+### Verification for this amendment
+
+`bin/check` green. The `component-call` golden is regenerated and every
+hunk read; the six pre-existing `expected.tokens` files must not change at
+all — if they do, something behavioural leaked in and the change is wrong.

@@ -168,6 +168,27 @@ struct LexerTests {
             ]
         ),
         LexCase(
+            name: "whitespace around a component attribute's '=' is HTML-legal",
+            source: "<Card title = \"Recent\" limit ={ 3 } depth= { 0 } />",
+            expected: [
+                .componentOpen(name: "Card"),
+                .componentAttribute(name: "title", value: .literal("Recent")),
+                .componentAttribute(name: "limit", value: .expression("3")),
+                .componentAttribute(name: "depth", value: .expression("0")),
+                .componentTagEnd(selfClosing: true),
+            ]
+        ),
+        LexCase(
+            name: "a newline around a component attribute's '=' is HTML-legal",
+            source: "<Card\n  title\n  =\n  \"Recent\"\n  limit\n  =\n  { 3 }\n/>",
+            expected: [
+                .componentOpen(name: "Card"),
+                .componentAttribute(name: "title", value: .literal("Recent")),
+                .componentAttribute(name: "limit", value: .expression("3")),
+                .componentTagEnd(selfClosing: true),
+            ]
+        ),
+        LexCase(
             name: "a brace in a component attribute's Swift does not end it",
             source: #"<Card title={ tags.map { $0.name }.joined() } />"#,
             expected: [
@@ -266,6 +287,15 @@ struct LexerPositionTests {
         #expect(
             tokens.map(\.position.description) == [
                 "1:1", "2:3", "2:9", "2:10", "4:3", "4:4",
+            ])
+    }
+
+    @Test func newlinesAroundAnAttributeEqualsKeepPositionsHonest() throws {
+        let source = "<Card\n  title\n  =\n  \"Recent\"\n  limit\n  =\n  { 3 }\n/>"
+        let tokens = try Lexer(source: source).tokenize()
+        #expect(
+            tokens.map(\.position.description) == [
+                "1:1", "2:3", "5:3", "8:1",
             ])
     }
 
@@ -369,6 +399,19 @@ struct LexerErrorTests {
                     position: SourcePosition(line: 1, column: 8, offset: 7)
                 )
         )
+    }
+
+    @Test func unterminatedAttributeExpressionPointsAtItsOpeningBrace() throws {
+        let thrown = try error("<Card title={ x")
+        #expect(
+            thrown
+                == .unterminatedAttributeExpression(
+                    attribute: "title",
+                    component: "Card",
+                    position: SourcePosition(line: 1, column: 13, offset: 12)
+                )
+        )
+        #expect(thrown.message.contains("title"))
     }
 
     @Test func unclosedBlockPointsAtWhereItOpened() throws {

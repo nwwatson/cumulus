@@ -32,6 +32,14 @@ public enum LexError: Error, Equatable, Sendable {
         component: String,
         position: SourcePosition
     )
+    /// A component attribute whose `={ … }` expression never closes.
+    /// Position: the opening `{`, which is where the developer must edit —
+    /// the tag's missing `>` is a consequence, not the fault.
+    case unterminatedAttributeExpression(
+        attribute: String,
+        component: String,
+        position: SourcePosition
+    )
     /// A component tag that never reaches `>` or `/>`. Position: the `<`.
     case unterminatedComponentTag(name: String, position: SourcePosition)
 
@@ -57,7 +65,8 @@ public enum LexError: Error, Equatable, Sendable {
             .unclosedBlock(_, let position),
             .unterminatedComponentTag(_, let position):
             return position
-        case .componentAttributeMissingValue(_, _, let position):
+        case .componentAttributeMissingValue(_, _, let position),
+            .unterminatedAttributeExpression(_, _, let position):
             return position
         }
     }
@@ -84,6 +93,10 @@ public enum LexError: Error, Equatable, Sendable {
             return
                 "Attribute '\(attribute)' on <\(component)> has no value — component props are "
                 + "typed, so write \(attribute)={ expr } or \(attribute)=\"literal\""
+        case .unterminatedAttributeExpression(let attribute, let component, _):
+            return
+                "Unterminated '={ … }' expression for attribute '\(attribute)' on "
+                + "<\(component)> — expected '}'"
         case .unterminatedComponentTag(let name, _):
             return "Unterminated <\(name)> tag — expected '>' or '/>'"
         }

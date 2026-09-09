@@ -1,4 +1,4 @@
-1:1 text          "<!-- props: comment: Comment — component tags: attributes, children, self-closing -->\n"
+1:1 text          "<!-- props: comment: Comment — component tags: attributes, children, self-closing, spaced attribute equals -->\n"
 2:1 componentOpen Card
 2:7 attribute     title literal "Recent"
 2:22 attribute     limit expression "3"
@@ -14,3 +14,8 @@
 5:1 componentOpen Divider
 5:10 tagEnd        />
 5:12 text          "\n"
+6:1 componentOpen Card
+7:3 attribute     title literal "Spaced"
+8:3 attribute     limit expression "4"
+9:1 tagEnd        />
+9:3 text          "\n"

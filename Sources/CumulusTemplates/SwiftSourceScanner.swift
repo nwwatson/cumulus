@@ -10,6 +10,16 @@
 ///
 /// It validates nothing. A nonsense-but-balanced expression scans cleanly and
 /// fails later, at the template line, in the Swift compiler.
+///
+/// **Not understood: regex literals.** A `/` is read as an operator, so a
+/// regex literal containing a closing delimiter truncates the captured
+/// expression silently — `{ a = /}/ }` captures `" a = /"`, because the `}`
+/// inside the literal ends the interpolation. Extended delimiters do not help:
+/// `#/}/#` and `##/}/##` truncate the same way. Telling a regex literal from
+/// division needs parser feedback that a delimiting lexer does not have (the
+/// Swift compiler's own lexer has the same dependency), so a template that
+/// needs a regex writes `Regex { … }` — which scans correctly, being ordinary
+/// braces — or binds the literal to a `let` outside the template.
 enum SwiftSourceScanner {
     /// Consumes Swift source up to the first `closer` that is not nested
     /// inside brackets, a string literal, or a comment, leaving the cursor

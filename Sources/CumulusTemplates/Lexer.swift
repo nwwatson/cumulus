@@ -252,12 +252,23 @@ private struct TemplateScanner {
             )
         }
 
-        guard !attribute.isEmpty, cursor.match("=") else { throw missingValue() }
+        // HTML permits whitespace — including a newline — on both sides of an
+        // attribute's `=`, and editors and formatters produce it. `Cursor`
+        // keeps line and column honest across the skip.
+        guard !attribute.isEmpty else { throw missingValue() }
+        skipWhitespace()
+        guard cursor.match("=") else { throw missingValue() }
+        skipWhitespace()
 
+        let brace = cursor.position
         if cursor.match("{") {
             guard let expression = try SwiftSourceScanner.scanBalanced(until: "}", from: &cursor)
             else {
-                throw LexError.unterminatedComponentTag(name: component, position: tag)
+                throw LexError.unterminatedAttributeExpression(
+                    attribute: attribute,
+                    component: component,
+                    position: brace
+                )
             }
             cursor.advance()  // '}'
             emit(
