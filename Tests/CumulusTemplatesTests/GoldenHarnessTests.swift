@@ -28,8 +28,8 @@ struct GoldenHarnessTests {
         #expect(message.contains("+++ actual"))
         // The wrong line is removed and the right one added — not just a
         // "files differ" verdict.
-        #expect(message.contains("- interpolation \"post.headline\""))
-        #expect(message.contains("+ interpolation \"post.title\""))
+        #expect(message.contains("- 1:5 interpolation \"post.headline\""))
+        #expect(message.contains("+ 1:5 interpolation \"post.title\""))
     }
 
     @Test("a pinned diagnostic passes when it still fires")

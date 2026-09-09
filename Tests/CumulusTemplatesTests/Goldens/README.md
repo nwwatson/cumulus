@@ -12,6 +12,10 @@ stage, all plain text so they read in a PR diff:
 | `expected.html` | rendered output | #14 |
 | `expected.diagnostics` | the input is expected to be **rejected** | #8 |
 
+Each token line leads with the token's `line:column` — positions are part of
+the lexer's contract (#8 formats diagnostics from them), so a position that
+moves is a golden diff.
+
 A fixture pins whichever of these its stage can produce; a fixture pinning
 nothing at all is a failure, and so is one pinning a stage that does not exist
 yet. Diagnostics are the shared failure channel: a fixture either compiles
@@ -36,5 +40,6 @@ lands.
 sets it. Read what it wrote before committing — see `.claude/commands/golden.md`.
 
 One trap worth knowing: an HTML comment at the top of `input.html` is lexed
-like any other text, so braces inside it become interpolations. Keep fixture
-comments brace-free unless braces are what the fixture is about.
+like any other text, so braces inside it become interpolations and an `@if` or
+`@for` inside it becomes a directive. Keep fixture comments free of braces and
+`@`-keywords unless those are what the fixture is about.

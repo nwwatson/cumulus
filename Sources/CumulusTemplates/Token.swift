@@ -1,19 +1,70 @@
-/// Lexical tokens for the Cumulus template language (M0 seed: text and
-/// interpolation; @-directives, component tags, and the @template header
-/// land next — see docs/adr/0002).
-public enum Token: Equatable, Sendable {
+/// Lexical tokens for the Cumulus template language — the locked syntax of
+/// docs/adr/0002 and docs/adr/0004.
+///
+/// Every Swift payload is raw template source, captured verbatim: the lexer
+/// delimits, it never interprets. The ERB analogue is the `<% %>` / `<%= %>`
+/// scanner event pair, split here into one case per construct because Cumulus
+/// has no second expression language to disambiguate at parse time.
+public enum TokenKind: Equatable, Sendable {
+    /// HTML passed through verbatim, with `\{` / `\}` already unescaped.
     case text(String)
     /// `{ expr }` — the Swift expression source, whitespace-trimmed.
     case interpolation(String)
+    /// `@template(post: Post, children: Slot)` — the raw prop list, exactly as
+    /// written. The ERB analogue is `locals:` magic comments; here it is the
+    /// template's complete typed contract (ADR 0002).
+    case templateHeader(String)
+    /// `@layout(Layouts.Public(title: post.title))` — the raw Swift that
+    /// constructs the layout. The Rails analogue is `layout "public"`.
+    case layout(String)
+    /// `@children` — renders the slot this template declared (ADR 0004). The
+    /// Rails analogue is `yield`.
+    case children
+    /// `@if let user = currentUser` — the keyword and the literal Swift
+    /// between it and the block's `{`, whitespace-trimmed. `@else` alone
+    /// carries an empty control clause, `@else if x` carries `if x`.
+    /// The ERB analogue is `<% if … %>`; Swift itself type-checks the clause.
+    case directive(keyword: DirectiveKeyword, control: String)
+    /// The `{` that opens a directive's block.
+    case blockOpen
+    /// The `}` that closes a directive's block. The ERB analogue is `<% end %>`.
+    case blockClose
+    /// `<Card` — a capitalized tag naming another template. The Rails
+    /// analogue is `render "card"`; the divergence is that props are typed.
+    case componentOpen(name: String)
+    /// `title={ post.title }` or `title="Recent"` on a component tag.
+    case componentAttribute(name: String, value: ComponentAttributeValue)
+    /// The `>` or `/>` that ends a component's opening tag. Self-closing
+    /// means the component gets no children (an empty `Slot`, ADR 0004).
+    case componentTagEnd(selfClosing: Bool)
+    /// `</Card>`.
+    case componentClose(name: String)
 }
 
-public struct LexError: Error, Equatable, Sendable {
-    public let message: String
-    /// Character offset into the source where the error was detected.
-    public let offset: Int
+/// One token plus where it started in the template.
+///
+/// The ERB analogue is a scanner event; the divergence is that Cumulus keeps
+/// the position on every token because generated Swift is mapped back to
+/// template lines with `#sourceLocation`.
+public struct Token: Equatable, Sendable {
+    public let kind: TokenKind
+    /// Where the token's first character sits in the template.
+    public let position: SourcePosition
 
-    public init(message: String, offset: Int) {
-        self.message = message
-        self.offset = offset
+    public init(kind: TokenKind, position: SourcePosition) {
+        self.kind = kind
+        self.position = position
     }
+}
+
+/// What a component attribute was given.
+///
+/// There is no bare boolean attribute: props are typed, so every attribute
+/// carries a value — Swift source in braces, or a quoted HTML literal that
+/// codegen passes as a `String`.
+public enum ComponentAttributeValue: Equatable, Sendable {
+    /// `comment={ c }` — raw Swift, whitespace-trimmed.
+    case expression(String)
+    /// `title="Recent"` — the literal text between the quotes, verbatim.
+    case literal(String)
 }

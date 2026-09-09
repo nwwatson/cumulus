@@ -1,0 +1,91 @@
+/// A template the lexer could not scan.
+///
+/// Each case names the construct that failed and carries the position to
+/// point at, which is what #8 formats into `file:line:col: error: message`.
+/// ERB's analogue is a bare `SyntaxError`; the divergence is that Cumulus
+/// reports the template construct, never the Swift inside it — the Swift
+/// compiler type-checks that later through `#sourceLocation`.
+public enum LexError: Error, Equatable, Sendable {
+    /// A `{ … }` interpolation that never closes. Position: the opening `{`.
+    case unterminatedInterpolation(position: SourcePosition)
+    /// `@template(` or `@layout(` whose argument list never closes.
+    /// Position: the `@`.
+    case unterminatedArgumentList(construct: HeaderConstruct, position: SourcePosition)
+    /// A Swift string literal inside a captured expression that never closes.
+    /// Position: the opening quote.
+    case unterminatedStringLiteral(position: SourcePosition)
+    /// A Swift `/* … */` comment inside a captured expression that never
+    /// closes. Position: the opening `/*`.
+    case unterminatedBlockComment(position: SourcePosition)
+    /// A `}` in HTML text with no open block. Position: the brace.
+    case unmatchedClosingBrace(position: SourcePosition)
+    /// A directive whose Swift runs to the end of the file without reaching
+    /// the `{` that opens its block. Position: the `@`.
+    case directiveMissingBlock(keyword: DirectiveKeyword, position: SourcePosition)
+    /// A block still open at the end of the template. Position: the `@` of
+    /// the directive that opened it, which is the line a developer must edit.
+    case unclosedBlock(keyword: DirectiveKeyword, position: SourcePosition)
+    /// A component attribute with no value. Props are typed, so there are no
+    /// boolean bare attributes. Position: the attribute name.
+    case componentAttributeMissingValue(
+        attribute: String,
+        component: String,
+        position: SourcePosition
+    )
+    /// A component tag that never reaches `>` or `/>`. Position: the `<`.
+    case unterminatedComponentTag(name: String, position: SourcePosition)
+
+    /// Which paren-delimited header construct failed.
+    public enum HeaderConstruct: String, Equatable, Sendable {
+        case template
+        case layout
+
+        /// How the construct is written in a template.
+        public var syntax: String { "@\(rawValue)(…)" }
+    }
+
+    /// Where to point the caret.
+    public var position: SourcePosition {
+        switch self {
+        case .unterminatedInterpolation(let position),
+            .unterminatedStringLiteral(let position),
+            .unterminatedBlockComment(let position),
+            .unmatchedClosingBrace(let position):
+            return position
+        case .unterminatedArgumentList(_, let position),
+            .directiveMissingBlock(_, let position),
+            .unclosedBlock(_, let position),
+            .unterminatedComponentTag(_, let position):
+            return position
+        case .componentAttributeMissingValue(_, _, let position):
+            return position
+        }
+    }
+
+    /// One sentence naming the construct, with no trailing period, ready to
+    /// follow `file:line:col: error: `.
+    public var message: String {
+        switch self {
+        case .unterminatedInterpolation:
+            return "Unterminated '{ … }' interpolation"
+        case .unterminatedArgumentList(let construct, _):
+            return "Unterminated '\(construct.syntax)' — the argument list is never closed"
+        case .unterminatedStringLiteral:
+            return "Unterminated Swift string literal in a template expression"
+        case .unterminatedBlockComment:
+            return "Unterminated Swift '/* … */' comment in a template expression"
+        case .unmatchedClosingBrace:
+            return "Unmatched '}' — escape literal braces as \\}"
+        case .directiveMissingBlock(let keyword, _):
+            return "'@\(keyword.rawValue)' is missing its '{' block"
+        case .unclosedBlock(let keyword, _):
+            return "Unclosed '@\(keyword.rawValue)' block — expected '}'"
+        case .componentAttributeMissingValue(let attribute, let component, _):
+            return
+                "Attribute '\(attribute)' on <\(component)> has no value — component props are "
+                + "typed, so write \(attribute)={ expr } or \(attribute)=\"literal\""
+        case .unterminatedComponentTag(let name, _):
+            return "Unterminated <\(name)> tag — expected '>' or '/>'"
+        }
+    }
+}

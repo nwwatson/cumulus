@@ -1,0 +1,8 @@
+<!-- props: currentUser: User? — a conditional chain, each arm opening a block -->
+@if let user = currentUser {
+  <p>Hi { user.name }</p>
+} @else if isPreview {
+  <p>Preview</p>
+} @else {
+  <a href="/sign-in">Sign in</a>
+}

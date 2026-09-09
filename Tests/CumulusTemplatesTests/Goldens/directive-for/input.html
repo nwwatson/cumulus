@@ -1,0 +1,9 @@
+<!-- props: post: Post — iteration, with a nested conditional in the loop body -->
+<ul>
+  @for tag in post.tags where tag.visible {
+    <li>{ tag.name }</li>
+    @if tag.isNew {
+      <span class="badge">new</span>
+    }
+  }
+</ul>

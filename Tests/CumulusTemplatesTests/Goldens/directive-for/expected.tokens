@@ -1,0 +1,13 @@
+1:1 text          "<!-- props: post: Post — iteration, with a nested conditional in the loop body -->\n<ul>\n  "
+3:3 directive     @for "tag in post.tags where tag.visible"
+3:43 blockOpen
+3:44 text          "\n    <li>"
+4:9 interpolation "tag.name"
+4:21 text          "</li>\n    "
+5:5 directive     @if "tag.isNew"
+5:19 blockOpen
+5:20 text          "\n      <span class=\"badge\">new</span>\n    "
+7:5 blockClose
+7:6 text          "\n  "
+8:3 blockClose
+8:4 text          "\n</ul>\n"

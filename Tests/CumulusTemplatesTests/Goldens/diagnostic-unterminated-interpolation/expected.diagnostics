@@ -1,1 +1,1 @@
-error: offset 101: Unterminated '{ … }' interpolation
+error: 2:5: Unterminated '{ … }' interpolation
