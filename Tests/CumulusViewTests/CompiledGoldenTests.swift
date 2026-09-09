@@ -1,0 +1,209 @@
+import CumulusView
+import Foundation
+import Testing
+
+/// The compiled half of the codegen goldens (#4).
+///
+/// `Tests/CumulusTemplatesTests/Goldens/<name>/expected.swift` pins what the
+/// emitter *writes*; the copies under `CompiledGoldens/` prove that what it
+/// writes is Swift the compiler accepts — under Swift 6 strict concurrency,
+/// with `Template: Sendable` — and that it renders what the template says.
+/// The compiler's own test target cannot do this: it must not link
+/// `CumulusView`, and running a template is #10's build plugin.
+@Suite("Compiled goldens parity")
+struct CompiledGoldenParityTests {
+    /// The copies that mirror no golden: `Models.swift` supplies the free names
+    /// the mirrored copies resolve against. Excluded by name so a future support
+    /// file is added deliberately rather than silently treated as a fixture.
+    static let supportFiles: Set<String> = ["Models"]
+
+    /// The number of mirrored copies, pinned so a discovery that resolves
+    /// nothing reports red instead of running zero parameterised cases. Bump it
+    /// when a copy is deliberately added or removed.
+    static let expectedMirroredCount = 8
+
+    static let testsRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()  // CumulusViewTests
+        .deletingLastPathComponent()  // Tests
+
+    static let compiledGoldensDirectory =
+        testsRoot
+        .appendingPathComponent("CumulusViewTests/CompiledGoldens")
+
+    /// Every fixture whose free names resolve against `CompiledGoldens/Models.swift`,
+    /// discovered from the directory rather than listed: a copy dropped in later
+    /// compiles, so a hand-maintained list would let it pass unchecked.
+    static let mirrored: [String] = {
+        let contents =
+            (try? FileManager.default.contentsOfDirectory(
+                at: compiledGoldensDirectory,
+                includingPropertiesForKeys: nil
+            )) ?? []
+
+        return
+            contents
+            .filter { $0.pathExtension == "swift" }
+            .map { $0.deletingPathExtension().lastPathComponent }
+            .filter { !supportFiles.contains($0) }
+            .sorted()
+    }()
+
+    /// Raised instead of an unreadable-file error when a copy has no golden, so
+    /// the failure names the missing path and the fix.
+    struct MissingGolden: Error, CustomStringConvertible {
+        let name: String
+
+        var description: String {
+            """
+            CompiledGoldens/\(name).swift has no golden at \
+            Tests/CumulusTemplatesTests/Goldens/\(name)/expected.swift. \
+            Either the fixture was renamed or the copy was added without one; \
+            a copy in CompiledGoldens/ that mirrors nothing is not a support \
+            file — add it to CompiledGoldenParityTests.supportFiles if it is.
+            """
+        }
+    }
+
+    static func goldenURL(for name: String) throws -> URL {
+        let url =
+            testsRoot
+            .appendingPathComponent("CumulusTemplatesTests/Goldens/\(name)/expected.swift")
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw MissingGolden(name: name)
+        }
+        return url
+    }
+
+    @Test("the mirrored list is discovered from the directory, and is not empty")
+    func mirroredIsDiscovered() {
+        #expect(!Self.mirrored.isEmpty, "no compiled copies were discovered — path resolution broke")
+        #expect(Self.mirrored.count == Self.expectedMirroredCount)
+        #expect(!Self.mirrored.contains("Models"))
+    }
+
+    @Test("a copy with no golden fails with a readable message")
+    func missingGoldenIsReadable() {
+        #expect(throws: MissingGolden.self) {
+            _ = try Self.goldenURL(for: "no-such-fixture")
+        }
+        #expect(
+            String(describing: MissingGolden(name: "no-such-fixture"))
+                .contains("Goldens/no-such-fixture/expected.swift")
+        )
+    }
+
+    @Test("each compiled copy is its golden, byte for byte", arguments: mirrored)
+    func copyMatchesGolden(name: String) throws {
+        let golden = try Self.goldenURL(for: name)
+        let copy = Self.compiledGoldensDirectory.appendingPathComponent("\(name).swift")
+
+        #expect(
+            try normalized(golden) == normalized(copy),
+            """
+            \(name).swift has drifted from its golden. After a golden refresh, re-copy: \
+            cp Tests/CumulusTemplatesTests/Goldens/\(name)/expected.swift \
+            Tests/CumulusViewTests/CompiledGoldens/\(name).swift
+            """
+        )
+    }
+
+    private func normalized(_ url: URL) throws -> String {
+        var text = Substring(try String(contentsOf: url, encoding: .utf8))
+        while text.last == "\n" { text = text.dropLast() }
+        return String(text)
+    }
+}
+
+@Suite("Compiled goldens render")
+struct CompiledGoldenRenderTests {
+    @Test("a headerless template renders its markup verbatim")
+    func plainHTML() {
+        #expect(
+            PlainHtml().renderedHTML() == """
+                <!-- props: none — ordinary markup passes through untouched -->
+                <section class="card">
+                  <a href="/posts">Posts</a>
+                </section>
+
+                """
+        )
+    }
+
+    @Test("props reach the markup through the synthesized memberwise init")
+    func propsRender() {
+        let html = CodegenProps(
+            post: Post(title: "Hello"),
+            currentUser: User(name: "Nick")
+        ).renderedHTML()
+
+        #expect(html.contains("<h1>Hello</h1>"))
+        #expect(html.contains("<p>Signed in as Nick</p>"))
+    }
+
+    @Test("an optional prop left nil renders no conditional block")
+    func optionalPropRenders() {
+        let html = CodegenProps(post: Post(title: "Hello"), currentUser: nil).renderedHTML()
+
+        #expect(html.contains("<h1>Hello</h1>"))
+        #expect(!html.contains("Signed in as"))
+    }
+
+    @Test("an interpolation escapes — codegen emitted text, not raw")
+    func interpolationEscapes() {
+        let html = CodegenProps(
+            post: Post(title: "<script>alert('x')</script>"),
+            currentUser: nil
+        ).renderedHTML()
+
+        #expect(html.contains("<h1>&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;</h1>"))
+        #expect(!html.contains("<script>alert"))
+    }
+
+    @Test("text on both sides of the header is one coalesced literal")
+    func coalescedText() {
+        #expect(
+            CodegenCoalescedText(title: "Posts").renderedHTML() == """
+                <!DOCTYPE html>
+
+                <title>Posts</title>
+
+                """
+        )
+    }
+
+    @Test("the arm codegen filled with a break renders nothing")
+    func emptySwitchArm() {
+        let rendered = CodegenSwitch(status: .archived).renderedHTML()
+
+        #expect(!rendered.contains("badge"))
+        #expect(!rendered.contains("<em>"))
+        #expect(CodegenSwitch(status: .draft).renderedHTML().contains("<em>Draft</em>"))
+    }
+
+    @Test("a loop with a multi-line clause renders only the matching rows")
+    func multilineClause() {
+        let html = CodegenMultilineClause(posts: [
+            Post(title: "Visible"),
+            Post(title: "Hidden", isVisible: false),
+        ]).renderedHTML()
+
+        #expect(html.contains("<li>Visible</li>"))
+        #expect(!html.contains("Hidden"))
+    }
+
+    @Test("a literal keeps its quotes, tabs, backslashes and unescaped braces")
+    func literalEscapes() {
+        #expect(
+            CodegenLiteralEscapes().renderedHTML().contains(
+                """
+                <script>
+                \tvar greeting = "hi \\(there)";
+                \tvar pattern = "\\d+" + "#tag";
+                </script>
+                <style>.banner { color: red; }</style>
+                <p>résumé</p>
+                """
+            )
+        )
+    }
+}

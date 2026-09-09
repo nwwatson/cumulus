@@ -1,0 +1,52 @@
+---
+name: cumulus-codegen-contract
+description: Verified constraints on the template codegen stage — #sourceLocation semantics, generated-code lint/visibility decisions, the type-name seam #6/#7 must reconcile — for planning #5/#6/#7/#8/#10
+metadata:
+  type: project
+---
+
+Facts and decisions from planning the codegen stage (#4) that later
+template-compiler plans must build on rather than re-derive:
+
+- `#sourceLocation(file:line:)` is statement-level only. Verified with
+  `swiftc -typecheck` (6.3): placing it inside a call's argument list is
+  "expected expression". It remaps the *line*; the reported column is the
+  generated statement's own column. Codegen plans must not promise
+  column-exact diagnostics or pad statements to fake them.
+- `.interpolation(swift:)` and directive clauses carry no payload position
+  (only `templateHeader`/`layout` carry `RawSwift`), so a `{` on one line
+  with its expression on the next maps one line short. Owned by #8
+  (position accuracy), not by codegen.
+- Generated files begin with `// swift-format-ignore-file` because CI runs
+  `swift format lint --strict --recursive Sources Tests Plugins` — anything
+  checked in under `Tests/` is linted, including copied generated code.
+- The #4 plan chose `internal struct` + synthesized memberwise init (not
+  ADR 0004's illustrative `public`), to avoid re-spelling prop types in an
+  explicit init (double diagnostics). Changing visibility is a codegen-only
+  change plus a golden refresh.
+- Type names are derived flat from the view path in one seam
+  (`TemplateTypeName.derive`): `layouts/public.html` → `LayoutsPublic`,
+  `components/comment_row.html` → `ComponentsCommentRow`. **ADR 0004 spells
+  `Layouts.Public` and issue #7 spells `CommentRow`** — an unresolved
+  inconsistency #6 and #7 must settle (amend the ADR example, strip
+  directory prefixes, or emit namespaces). Nothing is pinned for either.
+- Harness convention for constructs a stage does not compile yet: codegen
+  throws a typed `notYetSupported` diagnostic and `GoldenCompiler.produce`
+  maps *only that error* to `nil` ("stage unavailable"), so fixtures keep
+  earlier-stage pins without transitional `expected.diagnostics`. #6/#7
+  delete the throw and the catch together.
+- Compile proof for generated Swift before the plugin exists lives in
+  `Tests/CumulusViewTests/CompiledGoldens/` (verbatim copies of
+  `expected.swift` + stub models + a byte-parity test), because
+  `CumulusTemplatesTests` must never link `CumulusView` (it would pull
+  Vapor into the compiler's inner test loop).
+
+**Why:** These were each a judgment call or a verified language fact;
+re-deciding them per issue would fork the golden corpus.
+
+**How to apply:** Cite this when planning #5 (emits `buffer.text` only),
+#6/#7 (naming + delete the `notYetSupported` paths), #8 (payload
+positions, end-to-end `#sourceLocation` test), #10 (the plugin writes what
+`TemplateCodegen.emit()` returns). Verify against `Sources/CumulusTemplates`
+first — the implementer may have amended the plan. Related:
+[[cumulus-view-runtime-contract]], [[cumulus-golden-harness-contract]].

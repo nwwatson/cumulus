@@ -53,7 +53,7 @@ struct GoldenHarnessTests {
     @Test("pinning a stage the compiler cannot run is a failure")
     func unavailableStage() throws {
         let message = try #require(GoldenRunner.check(fixture("unavailable-stage")).first)
-        #expect(message.contains("expected.swift"))
+        #expect(message.contains("expected.html"))
         #expect(message.contains("cannot run"))
     }
 
@@ -94,7 +94,7 @@ struct GoldenHarnessTests {
         // Update mode blesses every stage the compiler can run, in pipeline
         // order — which is how a fixture picks up a stage as one lands.
         let touched = try GoldenRunner.update(copy)
-        #expect(touched == ["expected.tokens", "expected.ast"])
+        #expect(touched == ["expected.tokens", "expected.ast", "expected.swift"])
         #expect(GoldenRunner.check(copy).isEmpty)
 
         let blessed = try String(contentsOf: copy.url(for: .tokens), encoding: .utf8)

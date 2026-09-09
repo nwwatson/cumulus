@@ -22,7 +22,7 @@ enum GoldenRunner {
 
         for stage in GoldenStage.allCases {
             do {
-                if let produced = try GoldenCompiler.produce(stage, source: source) {
+                if let produced = try GoldenCompiler.produce(stage, fixture: fixture, source: source) {
                     output.stages[stage] = produced
                 } else {
                     output.unavailable.insert(stage)

@@ -1,0 +1,12 @@
+1:1 text          "<!-- props: post, currentUser — header props become stored properties -->\n"
+2:1 template      2:11 "post: Post, currentUser: User?"
+2:42 text          "\n<h1>"
+3:5 interpolation "post.title"
+3:19 text          "</h1>\n"
+4:1 directive     @if "let user = currentUser"
+4:28 blockOpen
+4:29 text          "\n  <p>Signed in as "
+5:19 interpolation "user.name"
+5:32 text          "</p>\n"
+6:1 blockClose
+6:2 text          "\n"

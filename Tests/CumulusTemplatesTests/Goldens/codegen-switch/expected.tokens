@@ -1,0 +1,22 @@
+1:1 text          "<!-- props: status — switch arms become case labels, the empty one gets a break -->\n"
+2:1 template      2:11 "status: Status"
+2:26 text          "\n"
+3:1 directive     @switch "status"
+3:16 blockOpen
+3:17 text          "\n"
+4:1 directive     @case ".published"
+4:18 blockOpen
+4:19 text          "\n  <span class=\"badge\">Published</span>\n"
+6:1 blockClose
+6:2 text          "\n"
+7:1 directive     @case ".draft"
+7:14 blockOpen
+7:15 text          "\n  <em>Draft</em>\n"
+9:1 blockClose
+9:2 text          "\n"
+10:1 directive     @default ""
+10:10 blockOpen
+10:11 blockClose
+10:12 text          "\n"
+11:1 blockClose
+11:2 text          "\n"

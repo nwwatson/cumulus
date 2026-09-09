@@ -1,0 +1,8 @@
+<!-- props: posts — a clause spanning lines keeps the following lines aligned -->
+@template(posts: [Post])
+<ul>
+  @for post in posts
+  where post.isVisible {
+    <li>{ post.title }</li>
+  }
+</ul>

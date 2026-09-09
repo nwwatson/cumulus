@@ -1,0 +1,9 @@
+1:1 text          "<!-- props: posts — a clause spanning lines keeps the following lines aligned -->\n"
+2:1 template
+2:11   prop          posts: [Post]
+2:25 text          "\n<ul>\n  "
+4:3 directive     @for "post in posts\n  where post.isVisible"
+5:25   text          "\n    <li>"
+6:9   interpolation "post.title"
+6:23   text          "</li>\n  "
+7:4 text          "\n</ul>\n"

@@ -9,7 +9,7 @@ stage, all plain text so they read in a PR diff:
 |---|---|---|
 | `expected.tokens` | lexer | #9 (extended by #2) |
 | `expected.ast` | parser — the node tree, indented by nesting | #3 |
-| `expected.swift` | codegen — the generated `Template` struct | #4 |
+| `expected.swift` | codegen — the generated `Template` struct | #4 (landed) |
 | `expected.html` | rendered output | #14 |
 | `expected.diagnostics` | the input is expected to be **rejected** | #8 |
 
@@ -22,6 +22,43 @@ A fixture pins whichever of these its stage can produce; a fixture pinning
 nothing at all is a failure, and so is one pinning a stage that does not exist
 yet. Diagnostics are the shared failure channel: a fixture either compiles
 cleanly or has `expected.diagnostics`, never both and never neither.
+
+## Codegen fixtures
+
+`expected.swift` is the emitter's byte-exact contract: the file header, the
+`#sourceLocation` pragma pairs, the literal encoding of text, the indentation,
+and the `break` codegen writes into an otherwise empty `@case`. The pragma
+`file:` is the fixture's name with a `.html` suffix (`codegen-props.html`), not
+`<name>/input.html`: a `#fileID` whose last path component repeats inside one
+module is a compiler warning, and every fixture's input is `input.html`.
+
+| Fixture | Pins | Mirrored in the compiled corpus |
+|---|---|---|
+| `codegen-props` | props become `let`s reached by the memberwise init; the pragma per prop | yes |
+| `codegen-coalesced-text` | text on both sides of the header is one `raw` append | yes |
+| `codegen-literal-escapes` | quotes, tabs, backslashes, `"#` and unescaped braces in a literal | yes |
+| `codegen-switch` | `@case`/`@default` become case labels; the empty arm gets a `break` | yes |
+| `codegen-multiline-clause` | a clause spanning template lines is emitted verbatim | yes |
+
+A fixture holding `@layout(…)`, `@children` or a component tag pins **no**
+`expected.swift`: `TemplateCodegen` throws `CodegenError.notYetSupported` and
+the harness reads that as "the compiler cannot run this stage yet", the same as
+any unbuilt stage. `template-header` and `component-call` are the two fixtures
+in that class; they gain their `expected.swift` when #6 and #7 land, and the
+catch in `GoldenCompiler.produce` goes with them. Two other classes of fixture
+also pin no `expected.swift`, for different reasons: the six `diagnostic-*`
+fixtures are rejected before codegen runs, and the PENDING fixtures below pin
+no expectation at all.
+
+## The compiled corpus
+
+`Tests/CumulusViewTests/CompiledGoldens/` holds verbatim copies of the
+`expected.swift` files whose free names resolve against its `Models.swift`.
+They are compiled by `swift build --build-tests` under Swift 6 strict
+concurrency, so a golden that is not valid Swift breaks the build, and
+`CompiledGoldenTests` asserts both that each copy still equals its golden and
+what it renders. **After any golden refresh, re-copy the mirrored files** —
+the parity test says so with the exact `cp` command.
 
 ## PENDING fixtures
 

@@ -1,3 +1,4 @@
 - [Cumulus project shape](project_cumulus_shape.md) — milestone ladder, M0 compiler dependency chain, where the issue ledger and ADRs live.
 - [Golden harness contract](project_golden_harness.md) — PENDING/pin rules and format-change fallout that constrain template-compiler plans.
 - [View runtime contract](project_view_runtime_contract.md) — HTMLBuffer raw/text shape, RenderContext growth fence, #14/#5/#6 ownership split.
+- [Codegen contract](project_codegen_contract.md) — #sourceLocation is line-only/statement-level, ignore-file for generated code, flat type-name seam vs ADR 0004 `Layouts.Public`.

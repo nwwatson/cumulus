@@ -7,8 +7,9 @@ metadata:
 
 Review requests arrive as: a git worktree under `.claude/worktrees/`, an issue
 number whose acceptance criteria are the contract, and a plan under
-`docs/plans/issue-N.md` that is explicitly context-only. Findings are written
-to `docs/reviews/issue-N-pr-M.md` and the working tree must be left clean.
+`docs/plans/issue-N.md` that is explicitly context-only. Findings go wherever the request says —
+`docs/reviews/issue-N-pr-M.md` in early reviews, the session scratchpad on PR #39
+— and the working tree must be left clean either way.
 
 **Why:** `/implement-issue` runs plan → build → review as separate stages with
 approval gates; the review stage reports and does not fix, so an edit at this

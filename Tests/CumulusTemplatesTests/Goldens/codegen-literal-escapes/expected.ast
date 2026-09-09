@@ -1,0 +1,1 @@
+1:1 text          "<!-- props: none — quotes, tabs, backslashes and escaped braces in a literal -->\n<script>\n\tvar greeting = \"hi \\(there)\";\n\tvar pattern = \"\\d+\" + \"#tag\";\n</script>\n<style>.banner { color: red; }</style>\n<p>résumé</p>\n"
