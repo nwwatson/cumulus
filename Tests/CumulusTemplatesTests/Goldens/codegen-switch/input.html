@@ -1,0 +1,11 @@
+<!-- props: status — switch arms become case labels, the empty one gets a break -->
+@template(status: Status)
+@switch status {
+@case .published {
+  <span class="badge">Published</span>
+}
+@case .draft {
+  <em>Draft</em>
+}
+@default {}
+}

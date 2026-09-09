@@ -1,0 +1,6 @@
+1:1 text          "<!DOCTYPE html>\n"
+2:1 template
+2:11   prop          title: String
+2:25 text          "\n<title>"
+3:8 interpolation "title"
+3:17 text          "</title>\n"

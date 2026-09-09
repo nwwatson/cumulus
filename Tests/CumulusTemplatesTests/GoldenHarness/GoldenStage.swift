@@ -12,7 +12,7 @@ enum GoldenStage: String, CaseIterable, Sendable {
     case tokens
     /// Parser output — the AST, one node per line, nested by indentation.
     case ast
-    /// Codegen output — the generated Swift `Template` struct. Awaits #4.
+    /// Codegen output — the generated Swift `Template` struct.
     case swift
     /// Render output — the HTML the generated template produces. Awaits #10.
     case html
@@ -30,15 +30,36 @@ enum GoldenStage: String, CaseIterable, Sendable {
 /// deliberately distinct from "produced empty output": a fixture pinning a
 /// stage that does not exist is a harness failure, not a silent skip.
 enum GoldenCompiler {
-    static func produce(_ stage: GoldenStage, source: String) throws -> String? {
+    static func produce(
+        _ stage: GoldenStage,
+        fixture: GoldenFixture,
+        source: String
+    ) throws -> String? {
         switch stage {
         case .tokens:
             return describe(try Lexer(source: source).tokenize())
         case .ast:
             return describe(try Parser(tokens: try Lexer(source: source).tokenize()).parse())
         case .swift:
-            // Awaits #4 — codegen emits no Swift yet.
-            return nil
+            let ast = try Parser(tokens: try Lexer(source: source).tokenize()).parse()
+            do {
+                return try TemplateCodegen(
+                    ast: ast,
+                    typeName: try TemplateTypeName.derive(fromViewPath: fixture.name),
+                    // The fixture's own name, not `<name>/input.html`: a
+                    // `#sourceLocation(file:)` whose last path component
+                    // repeats inside one module warns about a clashing
+                    // `#fileID`, and every fixture's input is `input.html`.
+                    sourceFile: "\(fixture.name).html"
+                ).emit()
+            } catch let error as CodegenError {
+                // A fixture using `@layout`, `@children` or a component tag is
+                // a stage the compiler cannot run *yet* — #6 and #7 land it —
+                // which is exactly what `nil` means here. Delete this catch
+                // when they do; every other codegen error stays a diagnostic.
+                guard case .notYetSupported = error else { throw error }
+                return nil
+            }
         case .html:
             // Awaits #10 — rendering a fixture means compiling and running the
             // generated Swift, which needs the build plugin.

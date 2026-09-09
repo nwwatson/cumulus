@@ -67,6 +67,9 @@ Rules that must hold in every template you write:
   `@template` props take no default values (`@template(limit: Int)`, never
   `= 10`); both are what Swift itself forces on the generated code.
 - Literal `{` `}` in text must be written `\{` `\}`.
+- A view's Swift type is its path in UpperCamelCase: `posts/show.html` becomes
+  `PostsShow`, constructed with its props and handed to `render`
+  (`render(PostsShow(post: post, currentUser: req.identity))`).
 - Components = other templates, invoked as capitalized tags; props are typed;
   prefer a component over any repeated markup.
 - Forms bind KeyPaths: `<TextField field={ \.title } label="Title" />` inside
