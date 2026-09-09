@@ -179,15 +179,30 @@ struct HTMLBufferInterpolationTests {
 #if canImport(Darwin)
     @Suite("HTMLBuffer bridged strings")
     struct HTMLBufferBridgedStringTests {
-        /// Darwin `NSString`-backed strings have no contiguous UTF-8 storage,
-        /// so they take the escaper's fallback path. Same bytes out. The
-        /// bridge itself is Darwin-only, hence the guard.
+        /// A `String` with no contiguous UTF-8 storage takes the escaper's
+        /// fallback path, which must produce the same bytes as the fast one.
+        ///
+        /// Not every bridged string reaches it: a pure-ASCII `NSString` is
+        /// contiguous after bridging, so only the non-ASCII rows exercise the
+        /// fallback. `someRowIsNonContiguous` guards that at least one still
+        /// does. The bridge itself is Darwin-only, hence the `#if`.
         @Test(arguments: escapingRows)
         func bridgedStringsEscapeIdentically(row: (input: String, expected: String)) {
             let bridged = NSString(string: row.input) as String
             var buffer = HTMLBuffer()
             buffer.text(bridged)
             #expect(buffer.content == row.expected)
+        }
+
+        /// Fails loudly if the corpus stops covering the fallback — whether
+        /// because the rows changed or because the stdlib started handing back
+        /// contiguous storage for every bridged string.
+        @Test func someRowIsNonContiguous() {
+            let nonContiguous = escapingRows.filter { row in
+                let bridged = NSString(string: row.input) as String
+                return bridged.utf8.withContiguousStorageIfAvailable { _ in true } == nil
+            }
+            #expect(!nonContiguous.isEmpty)
         }
     }
 #endif

@@ -134,21 +134,16 @@ public struct HTMLBuffer: Sendable {
     /// for is < 0x80, and every byte of a multi-byte scalar is >= 0x80, so a
     /// scalar is never split.
     private mutating func appendEscaped(_ string: String) {
-        // Hand `storage` to the scanner by move — leaving an empty array
-        // behind keeps `escaped` uniquely referenced, so appending to it does
-        // not trigger a copy-on-write of the whole buffer.
-        var escaped = storage
-        storage = []
-        defer { storage = escaped }
         let appended = string.utf8.withContiguousStorageIfAvailable { bytes in
-            Self.appendEscaped(bytes, into: &escaped)
+            Self.appendEscaped(bytes, into: &storage)
             return true
         }
         if appended == nil {
-            // Bridged (Darwin `NSString`-backed) strings have no contiguous
-            // UTF-8 storage; copy the bytes once, then take the same path.
+            // Some strings expose no contiguous UTF-8 storage — on Darwin, a
+            // bridged `NSString` holding non-ASCII is the common case. Copy
+            // the bytes once, then take the same path.
             Array(string.utf8).withUnsafeBufferPointer { bytes in
-                Self.appendEscaped(bytes, into: &escaped)
+                Self.appendEscaped(bytes, into: &storage)
             }
         }
     }
