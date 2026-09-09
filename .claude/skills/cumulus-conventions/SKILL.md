@@ -56,6 +56,10 @@ Rules that must hold in every template you write:
 - `{ expr }` is Swift, HTML-escaped unless the value is `SafeHTML`. There is
   no raw()/unsafe helper — if you need raw output, the value's type must be
   SafeHTML (sanitized upstream).
+- `{ }` accepts `String`, `SafeHTML`, anything `CustomStringConvertible`
+  (`Int`, `Double`, `Bool`, `Date`, `UUID`, …), and optionals of those; `nil`
+  renders nothing. A model or a raw-value enum does NOT compile — spell out
+  the field (`{ post.title }`, `{ post.status.rawValue }`).
 - Control flow is literal Swift after `@` (`@if let`, `@for … where`,
   ternaries inside braces). Never invent template-only syntax.
 - `@case` and `@default` live directly inside a `@switch` block — nothing but

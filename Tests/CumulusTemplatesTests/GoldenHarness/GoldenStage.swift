@@ -14,7 +14,7 @@ enum GoldenStage: String, CaseIterable, Sendable {
     case ast
     /// Codegen output — the generated Swift `Template` struct. Awaits #4.
     case swift
-    /// Render output — the HTML the generated template produces. Awaits #14.
+    /// Render output — the HTML the generated template produces. Awaits #10.
     case html
 
     var filename: String { "expected.\(rawValue)" }
@@ -40,8 +40,8 @@ enum GoldenCompiler {
             // Awaits #4 — codegen emits no Swift yet.
             return nil
         case .html:
-            // Awaits #14 — rendering a fixture means compiling and running the
-            // generated Swift, which needs the build plugin (#10) too.
+            // Awaits #10 — rendering a fixture means compiling and running the
+            // generated Swift, which needs the build plugin.
             return nil
         }
     }

@@ -1,42 +1,178 @@
 /// Append-only buffer compiled templates render into.
-/// Generated code calls `raw` for static template chunks (already trusted)
-/// and `text` for `{ expr }` interpolations (always escaped).
+///
+/// Rails analogue: `ActionView::OutputBuffer` — the object an ERB template's
+/// compiled method appends to. It diverges in one way that matters: Rails
+/// decides raw-vs-escaped from a *flag* carried on the string
+/// (`ActiveSupport::SafeBuffer#html_safe?`), while Cumulus decides it from the
+/// *type* of the value and from which method the generated code calls. There
+/// is no flag to launder.
+///
+/// Generated code calls `raw` for static template chunks (source literals,
+/// already trusted) and `text` for `{ expr }` interpolations (always escaped,
+/// except for `SafeHTML`, which is raw by type). That is ADR 0002's XSS
+/// policy expressed as an API: the only markup that can reach the page
+/// unescaped is text a developer typed into a source file, or a value someone
+/// explicitly wrapped in `SafeHTML`.
+///
+/// Storage is UTF-8 bytes, not a `String`, so every append is a memcpy: a
+/// `StaticString` chunk copies its bytes directly, and escaping writes into
+/// the buffer rather than building a throwaway escaped `String` per
+/// interpolation.
 public struct HTMLBuffer: Sendable {
-    public private(set) var content: String
+    /// Bytes reserved when a buffer is created.
+    ///
+    /// One number, deliberately: a typical rendered page is a few KiB, so a
+    /// single reservation covers most renders without a growth step, and the
+    /// pages that exceed it pay amortised `Array` growth. There is no
+    /// `init(capacity:)` — add the parameter when a caller has a better
+    /// number than this one.
+    static let defaultCapacity = 4096
+
+    private var storage: [UInt8]
 
     public init() {
-        self.content = ""
-        self.content.reserveCapacity(1024)
+        self.storage = []
+        self.storage.reserveCapacity(Self.defaultCapacity)
+    }
+
+    /// The rendered HTML.
+    ///
+    /// O(n): the bytes are decoded into a fresh `String` on every read, so
+    /// read it once, at the end of a render — never inside a loop.
+    public var content: String {
+        String(decoding: storage, as: UTF8.self)
     }
 
     /// Static template chunks and framework-generated markup.
-    public mutating func raw(_ html: String) {
-        content += html
+    ///
+    /// The `StaticString` parameter is the fence, not a micro-optimisation:
+    /// it accepts a Swift string *literal* and nothing else — a runtime
+    /// `String`, a `Substring`, and even an interpolated literal
+    /// (`"<p>\(name)</p>"`) all fail to compile. So no computed value can
+    /// reach the page unescaped through this door; dynamic markup must go
+    /// through `SafeHTML`. Rails analogue: the literal text ERB compiles into
+    /// its output method.
+    public mutating func raw(_ html: StaticString) {
+        html.withUTF8Buffer { storage.append(contentsOf: $0) }
     }
 
     /// Explicitly trusted dynamic markup (sanitized rich text, etc.).
+    ///
+    /// Rails analogue: appending an `html_safe` string — except the trust
+    /// lives in the type, so it survives being passed around.
     public mutating func raw(_ html: SafeHTML) {
-        content += html.value
+        storage.append(contentsOf: html.value.utf8)
     }
 
     /// Escaped dynamic output — the default for all interpolation.
-    public mutating func text(_ string: String) {
-        content += Self.escape(string)
+    ///
+    /// Rails analogue: `<%= value %>`, which escapes via `ERB::Util.html_escape`.
+    public mutating func text(_ value: String) {
+        appendEscaped(value)
     }
 
+    /// Trusted markup interpolated by type.
+    ///
+    /// Generated code emits one spelling — `buffer.text(expr)` — for every
+    /// `{ expr }`, and Swift's overload resolution, not the template
+    /// compiler, decides escaping. This overload is why a `SafeHTML` value in
+    /// a template renders raw; `raw(_: SafeHTML)` is the same behaviour under
+    /// the name hand-written Swift uses.
+    public mutating func text(_ value: SafeHTML) {
+        raw(value)
+    }
+
+    /// Escaped dynamic output for anything displayable — `Int`, `Double`,
+    /// `Bool`, `Substring`, `Character`, `Date`, `UUID`, and any app type
+    /// that says how it prints.
+    ///
+    /// The value is described first, then escaped, so a `description`
+    /// containing markup is still safe. `CustomStringConvertible` is the
+    /// contract deliberately: a type with no `description` — a model struct,
+    /// or a raw-value enum — fails to compile rather than dumping itself into
+    /// a page, and the template author spells out the field they meant.
+    ///
+    /// Rails analogue: `<%= 3 %>`, which calls `to_s` then escapes.
+    public mutating func text(_ value: some CustomStringConvertible) {
+        appendEscaped(value.description)
+    }
+
+    /// Escaped dynamic output for an optional; `nil` renders nothing.
+    ///
+    /// Rails analogue: `<%= nil %>` renders the empty string. `Optional` is
+    /// not `CustomStringConvertible` in the stdlib, which is why this
+    /// overload exists — and why `Optional(x)` can never leak into a page.
+    public mutating func text<Value: CustomStringConvertible>(_ value: Value?) {
+        guard let value else { return }
+        appendEscaped(value.description)
+    }
+
+    /// Trusted markup for an optional; `nil` renders nothing.
+    public mutating func text(_ value: SafeHTML?) {
+        guard let value else { return }
+        raw(value)
+    }
+
+    /// HTML-escape a string: `&`, `<`, `>`, `"`, and `'` become entities.
+    ///
+    /// Correct for element text and for single- or double-quoted attribute
+    /// values. It does **not** make an *unquoted* attribute value safe —
+    /// spaces, `=`, and backticks break out of one — so generated markup
+    /// quotes its attributes.
+    ///
+    /// Rails analogue: `ERB::Util.html_escape` / `CGI.escapeHTML`.
     public static func escape(_ string: String) -> String {
-        var output = ""
-        output.reserveCapacity(string.count)
-        for character in string {
-            switch character {
-            case "&": output += "&amp;"
-            case "<": output += "&lt;"
-            case ">": output += "&gt;"
-            case "\"": output += "&quot;"
-            case "'": output += "&#39;"
-            default: output.append(character)
+        var buffer = HTMLBuffer()
+        buffer.appendEscaped(string)
+        return buffer.content
+    }
+
+    /// Escapes directly into `storage`, appending clean runs of the input
+    /// between escape bytes rather than materialising an escaped `String`.
+    ///
+    /// Scanning UTF-8 bytes is safe by construction: every byte this looks
+    /// for is < 0x80, and every byte of a multi-byte scalar is >= 0x80, so a
+    /// scalar is never split.
+    private mutating func appendEscaped(_ string: String) {
+        // Hand `storage` to the scanner by move — leaving an empty array
+        // behind keeps `escaped` uniquely referenced, so appending to it does
+        // not trigger a copy-on-write of the whole buffer.
+        var escaped = storage
+        storage = []
+        defer { storage = escaped }
+        let appended = string.utf8.withContiguousStorageIfAvailable { bytes in
+            Self.appendEscaped(bytes, into: &escaped)
+            return true
+        }
+        if appended == nil {
+            // Bridged (Darwin `NSString`-backed) strings have no contiguous
+            // UTF-8 storage; copy the bytes once, then take the same path.
+            Array(string.utf8).withUnsafeBufferPointer { bytes in
+                Self.appendEscaped(bytes, into: &escaped)
             }
         }
-        return output
+    }
+
+    private static func appendEscaped(_ bytes: UnsafeBufferPointer<UInt8>, into storage: inout [UInt8]) {
+        var runStart = 0
+        for index in bytes.indices {
+            let entity: StaticString
+            switch bytes[index] {
+            case UInt8(ascii: "&"): entity = "&amp;"
+            case UInt8(ascii: "<"): entity = "&lt;"
+            case UInt8(ascii: ">"): entity = "&gt;"
+            case UInt8(ascii: "\""): entity = "&quot;"
+            case UInt8(ascii: "'"): entity = "&#39;"
+            default: continue
+            }
+            if index > runStart {
+                storage.append(contentsOf: UnsafeBufferPointer(rebasing: bytes[runStart..<index]))
+            }
+            entity.withUTF8Buffer { storage.append(contentsOf: $0) }
+            runStart = index + 1
+        }
+        if runStart < bytes.count {
+            storage.append(contentsOf: UnsafeBufferPointer(rebasing: bytes[runStart...]))
+        }
     }
 }
