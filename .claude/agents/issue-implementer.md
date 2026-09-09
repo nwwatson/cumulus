@@ -2,6 +2,7 @@
 name: issue-implementer
 description: Implements an approved plan for a GitHub issue. /implement-issue selects the model per its routing table when delegating — this agent declares none of its own.
 tools: Read, Edit, Write, Bash, Grep, Glob
+model: inherit
 color: green
 ---
 

@@ -4,7 +4,7 @@ argument-hint: [prose-file-path] [survey|execute]
 allowed-tools: Read, Write, Edit, Grep, Glob, Bash(gh:*), Bash(git:*), Bash(swift:*), Bash(ls:*), Agent
 ---
 
-Prose file to port: $1 · Phase: `${2:-survey}`
+Prose file to port: $1 · Phase: `$2` (if `$2` is blank, the phase is `survey`)
 
 Context: the Rails app lives at `~/Projects/full-stack-vapor/prose-rails`
 (a sibling of this repo; if it is not readable from this session, stop and

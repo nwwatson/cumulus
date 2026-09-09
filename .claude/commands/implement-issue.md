@@ -1,19 +1,24 @@
 ---
 description: Run one GitHub issue through plan (Fable) -> implement (model-routed) -> review (Fable)
 argument-hint: [issue-number] [plan|build|review|all]
-allowed-tools: Bash(gh:*), Bash(git:*), Bash(swift:*), Read, Grep, Glob, Agent
+allowed-tools: Bash(gh:*), Bash(git:*), Bash(swift:*), Bash(ls:*), Bash(echo:*), Read, Grep, Glob, Agent
 ---
 
 # Context
 
-- Issue: !`gh issue view $1 --json number,title,body,labels,url,state 2>&1`
-- Existing plan: !`ls -la docs/plans/issue-$1.md 2>/dev/null || echo "NO PLAN YET"`
+- Issue: !`gh issue view $1 --json number,title,body,labels,url,state 2>&1 || true`
+- Existing plan: !`ls -la docs/plans/issue-$1.md 2>/dev/null || echo "NO PLAN YET" || true`
 - Current branch: !`git branch --show-current`
-- Repo default branch: !`gh repo view --json defaultBranchRef -q .defaultBranchRef.name`
+- Repo default branch: !`gh repo view --json defaultBranchRef -q .defaultBranchRef.name 2>&1 || true`
 
 # Task
 
-Run stage `${2:-plan}` of the delivery pipeline for issue #$1.
+Run stage `$2` of the delivery pipeline for issue #$1. If `$2` is blank,
+the stage is `plan`. If `$1` is not a plausible issue number — the Issue
+context above shows a gh error such as `invalid issue format` (e.g. the
+command was invoked as `/implement-issue build`) — stop immediately and
+show usage: `/implement-issue <issue-number> [plan|build|review|all]`.
+Do not guess which issue was meant.
 
 Do not do the work yourself. Your job is routing, sequencing, and
 recording. All substantive work is delegated to subagents.
@@ -37,8 +42,10 @@ recording. All substantive work is delegated to subagents.
 
 ## Model routing table
 
-All implementation is delegated to the `issue-implementer` agent; the
-labels decide which **model** you pass when delegating. This is a lookup,
+All implementation is delegated to the `issue-implementer` agent
+(`model: inherit`); the labels decide which **model** you pass as the
+Task/Agent tool's per-invocation model parameter when delegating — that
+parameter takes priority over the agent's frontmatter. This is a lookup,
 not a judgment call — do not override it based on your own read of the
 issue.
 

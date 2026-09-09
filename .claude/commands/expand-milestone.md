@@ -1,7 +1,7 @@
 ---
 description: Expand the current milestone's epic into drafted or filed GitHub issues
 argument-hint: [milestone-number 0-5] [draft|file]
-allowed-tools: Read, Write, Grep, Glob, Bash(gh:*), Bash(ls:*), Bash(git:*), Agent
+allowed-tools: Read, Write, Grep, Glob, Bash(gh:*), Bash(ls:*), Bash(git:*), Bash(echo:*), Bash(tr:*), Bash(head:*), Agent
 model: fable
 ---
 
@@ -9,14 +9,16 @@ model: fable
 
 - Ladder & doctrine: @docs/PLAN.md
 - PRD milestone detail: @docs/PRD.md
-- Epics: !`gh issue list --label kind:epic --state all --json number,title,state 2>&1`
-- Open issues: !`gh issue list --state open --limit 200 --json number,title,labels 2>&1 | head -c 4000`
-- Repo labels: !`gh label list --limit 100 --json name -q '.[].name' 2>/dev/null | tr '\n' ' '`
-- Existing drafts: !`ls docs/issues/ 2>/dev/null || echo "NONE"`
+- Epics: !`gh issue list --label kind:epic --state all --json number,title,state 2>&1 || true`
+- Open issues: !`gh issue list --state open --limit 200 --json number,title,labels 2>&1 | head -c 4000 || true`
+- Repo labels: !`gh label list --limit 100 --json name -q '.[].name' 2>/dev/null | tr '\n' ' ' || true`
+- Existing drafts: !`ls docs/issues/ 2>/dev/null || echo "NONE" || true`
 
 # Task
 
-Expand milestone M$1 into GitHub issues. Mode is `${2:-draft}`.
+Expand milestone M$1 into GitHub issues. Mode is `$2`; if `$2` is
+blank, the mode is `draft`. If `$1` is not a milestone number 0–5, stop
+and show usage: `/expand-milestone <0-5> [draft|file]`.
 
 `draft` writes issue files to `docs/issues/m$1/` for review and files
 nothing. `file` reads those drafts and creates the issues. Always run
