@@ -43,9 +43,12 @@ module is a compiler warning, and every fixture's input is `input.html`.
 A fixture holding `@layout(…)`, `@children` or a component tag pins **no**
 `expected.swift`: `TemplateCodegen` throws `CodegenError.notYetSupported` and
 the harness reads that as "the compiler cannot run this stage yet", the same as
-any unbuilt stage. `template-header` and `component-call` are the two; they gain
-their `expected.swift` when #6 and #7 land, and the catch in
-`GoldenCompiler.produce` goes with them.
+any unbuilt stage. `template-header` and `component-call` are the two fixtures
+in that class; they gain their `expected.swift` when #6 and #7 land, and the
+catch in `GoldenCompiler.produce` goes with them. Two other classes of fixture
+also pin no `expected.swift`, for different reasons: the six `diagnostic-*`
+fixtures are rejected before codegen runs, and the PENDING fixtures below pin
+no expectation at all.
 
 ## The compiled corpus
 

@@ -615,3 +615,60 @@ The reviewer's nits (the parity test's hard-coded `mirrored` list, the
 README's "the two" fixtures wording, `literal`'s access level) are not
 addressed here. Neither is anything else: the seven acceptance criteria
 were met at review, and this re-run exists only to close A1.1 and A1.2.
+
+---
+
+## Amendment 2 — review nits from PR #39
+
+The three nits the PR #39 review filed as Nits, deferred out of Amendment 1
+and now approved. None changes emitted output; no golden is re-blessed. If
+any `expected.swift` or rendered HTML changes, that is a signal the work
+overreached — stop and report.
+
+### A2.1 — the parity test's hard-coded `mirrored` list
+
+`CompiledGoldenParityTests.mirrored` lists the eight mirrored fixtures by
+hand. A ninth file dropped into `CompiledGoldens/` compiles — so it looks
+covered — but is never parity-checked against its golden, which is exactly
+the drift the suite exists to catch.
+
+Fix: derive the list from the directory. Enumerate `CompiledGoldens/*.swift`,
+excluding the non-mirrored support file (`Models.swift`), and use that as the
+`arguments:` for `copyMatchesGolden`. Keep the failure message's `cp` hint.
+
+Two properties the fix must preserve, both worth a test of their own:
+
+- **An empty enumeration must fail, not silently pass.** A parameterised
+  `@Test` over zero arguments runs zero cases and reports green; if the path
+  resolution ever breaks, the suite would go quiet rather than red. Add a
+  `@Test` asserting the discovered list is non-empty and has the expected
+  count.
+- **A copy with no corresponding golden must fail** with a clear message
+  rather than an unreadable file error.
+
+`Models.swift` is excluded by name; state that in a comment so a future
+support file is added deliberately rather than silently mirrored.
+
+### A2.2 — `Goldens/README.md` overstates "the two"
+
+The sentence naming `template-header` and `component-call` as "the two"
+fixtures without an `expected.swift` is true only of its own class —
+fixtures that parse but hold a construct codegen cannot emit yet. Eight
+others also lack one: the six `diagnostic-*` fixtures (they pin diagnostics
+and never reach codegen) and the two PENDING fixtures (`layout-basic`,
+`component-children`).
+
+Fix: reword so the claim is scoped to its class and the other two classes
+are named. Documentation only.
+
+### A2.3 — `literal`'s access level
+
+`TemplateCodegen.literal` is `static` but not `private`, so it is internal
+API that nothing outside the type uses. `hex` beside it is already
+`private`. Make `literal` `private` unless the new tests in
+`CodegenTests.swift` call it directly — if they do, leave it internal and
+note why in a comment rather than widening the tests' reach.
+
+### Out of scope
+
+Everything else. A1.3 was filed on #10 and needs no code here.

@@ -12,23 +12,90 @@ import Testing
 /// `CumulusView`, and running a template is #10's build plugin.
 @Suite("Compiled goldens parity")
 struct CompiledGoldenParityTests {
-    /// Every fixture whose free names resolve against `CompiledGoldens/Models.swift`.
-    static let mirrored = [
-        "plain-html", "html-passthrough", "escaped-braces", "codegen-props",
-        "codegen-coalesced-text", "codegen-literal-escapes", "codegen-switch",
-        "codegen-multiline-clause",
-    ]
+    /// The copies that mirror no golden: `Models.swift` supplies the free names
+    /// the mirrored copies resolve against. Excluded by name so a future support
+    /// file is added deliberately rather than silently treated as a fixture.
+    static let supportFiles: Set<String> = ["Models"]
+
+    /// The number of mirrored copies, pinned so a discovery that resolves
+    /// nothing reports red instead of running zero parameterised cases. Bump it
+    /// when a copy is deliberately added or removed.
+    static let expectedMirroredCount = 8
 
     static let testsRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // CumulusViewTests
         .deletingLastPathComponent()  // Tests
 
+    static let compiledGoldensDirectory =
+        testsRoot
+        .appendingPathComponent("CumulusViewTests/CompiledGoldens")
+
+    /// Every fixture whose free names resolve against `CompiledGoldens/Models.swift`,
+    /// discovered from the directory rather than listed: a copy dropped in later
+    /// compiles, so a hand-maintained list would let it pass unchecked.
+    static let mirrored: [String] = {
+        let contents =
+            (try? FileManager.default.contentsOfDirectory(
+                at: compiledGoldensDirectory,
+                includingPropertiesForKeys: nil
+            )) ?? []
+
+        return
+            contents
+            .filter { $0.pathExtension == "swift" }
+            .map { $0.deletingPathExtension().lastPathComponent }
+            .filter { !supportFiles.contains($0) }
+            .sorted()
+    }()
+
+    /// Raised instead of an unreadable-file error when a copy has no golden, so
+    /// the failure names the missing path and the fix.
+    struct MissingGolden: Error, CustomStringConvertible {
+        let name: String
+
+        var description: String {
+            """
+            CompiledGoldens/\(name).swift has no golden at \
+            Tests/CumulusTemplatesTests/Goldens/\(name)/expected.swift. \
+            Either the fixture was renamed or the copy was added without one; \
+            a copy in CompiledGoldens/ that mirrors nothing is not a support \
+            file — add it to CompiledGoldenParityTests.supportFiles if it is.
+            """
+        }
+    }
+
+    static func goldenURL(for name: String) throws -> URL {
+        let url =
+            testsRoot
+            .appendingPathComponent("CumulusTemplatesTests/Goldens/\(name)/expected.swift")
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw MissingGolden(name: name)
+        }
+        return url
+    }
+
+    @Test("the mirrored list is discovered from the directory, and is not empty")
+    func mirroredIsDiscovered() {
+        #expect(!Self.mirrored.isEmpty, "no compiled copies were discovered — path resolution broke")
+        #expect(Self.mirrored.count == Self.expectedMirroredCount)
+        #expect(!Self.mirrored.contains("Models"))
+    }
+
+    @Test("a copy with no golden fails with a readable message")
+    func missingGoldenIsReadable() {
+        #expect(throws: MissingGolden.self) {
+            _ = try Self.goldenURL(for: "no-such-fixture")
+        }
+        #expect(
+            String(describing: MissingGolden(name: "no-such-fixture"))
+                .contains("Goldens/no-such-fixture/expected.swift")
+        )
+    }
+
     @Test("each compiled copy is its golden, byte for byte", arguments: mirrored)
     func copyMatchesGolden(name: String) throws {
-        let golden = Self.testsRoot
-            .appendingPathComponent("CumulusTemplatesTests/Goldens/\(name)/expected.swift")
-        let copy = Self.testsRoot
-            .appendingPathComponent("CumulusViewTests/CompiledGoldens/\(name).swift")
+        let golden = try Self.goldenURL(for: name)
+        let copy = Self.compiledGoldensDirectory.appendingPathComponent("\(name).swift")
 
         #expect(
             try normalized(golden) == normalized(copy),

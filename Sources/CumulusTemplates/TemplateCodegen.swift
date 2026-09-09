@@ -222,7 +222,7 @@ public struct TemplateCodegen: Sendable {
     /// Encodes `text` as a single-line Swift string literal. Not a raw
     /// literal (`#"…"#`): HTML can contain `"#`. Not a multi-line literal:
     /// one statement per line keeps the `#sourceLocation` bookkeeping exact.
-    static func literal(_ text: String) -> String {
+    private static func literal(_ text: String) -> String {
         var result = "\""
 
         for scalar in text.unicodeScalars {
