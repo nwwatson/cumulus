@@ -1,0 +1,3 @@
+- [Cumulus review workflow](cumulus-review-workflow.md) — worktree + issue criteria + report-only; where the review file goes and the scratch-test loop.
+- [Golden review verification](golden-review-verification.md) — mechanical prefix-strip diff to prove golden regeneration is honest; PENDING fixture contract.
+- [Lexer fragile areas](cumulus-lexer-fragile-areas.md) — SwiftSourceScanner brace-hiders to probe; silent truncation is the failure mode.
