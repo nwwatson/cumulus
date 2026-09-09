@@ -5,3 +5,4 @@
 - [Parser diagnostic wording](cumulus-parser-diagnostic-wording.md) — crossed-nesting and dangling-@else messages name a remedy that is already in the source.
 - [View runtime probes](cumulus-view-runtime-probes.md) — HTMLBuffer PRs: replica-probe CoW/allocation comments, non-ASCII rows for bridged tests, scratch compile-negatives.
 - [Codegen probes](cumulus-codegen-probes.md) — swiftc scratch loop for #sourceLocation mapping; #fileID warning needs `-c`; DEL/unescaped-path holes in literal emission.
+- [MarkupContext probes](cumulus-markup-context-probes.md) — markup-position scanners: probe across @if/@else/@for arms and with CRLF; linear state was the PR #40 hole.

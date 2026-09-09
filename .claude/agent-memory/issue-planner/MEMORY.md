@@ -3,3 +3,4 @@
 - [View runtime contract](project_view_runtime_contract.md) — HTMLBuffer raw/text shape, RenderContext growth fence, #14/#5/#6 ownership split.
 - [Codegen contract](project_codegen_contract.md) — #sourceLocation is line-only/statement-level, ignore-file for generated code, flat type-name seam vs ADR 0004 `Layouts.Public`.
 - [Issue overlap in M0](project_issue_overlap.md) — later M0 issues are largely pre-satisfied by predecessor plans; audit criteria against master first.
+- [Path-sensitive analysis in plans](feedback_path_sensitive_analysis.md) — state carried through template control flow needs a fork/join rule per arm, not "source order"; #40 lesson.

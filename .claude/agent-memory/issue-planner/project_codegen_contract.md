@@ -51,6 +51,19 @@ re-deciding them per issue would fork the golden corpus.
   context-sensitive codegen changes must leave every existing
   `expected.swift` byte-identical — a moved golden means a false positive.
 
+- `MarkupContext` (#5, amended after PR #40 review) is a *set of scanner
+  paths*, not one linear feed: codegen snapshots it at every directive,
+  runs each arm from the snapshot (implicit empty arm for `@if` without a
+  terminal `@else` and for loops; none for `@switch`), and unions the
+  exits. Disagreement is `State.ambiguous` and only an *interpolation*
+  there is diagnosed (`interpolationInAmbiguousContext`); disagreement
+  alone is never an error. A loop body whose exit is not a subset of its
+  entry and that contains an interpolation is refused (second-iteration
+  hazard). Any later stage that emits a body — `@children`, component
+  bodies (#6/#7) — must say which entry state that body is scanned from
+  and how its exit joins back; "just feed it linearly" is the bug #40
+  had to fix.
+
 **How to apply:** Cite this when planning #5 (emits `buffer.text`, plus attribute quotes),
 #6/#7 (naming + delete the `notYetSupported` paths), #8 (payload
 positions, end-to-end `#sourceLocation` test), #10 (the plugin writes what
