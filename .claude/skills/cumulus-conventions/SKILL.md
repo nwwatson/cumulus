@@ -60,6 +60,12 @@ Rules that must hold in every template you write:
   (`Int`, `Double`, `Bool`, `Date`, `UUID`, …), and optionals of those; `nil`
   renders nothing. A model or a raw-value enum does NOT compile — spell out
   the field (`{ post.title }`, `{ post.status.rawValue }`).
+- `name={ expr }` on an ordinary tag is quoted for you — codegen emits
+  `name="…"` because escaping alone cannot make an unquoted value safe. A
+  value longer than one expression must be written quoted:
+  `href="{ base }/posts"`, `class="tag { tag.slug }"`. An interpolation
+  anywhere else inside a tag (`<div { attrs }>`, `href=/t/{ slug }`) is a
+  compile error; for a conditional attribute use `@if`.
 - Control flow is literal Swift after `@` (`@if let`, `@for … where`,
   ternaries inside braces). Never invent template-only syntax.
 - `@case` and `@default` live directly inside a `@switch` block — nothing but

@@ -1,9 +1,10 @@
 /// A template the code generator could not turn into Swift.
 ///
 /// The third sibling of `LexError` and `ParseError`: those name lexical and
-/// structural failures, this one names the two ways an otherwise well-formed
-/// tree cannot become a `Template` struct today — a construct whose codegen
-/// has not landed, and a view path with no type name in it.
+/// structural failures, this one names the ways an otherwise well-formed tree
+/// cannot become a `Template` struct — a construct whose codegen has not
+/// landed, a view path with no type name in it, and an interpolation sitting
+/// somewhere inside a tag that escaping alone cannot make safe (ADR 0002).
 ///
 /// Nothing here is a *type* error. Wrong prop types, unknown members and
 /// mistyped conditions are the Swift compiler's job downstream, reached at the
@@ -16,6 +17,15 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
     /// A view path that yields no legal Swift identifier (`///.html`).
     /// Position: 1:1 — the fault is the file's name, not anything inside it.
     case unnameablePath(path: String)
+    /// `<div { attrs }>` or `<a href=/t/{ slug }>` — an interpolation inside a
+    /// tag that is not a whole attribute value. Escaping cannot make it safe:
+    /// a space in the value adds an attribute rather than being escaped.
+    /// Position: the interpolation's `{`.
+    case interpolationInsideTag(position: SourcePosition)
+    /// `<a href={ base }/posts>` — an unquoted attribute value that codegen
+    /// quoted, followed by more of the same value. Position: the
+    /// interpolation's `{`, the quote that would end up in the wrong place.
+    case partialUnquotedAttributeValue(position: SourcePosition)
 
     /// A construct `TemplateCodegen` does not emit yet, named as a value
     /// rather than a string so the harness can match on exactly one case.
@@ -35,6 +45,8 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
             return position
         case .unnameablePath:
             return SourcePosition(line: 1, column: 1, offset: 0)
+        case .interpolationInsideTag(let position), .partialUnquotedAttributeValue(let position):
+            return position
         }
     }
 
@@ -53,6 +65,16 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
             }
         case .unnameablePath(let path):
             return "'\(path)' yields no type name — a view path needs at least one letter or digit"
+        case .interpolationInsideTag:
+            return """
+                An interpolation inside a tag must be a whole attribute value — write \
+                name={ expr } or name="…{ expr }…"; for a conditional attribute use @if
+                """
+        case .partialUnquotedAttributeValue:
+            return """
+                An unquoted attribute value must be exactly one { expr } — quote the whole \
+                value: name="…{ expr }…"
+                """
         }
     }
 }

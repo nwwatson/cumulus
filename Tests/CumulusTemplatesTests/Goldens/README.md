@@ -39,6 +39,8 @@ module is a compiler warning, and every fixture's input is `input.html`.
 | `codegen-literal-escapes` | quotes, tabs, backslashes, `"#` and unescaped braces in a literal | yes |
 | `codegen-switch` | `@case`/`@default` become case labels; the empty arm gets a `break` | yes |
 | `codegen-multiline-clause` | a clause spanning template lines is emitted verbatim | yes |
+| `codegen-escaping-by-type` | every interpolation is one `buffer.text` — `String`, `SafeHTML` and an optional are indistinguishable in the emitted Swift | yes |
+| `codegen-attribute-interpolation` | an unquoted attribute value gains the quotes codegen inserts; quoted values pass through; a quote opened in an `@if` closes inside the block | yes |
 
 A fixture holding `@layout(…)`, `@children` or a component tag pins **no**
 `expected.swift`: `TemplateCodegen` throws `CodegenError.notYetSupported` and
@@ -46,9 +48,21 @@ the harness reads that as "the compiler cannot run this stage yet", the same as
 any unbuilt stage. `template-header` and `component-call` are the two fixtures
 in that class; they gain their `expected.swift` when #6 and #7 land, and the
 catch in `GoldenCompiler.produce` goes with them. Two other classes of fixture
-also pin no `expected.swift`, for different reasons: the six `diagnostic-*`
-fixtures are rejected before codegen runs, and the PENDING fixtures below pin
-no expectation at all.
+also pin no `expected.swift`, for different reasons: the eight `diagnostic-*`
+fixtures are rejected before or during codegen, and the PENDING fixtures below
+pin no expectation at all.
+
+### Attribute quoting
+
+`HTMLBuffer`'s escaper covers `& < > " '`, which is everything a quoted
+attribute value needs and not enough for an unquoted one — a space would add
+an attribute rather than be escaped. So `<a href={ tag.path }>` is emitted as
+`href="…"`: codegen supplies the quotes, and the policy stays "one escaper,
+chosen by the value's type". Only a *whole* value is quoted this way. An
+interpolation anywhere else inside a tag — attribute-name position, or a value
+built from more than one piece — is refused, which is what the
+`diagnostic-interpolation-inside-tag` and
+`diagnostic-partial-unquoted-attribute` fixtures pin.
 
 ## The compiled corpus
 
@@ -78,7 +92,14 @@ lands.
 `CUMULUS_UPDATE_GOLDENS=1 swift test` rewrites expectations in place; CI never
 sets it. Read what it wrote before committing — see `.claude/commands/golden.md`.
 
-One trap worth knowing: an HTML comment at the top of `input.html` is lexed
+One trap worth knowing: update mode writes `expected.tokens` and
+`expected.ast` even for a fixture that is rejected *during* codegen, because
+the lexer and parser succeeded before the emitter threw. A fixture either
+compiles cleanly or pins `expected.diagnostics`, so delete those two files by
+hand after blessing a `diagnostic-*` fixture; check mode is unaffected either
+way.
+
+Another trap worth knowing: an HTML comment at the top of `input.html` is lexed
 like any other text, so braces inside it become interpolations and an `@if` or
 `@for` inside it becomes a directive. Keep fixture comments free of braces and
 `@`-keywords unless those are what the fixture is about.

@@ -33,7 +33,7 @@ struct TemplateTypeNameTests {
 
     @Test("codegen errors are diagnostics like every other stage's")
     func errorsAreDiagnostics() {
-        let position = SourcePosition(line: 4, column: 2, offset: 30)
+        let position = Self.position
         let error: any TemplateDiagnostic = CodegenError.notYetSupported(
             construct: .children,
             position: position
@@ -42,6 +42,23 @@ struct TemplateTypeNameTests {
         #expect(error.message.contains("@children"))
         #expect(error.message.contains("#6"))
     }
+
+    @Test(
+        "the attribute-context errors are diagnostics too",
+        arguments: [
+            CodegenError.interpolationInsideTag(position: Self.position),
+            CodegenError.partialUnquotedAttributeValue(position: Self.position),
+        ]
+    )
+    func attributeErrorsAreDiagnostics(error: CodegenError) {
+        let diagnostic: any TemplateDiagnostic = error
+
+        #expect(diagnostic.position == Self.position)
+        #expect(!diagnostic.message.isEmpty)
+        #expect(!diagnostic.message.hasSuffix("."))
+    }
+
+    static let position = SourcePosition(line: 4, column: 2, offset: 30)
 }
 
 @Suite("Codegen structure")
@@ -446,6 +463,159 @@ struct CodegenUnsupportedTests {
     private func emit(_ nodes: [TemplateNode]) throws -> String {
         try TemplateCodegen(
             ast: TemplateAST(nodes: nodes),
+            typeName: "Fixture",
+            sourceFile: "fixture.html"
+        ).emit()
+    }
+}
+
+/// The attribute-value half of the escaping policy (#5): the escaper's five
+/// entities are enough inside quotes, so codegen supplies the quotes an
+/// unquoted `name={ expr }` is missing, and refuses every interpolation
+/// inside a tag that quoting cannot make whole.
+@Suite("Codegen attribute context")
+struct CodegenAttributeContextTests {
+    private static let position = SourcePosition(line: 3, column: 10, offset: 20)
+
+    @Test("an unquoted attribute value is wrapped in the quotes it lacks")
+    func unquotedAttributeIsQuoted() throws {
+        let swift = try emit([.text("<a href="), .interpolation(swift: "x"), .text(">")])
+
+        #expect(
+            swift.contains(
+                """
+                        buffer.raw("<a href=\\"")
+                #sourceLocation(file: "fixture.html", line: 3)
+                        buffer.text(x)
+                #sourceLocation()
+                        buffer.raw("\\">")
+                """
+            )
+        )
+        #expect(appendCount(in: swift) == 2)
+    }
+
+    @Test("whitespace between the equals sign and the value is kept")
+    func whitespaceAfterEqualsIsKept() throws {
+        let swift = try emit([.text("<a href= "), .interpolation(swift: "x"), .text(">")])
+
+        #expect(swift.contains(#"buffer.raw("<a href= \"")"#))
+    }
+
+    @Test("a quote opened inside a block is closed inside that block")
+    func closingQuoteFlushesAloneAtBlockEnd() throws {
+        let swift = try emit([
+            .text("<a"),
+            .directive(
+                keyword: .if,
+                condition: "a",
+                children: [
+                    node(.text(" href=")),
+                    node(.interpolation(swift: "y")),
+                ],
+                elseBranch: nil
+            ),
+            .text(">"),
+        ])
+
+        #expect(
+            swift.contains(
+                """
+                            buffer.text(y)
+                #sourceLocation()
+                            buffer.raw("\\"")
+                        }
+                """
+            )
+        )
+    }
+
+    @Test("a quoted attribute value is emitted exactly as it was before")
+    func quotedAttributeIsUntouched() throws {
+        let swift = try emit([.text("<a href=\""), .interpolation(swift: "x"), .text("\">")])
+
+        #expect(swift.contains(#"buffer.raw("<a href=\"")"#))
+        #expect(swift.contains(#"buffer.raw("\">")"#))
+        #expect(appendCount(in: swift) == 2)
+    }
+
+    @Test("an interpolation in element text is emitted exactly as it was before")
+    func textInterpolationIsUntouched() throws {
+        let swift = try emit([.text("<h1>"), .interpolation(swift: "post.title"), .text("</h1>")])
+
+        #expect(swift.contains(#"buffer.raw("<h1>")"#))
+        #expect(swift.contains("buffer.text(post.title)"))
+        #expect(swift.contains(#"buffer.raw("</h1>")"#))
+    }
+
+    @Test("an interpolation in attribute-name position is refused")
+    func interpolationInAttributeNamePositionIsRejected() {
+        #expect(throws: CodegenError.interpolationInsideTag(position: Self.position)) {
+            try emit([.text("<div "), .interpolation(swift: "attrs")])
+        }
+    }
+
+    @Test("an interpolation that continues an unquoted value is refused")
+    func interpolationInPartialUnquotedValueIsRejected() {
+        #expect(throws: CodegenError.interpolationInsideTag(position: Self.position)) {
+            try emit([.text("<a href=/t/"), .interpolation(swift: "slug")])
+        }
+    }
+
+    @Test("an auto-quoted value followed by more of the same value is refused")
+    func unquotedValueFollowedByTextIsRejected() {
+        #expect(throws: CodegenError.partialUnquotedAttributeValue(position: Self.position)) {
+            try emit([.text("<a href="), .interpolation(swift: "base"), .text("/posts>")])
+        }
+    }
+
+    /// `href={ a }{ b }` is caught by the sibling check on the *first*
+    /// interpolation — which is why the message is the one that says to quote
+    /// the whole value, rather than the in-a-tag one the second would raise.
+    @Test("two interpolations in one unquoted value are refused")
+    func unquotedValueFollowedByInterpolationIsRejected() {
+        #expect(throws: CodegenError.partialUnquotedAttributeValue(position: Self.position)) {
+            try emit([
+                .text("<a href="), .interpolation(swift: "a"), .interpolation(swift: "b"),
+            ])
+        }
+    }
+
+    @Test("an auto-quoted value may be the last node in its block")
+    func unquotedValueMayEndTheBlock() throws {
+        let swift = try emit([.text("<a href="), .interpolation(swift: "x")])
+
+        #expect(swift.contains(#"buffer.raw("\"")"#))
+    }
+
+    @Test("a self-closing tail ends an auto-quoted value", arguments: ["/>", " />"])
+    func selfClosingTailIsAccepted(tail: String) throws {
+        let swift = try emit([.text("<input value="), .interpolation(swift: "x"), .text(tail)])
+
+        #expect(swift.contains("buffer.raw(\"\\\"\(tail)\")"))
+    }
+
+    @Test("a less-than inside script content does not open a tag")
+    func scriptContentIsNotATag() throws {
+        let swift = try emit([
+            .text("<script>if (a<b) f("), .interpolation(swift: "n"), .text(");</script>"),
+        ])
+
+        #expect(swift.contains("buffer.text(n)"))
+        #expect(!swift.contains("\\\""))
+    }
+
+    private func appendCount(in swift: String) -> Int {
+        swift.split(separator: "\n").filter { $0.contains("buffer.raw(") }.count
+    }
+
+    private func node(_ kind: NodeKind) -> TemplateNode {
+        TemplateNode(kind: kind, position: Self.position)
+    }
+
+    private func emit(_ kinds: [NodeKind]) throws -> String {
+        try TemplateCodegen(
+            ast: TemplateAST(nodes: kinds.map { node($0) }),
             typeName: "Fixture",
             sourceFile: "fixture.html"
         ).emit()

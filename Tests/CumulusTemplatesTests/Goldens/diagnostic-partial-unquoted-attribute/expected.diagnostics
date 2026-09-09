@@ -1,0 +1,1 @@
+error: 3:9: An unquoted attribute value must be exactly one { expr } — quote the whole value: name="…{ expr }…"

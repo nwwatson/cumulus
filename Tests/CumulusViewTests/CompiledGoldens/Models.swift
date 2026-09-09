@@ -1,3 +1,5 @@
+import CumulusView
+
 /// The types the copied golden templates reference.
 ///
 /// The compiled corpus proves that what codegen emits is *buildable* Swift —
@@ -8,10 +10,22 @@
 struct Post: Sendable {
     var title: String
     var isVisible: Bool = true
+    /// Trusted markup — the `SafeHTML` half of the by-type escaping proof.
+    var body: SafeHTML = SafeHTML(trusted: "")
+    /// An optional, so a fixture can pin that `nil` renders nothing.
+    var subtitle: String? = nil
 }
 
 struct User: Sendable {
     var name: String
+}
+
+/// A link target, so a fixture can interpolate into attribute values.
+struct Tag: Sendable {
+    var name: String
+    var path: String
+    var slug: String
+    var isNew: Bool = false
 }
 
 enum Status: Sendable {

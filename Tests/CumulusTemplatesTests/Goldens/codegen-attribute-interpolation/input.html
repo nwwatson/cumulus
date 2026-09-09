@@ -1,0 +1,4 @@
+<!-- props: tag: Tag — an unquoted attribute value is quoted by codegen; quoted ones pass through -->
+@template(tag: Tag)
+<a href={ tag.path } class="tag { tag.slug }" title='{ tag.name }'>{ tag.name }</a>
+<input value={ tag.name } @if tag.isNew { data-new={ tag.slug } } />
