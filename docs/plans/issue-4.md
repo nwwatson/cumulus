@@ -559,3 +559,59 @@ written against, sits one overload away from the XSS boundary, needs a
 `#sourceLocation` discipline that is easy to get subtly wrong, and touches
 the harness contract (a new stage, a renamed self-test fixture) — the
 issue's label stands.
+
+---
+
+## Amendment 1 — review findings from PR #39
+
+The reviewer raised three Should Fix items against the merged emitter. Two
+are approved for a build re-run; the third is deferred.
+
+### A1.1 — `literal` must escape U+007F (DEL)
+
+`TemplateCodegen.literal` escapes control scalars below `0x20` but passes
+U+007F through unchanged. `swiftc` rejects DEL in a string literal
+("unprintable ASCII character"), so a template containing one emits Swift
+that does not compile, and the diagnostic lands on the *generated* file
+rather than the template line — the exact failure mode `#sourceLocation`
+exists to prevent.
+
+Fix: extend the control-character arm so `0x7F` is escaped alongside
+`< 0x20`. `hex` already produces the right two-digit form.
+
+Test: a `@Test` in `CodegenTests.swift` asserting the emitted literal for
+a text node containing U+007F contains `\u{7F}` and not a bare DEL. No new
+golden fixture — a DEL in a checked-in `input.html` is a maintenance
+hazard, and the unit test pins the behaviour precisely.
+
+### A1.2 — `sourceFile` must be escaped in the pragma
+
+`pragma(at:)` interpolates `sourceFile` into `#sourceLocation(file: "…")`
+raw. A view path containing `"` or `\` produces a malformed pragma and
+breaks every line mapping in the file. The emitter does not control the
+string — #10 will pass whatever the plugin computes from disk — so it must
+not assume the string is literal-safe.
+
+Fix: route `sourceFile` through `Self.literal` in `pragma(at:)`, which
+already emits the surrounding quotes; drop the hand-written ones. Correct
+the header comment at the top of the file that describes the pragma as
+carrying the path verbatim.
+
+Test: a `@Test` constructing `TemplateCodegen` with a `sourceFile`
+containing a quote and a backslash, asserting the emitted pragma escapes
+both. Existing goldens are unaffected — their paths contain neither
+character, so `literal` is the identity on them and no `expected.swift`
+is re-blessed.
+
+### A1.3 — `#fileID` uniqueness on #10 — deferred, not in this re-run
+
+Filing the last-path-component uniqueness requirement on #10 is issue
+bookkeeping, not a code change to this branch. It stays recorded in the PR
+body, the harness comment and `Goldens/README.md` until #10 is planned.
+
+### Out of scope for this re-run
+
+The reviewer's nits (the parity test's hard-coded `mirrored` list, the
+README's "the two" fixtures wording, `literal`'s access level) are not
+addressed here. Neither is anything else: the seven acceptance criteria
+were met at review, and this re-run exists only to close A1.1 and A1.2.

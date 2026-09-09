@@ -114,6 +114,21 @@ struct CodegenStructureTests {
         #expect(!swift.hasSuffix("}\n\n"))
     }
 
+    @Test("a source path containing a quote or a backslash is escaped in the pragma")
+    func escapesSourceFileInPragma() throws {
+        let node = TemplateNode(
+            kind: .interpolation(swift: "post.title"),
+            position: SourcePosition(line: 1, column: 1, offset: 0)
+        )
+        let swift = try TemplateCodegen(
+            ast: TemplateAST(nodes: [node]),
+            typeName: "Fixture",
+            sourceFile: #"odd"dir\show.html"#
+        ).emit()
+
+        #expect(swift.contains(##"#sourceLocation(file: "odd\"dir\\show.html", line: 1)"##))
+    }
+
     private func emit(_ ast: TemplateAST, typeName: String) throws -> String {
         try TemplateCodegen(ast: ast, typeName: typeName, sourceFile: "posts/show.html").emit()
     }
@@ -154,6 +169,14 @@ struct CodegenTextTests {
 
         #expect(swift.contains(#"        buffer.raw("<!DOCTYPE html>\n<title>")"#))
         #expect(appendCount(in: swift) == 1)
+    }
+
+    @Test("DEL is escaped — swiftc rejects an unprintable ASCII scalar in a literal")
+    func escapesDelete() throws {
+        let swift = try emit([.text("a\u{7F}b")])
+
+        #expect(swift.contains(#"        buffer.raw("a\u{7F}b")"#))
+        #expect(!swift.unicodeScalars.contains("\u{7F}"))
     }
 
     @Test("an empty text node emits nothing")

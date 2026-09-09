@@ -12,7 +12,10 @@
 /// Codegen never interprets the Swift a developer wrote. Every payload —
 /// prop types, `{ expr }`, directive clauses — is emitted verbatim, and
 /// `#sourceLocation(file:line:)` pragmas put the Swift compiler's diagnostics
-/// back on the template's line.
+/// back on the template's line. The one thing codegen does rewrite is text it
+/// owns rather than text a developer wrote: static markup and the source path
+/// inside a pragma are both encoded as Swift string literals, so a quote or a
+/// backslash in a view's path cannot break the mapping.
 ///
 /// ### What `#sourceLocation` can and cannot do
 ///
@@ -35,7 +38,8 @@ public struct TemplateCodegen: Sendable {
     /// change (or be overridden) without touching the emitter.
     public let typeName: String
     /// The path written into `#sourceLocation(file:)` and the header comment,
-    /// as an app developer would see it in a diagnostic.
+    /// as an app developer would see it in a diagnostic. It is escaped as a
+    /// string literal in the pragma; the header comment carries it as written.
     public let sourceFile: String
 
     public init(ast: TemplateAST, typeName: String, sourceFile: String) {
@@ -229,7 +233,7 @@ public struct TemplateCodegen: Sendable {
             case "\r": result += "\\r"
             case "\t": result += "\\t"
             case "\0": result += "\\0"
-            case let control where control.value < 0x20:
+            case let control where control.value < 0x20 || control.value == 0x7F:
                 result += "\\u{\(hex(control.value))}"
             default: result.unicodeScalars.append(scalar)
             }
@@ -249,6 +253,6 @@ public struct TemplateCodegen: Sendable {
     }
 
     private func pragma(at position: SourcePosition) -> String {
-        "#sourceLocation(file: \"\(sourceFile)\", line: \(position.line))"
+        "#sourceLocation(file: \(Self.literal(sourceFile)), line: \(position.line))"
     }
 }
