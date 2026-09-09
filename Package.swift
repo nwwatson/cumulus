@@ -58,7 +58,13 @@ let package = Package(
         // MARK: Tests
         .testTarget(name: "CumulusCoreTests", dependencies: ["CumulusCore"]),
         .testTarget(name: "CumulusViewTests", dependencies: ["CumulusView"]),
-        .testTarget(name: "CumulusTemplatesTests", dependencies: ["CumulusTemplates"]),
+        .testTarget(
+            name: "CumulusTemplatesTests",
+            dependencies: ["CumulusTemplates"],
+            // Golden fixtures are read from the source tree via #filePath, not
+            // from a resource bundle — update mode has to write them back.
+            exclude: ["Goldens", "GoldenHarnessFixtures"]
+        ),
         .testTarget(name: "CumulusDataTests", dependencies: ["CumulusData"]),
     ]
 )

@@ -1,0 +1,3 @@
+text          "<h1>"
+interpolation "post.headline"
+text          "</h1>\n"

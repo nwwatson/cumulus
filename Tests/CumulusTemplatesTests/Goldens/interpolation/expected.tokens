@@ -1,0 +1,3 @@
+text          "<!-- props: post: Post -->\n<h1>"
+interpolation "post.title"
+text          "</h1>\n"
