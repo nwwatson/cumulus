@@ -23,19 +23,27 @@
 /// arbitrary path. The paths reconverge — and the set collapses back to one —
 /// as soon as the markup that follows brings them to the same place.
 ///
+/// A loop is the one branch whose arm can run again from where it stopped, so
+/// one pass says nothing about the rest. If the body leaves only paths the loop
+/// was entered in it is *state-neutral* and the context after it is exactly the
+/// entry; otherwise the context after it is `unknown` — a path that never
+/// clears, so every later interpolation is refused rather than decided against
+/// a state no iteration count reaches.
+///
 /// It is deliberately dumb. It does not validate HTML, knows no element name
 /// but `script` and `style`, and never looks at anything but the Unicode
 /// scalars it is handed (scalars, not `Character`s: `\r\n` is a single
 /// grapheme cluster equal to neither `"\r"` nor `"\n"`, and it has to count
 /// as whitespace inside a tag):
 ///
-/// - A literal `<` in element text followed by a letter (`x<y`) puts it in
-///   `tag` until the next `>`. HTML requires `&lt;` there, so an
-///   interpolation caught in that window is a diagnostic rather than a fix.
+/// - A `<` in element text followed by an interpolation or a letter is an
+///   element name (`x<y` puts it in `elementName` and then `tag` until the next
+///   `>`). HTML requires `&lt;` there, so an interpolation caught in that
+///   window is refused, never fixed.
 /// - Component tags never reach it: the lexer turns `<Card …>` into tokens,
 ///   not text.
 struct MarkupContext: Equatable {
-    /// The markup position a text run ended in — the eight cases codegen
+    /// The markup position a text run ended in — the nine cases codegen
     /// distinguishes.
     enum State: Equatable, Sendable {
         /// Element text, the ordinary case. A `<!DOCTYPE …>` declaration
@@ -50,6 +58,11 @@ struct MarkupContext: Equatable {
         case rawText(closer: String)
         /// Inside a tag but not in an attribute value: `<a |`, `<a href="x" |`.
         case tag
+        /// Where an element's name is written: just after `<` or `</`, and
+        /// anywhere inside the name itself (`<|`, `</|`, `<h|`). No escaping
+        /// makes an interpolation safe here — letters, spaces and `=` all pass
+        /// the escaper untouched, so a value could spell a whole tag.
+        case elementName
         /// Just after an attribute's `=`, and any whitespace following it:
         /// `<a href=|`. The one place codegen may insert quotes.
         case attributeValueStart
@@ -59,9 +72,11 @@ struct MarkupContext: Equatable {
         /// Inside a quoted attribute value; `quote` is the character that will
         /// end it.
         case quotedValue(quote: Character)
-        /// The candidate paths disagree: which of the states above holds
-        /// depends on which arm ran, or on how many loop iterations did. Not
-        /// an error to be in — an error to interpolate in.
+        /// The candidate paths disagree — which of the states above holds
+        /// depends on which arm ran — or one of them is the `unknown` path a
+        /// loop whose body is not state-neutral leaves behind, where the
+        /// number of iterations decides and the scanner cannot enumerate the
+        /// answers. Not an error to be in — an error to interpolate in.
         case ambiguous
     }
 
@@ -74,8 +89,23 @@ struct MarkupContext: Equatable {
         paths = [Path()]
     }
 
-    /// The state the scanned text so far ends in, or `.ambiguous` when the
-    /// candidate paths do not agree on one.
+    private init(paths: [Path]) {
+        self.paths = paths
+    }
+
+    /// The context a loop whose body is not state-neutral leaves behind: a
+    /// single path that ignores every scalar it is handed, so the markup after
+    /// such a loop stays `.ambiguous` to the end of the file.
+    ///
+    /// A second iteration enters the body in the state the first one left, and
+    /// the set of states reachable over *all* iteration counts is not one this
+    /// scanner computes (`TemplateCodegen` explains why it does not try). This
+    /// is the honest answer rather than a guess.
+    static let unknown = MarkupContext(paths: [Path(unknown: ())])
+
+    /// The state the scanned text so far ends in: `.ambiguous` when the
+    /// candidate paths do not agree on one, or when one of them is the
+    /// `unknown` path.
     var state: State {
         let first = paths[0].state
         for path in paths.dropFirst() where path.state != first { return .ambiguous }
@@ -139,6 +169,9 @@ struct MarkupContext: Equatable {
             case unquotedValue
             case quotedValue(Unicode.Scalar)
             case rawText(closer: String, matched: Int)
+            /// Nowhere in particular: the state after a loop whose body moved
+            /// the markup. Consumes everything and changes nothing.
+            case unknown
         }
 
         private var scan: Scan = .text
@@ -148,14 +181,23 @@ struct MarkupContext: Equatable {
         /// Whether that tag is a closing one — `</script>` opens nothing.
         private var isClosingTag = false
 
+        init() {}
+
+        /// The poison path. Spelled with a label so it cannot be built by
+        /// accident.
+        init(unknown: ()) {
+            scan = .unknown
+        }
+
         var state: State {
             switch scan {
-            case .text, .tagOpen, .closingTagOpen, .declarationOpen, .commentStartDash,
-                .declaration:
+            case .text, .declarationOpen, .commentStartDash, .declaration:
                 return .text
             case .comment, .commentDash, .commentDashDash:
                 return .comment
-            case .tagName, .tag:
+            case .tagOpen, .closingTagOpen, .tagName:
+                return .elementName
+            case .tag:
                 return .tag
             case .attributeValueStart:
                 return .attributeValueStart
@@ -165,6 +207,8 @@ struct MarkupContext: Equatable {
                 return .quotedValue(quote: Character(quote))
             case .rawText(let closer, _):
                 return .rawText(closer: closer)
+            case .unknown:
+                return .ambiguous
             }
         }
 
@@ -255,6 +299,9 @@ struct MarkupContext: Equatable {
                 if scalar == quote { scan = .tag }
             case .rawText(let closer, let matched):
                 consumeRawText(scalar, closer: closer, matched: matched)
+            case .unknown:
+                // Nothing a poisoned path reads can tell it where it is.
+                return
             }
         }
 

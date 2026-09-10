@@ -71,8 +71,14 @@ Rules that must hold in every template you write:
 - A directive whose arms leave a tag in different places
   (`<a @if x { href=" } @else { href= }`) makes any interpolation after it a
   compile error: codegen scans every arm and only one of them runs, so the
-  markup around that interpolation is unknowable. Make every arm leave the tag
-  in the same place.
+  markup around that interpolation is unknowable. The same goes for a loop
+  whose body leaves the markup somewhere other than where it entered
+  (`@for i in xs { <b title=" }`) — everything after such a loop is
+  unknowable, because the body runs again from where it stopped. Make every
+  arm, and every loop body, leave the tag in the same place.
+- An element name is never an interpolation. `<{ tag }>` and `<h{ level }>`
+  are compile errors — escaping cannot make that position safe — so write the
+  tags out and choose between them with `@if` or `@switch`.
 - Control flow is literal Swift after `@` (`@if let`, `@for … where`,
   ternaries inside braces). Never invent template-only syntax.
 - `@case` and `@default` live directly inside a `@switch` block — nothing but

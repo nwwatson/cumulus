@@ -49,7 +49,7 @@ the harness reads that as "the compiler cannot run this stage yet", the same as
 any unbuilt stage. `template-header` and `component-call` are the two fixtures
 in that class; they gain their `expected.swift` when #6 and #7 land, and the
 catch in `GoldenCompiler.produce` goes with them. Two other classes of fixture
-also pin no `expected.swift`, for different reasons: the nine `diagnostic-*`
+also pin no `expected.swift`, for different reasons: the eleven `diagnostic-*`
 fixtures are rejected before or during codegen, and the PENDING fixtures below
 pin no expectation at all.
 
@@ -68,11 +68,24 @@ built from more than one piece — is refused, which is what the
 That answer has to be right on every runtime path, so a directive *branches*
 the scanner: each arm is scanned from the state the directive was entered in,
 and the arms' exits — plus the entry itself when no `@else` terminates the
-chain, or when a loop runs zero times — are joined. Arms that leave the tag in
-different places are not an error by themselves; an *interpolation* reached
-while they disagree is, which is what `diagnostic-ambiguous-attribute-arms`
-pins. `codegen-conditional-attribute-value` is the positive of the same rule:
-arms that each supply a whole value quote their own and rejoin.
+chain — are joined. Arms that leave the tag in different places are not an
+error by themselves; an *interpolation* reached while they disagree is, which
+is what `diagnostic-ambiguous-attribute-arms` pins.
+`codegen-conditional-attribute-value` is the positive of the same rule: arms
+that each supply a whole value quote their own and rejoin.
+
+A loop body runs again from where it stopped, so one pass proves nothing about
+the next. A body that ends where it began leaves the context exactly as the
+loop found it — every ordinary `@for` does — and anything else leaves the
+markup after the loop unknowable, so the next interpolation is refused with the
+same error. `diagnostic-ambiguous-after-loop` pins that: a body that leaves a
+comment open puts the interpolation after it in an unquoted attribute value on
+the second iteration.
+
+An element's name is never an interpolation. `<{ tag }>` and `<h{ level }>` are
+refused with their own message, because the escaper leaves letters, spaces and
+`=` alone and a value there could spell a whole element with attributes of its
+own; `diagnostic-interpolation-as-element-name` pins it.
 
 ## The compiled corpus
 

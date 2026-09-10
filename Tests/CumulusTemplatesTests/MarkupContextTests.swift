@@ -20,7 +20,11 @@ struct MarkupContextTests {
             ("<a href=foo ", .tag),
             ("<a>", .text),
             ("<br/>", .text),
-            ("</a", .tag),
+            ("<", .elementName),
+            ("</", .elementName),
+            ("<h", .elementName),
+            ("</a", .elementName),
+            ("a < ", .text),
             ("<!DOCTYPE html>", .text),
             ("<!-- <a href=", .comment),
             ("<!-- x --> ", .text),
@@ -120,6 +124,32 @@ struct MarkupContextTests {
         var unquoted = MarkupContext()
         unquoted.scan("<a href=")
         return quoted.union(unquoted)
+    }
+
+    // MARK: The unknown path (#5, amendment 2)
+
+    /// What a loop whose body is not state-neutral leaves behind: a path that
+    /// ignores every scalar, so nothing that follows can clear it.
+    @Test("the unknown context ignores every scalar and stays ambiguous")
+    func unknownIgnoresEveryScalarAndStaysAmbiguous() {
+        var unknown = MarkupContext.unknown
+
+        #expect(unknown.state == .ambiguous)
+        unknown.scan("</p><a href=\"")
+        #expect(unknown.state == .ambiguous)
+        #expect(!unknown.isSubset(of: MarkupContext()))
+        #expect(unknown.isSubset(of: .unknown))
+    }
+
+    /// An `@if` with a non-neutral loop in one arm joins the unknown path, and
+    /// the rest of the file is ambiguous however well-formed it looks.
+    @Test("a union that holds the unknown path stays ambiguous")
+    func unionWithUnknownIsAmbiguous() {
+        var joined = MarkupContext().union(.unknown)
+
+        #expect(joined.state == .ambiguous)
+        joined.scan("<p>x</p>")
+        #expect(joined.state == .ambiguous)
     }
 
     @Test("an empty run leaves the state alone")

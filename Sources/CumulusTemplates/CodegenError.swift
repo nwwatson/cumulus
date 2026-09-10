@@ -4,7 +4,8 @@
 /// structural failures, this one names the ways an otherwise well-formed tree
 /// cannot become a `Template` struct — a construct whose codegen has not
 /// landed, a view path with no type name in it, and an interpolation sitting
-/// somewhere inside a tag that escaping alone cannot make safe (ADR 0002).
+/// somewhere inside a tag, or standing in for its name, that escaping alone
+/// cannot make safe (ADR 0002).
 ///
 /// Nothing here is a *type* error. Wrong prop types, unknown members and
 /// mistyped conditions are the Swift compiler's job downstream, reached at the
@@ -35,6 +36,12 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
     /// refuses rather than guessing one path. Position: the interpolation's
     /// `{`.
     case interpolationInAmbiguousContext(position: SourcePosition)
+    /// `<{ tag }>` or `<h{ level }>` — an interpolation standing in for an
+    /// element's name. No quoting rescues the position: the escaper leaves
+    /// letters, spaces, `=` and `/` alone (they are not among its five
+    /// entities), so a `String` there can spell a whole opening tag with
+    /// attributes of its own. Position: the interpolation's `{`.
+    case interpolationAsElementName(position: SourcePosition)
 
     /// A construct `TemplateCodegen` does not emit yet, named as a value
     /// rather than a string so the harness can match on exactly one case.
@@ -55,7 +62,8 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
         case .unnameablePath:
             return SourcePosition(line: 1, column: 1, offset: 0)
         case .interpolationInsideTag(let position), .partialUnquotedAttributeValue(let position),
-            .interpolationInAmbiguousContext(let position):
+            .interpolationInAmbiguousContext(let position),
+            .interpolationAsElementName(let position):
             return position
         }
     }
@@ -90,6 +98,11 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
                 The markup around this interpolation depends on which @if arm ran or on how \
                 many loop iterations came before it — make every arm leave the tag in the same \
                 place, or put the whole name="…" inside each arm
+                """
+        case .interpolationAsElementName:
+            return """
+                An element name cannot be an interpolation — write each tag out and choose \
+                between them with @if or @switch
                 """
         }
     }

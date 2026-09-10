@@ -1,0 +1,3 @@
+<!-- props: xs: [String], y: String — deliberately broken: the loop body leaves a comment open, so a second pass moves the markup -->
+@template(xs: [String], y: String)
+@for i in xs { <!--><p x= }<!--{ y }-->

@@ -49,6 +49,7 @@ struct TemplateTypeNameTests {
             CodegenError.interpolationInsideTag(position: Self.position),
             CodegenError.partialUnquotedAttributeValue(position: Self.position),
             CodegenError.interpolationInAmbiguousContext(position: Self.position),
+            CodegenError.interpolationAsElementName(position: Self.position),
         ]
     )
     func attributeErrorsAreDiagnostics(error: CodegenError) {
@@ -668,6 +669,8 @@ struct CodegenAttributeContextTests {
 
     /// A body that is not state-neutral but interpolates nowhere is not
     /// diagnosed — only an interpolation decided against the wrong state is.
+    /// Since amendment 2 it is also the poison-without-a-consumer positive:
+    /// the loop leaves an unknown context behind it, and nothing reads it.
     @Test("a loop body that moves the markup without interpolating compiles")
     func loopBodyThatMovesTheMarkupWithoutInterpolatingCompiles() throws {
         let swift = try emit([
@@ -830,6 +833,105 @@ struct CodegenAttributeContextTests {
 
         #expect(swift.contains(#"buffer.raw("<a href=foo\r\nclass=\"")"#))
         #expect(swift.contains(#"buffer.raw("\">")"#))
+    }
+
+    // MARK: Loops and element names (#5, amendment 2)
+
+    /// The reviewer's first pass-2 reproduction: one pass leaves a comment
+    /// open, so a second pass reaches `<p x=` *inside* it and the markup after
+    /// the loop is in neither the entry state nor the one-pass exit state.
+    @Test("a loop body that leaves a comment open refuses the interpolation after it")
+    func loopThatLeavesACommentOpenRefusesTheInterpolationAfterIt() {
+        #expect(throws: CodegenError.interpolationInAmbiguousContext(position: Self.position)) {
+            try emit([
+                directive(.for, "i in xs", [.text(" <!--><p x= ")]),
+                .text("<!--"),
+                .interpolation(swift: "y"),
+                .text("-->"),
+            ])
+        }
+    }
+
+    /// The second reproduction, which pins that the *auto-quote* path is
+    /// poisoned too: on a second pass the inserted `"` closes an open value
+    /// and `y` lands in tag position.
+    @Test("a loop body that leaves a quote open refuses the auto-quote after it")
+    func loopThatLeavesAQuoteOpenRefusesTheAutoQuoteAfterIt() {
+        #expect(throws: CodegenError.interpolationInAmbiguousContext(position: Self.position)) {
+            try emit([
+                directive(.for, "i in xs", [.text("<a x='y\" z=\"")]),
+                .text("'<b x="),
+                .interpolation(swift: "y"),
+                .text(">"),
+            ])
+        }
+    }
+
+    @Test("@while takes the same loop rule as @for")
+    func whileTakesTheLoopRule() {
+        #expect(throws: CodegenError.interpolationInAmbiguousContext(position: Self.position)) {
+            try emit([
+                directive(.while, "more", [.text(" <!--><p x= ")]),
+                .text("<!--"),
+                .interpolation(swift: "y"),
+                .text("-->"),
+            ])
+        }
+    }
+
+    /// `<{ tag }>`, `</{ tag }>` and `<h{ level }>`: no quoting rescues the
+    /// element-name position, so it gets its own remedy rather than the
+    /// attribute one.
+    @Test(
+        "an interpolation standing in for an element name is refused",
+        arguments: [("<", "tag"), ("</", "tag"), ("<h", "level")]
+    )
+    func elementNameInterpolationIsRefused(prefix: String, expression: String) {
+        #expect(throws: CodegenError.interpolationAsElementName(position: Self.position)) {
+            try emit([.text(prefix), .interpolation(swift: expression), .text(">")])
+        }
+    }
+
+    /// The ordinary loop: the body ends where it began, so every iteration
+    /// count leaves the entry state and what follows compiles as before.
+    @Test("a state-neutral loop leaves the context where it entered")
+    func neutralLoopLeavesTheContextWhereItEntered() throws {
+        let swift = try emit([
+            directive(
+                .for,
+                "i in xs",
+                [.text("<li>"), .interpolation(swift: "i"), .text("</li>")]
+            ),
+            .interpolation(swift: "z"),
+        ])
+
+        #expect(swift.contains("buffer.text(z)"))
+        #expect(!swift.contains("\\\""))
+    }
+
+    /// `a < { b }`: the space returns the scanner to element text, so this is
+    /// not the element-name position and nothing is refused.
+    @Test("a less-than followed by a space is element text")
+    func lessThanFollowedBySpaceIsText() throws {
+        let swift = try emit([.text("a < "), .interpolation(swift: "b")])
+
+        #expect(swift.contains("buffer.text(b)"))
+        #expect(!swift.contains("\\\""))
+    }
+
+    /// Two arms that end inside *different* tag names are different paths, but
+    /// they report the same state and rejoin at the first attribute.
+    @Test("arms that end in different tag names rejoin at the first attribute")
+    func differentTagNamesRejoinAtTheFirstAttribute() throws {
+        let swift = try emit([
+            directive(.if, "x", [.text("<a")], else: elseBlock([.text("<b")])),
+            .text(" href="),
+            .interpolation(swift: "z"),
+            .text(">"),
+        ])
+
+        #expect(swift.contains(#"buffer.raw(" href=\"")"#))
+        #expect(swift.contains("buffer.text(z)"))
     }
 
     private func directive(
