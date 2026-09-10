@@ -41,6 +41,7 @@ module is a compiler warning, and every fixture's input is `input.html`.
 | `codegen-multiline-clause` | a clause spanning template lines is emitted verbatim | yes |
 | `codegen-escaping-by-type` | every interpolation is one `buffer.text` — `String`, `SafeHTML` and an optional are indistinguishable in the emitted Swift | yes |
 | `codegen-attribute-interpolation` | an unquoted attribute value gains the quotes codegen inserts; quoted values pass through; a quote opened in an `@if` closes inside the block | yes |
+| `codegen-conditional-attribute-value` | an `@if` supplying one of two whole attribute values: each arm quotes its own, and the join leaves the tag where both arms left it | yes |
 
 A fixture holding `@layout(…)`, `@children` or a component tag pins **no**
 `expected.swift`: `TemplateCodegen` throws `CodegenError.notYetSupported` and
@@ -48,7 +49,7 @@ the harness reads that as "the compiler cannot run this stage yet", the same as
 any unbuilt stage. `template-header` and `component-call` are the two fixtures
 in that class; they gain their `expected.swift` when #6 and #7 land, and the
 catch in `GoldenCompiler.produce` goes with them. Two other classes of fixture
-also pin no `expected.swift`, for different reasons: the eight `diagnostic-*`
+also pin no `expected.swift`, for different reasons: the nine `diagnostic-*`
 fixtures are rejected before or during codegen, and the PENDING fixtures below
 pin no expectation at all.
 
@@ -63,6 +64,15 @@ interpolation anywhere else inside a tag — attribute-name position, or a value
 built from more than one piece — is refused, which is what the
 `diagnostic-interpolation-inside-tag` and
 `diagnostic-partial-unquoted-attribute` fixtures pin.
+
+That answer has to be right on every runtime path, so a directive *branches*
+the scanner: each arm is scanned from the state the directive was entered in,
+and the arms' exits — plus the entry itself when no `@else` terminates the
+chain, or when a loop runs zero times — are joined. Arms that leave the tag in
+different places are not an error by themselves; an *interpolation* reached
+while they disagree is, which is what `diagnostic-ambiguous-attribute-arms`
+pins. `codegen-conditional-attribute-value` is the positive of the same rule:
+arms that each supply a whole value quote their own and rejoin.
 
 ## The compiled corpus
 

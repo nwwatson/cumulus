@@ -1,0 +1,3 @@
+<!-- props: tag: Tag — a conditional supplying one of two whole attribute values; each arm quotes its own -->
+@template(tag: Tag)
+<a href=@if tag.isNew { { tag.path } } @else { { tag.slug } }>{ tag.name }</a>

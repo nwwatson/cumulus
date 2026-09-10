@@ -65,7 +65,14 @@ Rules that must hold in every template you write:
   value longer than one expression must be written quoted:
   `href="{ base }/posts"`, `class="tag { tag.slug }"`. An interpolation
   anywhere else inside a tag (`<div { attrs }>`, `href=/t/{ slug }`) is a
-  compile error; for a conditional attribute use `@if`.
+  compile error; for a conditional attribute put the *whole* `name={ expr }`
+  inside the `@if` (`<a @if tag.isNew { data-new={ tag.slug } }>`), or the
+  `@if` inside the quotes.
+- A directive whose arms leave a tag in different places
+  (`<a @if x { href=" } @else { href= }`) makes any interpolation after it a
+  compile error: codegen scans every arm and only one of them runs, so the
+  markup around that interpolation is unknowable. Make every arm leave the tag
+  in the same place.
 - Control flow is literal Swift after `@` (`@if let`, `@for … where`,
   ternaries inside braces). Never invent template-only syntax.
 - `@case` and `@default` live directly inside a `@switch` block — nothing but

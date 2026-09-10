@@ -26,6 +26,15 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
     /// quoted, followed by more of the same value. Position: the
     /// interpolation's `{`, the quote that would end up in the wrong place.
     case partialUnquotedAttributeValue(position: SourcePosition)
+    /// `<a @if x { href="… } @else { href=/local/ }{ path }">` — an
+    /// interpolation whose surrounding markup depends on which directive arm
+    /// ran, or on how many loop iterations ran before it. Codegen scans every
+    /// arm from the state the directive was entered in and joins the results;
+    /// where the arms disagree it cannot know whether the interpolation sits
+    /// in a quoted value, an unquoted one, or attribute-name position, so it
+    /// refuses rather than guessing one path. Position: the interpolation's
+    /// `{`.
+    case interpolationInAmbiguousContext(position: SourcePosition)
 
     /// A construct `TemplateCodegen` does not emit yet, named as a value
     /// rather than a string so the harness can match on exactly one case.
@@ -45,7 +54,8 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
             return position
         case .unnameablePath:
             return SourcePosition(line: 1, column: 1, offset: 0)
-        case .interpolationInsideTag(let position), .partialUnquotedAttributeValue(let position):
+        case .interpolationInsideTag(let position), .partialUnquotedAttributeValue(let position),
+            .interpolationInAmbiguousContext(let position):
             return position
         }
     }
@@ -74,6 +84,12 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
             return """
                 An unquoted attribute value must be exactly one { expr } — quote the whole \
                 value: name="…{ expr }…"
+                """
+        case .interpolationInAmbiguousContext:
+            return """
+                The markup around this interpolation depends on which @if arm ran or on how \
+                many loop iterations came before it — make every arm leave the tag in the same \
+                place, or put the whole name="…" inside each arm
                 """
         }
     }

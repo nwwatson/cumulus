@@ -1,0 +1,3 @@
+<!-- props: external: Bool, path: String — deliberately broken: the two arms leave the tag in different places -->
+@template(external: Bool, path: String)
+<a @if external { href="https://example.com/ } @else { href=/local/ }{ path }">link</a>

@@ -20,7 +20,7 @@ struct CompiledGoldenParityTests {
     /// The number of mirrored copies, pinned so a discovery that resolves
     /// nothing reports red instead of running zero parameterised cases. Bump it
     /// when a copy is deliberately added or removed.
-    static let expectedMirroredCount = 10
+    static let expectedMirroredCount = 11
 
     static let testsRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // CumulusViewTests
@@ -215,6 +215,20 @@ struct CompiledGoldenRenderTests {
         )
         #expect(without.contains("<input value=\"a&quot;b&#39; onmouseover=alert(1)\"  />"))
         #expect(!without.contains("data-new"))
+    }
+
+    @Test("each arm of a conditional attribute value quotes its own value")
+    func eachArmQuotesItsOwnAttributeValue() {
+        var tag = Self.hostileTag
+        tag.isNew = true
+        let new = CodegenConditionalAttributeValue(tag: tag).renderedHTML()
+        tag.isNew = false
+        let old = CodegenConditionalAttributeValue(tag: tag).renderedHTML()
+
+        #expect(new.contains("<a href= \"/t/x y\" >"))
+        #expect(old.contains("<a href= \"&lt;s&gt;\" >"))
+        #expect(!new.contains("<s>"))
+        #expect(!old.contains("<s>"))
     }
 
     @Test("text on both sides of the header is one coalesced literal")

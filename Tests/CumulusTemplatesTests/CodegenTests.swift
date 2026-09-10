@@ -48,6 +48,7 @@ struct TemplateTypeNameTests {
         arguments: [
             CodegenError.interpolationInsideTag(position: Self.position),
             CodegenError.partialUnquotedAttributeValue(position: Self.position),
+            CodegenError.interpolationInAmbiguousContext(position: Self.position),
         ]
     )
     func attributeErrorsAreDiagnostics(error: CodegenError) {
@@ -588,11 +589,17 @@ struct CodegenAttributeContextTests {
         #expect(swift.contains(#"buffer.raw("\"")"#))
     }
 
-    @Test("a self-closing tail ends an auto-quoted value", arguments: ["/>", " />"])
-    func selfClosingTailIsAccepted(tail: String) throws {
+    /// `encoded` is the tail as codegen writes it into a Swift literal — a
+    /// CRLF tail is `\r\n` in the generated source, not two raw control
+    /// characters.
+    @Test(
+        "a self-closing tail ends an auto-quoted value",
+        arguments: [("/>", "/>"), (" />", " />"), ("\r\n/>", "\\r\\n/>")]
+    )
+    func selfClosingTailIsAccepted(tail: String, encoded: String) throws {
         let swift = try emit([.text("<input value="), .interpolation(swift: "x"), .text(tail)])
 
-        #expect(swift.contains("buffer.raw(\"\\\"\(tail)\")"))
+        #expect(swift.contains("buffer.raw(\"\\\"\(encoded)\")"))
     }
 
     @Test("a less-than inside script content does not open a tag")
@@ -605,6 +612,256 @@ struct CodegenAttributeContextTests {
         #expect(!swift.contains("\\\""))
     }
 
+    // MARK: Directive arms (#5, amendment 1)
+
+    @Test("arms that leave the tag in different places refuse the interpolation after them")
+    func mismatchedArmsBeforeAnInterpolationAreRefused() {
+        #expect(throws: CodegenError.interpolationInAmbiguousContext(position: Self.position)) {
+            try emit([
+                .text("<a"),
+                directive(
+                    .if,
+                    "external",
+                    [.text(" href=\"https://x/ ")],
+                    else: elseBlock([.text(" href=/local/ ")])
+                ),
+                .interpolation(swift: "path"),
+                .text("\">"),
+            ])
+        }
+    }
+
+    @Test("an empty arm against an arm that opens an attribute is refused")
+    func emptyArmAgainstAnAttributeStartIsRefused() {
+        #expect(throws: CodegenError.interpolationInAmbiguousContext(position: Self.position)) {
+            try emit([
+                .text("<a "),
+                directive(.if, "x", [], else: elseBlock([.text("href=")])),
+                .interpolation(swift: "y"),
+                .text(">"),
+            ])
+        }
+    }
+
+    @Test("a loop body that opens a quote refuses the interpolation after the loop")
+    func loopThatOpensAQuoteRefusesTheInterpolationAfterIt() {
+        #expect(throws: CodegenError.interpolationInAmbiguousContext(position: Self.position)) {
+            try emit([
+                directive(.for, "i in xs", [.text("<b title=\"")]),
+                .interpolation(swift: "y"),
+                .text("\">"),
+            ])
+        }
+    }
+
+    /// The second-iteration hazard: the body is entered again in the state the
+    /// first pass left, so `y` would land in tag position on pass two.
+    @Test("a loop body that moves the markup and interpolates is refused")
+    func loopBodyThatMovesTheMarkupAndInterpolatesIsRefused() {
+        #expect(throws: CodegenError.interpolationInAmbiguousContext(position: Self.position)) {
+            try emit([
+                .text("<b"),
+                directive(.for, "i in xs", [.text(" title=\""), .interpolation(swift: "y")]),
+            ])
+        }
+    }
+
+    /// A body that is not state-neutral but interpolates nowhere is not
+    /// diagnosed — only an interpolation decided against the wrong state is.
+    @Test("a loop body that moves the markup without interpolating compiles")
+    func loopBodyThatMovesTheMarkupWithoutInterpolatingCompiles() throws {
+        let swift = try emit([
+            .text("<b"),
+            directive(.for, "i in xs", [.text(" title=\"x\"")]),
+            .text(">"),
+        ])
+
+        #expect(swift.contains("for i in xs {"))
+    }
+
+    @Test("an @if with no @else joins the arm the template did not write")
+    func ifWithoutElseJoinsTheEmptyArm() throws {
+        #expect(throws: CodegenError.interpolationInAmbiguousContext(position: Self.position)) {
+            try emit([
+                .text("<a"),
+                directive(.if, "x", [.text(" href=\"")]),
+                .interpolation(swift: "y"),
+            ])
+        }
+
+        let swift = try emit([
+            .text("<a"),
+            directive(.if, "x", [.text(" href=\"")], else: elseBlock([.text(" href=\"")])),
+            .interpolation(swift: "y"),
+        ])
+
+        #expect(swift.contains("buffer.text(y)"))
+    }
+
+    @Test("an @else if chain with no terminal @else joins the empty arm too")
+    func elseIfChainWithoutTerminalElseJoinsTheEmptyArm() {
+        #expect(throws: CodegenError.interpolationInAmbiguousContext(position: Self.position)) {
+            try emit([
+                .text("<a"),
+                directive(
+                    .if,
+                    "x",
+                    [.text(" href=\"")],
+                    else: elseIf("y", [.text(" href=\"")])
+                ),
+                .interpolation(swift: "z"),
+            ])
+        }
+    }
+
+    /// Swift's `switch` is exhaustive and the parser lets nothing but arms
+    /// inside one, so a `@switch` has no implicit empty arm to join.
+    @Test("switch arms are joined, and no empty arm is invented")
+    func switchArmsAreJoined() throws {
+        #expect(throws: CodegenError.interpolationInAmbiguousContext(position: Self.position)) {
+            try emit([
+                .text("<a"),
+                directive(
+                    .switch,
+                    "s",
+                    [
+                        directive(.case, "a", [.text(" href=\"")]),
+                        directive(.case, "b", [.text(" href=")]),
+                    ]
+                ),
+                .interpolation(swift: "y"),
+            ])
+        }
+
+        let swift = try emit([
+            .text("<a"),
+            directive(
+                .switch,
+                "s",
+                [
+                    directive(.case, "a", [.text(" href=\"")]),
+                    directive(.case, "b", [.text(" href=\"")]),
+                ]
+            ),
+            .interpolation(swift: "y"),
+        ])
+
+        #expect(swift.contains("buffer.text(y)"))
+    }
+
+    /// The false positive the fork also fixes: `href=@if x {{ a }}@else{{ b }}`
+    /// — each arm supplies a whole value and quotes its own.
+    @Test("each arm of a conditional attribute value quotes its own value")
+    func alternativeWholeValuesInsideArmsAreQuoted() throws {
+        let swift = try emit([
+            .text("<a href="),
+            directive(
+                .if,
+                "x",
+                [.interpolation(swift: "a")],
+                else: elseBlock([.interpolation(swift: "b")])
+            ),
+            .text(">"),
+        ])
+
+        #expect(appendCount(in: swift) == 6)
+
+        let lines = swift.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        for name in ["a", "b"] {
+            let index = try #require(lines.firstIndex { $0.contains("buffer.text(\(name))") })
+            #expect(lines[index - 2].contains(#"buffer.raw("\"")"#))
+            #expect(lines[index + 2].contains(#"buffer.raw("\"")"#))
+        }
+    }
+
+    /// Disagreement alone is never diagnosed — only an interpolation reached
+    /// while the paths disagree.
+    @Test("arms that disagree with no interpolation after them compile")
+    func mismatchedArmsWithoutAnInterpolationCompile() throws {
+        let swift = try emit([
+            .text("<a"),
+            directive(
+                .if,
+                "external",
+                [.text(" href=\"https://x/ ")],
+                else: elseBlock([.text(" href=/local/ ")])
+            ),
+            .text("y\">"),
+        ])
+
+        #expect(swift.contains("} else {"))
+    }
+
+    @Test("ambiguity clears when the arms' paths reconverge")
+    func reconvergedArmsAreNotAmbiguous() throws {
+        let swift = try emit([
+            .text("<a"),
+            directive(.if, "x", [.text(" href=\"")], else: elseBlock([.text(" href=")])),
+            .text("y\">"),
+            .interpolation(swift: "z"),
+        ])
+
+        #expect(swift.contains("buffer.text(z)"))
+        // Four runs — `<a`, one per arm, and `y">`: no quote was inserted
+        // around `z`, which is back in element text on both paths.
+        #expect(appendCount(in: swift) == 4)
+    }
+
+    // MARK: CRLF (#5, amendment 1)
+
+    @Test("a CRLF ends an auto-quoted attribute value")
+    func unquotedValueEndsAtCRLF() throws {
+        let swift = try emit([
+            .text("<input value="),
+            .interpolation(swift: "x"),
+            .text("\r\n  class=\"y\">"),
+        ])
+
+        #expect(swift.contains(#"buffer.raw("\"\r\n  class=\"y\">")"#))
+    }
+
+    @Test("a CRLF inside a tag is whitespace, not the start of a value")
+    func crlfInsideATagIsWhitespace() throws {
+        let swift = try emit([
+            .text("<a href=foo\r\nclass="),
+            .interpolation(swift: "y"),
+            .text(">"),
+        ])
+
+        #expect(swift.contains(#"buffer.raw("<a href=foo\r\nclass=\"")"#))
+        #expect(swift.contains(#"buffer.raw("\">")"#))
+    }
+
+    private func directive(
+        _ keyword: DirectiveKeyword,
+        _ condition: String,
+        _ children: [NodeKind],
+        else elseBranch: ElseBranch? = nil
+    ) -> NodeKind {
+        .directive(
+            keyword: keyword,
+            condition: condition,
+            children: children.map { node($0) },
+            elseBranch: elseBranch
+        )
+    }
+
+    private func elseBlock(_ children: [NodeKind]) -> ElseBranch {
+        .elseBlock(children: children.map { node($0) }, position: Self.position)
+    }
+
+    private func elseIf(
+        _ condition: String,
+        _ children: [NodeKind],
+        next: ElseBranch? = nil
+    ) -> ElseBranch {
+        .elseIf(
+            condition: condition,
+            children: children.map { node($0) },
+            next: next,
+            position: Self.position
+        )
+    }
     private func appendCount(in swift: String) -> Int {
         swift.split(separator: "\n").filter { $0.contains("buffer.raw(") }.count
     }
