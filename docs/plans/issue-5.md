@@ -34,6 +34,54 @@
 > re-run. Steps 1–8 are done and are not redone; the implementer starts at
 > step 9.
 
+> **Amendment 2 (2026-09-09) — the loop join must be a fixpoint, and `<` is
+> an element-name position.** Amendment 1 was built as `3ba9120` and review
+> pass 2 confirmed the `@if`/`@else if`/`@switch` fork/join is sound (a 40k-
+> template differential fuzz found no `@if`-only hole) and all four pass-1
+> Should Fix items resolved. It found two new Blocking defects.
+>
+> **Blocking 1 is this plan's error — Amendment 1's, not the implementer's.**
+> Decision 6 said the state after a loop is `entry.union(exit)` — "zero
+> iterations leave `entry`, one or more leave `exit`" — and guarded the
+> second-iteration hazard with `!exit.isSubset(of: entry)` applied only to
+> interpolations *inside* the body. That reasons about one pass through the
+> body. Two passes leave `body(body(entry))`, which can be in neither set, so
+> the post-loop context under-approximates and an interpolation *after* the
+> loop can be decided against a state no real path is in:
+>
+> ```
+> @for i in xs { <!--><p x= }<!--{ y }-->            2 iterations: y is an unquoted attribute value
+> @for i in xs {<a x='y" z="}'<b x={ y }>             2 iterations: the inserted " closes the open value; y lands in tag position
+> ```
+>
+> Both compile today. The fix (Decision 7): a loop whose body is not
+> state-neutral leaves an **unknown** context behind it — a scanner path that
+> ignores every scalar and reports `.ambiguous` forever — so any later
+> interpolation is refused with the existing
+> `interpolationInAmbiguousContext`. The fixpoint alternative the reviewer
+> offered is rejected there, with reasons. The in-body guard stays.
+>
+> **Blocking 2 predates the PR** (present in `aae62c1`; pass 1 missed it):
+> `MarkupContext` maps the `<` and `</` scanner positions to `State.text`, so
+> `<{ tag }>` compiles to `raw("<") text(tag) raw(">")` and
+> `tag = "a onmouseover=alert(1)"` renders a whole injected element. The
+> maintainer chose to fix it here. The reviewer's one-line fix (map to `.tag`)
+> would fire `interpolationInsideTag`, whose remedy — "write name={ expr }" —
+> is nonsense for an element name; Decision 8 adds a fourth `CodegenError`
+> case with the right remedy instead, which moves no golden because it is
+> new. Both reproductions become unit tests *and* diagnostic fixtures.
+>
+> Pass 2's nits are judged in Non-Goals and Risks (path-set growth: documented
+> non-goal, no cap; loop diagnostic position: heuristic, kept; agent-memory
+> files: staging hygiene, not `.gitignore`, out of scope here). Two process
+> notes for whoever builds this: (1) fixture comments containing `@`-keywords
+> are lexed as directives and have broken fixture generation twice — the
+> Goldens README warns, nothing enforces; (2) `GoldenRunner.update` keeps
+> writing `expected.tokens`/`expected.ast` for `diagnostic-*` fixtures that
+> must be deleted by hand. Both are to be **filed against #8/#15**, not
+> absorbed a third time (Non-Goals). Steps 1–15 are done and are not redone;
+> the implementer starts at step 16.
+
 ## Understanding
 
 This issue is the security boundary of the template compiler: ADR 0002 says
@@ -63,6 +111,14 @@ So the real work of #5 is two things:
 at each `{ expr }` must be right for *every* runtime path through the
 template's directives, not for one arbitrary path. Where the paths disagree,
 codegen refuses the interpolation instead of guessing.
+
+**After Amendment 2, "every runtime path" includes the second loop
+iteration and the position right after `<`.** The set of paths a loop leaves
+behind is the closure of the body over *all* iteration counts, not one; where
+codegen cannot compute that closure cheaply it says so (Decision 7). And a
+`<` with nothing but an interpolation after it is the element-name position,
+which no escaper can make safe, so it is refused like attribute-name position
+is (Decision 8).
 
 ### Decisions this plan makes
 
@@ -111,11 +167,12 @@ including the implicit empty one, leaves the tag in the same place.
 | `text` | start; `>` that closes a tag; `-->` | plain `buffer.text(expr)` (unchanged) |
 | `comment` | `<!--` | plain (unchanged) |
 | `rawText(closer)` | the `>` closing `<script` or `<style` (ASCII case-insensitive), until `</script`/`</style` — matched across run boundaries | plain (unchanged — same as ERB; see Risks) |
-| `tag` | `<` followed by an ASCII letter or `/` + letter, in `text` | **error** `CodegenError.interpolationInsideTag` (Decision 3) |
+| `tag` | the first whitespace after the tag name (`<a `), or the end of an attribute value; until `>` | **error** `CodegenError.interpolationInsideTag` (Decision 3) |
+| `elementName` *(Amendment 2)* | `<` or `</` in `text`, and the ASCII tag name that follows, until whitespace, `/` or `>` (scanner cases `tagOpen`, `closingTagOpen`, `tagName`) | **error** `interpolationAsElementName` (Decision 8). Before Amendment 2 the first two cases reported `text` and `<{ tag }>` was a silent tag injection |
 | `attributeValueStart` | `=` in `tag`; survives whitespace | **auto-quoted** (Decision 1) |
 | `unquotedValue` | a non-quote, non-whitespace character in `attributeValueStart`; back to `tag` on whitespace or `>` | **error** `interpolationInsideTag` — a partial unquoted value (`href=/t/{ slug }`) cannot be quoted correctly |
 | `quotedValue(quote)` | `"` or `'` in `attributeValueStart`; back to `tag` on the matching quote | plain (unchanged) |
-| `ambiguous` *(Amendment 1)* | a join whose arms disagree; clears by itself when the candidate paths reconverge | **error** `interpolationInAmbiguousContext` (Decision 6) |
+| `ambiguous` *(Amendment 1)* | a join whose arms disagree; clears by itself when the candidate paths reconverge — **or** *(Amendment 2)* the `unknown` path a non-state-neutral loop leaves behind, which never clears | **error** `interpolationInAmbiguousContext` (Decisions 6 and 7) |
 
 The scanner is deliberately dumb: it does not know element names beyond
 `script`/`style`, does not validate HTML, and carries its progress across
@@ -158,7 +215,8 @@ positions at the interpolation's `{` (the character the developer edits):
   compiling to `href="…"/posts`.
 
 Amendment 1 adds a **third** case; Decision 6 argues why neither of these two
-can carry it.
+can carry it. Amendment 2 adds a **fourth**, `interpolationAsElementName`;
+Decision 8 argues why `interpolationInsideTag` cannot carry that one either.
 
 **4. The auto-quote emission, precisely**, so the golden is predictable:
 
@@ -218,9 +276,14 @@ becomes a small **set of candidate scanners**:
   `self` is a path of `other`), and `MarkupContext: Equatable` (for tests).
   No "empty" context exists — a union always starts from a real arm — so
   `state` never has to answer for zero paths.
-- The candidate set is bounded: `Scan` has fourteen shapes, the closer is one
-  of two strings, the quote one of two scalars, and `tagName` is only live
-  inside a tag. In practice it holds one or two paths.
+- Each path is bounded: `Scan` has fourteen shapes (fifteen after
+  Amendment 2), the closer is one of two strings, the quote one of two
+  scalars, and `tagName` is only live inside a tag. In practice the set holds
+  one or two paths. *(Amendment 2 corrects the original "the candidate set is
+  bounded": the number of paths is not — `k` chained `@if`s that each append
+  to an open tag name (`<x@if a {a}@else{b}@if c {c}@else{d}…>`) yield `2^k`
+  distinct `tagName`s. That is compile time on the author's own build, on a
+  template nobody writes; see Non-Goals for why there is no cap.)*
 
 Why not `State.ambiguous` as a sticky flag (the reviewer's first sketch): a
 flag has no principled moment to clear. `@if x {<a href="}@else{<a href=}y">`
@@ -230,7 +293,10 @@ the ambiguity resolves itself the moment the paths reconverge, and every
 `{ expr }` on the rest of the page compiles as before. A flag would either
 poison the whole file or need an ad-hoc reset. `State.ambiguous` still
 exists — it is what `state` *reports* when the paths disagree — so
-`needsQuotes` stays an exhaustive switch.
+`needsQuotes` stays an exhaustive switch. *(Amendment 2 reintroduces a sticky
+path for exactly one producer — a non-neutral loop, Decision 7 — because
+there the set of runtime paths is not finitely enumerated and there is no
+reconvergence to wait for. `@if` joins keep the path-set behaviour above.)*
 
 *How arms run — the join rule, per directive keyword:*
 
@@ -255,30 +321,30 @@ exists — it is what `state` *reports* when the paths disagree — so
   `.directive` child run it from a fresh copy of `entry`, then
   `join = join?.union(arm) ?? arm`; after the loop `context = join ?? entry`.
   A `@default {}` arm is an explicit arm whose exit is `entry`.
-- **`@for` / `@while`**: `let entry = context`; run the body from a copy of
-  `entry`, giving `exit`. The state after the loop is
-  `entry.union(exit)` — zero iterations leaves `entry`, one or more leave
-  `exit`. **Then the body itself is checked for the second-iteration
-  hazard, which the review's fix shape does not cover** (see Risks): if
-  `!exit.isSubset(of: entry)`, iteration two enters the body in a state the
-  body was not scanned in, so any interpolation inside it may have been
-  decided against the wrong state (`<b @for i in xs { title="{ y }` renders
-  `<b title="A title="B` on the second pass — `y` is in tag position). Rule:
-  **if `exit` is not a subset of `entry` and the body's subtree contains an
-  interpolation, throw `interpolationInAmbiguousContext` at the first
-  interpolation in the body** (pre-order over children, recursing through
-  nested directives' children and else arms — a pure helper
-  `private static func firstInterpolation(in: [TemplateNode]) -> SourcePosition?`).
-  A body that is not state-neutral *and* has no interpolation is not
-  diagnosed — same principle as `@if`: only an interpolation that would be
-  decided wrongly is refused. A state-neutral body (every ordinary loop —
-  `<li>{ x }</li>`, `<a href={ … }>…</a>`) enters every iteration in the same
-  state and is unaffected.
+- **`@for` / `@while`** *(rewritten by Amendment 2 — the Amendment 1 rule
+  here was `context = entry.union(exit)` plus an in-body guard, and it was
+  wrong; Decision 7 has the corrected rule and the reasoning)*:
+  `let entry = context`; run the body from a copy of `entry`, giving `exit`.
+  If `exit.isSubset(of: entry)` the body is **state-neutral** — every path a
+  pass leaves is a path the loop was entered in, so by induction every
+  iteration count leaves a subset of `entry`, zero iterations leave `entry`
+  itself, and the post-loop context is exactly `entry`. Otherwise the loop is
+  **non-neutral**: if the body's subtree contains an interpolation, throw
+  `interpolationInAmbiguousContext` at the first one (pre-order, the
+  `firstInterpolation(in:)` helper — iteration two enters the body in a
+  state it was not scanned in); if it contains none, the post-loop context is
+  `MarkupContext.unknown`, and the next interpolation anywhere after the loop
+  is refused with the same error. A non-neutral loop followed by no
+  interpolation compiles, however ugly — disagreement alone is still never
+  diagnosed. Every ordinary loop (`<li>{ x }</li>`, `<a href={ … }>…</a>`,
+  attributes inside a tag from `.tag` back to `.tag`) is state-neutral and
+  unaffected.
 - **`@case` / `@default` reached outside the switch join** cannot happen
   (parser), and the hand-built `.else` keyword is treated exactly like `.if`.
 
 *What "ambiguous" means as a state.* `state == .ambiguous` iff the candidate
-paths map to more than one `State`. It is not an error to *be* ambiguous; it
+paths map to more than one `State` — or *(Amendment 2)* any path is the
+`unknown` one, which maps to `.ambiguous` by itself. It is not an error to *be* ambiguous; it
 is an error to *interpolate* there. `needsQuotes` gains
 `case .ambiguous: throw CodegenError.interpolationInAmbiguousContext(position:)`.
 Inserted quotes are only ever scanned when the state is
@@ -320,6 +386,125 @@ auto-quotes its interpolation and leaves `.tag`; join `.tag`; `>` → `.text`.
 Today the else-arm sees `.tag` (the if-arm's inserted quotes were scanned
 linearly) and raises `interpolationInsideTag` whose remedy says "use @if".
 With the fork it compiles, and the rendered value is quoted on both paths.
+**7. (Amendment 2) A loop whose body is not state-neutral leaves an
+`unknown` context; the fixpoint is not computed.** Written against
+`MarkupContext.swift` and `TemplateCodegen.swift` at `3ba9120`.
+
+*The defect, precisely.* The runtime paths after a loop are
+`⋃_{k≥0} body^k(entry)`. Amendment 1 took `entry ∪ body(entry)` — `k ≤ 1` —
+and used `!body(entry).isSubset(of: entry)` only to refuse interpolations
+*inside* the body. Both reviewer reproductions have a body that opens
+something (`<!--`, a quoted value) that the second pass closes differently,
+so `body²(entry)` is a state the join never saw. The "`k ≤ 1`" union is only
+a fixpoint when `body(entry) ⊆ entry`, in which case it equals `entry`.
+
+*The rule.* `body ⊆ entry` → post-loop context is `entry` (exact, not
+conservative). Otherwise → interpolation in the body: throw there;
+no interpolation in the body: `context = MarkupContext.unknown`.
+
+*Representation.* `Path.Scan` gains `case unknown`; `Path.state` maps it to
+`.ambiguous`; `consume(_:)` returns without change for it; `closeTag()` is
+unreachable from it. `MarkupContext` gains `static let unknown` (one path in
+`.unknown`; add a private `init(paths:)`). Nothing else changes: `union`
+with an unknown path keeps it (it is just a path), `dedupe` collapses two
+unknowns because `Path` is `Equatable`, `isSubset(of:)` of an unknown set is
+`true` only against a set that also holds it, and `state` returns
+`.ambiguous` whenever any path is unknown — the existing "first path's state
+versus the rest" loop already does that, since `.ambiguous != .text`. An
+`@if` whose one arm contains a non-neutral loop therefore joins to a set
+containing `unknown` and stays ambiguous to the end of the file; a nested
+loop whose inner loop is non-neutral makes the outer body non-neutral too and
+takes the same branch. Both are correct: the markup after such a construct is
+genuinely unknowable to this scanner.
+
+*Poison, not fixpoint — why.* The reviewer offered both. Fixpoint means
+re-scanning the body's *text* from the growing set until it stops growing:
+`S₀ = entry; Sᵢ₊₁ = Sᵢ ∪ body(Sᵢ)`. Three things decide against it:
+
+1. **It needs a second walker.** "Scan the body's text" is not a string
+   scan: the body holds nested `@if`/`@switch`/loops whose fork/join must be
+   honoured, and interpolations in `.attributeValueStart` insert two quotes
+   that the scanner must see. That is the emitter's control flow again,
+   either duplicated as a scan-only walk or added to `emit` as a
+   no-output mode. Two walks that must agree are a new bug class in the
+   security-sensitive part of the compiler, for no Prose benefit.
+2. **It needs a cap and a fallback that is this rule anyway.** `tagName`
+   grows without bound when the body appends to an open element name
+   (`<x@for i in xs { a }>` → `x`, `xa`, `xaa`, …), so the iteration must be
+   capped and the cap's fallback is exactly the unknown path. Any cap is
+   arbitrary; with poison there is nothing to pick.
+3. **What it would buy is nothing a template should contain.** The only
+   loops fixpoint accepts and poison refuses are bodies that leave markup
+   open in a way that *converges* after two or three passes — a body that
+   opens a comment and never closes it, say. A loop body that leaves a tag,
+   quote or comment open renders mismatched markup by construction; refusing
+   the interpolation after it is the right answer, not a false positive.
+
+Diagnostics: poison reports at the first interpolation after the loop, which
+may be far from the loop; the message already names "how many loop
+iterations came before it", so the author looks at the nearest loop above.
+A body interpolation is reported at the body, closer still. Fixpoint's
+diagnostics would be no better — at the cap it poisons too. **The in-body
+guard stays alongside the poison**: poison protects what follows the loop,
+the guard protects the body itself (`<b @for i in xs { title="{ y } }`), and
+a fixpoint would subsume the guard only if the body were *emitted* from the
+fixpoint set, which is walker duplication again.
+
+Is `!body.isSubset(of: entry)` exactly "not a fixpoint"? No — the reviewer's
+sentence overstates it. It is "not provably a fixpoint after one pass".
+`@for i in xs { <!-- }` is a fixpoint at `{text, comment}` and still gets
+poisoned. That is the conservative direction, on a template nobody writes,
+and computing the precise condition (`body(S) ⊆ S`) needs the second walker.
+Documented in `TemplateCodegen`, not fixed.
+
+No new `CodegenError` case. The message of `interpolationInAmbiguousContext`
+already covers loops, and the same error for both producers is what the
+conventions skill teaches.
+
+**8. (Amendment 2) `<` and `</` followed by an interpolation is the
+element-name position; it is refused with its own message.** `Path.state`
+maps `tagOpen`, `closingTagOpen` **and `tagName`** to a new
+`State.elementName`; `needsQuotes` throws
+`CodegenError.interpolationAsElementName(position:)` for it. `declarationOpen`,
+`commentStartDash` and `declaration` keep reporting `.text` — `<!{ x }>` is
+harmless, the escaper removes `>` and the bogus comment swallows text, as
+`State.text`'s doc already says.
+
+*Why not the reviewer's one-liner (map to `.tag`).* It is safe — the
+interpolation is refused — but the message it fires is
+`An interpolation inside a tag must be a whole attribute value — write
+name={ expr } or name="…{ expr }…"; for a conditional attribute use @if`.
+For `<{ tag }>` or `<h{ level }>` every remedy in that sentence is wrong:
+there is no attribute, and `@if` on an attribute does not select an element.
+That is the same wrong-remedy class pass 1's Should Fix 2 flagged for the
+`href=@if` false positive, and rewording `interpolationInsideTag` would move
+`diagnostic-interpolation-inside-tag/expected.diagnostics`. A new case moves
+nothing and gives the author the actual fix.
+
+*Why `tagName` too.* `<h{ level }>` — heading levels — is the *most*
+plausible dynamic-element spelling, and today it reaches `.tag` and gets the
+same wrong advice. Remapping it changes one unit expectation
+(`MarkupContextTests.scans` row `("</a", .tag)` → `.elementName`) and no
+golden: no fixture input contains `<{`, `</{` or `<name{` (verified by
+`grep -rn '<{\|</{\|<[a-zA-Z]*{' Tests/CumulusTemplatesTests/Goldens/*/input.html`
+— empty), and `diagnostic-interpolation-inside-tag` is `<div { attrs }>`,
+which enters `.tag` at the space.
+
+*The case.* `case interpolationAsElementName(position: SourcePosition)` —
+position: the interpolation's `{`. Message, one sentence, no trailing
+period, `LexError` house style:
+`An element name cannot be an interpolation — write each tag out and choose between them with @if or @switch`.
+Doc comment names `<{ tag }>` and `<h{ level }>`, states that the escaper
+leaves letters, spaces, `=` and `/` alone so a `String` can spell a whole
+opening tag, and that no quoting rescues the position.
+
+*What is not affected.* `a < { b }` and `a <{ b }`: the first returns to
+`.text` at the space and compiles as before (the reviewer's check); the
+second is refused — HTML requires `&lt;` there, the same class as the
+documented `x<y` window, and now the message says what the scanner thinks it
+saw. Component tags never reach the scanner (`Lexer.isComponentTag` peeks
+past `<` and `</` for an uppercase ASCII letter; `{` is not one).
+
 
 ### Interpretations flagged
 
@@ -386,7 +571,7 @@ the maintainer at the plan gate (2026-09-09): auto-quote, no new ADR.**
   1's rejected alternative: diagnose the unquoted shape instead of quoting it.
   **Resolved: auto-quote.** The maintainer accepted this plan's verdict, so
   the implementer builds Decision 1 as written and does not open an ADR.
-- The two diagnostics — three after Amendment 1 — are compiler-library
+- The two diagnostics — three after Amendment 1, four after Amendment 2 — are compiler-library
   errors, like every `LexError`, `ParseError` and `CodegenError` case before
   them; no ADR names stage-level compiler types. The arm rule adds no syntax:
   it changes which already-expressible templates are *refused*, never what a
@@ -396,7 +581,9 @@ the maintainer at the plan gate (2026-09-09): auto-quote, no new ADR.**
 ## Files to Touch
 
 Steps 1–8 (landed in `aae62c1`) touched the files marked *(done)*; Amendment 1
-re-touches the ones marked *(amend)* and adds the ones marked *(new)*.
+re-touches the ones marked *(amend)* and adds the ones marked *(new)* — all
+landed in `3ba9120`. **Amendment 2** re-touches and adds the files in the
+second list below; everything in the first list is *(done)* now.
 
 - `Sources/CumulusTemplates/MarkupContext.swift` — *(done, amend)*: extract
   the scanner into `private struct Path: Equatable` with `closeTag()`
@@ -453,6 +640,56 @@ re-touches the ones marked *(amend)* and adds the ones marked *(new)*.
   inside the `@if` (or the `@if` inside the quotes); an `@if` whose arms
   leave a tag in different places makes any following interpolation a
   compile error.
+
+**Amendment 2 — files the re-run touches (steps 16–21):**
+
+- `Sources/CumulusTemplates/MarkupContext.swift` — *(amend)*: `Scan.unknown`
+  (ignored by `consume`, `.ambiguous` in `state`); `State.elementName` and
+  the `tagOpen`/`closingTagOpen`/`tagName` → `.elementName` mapping;
+  `static let unknown` plus a private `init(paths:)`; header: the "branches"
+  paragraph gains the loop sentence (neutral → entry, otherwise unknown) and
+  the `x<y` bullet becomes "`<` followed by an interpolation or a letter is an
+  element name — refused, never fixed"; `State.ambiguous` doc names both
+  producers; `state`'s doc says "or holds the unknown path".
+- `Sources/CumulusTemplates/TemplateCodegen.swift` — *(amend)*: the
+  `.for, .while` branch per Decision 7 (drop `entry.union(body)` and the
+  "Zero iterations leave `entry`; one or more leave `body`" comment);
+  `needsQuotes` gains `case .elementName`; the header's branch paragraph
+  ("for a loop that runs zero times") is corrected to the neutral/unknown
+  rule; a one-line comment at `if let switchJoin` saying an arm-less
+  `@switch` cannot come from the parser (pass-2 nit).
+- `Sources/CumulusTemplates/CodegenError.swift` — *(amend)*:
+  `interpolationAsElementName(position:)`, its `position` and `message`;
+  the type doc's "an interpolation sitting somewhere inside a tag" sentence
+  gains "or standing in for its name".
+- `Tests/CumulusTemplatesTests/MarkupContextTests.swift` — *(amend)*: rows
+  `("<", .elementName)`, `("</", .elementName)`, `("<h", .elementName)`,
+  `("a < ", .text)`; the existing `("</a", .tag)` row → `.elementName`;
+  `unknownIgnoresEveryScalarAndStaysAmbiguous`; `unionWithUnknownIsAmbiguous`.
+- `Tests/CumulusTemplatesTests/CodegenTests.swift` — *(amend)*: both pass-2
+  reproductions, the neutral-loop positive, the `@while` twin, the
+  element-name refusals and the `a < { b }` positive in
+  `CodegenAttributeContextTests`; the new error in
+  `attributeErrorsAreDiagnostics`.
+- `Tests/CumulusTemplatesTests/Goldens/diagnostic-ambiguous-after-loop/{input.html,expected.diagnostics}`
+  — *(new)*: the reviewer's first loop reproduction through the real lexer
+  and parser.
+- `Tests/CumulusTemplatesTests/Goldens/diagnostic-interpolation-as-element-name/{input.html,expected.diagnostics}`
+  — *(new)*: `<{ tag }>hello</{ tag }>`.
+- `Tests/CumulusTemplatesTests/Goldens/README.md` — *(amend)*: "nine
+  `diagnostic-*`" → eleven; the "Attribute quoting" paragraph on branching
+  gains the loop sentence and the element-name sentence, naming both new
+  fixtures.
+- `.claude/skills/cumulus-conventions/SKILL.md` — *(amend)*: the arms bullet
+  gains "…or a loop whose body leaves the markup somewhere other than where
+  it entered — everything after such a loop is unknowable"; a new bullet: an
+  element name is never an interpolation (`<{ tag }>`, `<h{ level }>`) —
+  write the tags out under `@if`/`@switch`.
+
+**Amendment 2 does not touch:** `Tests/CumulusViewTests/**` (both new
+fixtures are diagnostics-only, so `expectedMirroredCount` stays 11 and no
+compiled copy is added), the golden harness, the three existing diagnostic
+messages, any existing `expected.*`, `.gitignore`.
 
 **Not touched:** `Sources/CumulusView/**`, `Sources/CumulusTemplates/{Lexer,Token,Parser,TemplateNode,TemplateAST,DirectiveKeyword}.swift`
 (no token or AST change; no `expected.tokens`/`expected.ast` may move), every
@@ -587,6 +824,84 @@ Sources Tests Plugins && swift build --build-tests && swift test`) green.
 15. **`/preflight`**, then the PR body names M0, quotes the step 10/11
     "no existing golden moved" checks, and links the review comment.
 
+**Amendment 2 — the second re-run starts here.**
+
+16. **Pin both defects before fixing either.** In `CodegenAttributeContextTests`
+    add, each expecting `CodegenError.interpolationInAmbiguousContext(position: Self.position)`:
+    `loopThatLeavesACommentOpenRefusesTheInterpolationAfterIt`
+    (`[for i in xs { .text(" <!--><p x= ") }, .text("<!--"), .interpolation("y"), .text("-->")]`)
+    and `loopThatLeavesAQuoteOpenRefusesTheAutoQuoteAfterIt`
+    (`[for i in xs { .text("<a x='y\" z=\"") }, .text("'<b x="), .interpolation("y"), .text(">")]`),
+    plus `whileTakesTheLoopRule` (the first shape with `.while`). Add
+    `elementNameInterpolationIsRefused` (`[.text("<"), .interpolation("tag"), .text(">")]`,
+    `[.text("</"), .interpolation("tag"), .text(">")]`,
+    `[.text("<h"), .interpolation("level"), .text(">")]`) expecting
+    `CodegenError.interpolationAsElementName(position: Self.position)` — add
+    that case to `CodegenError` now (position, message, conformance row), so
+    the tests compile. Add the positives:
+    `neutralLoopLeavesTheContextWhereItEntered`
+    (`[for i in xs { .text("<li>"), .interpolation("i"), .text("</li>") }, .interpolation("z")]`
+    emits `buffer.text(z)` and no `\"` anywhere — note the `<li>` is
+    balanced, and use `.text("<b ")` *with the trailing space* in any
+    in-tag variant, because `<b` alone leaves the scanner in `tagName` and
+    the body's first whitespace moves it to `tag`, which is non-neutral) and
+    `lessThanFollowedBySpaceIsText` (`[.text("a < "), .interpolation("b")]`
+    emits plain `buffer.text(b)`). Add the `MarkupContextTests` rows and
+    tests listed in Files to Touch. `swift build --build-tests` passes;
+    `swift test` must show the three loop tests and the element-name test
+    **failing** (the reproductions compile today) and the positives passing.
+17. **`MarkupContext`.** `Scan.unknown`, `State.elementName`, the mapping,
+    `static let unknown`. `bin/check`, then the mechanical check: `git status
+    --porcelain -- Tests/CumulusTemplatesTests/Goldens Tests/CumulusViewTests/CompiledGoldens`
+    prints **nothing** (check mode, no `CUMULUS_UPDATE_GOLDENS`). If any
+    `expected.*` shows ` M`, the `.elementName` mapping caught a fixture
+    input this plan's grep said does not exist — stop and report which.
+18. **The loop rule and `needsQuotes`.** Decision 7's branch in
+    `emit(keyword:)`; `case .elementName` in `needsQuotes`; the `switchJoin`
+    comment. Step 16's failing tests now pass;
+    `loopBodyThatMovesTheMarkupWithoutInterpolatingCompiles` still passes
+    (its body is non-neutral and it is followed by no interpolation — that is
+    now the *poison-without-consumer* positive; add one line to its doc
+    comment saying so). Repeat the step 17 `git status` check — this is the
+    step that moves `directive-for` if `isSubset` is inverted.
+19. **The two fixtures.** `Goldens/diagnostic-ambiguous-after-loop/input.html`:
+
+    ```html
+    <!-- props: xs: [String], y: String — deliberately broken: the loop body leaves a comment open, so a second pass moves the markup -->
+    @template(xs: [String], y: String)
+    @for i in xs { <!--><p x= }<!--{ y }-->
+    ```
+
+    `Goldens/diagnostic-interpolation-as-element-name/input.html`:
+
+    ```html
+    <!-- props: tag: String — deliberately broken: the element name is an interpolation -->
+    @template(tag: String)
+    <{ tag }>hello</{ tag }>
+    ```
+
+    Neither comment contains a brace or an `@`-keyword (process note 1).
+    `CUMULUS_UPDATE_GOLDENS=1 swift test`; **delete the `expected.tokens` and
+    `expected.ast`** update mode writes for both (process note 2, step 6's
+    rule); read both `expected.diagnostics`: the loop one is the Amendment 1
+    message at line 3, the `{` before `y` (column 32 by count — trust the
+    file); the element-name one is the new message at `3:2`. Then `git
+    status --porcelain -- Tests/CumulusTemplatesTests/Goldens` must show
+    exactly two `??` directories and nothing else — no ` M` on any existing
+    fixture.
+20. **Docs.** `MarkupContext` header, `TemplateCodegen` header,
+    `CodegenError` type doc, Goldens README (rows, count, paragraph),
+    conventions skill (two bullets). Nothing in `docs/adr/`.
+21. **`/preflight`**, then commit **staging explicit paths** — the files in
+    Files to Touch and this plan — never `git add -A` / `commit -a`, so no
+    `.claude/agent-memory/issue-reviewer/**` file rides along (pass-2 nit 4).
+    The PR body names M0, quotes the step 17/18/19 "no existing golden moved"
+    checks and the final
+    `git diff master...HEAD --name-only --diff-filter=M -- Tests/CumulusTemplatesTests/Goldens Tests/CumulusViewTests/CompiledGoldens`
+    (must list only `Goldens/README.md` and `CompiledGoldens/Models.swift`,
+    as pass 2 verified), links both review comments, and lists the two
+    process notes as follow-ups to file against #8/#15.
+
 ## Test Strategy
 
 Swift Testing only. `CumulusTemplatesTests` keeps `@testable import
@@ -702,15 +1017,66 @@ test. `codegen-conditional-attribute-value` pins `tokens`, `ast`, `swift`;
   space outside quotes (assert the exact `<a …>` prefix, as the existing
   tests do).
 
+**Amendment 2 — `MarkupContextTests`** (same suite, same idioms):
+
+- `scans` rows: `("<", .elementName)`, `("</", .elementName)`,
+  `("<h", .elementName)`, `("a < ", .text)`; **the existing `("</a", .tag)`
+  row becomes `("</a", .elementName)`** — a unit expectation, not a golden,
+  and the plan's deliberate remap (Decision 8).
+- `unknownIgnoresEveryScalarAndStaysAmbiguous`: `MarkupContext.unknown`
+  reports `.ambiguous`; after `scan("</p><a href=\"")` still `.ambiguous`;
+  `!unknown.isSubset(of: MarkupContext())` and
+  `unknown.isSubset(of: .unknown)`.
+- `unionWithUnknownIsAmbiguous`: `MarkupContext().union(.unknown).state == .ambiguous`,
+  and it stays so after `scan("<p>x</p>")` — the `@if`-around-a-bad-loop case.
+
+**Amendment 2 — `CodegenAttributeContextTests`** (hand-built AST, `Self.position`):
+
+- Refused with `interpolationInAmbiguousContext`:
+  `loopThatLeavesACommentOpenRefusesTheInterpolationAfterIt` (reviewer's
+  first reproduction — the clearer one, and the fixture's twin),
+  `loopThatLeavesAQuoteOpenRefusesTheAutoQuoteAfterIt` (the second — pins
+  that the *auto-quote* path is poisoned too, not only plain emission),
+  `whileTakesTheLoopRule`.
+- Refused with `interpolationAsElementName`: `elementNameInterpolationIsRefused`
+  over `<`, `</` and `<h` prefixes (parameterise or three `#expect(throws:)`).
+- Positives: `neutralLoopLeavesTheContextWhereItEntered` (plain
+  `buffer.text(z)` after `@for i in xs { <li>{ i }</li> }` — the reviewer's
+  requested positive; assert `!swift.contains("\\\"")`),
+  `lessThanFollowedBySpaceIsText`,
+  and the existing `loopBodyThatMovesTheMarkupWithoutInterpolatingCompiles`
+  now doubles as "poison with no consumer compiles".
+- `attributeErrorsAreDiagnostics` gains
+  `CodegenError.interpolationAsElementName(position:)`.
+
+**Amendment 2 — golden fixtures (`GoldenTests`)**: `diagnostic-ambiguous-after-loop`
+and `diagnostic-interpolation-as-element-name`, both `expected.diagnostics`
+only. Both reproductions are pinned as goldens *and* unit tests on purpose:
+the unit tests pin the case with a hand-built tree; the fixtures pin the
+message and the position through the real lexer (`<!--` and `<{` are shapes
+the lexer, not the emitter, decides how to tokenise) and give #8 a formatted
+transcript of every `CodegenError` case, which is the corpus convention the
+three existing `diagnostic-*` codegen fixtures set. The element-name fixture
+does not conflict with the no-golden-moves rule: it is a new directory and
+its message is a new case, so nothing existing is rewritten.
+
+**No compiled-corpus change**: neither fixture compiles, so
+`Tests/CumulusViewTests/**` is untouched and `expectedMirroredCount` stays 11.
+
 **What changes in existing tests, and why it is not a regression:** the
 `"<SCRIPT>"` row is replaced by a reachable spelling; `scanIsIncremental`
 becomes parameterised with its original case as the first row;
-`expectedMirroredCount` moves only because a copy is added. **No existing
-golden, compiled copy, or diagnostic message changes.** The step 10 and 11
-`git status` checks are the proof; if any `expected.*` or
-`CompiledGoldens/*.swift` shows as modified, stop — either the `closeTag()`
-reset is missing, the implicit empty arm was applied to `@switch`, or the
-first-case `positioned` rule was lost.
+`expectedMirroredCount` moves only because a copy is added; *(Amendment 2)*
+the `("</a", .tag)` row moves to `.elementName` because the plan now names
+that position, and `loopBodyThatMovesTheMarkupWithoutInterpolatingCompiles`
+keeps passing under the poison rule because nothing consumes the poison.
+**No existing golden, compiled copy, or diagnostic message changes.** The
+step 10/11 and 17/18/19 `git status` checks are the proof; if any
+`expected.*` or `CompiledGoldens/*.swift` shows as modified, stop — either
+the `closeTag()` reset is missing, the implicit empty arm was applied to
+`@switch`, the first-case `positioned` rule was lost, or *(Amendment 2)*
+`isSubset` is inverted in the loop branch or a fixture input has `<` directly
+before an interpolation.
 
 **Not tested in-repo:** the compile-time negatives that #14 already verified
 by hand (`raw(String)`, `text(Post())`). Nothing in this issue adds a new one.
@@ -752,18 +1118,46 @@ by hand (`raw(String)`, `text(Post())`). Nothing in this issue adds a new one.
   whose arms leave the tag in different places but is followed by no
   interpolation before the paths reconverge compiles, however ugly. Refusing
   it would be a new rule with no Prose need and would invite golden churn.
-- *(Amendment 1)* **No precise second-iteration analysis for loops** — no
-  dry-run re-emission of the body from its exit state, no fixpoint over the
-  path set. The conservative rule (non-neutral body + any interpolation →
-  refuse) is complete for safety; its only false positives are bodies that
-  interpolate in text *and then* open a tag they never close, which no
-  template should contain. If a real Prose view trips it, file a gap issue.
+- *(Amendment 1, corrected by Amendment 2)* **No fixpoint over the path set
+  for loops** — no dry-run re-scan of the body from its exit state, no
+  scan-only second walker, no iteration cap. Amendment 1's claim that the
+  in-body guard was "complete for safety" was wrong (it left the post-loop
+  context under-approximated); Decision 7's poison rule is complete, and its
+  only false positives are non-neutral loop bodies, which render mismatched
+  markup by construction. If a real Prose view trips it, file a gap issue.
 - *(Amendment 1)* **No change to the two existing messages**, even though
   "for a conditional attribute use @if" could be sharper. Sharper wording
   moves a golden; the new case carries the arm-specific remedy.
 - *(Amendment 1)* **No `.declaration` / `<!DOCTYPE { x }>` refusal** and no
   CDATA state. A declaration reports `.text`; the escaper removes `>`, so it
   is safe; note it in `State.text`'s doc and move on.
+- *(Amendment 2)* **No cap on the number of candidate paths.** Growth is
+  `2^k` only for `k` chained `@if`s that each append to an *open element
+  name*, it is compile time on the author's own build, and no Prose view
+  comes within orders of magnitude. If one is ever wanted, the shape is two
+  lines in `dedupe()` — past N paths replace the set with `.unknown` — and the
+  poison path from Decision 7 makes that sound; do not add it now.
+- *(Amendment 2)* **No smarter position for the in-body loop diagnostic.**
+  `firstInterpolation(in:)` reports the first interpolation in source order,
+  which may not be the one a second pass would misplace (`@for … { { a }<b title=" }`
+  reports `a`). The message says why and the remedy is the same; a precise
+  position needs the second walker. Keep the heuristic.
+- *(Amendment 2)* **No reword of `interpolationInsideTag`** to cover element
+  names; the fourth case carries that remedy.
+- *(Amendment 2)* **No `.gitignore` entry for `.claude/agent-memory/`.** The
+  agent memories are project-scoped and versioned *on purpose* — the plan
+  commits on this very branch carry the planner's memory files, and the
+  reviewer updated its own file for pass 2. The pass-2 nit is a staging
+  problem (`3ba9120` swept the reviewer's file in), fixed by step 21's
+  "stage explicit paths" rule; a repo-wide rule belongs in CLAUDE.md's
+  workflow section and is out of scope for #5's implementer.
+- *(Amendment 2)* **No fix for the two process traps, a third time.** (1) An
+  `@`-keyword or a brace inside a fixture's leading HTML comment is lexed as
+  a directive or interpolation — the README warns, nothing enforces; a
+  harness self-test or a lexer-level "comment text is inert" rule is #8/#15
+  territory. (2) `GoldenRunner.update` writes `expected.tokens`/`expected.ast`
+  for `diagnostic-*` fixtures rejected at codegen. Both are named in the PR
+  body as follow-ups to file; neither is touched here.
 
 ## Risks
 
@@ -807,13 +1201,13 @@ by hand (`raw(String)`, `text(Post())`). Nothing in this issue adds a new one.
   first symptom is `directive-for`'s golden moving. The `closeTag()` reset
   and `unionOfEqualContextsHasOneState` are the guards; if a future scanner
   field is added, it must be reset on the same boundary.
-- *(Amendment 1)* **The review's fix shape is underspecified for loops.** It
-  names the implicit "did not run" arm for the state *after* the loop but
-  says nothing about the body being entered, on iteration two, in the state
-  iteration one left. That is a real hole (`<b @for … { title="{ y }` puts
-  `y` in tag position on pass two) and this plan closes it conservatively
-  (Decision 6). A reviewer may prefer the precise dry-run alternative; it is
-  deliberately a non-goal.
+- *(Amendment 1, corrected by Amendment 2)* **Amendment 1's own loop rule was
+  also underspecified.** It closed the second-iteration hole *inside* the body
+  but kept `entry.union(body)` as the state *after* the loop, which is only
+  right when the body is neutral. Decision 7 replaces it. The lesson for #6/#7
+  and later: a rule for state carried through a loop must be stated as a
+  closure over all iteration counts, and "one pass" reasoning must be called
+  out as such.
 - *(Amendment 1)* **`href=@if … {{ a }}@else{{ b }}/posts>` still compiles.**
   Each arm quotes its own value and `/posts` lands in tag position as junk
   attribute names — the same silent-but-safe class as the already-accepted
@@ -829,6 +1223,33 @@ by hand (`raw(String)`, `text(Post())`). Nothing in this issue adds a new one.
   `State.quotedValue(quote:)` is switched to `Unicode.Scalar`, the existing
   `MarkupContextTests` rows still compile (`"\""` literals convert), but keep
   `Character` unless there is a reason not to — it is the smaller diff.
+- *(Amendment 2)* **Poison propagates to the end of the file, and the
+  diagnostic lands at the first later interpolation, not at the loop.** A
+  non-neutral loop inside an `@if` arm, or inside another loop, poisons
+  everything after the enclosing directive too. That is correct — the markup
+  really is unknowable — but the author sees an error possibly many lines
+  below the cause, with a message that names loop iterations. Acceptable for
+  a template that is broken by construction; #8's snippet formatting will
+  help. If it ever bites a real view, the fix is a payload carrying the
+  loop's position, which is #8's format change, not a new rule.
+- *(Amendment 2)* **A loop entered in `tagName` state is non-neutral.**
+  `<b@for i in xs { a }>`-style templates (no whitespace between the name and
+  the directive) grow the element name per iteration and are poisoned. Real
+  templates always have the whitespace (`<b @for`), which puts the scanner in
+  `.tag` before the body, so ordinary attribute loops are neutral. Unit tests
+  must spell the prefix `"<b "` with the space, or they test the wrong thing.
+- *(Amendment 2)* **`Scan` gains a case, and `state`'s switch is exhaustive.**
+  Adding `.unknown` and remapping three cases to `.elementName` is a
+  compile-time-checked change; the risk is a missed `consume` branch (`.unknown`
+  must return, never fall to `.text`). `unknownIgnoresEveryScalarAndStaysAmbiguous`
+  pins it.
+- *(Amendment 2)* **`elementName` must not leak into `@if` joins as a new
+  disagreement.** Two arms that both end inside a tag name with different
+  names (`@if x {<a}@else{<b}`) were unequal paths already (`tagName`
+  differs) and still are; nothing about their `State` mapping changes the
+  dedup key. The pass-2 probe `@if x {<a}@else{<b} href={ z }>` must still
+  compile — add it as `differentTagNamesRejoinAtTheFirstAttribute` if it is
+  not already in the suite.
 
 ## Complexity Assessment
 
@@ -851,3 +1272,12 @@ with an ADR-coverage caveat — but the implementation is not.
 mechanical, and the state space is small enough to enumerate in tests; the
 part that needs care is the invariant that no existing golden moves, and the
 plan gives the implementer a mechanical check for it at two steps.
+
+**After Amendment 2:** still medium, and smaller than Amendment 1. The loop
+rule is a five-line rewrite of one branch plus a new enum case that ignores
+input; the element-name fix is a three-case remap, one `State`, one
+`CodegenError` case and one `needsQuotes` arm. What needs care is the same
+invariant as before — no existing golden moves — and the plan gives the
+implementer the mechanical check at steps 17, 18 and 19. The reason this
+amendment exists at all is that Amendment 1 reasoned about one loop pass;
+the path-sensitive rule it added was right for `@if` and wrong for loops.
