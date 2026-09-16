@@ -1,56 +1,62 @@
 ---
 name: cumulus-markup-context-probes
-description: What to probe on CumulusTemplates changes that classify markup position (MarkupContext / attribute auto-quoting) — arm-join drift, loop fixpoint, the `<{ x }` mapping, CRLF; plus the differential-fuzz technique that finds join holes
+description: What to probe on CumulusTemplates changes that classify markup position (MarkupContext / attribute auto-quoting) — arm-join drift, loop fixpoint, partial-prefix states, scanner-vs-browser grammar gaps; plus the differential-fuzz + html5lib oracle recipe
 metadata:
   type: project
 ---
 
 Any codegen feature that decides output from "where in the HTML am I"
 (`MarkupContext`, attribute auto-quoting, future component/slot emission)
-must be probed *across directive arms and loop iterations*, not just along a
-flat sibling list.
+must be probed on two axes: (a) *across directive arms and loop iterations*,
+and (b) *against a spec-compliant HTML5 tokenizer*, because the scanner is a
+hand-rolled approximation and every place it is more lenient than a browser
+(scanner says comment/rawText, browser says data) is an unquoted-attribute hole.
 
-Confirmed instances (PR #40, issue #5, two review passes):
+Confirmed instances (PR #40, issue #5, three review passes):
 
-- **Linear context across arms (pass 1).** One `inout MarkupContext` fed
-  through `@if`/`@else`/`@for` bodies made the post-directive state "what the
-  last arm left". Fixed in `3ba9120` by a deduped set of scanner paths joined
-  at arms; `state` reports `.ambiguous` when paths disagree. The path set is
-  sound for `@if`/`@switch` (arms are finitely enumerated). Keeping paths
-  separate by full scanner state (tagName, quote, closer progress) rather
-  than collapsing to `State` is what makes `<script` vs `<div` correct.
-- **Loop join is one iteration, not a fixpoint (pass 2).** `entry ∪ body(entry)`
-  misses `body(body(entry))`. The `!body.isSubset(of: entry)` rule guards
-  interpolations *inside* the body only. Reproduction:
-  `@for i in xs { <!--><p x= }<!--{ y }-->` — 0/1 iterations comment, 2
-  iterations `unquotedValue`. Any loop-join change: check the post-loop
-  context is a fixpoint or poisoned when the body is not state-neutral.
-  Beware `tagName` growth (`<x@for … { a }>`) — a naive fixpoint never
-  converges; needs a cap.
-- **`.tagOpen`/`.closingTagOpen` map to `.text`.** `<{ tag }>` emits `<` +
-  escaped text = tag injection from an escaped `String`. Present since
-  `aae62c1`; missed in pass 1. Check every partial-prefix scan state's
-  `State` mapping, not only the arms.
-- **`Character` vs `\r\n`.** Fixed in `3ba9120` (scalars). Still grep new
-  scanners for `Character` comparisons against `"\n"`/`"\r"`.
-- Capitalised tags (`<SCRIPT>`) never reach the scanner — lexed as
+- **Linear context across arms (pass 1).** Fixed in `3ba9120` by a deduped
+  set of scanner paths joined at arms; `.ambiguous` on disagreement.
+- **Loop join not a fixpoint (pass 2).** Fixed in `e905c0d`: `body ⊆ entry`
+  ⇒ context = entry; else throw at a body interpolation; else poison with a
+  never-clearing `unknown` path. Pass 3 audited the poison through `union`,
+  `isSubset`, `dedupe`, nested loops, `@switch` — sound. The subset test is
+  sound because the abstract scan over-approximates concrete states even
+  when nested loop rules are not pointwise.
+- **Partial-prefix states mapped to a lenient `State` (pass 2: `<{ tag }>`;
+  pass 3: `<!{ x }`, `<!-{ x }`).** A runtime string completing `<!--` or
+  `<tag` decides the parse state. Rule: every `Scan` case that is a prefix of
+  a longer construct must *refuse* an interpolation, never map to `.text`.
+- **Scanner-vs-browser grammar gaps (pass 3).** `<!-->`, `<!--->`, `--!>`
+  close a comment in browsers (scanner stayed in comment — 113/115 fuzz
+  hits); `=` with no attribute name before it is an attribute *name* in
+  browsers (codegen's inserted quotes become name chars); `</`+non-letter and
+  `<?` open a bogus comment to the next `>` (scanner fell to text and was
+  lured into rawText/comment by a `<script>`/`<!--` inside it). Check the
+  scanner against the WHATWG tokenizer states, not against intuition — the
+  pass-2 fixture itself described `<!-->` as "opening a comment", which is
+  wrong in HTML.
+- Capitalised tags (`<SCRIPT>`, `</STYLE>`) never reach the scanner — lexed as
   components — so a unit row for them tests nothing reachable.
 
 **Why:** the scanner only classifies *template* text, so every hole is an
-author-mistake hole; the maintainer treats "silent rewrite" holes as
+author-mistake hole; the maintainer still treats "silent non-quote" holes as
 Blocking even for absurd templates because the `TemplateCodegen` header
 promises "every runtime path".
 
-**How to apply:** scratch-test the full pipeline
-(`Parser(tokens: Lexer(source:).tokenize()).parse()` → `TemplateCodegen.emit()`)
-with a list of adversarial sources. For join changes, run the differential
-fuzz that found the loop hole: generate random templates from fragments
-(`<a href=`, `"`, `'`, `>`, `<!--`, `-->`, `<script>`, `</script>`, `{ y }`,
-`@if c { … } @else { … }`, `@for i in xs { … }`), parse the emitted
-`buffer.raw`/`buffer.text`/`if`/`} else`/`for` lines into a tree, execute it
-on random arm choices and 0–3 loop iterations, and check each `buffer.text`
-with a fresh single-path `MarkupContext` on the concrete output — a hit is
-`.tag`/`.attributeValueStart`/`.unquotedValue`. 40k templates run in well
-under a minute; bias loops up (they are where the holes are). Filter with
-`--filter <TypeName>`. Related: [[cumulus-codegen-probes]],
+**How to apply — the recipe that found all of it (≈2 s in Swift, ≈1 min in
+python):** scratch test in `Tests/CumulusTemplatesTests` (then delete it; do
+not add it while `bin/check` is running or it contaminates the gate). Generate
+40k templates from fragments (`<a href=`, `"`, `'`, `>`, `<!--`, `-->`,
+`<!-->`, `--!>`, `<!`, `<`, `</`, `<h`, `=`, `<script>`, `</script>`,
+`{ y }`, `@if c { … } @else { … }`, `@for i in xs { … }`, `@while c { … }`),
+run `Parser(tokens: Lexer(source:).tokenize()).parse()` → `TemplateCodegen.emit()`,
+parse the emitted `buffer.raw`/`buffer.text`/`if`/`} else`/`for`/`while`
+lines into a tree, execute 3× with random arms and 0–3 iterations,
+substituting payload `zz onxx=1` (escaped) for every `text`. Oracle A: fresh
+single-path `MarkupContext` over the concrete prefix must be
+text/comment/rawText/quotedValue. Oracle B: dump `{src, html}` JSON lines and
+parse with html5lib (`pip install --target ./pylib html5lib` in the
+scratchpad; `namespaceHTMLElements=False`); any attribute named `onxx*` or
+element named `zz*` is an injection. Oracle A alone missed everything in pass
+3 — always run B. Related: [[cumulus-codegen-probes]],
 [[cumulus-lexer-fragile-areas]], [[cumulus-review-workflow]].
