@@ -268,6 +268,127 @@
 > Non-Goals and Risks and are to be **filed against #8/#15**, not fixed here.
 > The Complexity Assessment stays **high**, with the reason revised.
 
+> **Amendment 5 (2026-09-16) — the refusal rule gets its ADR record, and
+> the text-element diagnostic tells the author to quote.** Amendment 4 was
+> built as `f078d89`. Review pass 4 found **no Blocking items**, verified
+> the per-state ledger by hand and with an extended harness under both
+> html5lib scripting modes (0 injections), and recommends taking the PR out
+> of draft. The maintainer wants its two Should Fix items built first, and
+> no pass 5 unless something unexpected comes up. Both are documentation
+> and wording; nothing that compiles or renders changes. Steps 1–36 stand;
+> this amendment adds steps 37–40.
+>
+> **Should Fix 1 — the ADR record.** "No `{ expr }` inside a comment, a
+> `<script>` or CDATA, and not inside `<style>`/`<title>`/`<textarea>`
+> where the two readings disagree or while their end tag is partly
+> written" is the first refusal that reshapes a *correct* Prose view
+> (`layouts/application.html.erb:6`, `var mode = '<%= theme_mode %>'`,
+> which ports to `<html data-theme-mode={ themeMode }>` and
+> `dataset.themeMode`). The reviewer asked for a one-paragraph addendum to
+> ADR 0002 in this PR, no `/design-api`. **Where it goes:** the reviewer's
+> "append to 0002" is the one point this amendment departs from.
+> `docs/adr/README.md` is not silent — "never edited after acceptance —
+> superseding decisions get new records" — and it defines no dated-addendum
+> form, so the record is a **new file,
+> `docs/adr/0005-where-interpolation-is-refused.md`**, whose status line says
+> it extends 0002 and does not supersede it. Same one paragraph, same
+> content, one more file; 0002 stays byte-identical. The implementer
+> transcribes the text below; it was checked against the three
+> `CodegenError` cases and their messages as they stand after step 38.
+>
+> **The record, verbatim** (the whole file):
+>
+> ```markdown
+> # 0005 — Where `{ expr }` is refused
+>
+> **Status:** accepted · 2026-09-16 · extends 0002 (does not supersede it)
+>
+> ADR 0002 locks `{ expr }` as "HTML escaping always on" and is silent on
+> where it may appear. The template compiler refuses it wherever escaping
+> alone cannot make the output safe, because an escaped value can still
+> combine with the literal text written after it to complete a closer the
+> escaper never sees. The refused positions: inside an HTML comment, a
+> `<!DOCTYPE>`, a `<![CDATA[ … ]]>` section or the `<!` that opens one
+> (`CodegenError.interpolationInComment` — move the interpolation outside or
+> delete it); inside `<script>`, in HTML or inline SVG, and anywhere after a
+> `<script>` whose content contains `<!--` (`interpolationInScript` — keep
+> the script static and put the value on a `data-` attribute the script
+> reads, `<html data-theme-mode={ mode }>` or a Stimulus `data-*-value`,
+> which is how Prose's `var mode = '<%= theme_mode %>'` ports); inside
+> `<style>`, `<title>`, `<textarea>` and the other elements a browser reads
+> as text in HTML but as markup inside inline SVG or MathML, wherever the two
+> readings place the interpolation differently (`interpolationInTextElement`
+> — quote the value, `name="{ expr }"`, or move it outside the element), and
+> while such an element's end tag is partly written, `</tit{ x }le>`
+> (`interpolationAsElementName`); and, as before, as an element name or
+> inside a tag anywhere but as a whole attribute value. Decided in issue #5
+> (PR #40), review passes 3–4.
+> ```
+>
+> **Should Fix 2 — the `interpolationInTextElement` remedy.** The case
+> fires on `Verdict.ambiguous(.textElement)`: the set holds a region fork
+> and the paths neither all agree nor all refuse (`MarkupContext.swift:212`).
+> Three shapes reach it, and the fixture is the first:
+>
+> | Shape | Text reading / markup reading | Fix that makes both agree |
+> |---|---|---|
+> | `<noscript><img src={ pixel }>` (the fixture), `<svg><style><b href={ z }>` | plain / quoted | **quote it** — `src="{ pixel }"`: plain on both readings; the README already says so |
+> | `<style>a<b { y }</style>` | plain / refuse (inside a tag) | not an attribute value, so quoting does not apply — move the value outside the element (a `data-` attribute on a nearby tag) |
+> | `<textarea><a x=" </textarea><b href={ z }> ">` | quoted (region closed) / plain (inside the unclosed `"`) | quoting yields plain / refuse (the inserted `"` closes the markup reading's value) — still refused; the stray quote before it is the problem |
+>
+> The shipped remedy — "keep `<` and quotes out of the element's content
+> before it, or move the value to an attribute" — is wrong for row 1 twice
+> over: the value already *is* in an attribute, and the `<` before it is
+> `<img`, which the author cannot remove. It is also vaguer than it needs
+> to be for rows 2–3 ("to an attribute" of what?). One message can serve
+> all three honestly if it leads with quoting, says when quoting is not the
+> answer, and names the real condition (something before the interpolation
+> that the markup reading never closes). The reviewer's "the current two
+> remain right for the `<style>a<b x={ y }` shape" is not quite so — that
+> shape is row 1 and quoting fixes it — which is why the old clauses are
+> replaced rather than kept behind the new one.
+>
+> **The message, verbatim** (replaces the string in
+> `CodegenError.swift`'s `.interpolationInTextElement` arm; one string, no
+> trailing period; wrap with `\` continuations under 110 columns as the
+> neighbouring arms do):
+>
+> ```
+> A browser may read the content of this <style>, <title>, <textarea> or similar \
+> element either as text or as markup (inside inline SVG or MathML, or with scripting \
+> off for <noscript>), and the two readings place this interpolation differently — \
+> quote the value (name="{ expr }"); if it is not an attribute value, or the content \
+> before it opens a tag or a quote that is never closed, move the value outside the element
+> ```
+>
+> The message and its fixture are new in this PR (`git show
+> master:Sources/CumulusTemplates/CodegenError.swift | grep -c
+> interpolationInTextElement` → `0`), so the reword moves exactly one
+> line, `diagnostic-interpolation-in-text-element/expected.diagnostics`,
+> and nothing on `master`. The Goldens README and the conventions skill do
+> not repeat the old wording (the README's sentence is already the quoting
+> advice) and are not touched. Steps 38–39 give the byte-identity checks
+> for everything else.
+>
+> **Nits — decided, not built:**
+> - *The dead `.component` branch in `firstInterpolation(in:)`
+>   (`TemplateCodegen.swift:431`).* **Leave.** `emit` throws
+>   `notYetSupported(.component)` before the loop rule can reach it, so the
+>   branch is unreachable today, but #7 lands components and will make it
+>   live; deleting it now means #7 puts it back. Harmless and correct as
+>   written.
+> - *`verdict` rule 5 reports the first path's refusal when paths refuse
+>   for different reasons.* **Leave.** Any refusal is safe (Decision 13:
+>   a refusal can never be an injection), the choice affects only which
+>   of two true messages the author reads, and a "most specific state
+>   wins" order would need its own ledger row and test for a shape no
+>   probe or Prose view produced. If it ever misleads someone, file it
+>   against #8 with the shape.
+>
+> Files to Touch, Order of Operations (steps 37–40), Test Strategy and
+> ADR Coverage carry the threaded detail. `bin/check` is the gate; the
+> html5lib oracle is not re-run (Test Strategy says why).
+
 ## Understanding
 
 This issue is the security boundary of the template compiler: ADR 0002 says
@@ -1375,6 +1496,22 @@ the maintainer at the plan gate (2026-09-09): auto-quote, no new ADR.**
   recommends filing as a follow-up either way, but does not treat as a
   prerequisite. That reading would stop the pipeline until the addendum
   lands; the planner does not think it is required, for the reasons above.
+- *(Amendment 5)* **The flag is resolved: the record lands in this PR, as
+  a new one-paragraph ADR — `docs/adr/0005-where-interpolation-is-refused.md`
+  — not as an edit to 0002.** Review pass 4 agreed with the reading above
+  (covered enough to merge, no `/design-api`: no new syntax, type or
+  signature; the remedy uses existing syntax) and asked for the paragraph
+  to ship now rather than as a follow-up that drifts, because this is the
+  first refusal that reshapes a correct Prose view. The reviewer suggested
+  appending it to 0002; `docs/adr/README.md` says records are "never
+  edited after acceptance — superseding decisions get new records", and it
+  names no addendum form, so the least surprising shape that obeys it is a
+  new record whose status line says it *extends* 0002 and does not
+  supersede it. The record is transcribed by the implementer, not produced
+  by a `/design-api` session: it documents a restriction the compiler
+  already enforces, quotes the three `CodegenError` cases that enforce it,
+  and adds nothing an app developer names. The verbatim text is in the
+  Amendment 5 preamble.
 
 ## Files to Touch
 
@@ -1601,6 +1738,27 @@ configuration (`.github/workflows/ci.yml`, `bin/check`), `oracle.py`,
 existing `expected.*` and every existing `CompiledGoldens/*.swift`,
 `Package.swift`, `docs/adr/`, the golden harness (`GoldenHarness/**`), the
 two existing diagnostic messages.
+
+**Amendment 5 touches:**
+
+- `docs/adr/0005-where-interpolation-is-refused.md` — **new**, one
+  paragraph: the positions where `{ expr }` is refused, why in one
+  sentence, the remedy per region, a pointer to #5 / PR #40. Extends 0002;
+  0002 itself is not edited (README: "never edited after acceptance").
+- `Sources/CumulusTemplates/CodegenError.swift` — the
+  `.interpolationInTextElement` `message` string only: lead with quoting,
+  replace "keep `<` and quotes out … or move the value to an attribute"
+  with a remedy that is true for every shape the case fires on.
+- `Tests/CumulusTemplatesTests/Goldens/diagnostic-interpolation-in-text-element/expected.diagnostics`
+  — its one line follows the message. New in this PR; not on `master`.
+- `docs/plans/issue-5.md` — this amendment.
+
+**Amendment 5 does not touch:** `MarkupContext.swift`,
+`TemplateCodegen.swift` (both nits below are left), any other `message`
+string or doc comment in `CodegenError.swift`, any other `expected.*`,
+`Goldens/README.md`, the conventions skill, `docs/adr/0002-*.md`,
+`docs/adr/README.md`, `tools/review/html5-oracle/**`, anything under
+`Sources/CumulusView/`.
 
 ## Order of Operations
 
@@ -1989,6 +2147,49 @@ Sources Tests Plugins && swift build --build-tests && swift test`) green.
     maintainer, Decision 12's CI question, and the three standing traps as
     follow-ups to file against #8/#15.
 
+*(Amendment 5 — steps 1–36 are built as `f078d89` and are not redone.)*
+
+37. **The ADR record.** Create
+    `docs/adr/0005-where-interpolation-is-refused.md` with exactly the text
+    in the Amendment 5 preamble ("The record, verbatim"). Do not edit
+    `docs/adr/0002-html-first-compiled-templates.md` or
+    `docs/adr/README.md` — the README says accepted records are never
+    edited. Do not run `/design-api`; the record introduces no syntax, type
+    or signature (ADR Coverage, Amendment 5). Check it against
+    `Sources/CumulusTemplates/CodegenError.swift`: every case name it
+    quotes must exist and every remedy it names must be one the
+    corresponding message already gives (after step 38).
+38. **The text-element remedy.** In `CodegenError.swift`, replace the
+    `.interpolationInTextElement` `message` string with the wording in the
+    Amendment 5 preamble ("The message, verbatim"), keeping the multi-line
+    literal shape, the `\` continuations under the repo's 110-column
+    `lineLength`, and no trailing period. Then rewrite the single line of
+    `Tests/CumulusTemplatesTests/Goldens/diagnostic-interpolation-in-text-element/expected.diagnostics`
+    by hand: same `error: 3:20: ` prefix, then the new message. Prefer the
+    hand edit to `GoldenRunner.update`, which would also write
+    `expected.tokens`/`expected.ast` into the fixture (Risks, standing
+    trap 2); if update mode is used anyway, delete those two files. Change
+    no other `message` string, no doc comment, and nothing in
+    `Goldens/README.md` or `.claude/skills/cumulus-conventions/SKILL.md` —
+    neither repeats the old remedy wording (planner's grep for `move the
+    value to an` and `keep < and quotes` hits only the message and its
+    fixture).
+39. **Prove the blast radius.** `git diff f078d89 --stat` must list only
+    `Sources/CumulusTemplates/CodegenError.swift`,
+    `Tests/CumulusTemplatesTests/Goldens/diagnostic-interpolation-in-text-element/expected.diagnostics`,
+    `docs/adr/0005-where-interpolation-is-refused.md` and
+    `docs/plans/issue-5.md`. The step 36 command
+    `git diff master...HEAD --name-only --diff-filter=M -- Tests/CumulusTemplatesTests/Goldens Tests/CumulusViewTests/CompiledGoldens`
+    must still print exactly its four files. `git diff f078d89 --
+    Sources/CumulusTemplates/CodegenError.swift` must show one hunk, inside
+    the `.interpolationInTextElement` arm of `message`.
+40. **`bin/check`**, then commit **staging the four paths explicitly**.
+    The commit body names M0 and says the message and fixture are new in
+    this PR. Amend the PR body: ADR Coverage's flag is resolved by 0005
+    (link it), the text-element remedy is corrected, and — per review pass
+    4's recommendation — mark the PR ready for review. No oracle re-run
+    (Test Strategy, Amendment 5).
+
 ## Test Strategy
 
 Swift Testing only. `CumulusTemplatesTests` keeps `@testable import
@@ -2331,6 +2532,34 @@ inside a comment or a `<script>` (`html-passthrough`'s script is static;
 against the baseline the implementer reproduced in step 22. It is not a
 Swift test and never will be under this plan; it is the reviewer's tool,
 made reproducible.
+
+**Amendment 5 adds no test and moves exactly one expectation.** The
+reworded `interpolationInTextElement` message is pinned by the existing
+`diagnostic-interpolation-in-text-element/expected.diagnostics`, whose one
+line is rewritten by hand in step 38 and then proved by the golden suite in
+check mode (`bin/check`). That fixture and that message are **new in this
+PR** — `git show master:Sources/CumulusTemplates/CodegenError.swift | grep
+-c interpolationInTextElement` prints `0` — so the rewrite is not a
+regression of anything on `master`. `CodegenTests.attributeErrorsAreDiagnostics`
+already covers the new string's two invariants (non-empty, no trailing
+period) with no change. The three unit refusals in
+`CodegenAttributeContextTests` (`rcdataThatOpensAQuoteIsNotAssumed`,
+`rawTextInsideForeignContentIsNotAssumed`,
+`noscriptUnquotedSourceIsRefused`) match on the case, not the text, and are
+untouched. The ADR record is prose; the gate's lint step does not read
+`docs/`. Every *other* message and every other `expected.*` stays
+byte-identical, proved in step 39 by
+`git diff master...HEAD --name-only --diff-filter=M -- Tests/CumulusTemplatesTests/Goldens Tests/CumulusViewTests/CompiledGoldens`
+(same four-file answer as step 36 — the text-element fixture is `A`, not
+`M`, against `master`) and by `git diff f078d89 --stat` listing only
+`CodegenError.swift`, the one `expected.diagnostics`, the new ADR file and
+this plan.
+
+**The html5lib oracle is not re-run.** `tools/review/html5-oracle/Probes.swift`
+classifies refusals by `CodegenError` case (`case .interpolationInTextElement:
+return "textElement"`), never by message text, and no scanner, verdict or
+emitter line changes; a re-run would reproduce step 34's numbers by
+construction.
 
 ## Non-Goals
 
@@ -2715,3 +2944,8 @@ grammar could interact with a payload is refused, the harness now carries the
 payload alphabet that would expose such an interaction, and the baseline
 proves the harness sees it. Build routes to the `high` lane; review stays at
 the rigor it has had.
+
+**After Amendment 5: unchanged (high for the PR as a whole); the amendment
+itself is low.** One new one-paragraph ADR record, one diagnostic string,
+one `expected.diagnostics` line. Nothing in the scanner, the verdict, the
+emitter or the runtime moves, so the html5lib oracle is not re-run.

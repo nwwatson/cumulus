@@ -22,3 +22,15 @@ renders through it.
 (0002 syntax, 0004 slots) — the issue bodies alone are stale on
 cross-references. Prose Rails app for port/gap work is at
 `~/Projects/full-stack-vapor/prose-rails`. Related: [[cumulus-golden-harness-contract]].
+
+**ADR amendment form (decided 2026-09-16, issue #5 Amendment 5):**
+`docs/adr/README.md` says accepted records are never edited and defines no
+dated-addendum section. When a reviewer asks for an "addendum to ADR
+000N", plan a *new* record `000M-<slug>.md` whose status line reads
+`accepted · <date> · extends 000N (does not supersede it)`, transcribed by
+the implementer with the paragraph given verbatim in the plan — no
+`/design-api` when it records a restriction the compiler already enforces
+and adds no syntax, type or signature. Compiler *refusals* of
+already-expressible markup were repeatedly ruled "covered by 0002's escaping
+policy, no ADR" at plan gates; the line was crossed only when a refusal
+reshaped a correct Prose view.
