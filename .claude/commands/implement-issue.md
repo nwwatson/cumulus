@@ -6,15 +6,15 @@ allowed-tools: Bash(gh:*), Bash(git:*), Bash(swift:*), Bash(ls:*), Bash(echo:*),
 
 # Context
 
-- Issue: !`gh issue view $1 --json number,title,body,labels,url,state 2>&1 || true`
-- Existing plan: !`ls -la docs/plans/issue-$1.md 2>/dev/null || echo "NO PLAN YET" || true`
+- Issue: !`gh issue view $0 --json number,title,body,labels,url,state 2>&1 || true`
+- Existing plan: !`ls -la docs/plans/issue-$0.md 2>/dev/null || echo "NO PLAN YET" || true`
 - Current branch: !`git branch --show-current`
 - Repo default branch: !`gh repo view --json defaultBranchRef -q .defaultBranchRef.name 2>&1 || true`
 
 # Task
 
-Run stage `$2` of the delivery pipeline for issue #$1. If `$2` is blank,
-the stage is `plan`. If `$1` is not a plausible issue number — the Issue
+Run stage `$1` of the delivery pipeline for issue #$0. If `$1` is blank,
+the stage is `plan`. If `$0` is not a plausible issue number — the Issue
 context above shows a gh error such as `invalid issue format` (e.g. the
 command was invoked as `/implement-issue build`) — stop immediately and
 show usage: `/implement-issue <issue-number> [plan|build|review|all]`.
@@ -66,28 +66,28 @@ so the routing decision is visible in the transcript.
 1. Delegate to the `issue-planner` subagent. Give it the issue number,
    title, body, and labels verbatim in the delegation prompt — the
    subagent starts with a fresh context window and cannot see this one.
-2. When it returns, verify `docs/plans/issue-$1.md` exists and contains
+2. When it returns, verify `docs/plans/issue-$0.md` exists and contains
    all of: Milestone, ADR Coverage, Files to Touch, Order of Operations,
    Test Strategy, Non-Goals, Complexity Assessment. If a section is
    missing, send the subagent back for it rather than filling it in
    yourself.
 3. If the planner's Complexity Assessment disagrees with the issue's
    `complexity:` label, say so explicitly and ask whether to relabel with
-   `gh issue edit $1 --remove-label <old> --add-label <new>`. The planner
+   `gh issue edit $0 --remove-label <old> --add-label <new>`. The planner
    has read the code; the labeler had not. Do not relabel without a yes.
    The same applies if the planner reports missing ADR coverage: that is
    a `needs-adr` label and a stop, per the gate above.
 4. Post the plan to the issue as a durable record:
-   `gh issue comment $1 --body-file docs/plans/issue-$1.md`
+   `gh issue comment $0 --body-file docs/plans/issue-$0.md`
 5. Stop. Tell the user the plan is ready for approval and that
-   `/implement-issue $1 build` runs the next stage. Do not continue.
+   `/implement-issue $0 build` runs the next stage. Do not continue.
 
 ## Stage: build
 
-1. Refuse to run if `docs/plans/issue-$1.md` does not exist. The plan is
+1. Refuse to run if `docs/plans/issue-$0.md` does not exist. The plan is
    the interface between stages; there is no implementing without one.
 2. Create the branch from the default branch:
-   `git checkout -b issue-$1-<short-kebab-slug-of-title>`
+   `git checkout -b issue-$0-<short-kebab-slug-of-title>`
 3. Delegate to `issue-implementer` with the model from the routing table.
    The agent works on this branch in this checkout — no worktree. In the
    delegation prompt, pass the plan file path, the issue number, and the
@@ -99,12 +99,12 @@ so the routing decision is visible in the transcript.
    (format lint, build with tests, test; note skipped Mongo suites).
 5. Commit and open a draft PR linked to the issue; the body names the
    milestone the work serves (CLAUDE.md):
-   `gh pr create --draft --title "<title>" --body "Closes #$1" --fill`
-6. Stop. Report the PR URL and that `/implement-issue $1 review` is next.
+   `gh pr create --draft --title "<title>" --body "Closes #$0" --fill`
+6. Stop. Report the PR URL and that `/implement-issue $0 review` is next.
 
 ## Stage: review
 
-1. Resolve the PR for this issue: `gh pr list --search "$1" --json number,headRefName,url`
+1. Resolve the PR for this issue: `gh pr list --search "$0" --json number,headRefName,url`
 2. Delegate to the `issue-reviewer` subagent. Pass it the PR number, the
    acceptance criteria from the issue body, and the plan file path — in
    that order of authority. The contract is the acceptance criteria; the

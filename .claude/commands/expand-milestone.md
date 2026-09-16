@@ -16,11 +16,11 @@ model: fable
 
 # Task
 
-Expand milestone M$1 into GitHub issues. Mode is `$2`; if `$2` is
-blank, the mode is `draft`. If `$1` is not a milestone number 0–5, stop
+Expand milestone M$0 into GitHub issues. Mode is `$1`; if `$1` is
+blank, the mode is `draft`. If `$0` is not a milestone number 0–5, stop
 and show usage: `/expand-milestone <0-5> [draft|file]`.
 
-`draft` writes issue files to `docs/issues/m$1/` for review and files
+`draft` writes issue files to `docs/issues/m$0/` for review and files
 nothing. `file` reads those drafts and creates the issues. Always run
 `draft` first — editing a markdown file is cheaper than editing twenty
 filed issues.
@@ -35,7 +35,7 @@ say in your report that the expansion is early.
 
 In order of authority:
 
-1. The milestone's epic (M$1's tracking issue in the ladder table of
+1. The milestone's epic (M$0's tracking issue in the ladder table of
    docs/PLAN.md) — its coarse checklist is the seed list.
 2. docs/PRD.md §5's milestone description and acceptance line.
 3. PLAN.md's "Standing risks" — pull in any risk whose milestone this is.
@@ -102,7 +102,7 @@ produces a diagnostic naming the template line" is.
 
 ## Mode: draft
 
-Write one file per issue to `docs/issues/m$1/<nn>-<kebab-title>.md`, in
+Write one file per issue to `docs/issues/m$0/<nn>-<kebab-title>.md`, in
 dependency order, with a YAML header:
 
 ```
@@ -119,12 +119,12 @@ then stop. Tell the user to edit the drafts and re-run with `file`.
 
 ## Mode: file
 
-1. Read every draft under `docs/issues/m$1/`.
+1. Read every draft under `docs/issues/m$0/`.
 2. Create issues in dependency order:
    `gh issue create --title "<title>" --body-file <path> --label <labels>`
 3. Second pass: for each draft with `depends_on`, append a `## Blocked By`
    section with the real issue numbers via `gh issue edit`.
-4. Update the M$1 epic: check off or link each filed issue on its
+4. Update the M$0 epic: check off or link each filed issue on its
    checklist so the epic remains the index and re-runs stay idempotent.
 5. Report: filed issues as a table with numbers and URLs, the count per
    complexity, any `needs-adr` issues (those go to `/design-api` first),
