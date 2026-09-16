@@ -148,8 +148,8 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
                 A browser may read the content of this <style>, <title>, <textarea> or similar \
                 element either as text or as markup (inside inline SVG or MathML, or with scripting \
                 off for <noscript>), and the two readings place this interpolation differently — \
-                keep < and quotes out of the element's content before it, or move the value to an \
-                attribute
+                quote the value (name="{ expr }"); if it is not an attribute value, or the content \
+                before it opens a tag or a quote that is never closed, move the value outside the element
                 """
         }
     }
