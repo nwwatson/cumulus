@@ -4,7 +4,7 @@ argument-hint: [prose-file-path] [survey|execute]
 allowed-tools: Read, Write, Edit, Grep, Glob, Bash(gh:*), Bash(git:*), Bash(swift:*), Bash(ls:*), Agent
 ---
 
-Prose file to port: $1 · Phase: `$2` (if `$2` is blank, the phase is `survey`)
+Prose file to port: $0 · Phase: `$1` (if `$1` is blank, the phase is `survey`)
 
 Context: the Rails app lives at `~/Projects/full-stack-vapor/prose-rails`
 (a sibling of this repo; if it is not readable from this session, stop and
@@ -38,10 +38,10 @@ Discovery only — no Swift is written in this phase.
 4. Report the verdict, one of:
    - **BLOCKED** — in-milestone gaps exist. List them with issue numbers;
      the path forward is /design-api (for `needs-adr` gaps) and
-     /implement-issue on each, then re-run `/port $1 execute`. Stop here.
+     /implement-issue on each, then re-run `/port $0 execute`. Stop here.
    - **CLEAR** — no in-milestone gaps. Out-of-milestone behavior is
      listed as deliberate omissions (TODO(M<n>) in the eventual port),
-     and `/port $1 execute` may run now.
+     and `/port $0 execute` may run now.
 
 ## Phase: execute
 
