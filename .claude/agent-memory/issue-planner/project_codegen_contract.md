@@ -1,6 +1,6 @@
 ---
 name: cumulus-codegen-contract
-description: Verified constraints on the template codegen stage — #sourceLocation semantics, generated-code lint/visibility decisions, the type-name seam #6/#7 must reconcile — for planning #5/#6/#7/#8/#10
+description: Verified constraints on the template codegen stage — #sourceLocation semantics, generated-code lint/visibility decisions, the type-name seam #6/#7 must reconcile, the markup-context refusal regions — for planning #5/#6/#7/#8/#10
 metadata:
   type: project
 ---
@@ -47,9 +47,11 @@ re-deciding them per issue would fork the golden corpus.
 - Codegen is the one stage that sees text and interpolations together
   with no golden-format fallout, so markup-context logic (attribute
   quoting, #5) lives there as text rewriting, never in the lexer/tokens.
-  No existing fixture interpolates inside a plain HTML tag, so
-  context-sensitive codegen changes must leave every existing
-  `expected.swift` byte-identical — a moved golden means a false positive.
+  No existing fixture interpolates inside a plain HTML tag, a comment or a
+  `<script>` (only `codegen-coalesced-text`'s `<title>{ title }</title>`
+  sits inside a text element), so context-sensitive codegen changes must
+  leave every existing `expected.swift` byte-identical — a moved golden
+  means a false positive.
 
 - `MarkupContext` (#5, amended after PR #40 review) is a *set of scanner
   paths*, not one linear feed: codegen snapshots it at every directive,
@@ -64,24 +66,35 @@ re-deciding them per issue would fork the golden corpus.
   and how its exit joins back; "just feed it linearly" is the bug #40
   had to fix.
 
-- *(#5 Amendment 3, 2026-09-16)* `MarkupContext.Path.Scan` is a named
-  subset of the WHATWG tokenizer (§13.2.5) with the correspondence table in
-  its doc comment. Region-opening tags (`script`, `style`, `title`,
-  `textarea`, `xmp`, `iframe`, `noembed`, `noframes`, `noscript`,
-  `plaintext`) and `<![CDATA[` **fork** the path set because only the tree
-  builder knows whether the tokenizer switches; codegen acts on
-  `MarkupContext.verdict` (plain / quoted / refuse / ambiguous) — *not* on
-  `state`, which reports `.ambiguous` inside any text element even when
-  emission is fine. Six `CodegenError` cases; the two Amendment-3 ones are
-  `interpolationInMarkupDeclaration` (`<!{ x }`) and
-  `interpolationInTextElement` (fork disagreement). Acceptance for scanner
-  changes is the html5lib harness in `tools/review/html5-oracle/`
-  (review-time only; never CI or `Package.swift`). Verify all of this
-  against the source before citing — the implementer may have amended it.
+- *(#5 Amendment 4, 2026-09-16 — supersedes Amendment 3, which was never
+  built)* The template language **refuses `{ expr }` inside an HTML
+  comment of any spelling (incl. bogus comments, DOCTYPE, the `<!` prefix),
+  inside `<script>` in HTML or inline SVG, and inside `<![CDATA[`**; a
+  `<script>` whose content contains `<!--` poisons the rest of the page
+  (path `scriptUnmodelled`, never rejoins). `<style>`, `<title>`,
+  `<textarea>` and the other RCDATA/RAWTEXT elements stay legal with a
+  fork (region path / data path) and refuse while an end-tag prefix is
+  partly matched. Region-opening tags fork because only the tree builder
+  knows whether the tokenizer switches; codegen acts on
+  `MarkupContext.verdict`, whose combine order is load-bearing (script
+  refusal > comment refusal > unknown > agreement > fork disagreement).
+  Planned `CodegenError` cases: seven (`interpolationInComment`,
+  `interpolationInScript`, `interpolationInTextElement` are the new ones;
+  no `interpolationInMarkupDeclaration`). Values reach JavaScript through
+  `data-` attributes — the Prose Stimulus pattern
+  (`data-*-value="<%= … %>"`, JSON via `.to_json`); Prose's layout theme
+  script is the one view the port must rewrite for this. Acceptance for
+  scanner changes is the html5lib harness in `tools/review/html5-oracle/`
+  (review-time only; never CI or `Package.swift`), with committed
+  `pass-N-baseline/` directories the implementer must reproduce. Verify
+  all of this against the source before citing — the implementer may have
+  amended it.
 
 **How to apply:** Cite this when planning #5 (emits `buffer.text`, plus attribute quotes),
-#6/#7 (naming + delete the `notYetSupported` paths), #8 (payload
-positions, end-to-end `#sourceLocation` test), #10 (the plugin writes what
+#6/#7 (naming + delete the `notYetSupported` paths; `@children` inside a
+refused region is refused too — say so), #8 (payload positions,
+end-to-end `#sourceLocation` test), #10 (the plugin writes what
 `TemplateCodegen.emit()` returns). Verify against `Sources/CumulusTemplates`
 first — the implementer may have amended the plan. Related:
-[[cumulus-view-runtime-contract]], [[cumulus-golden-harness-contract]].
+[[cumulus-view-runtime-contract]], [[cumulus-golden-harness-contract]],
+[[spec-anchored-grammar]].

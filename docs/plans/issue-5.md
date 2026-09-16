@@ -173,6 +173,101 @@
 > Steps 1–21 are done and are not redone; the implementer starts at step 22.
 > The Complexity Assessment is revised to **high**.
 
+> **Amendment 4 (2026-09-16) — no interpolation inside a comment, a
+> `<script>` or a CDATA section; the scanner recognises those regions and
+> finds their exits on literal text, and never judges an interpolation inside
+> one.** Amendment 3 was **never built**. The implementer stopped at step 22
+> — the "pin the reproductions and measure the baseline" step — because the
+> soundness argument in Decision 10 has a hole: "all plain → plain is sound
+> because escaped output cannot close a comment (no `>`) or a text region (no
+> `<`, no `]]>`)" only shows that a runtime string cannot close the region
+> *by itself*. The escaper passes `-`, `!`, `]`, `/` and letters through, so
+> a string can complete a closer **together with the literal text that
+> follows it**, while the scanner reads the interpolation as if it were
+> empty. With `z = "zz onxx=1"`, html5lib confirmed against `e905c0d`:
+>
+> | # | Template (hostile `x`) | Codegen today | html5lib |
+> |---|---|---|---|
+> | 1 | `<!-- { x }> <a href={ z }>`, x=`--` | x plain, z plain | **HIT**, `onxx` on `<a>` |
+> | 2 | `<!-- a -{ x }> <a href={ z }>`, x=`-` | plain, plain | **HIT** |
+> | 3 | `<!-- a --{ x }-> <a title="--> <b href={ z }>">`, x=`!` | plain, plain | **HIT**, `onxx` on `<b>` |
+> | 4 | `<script><!-- { x }> <script></script><a href={ z }>`, x=`--` | z **quoted** (safe) | safe today |
+> | 4b | the same, emitted per Amendment 3's Decisions 9 and 10 | z **plain** | **HIT** — a regression the plan would have introduced |
+> | 5 | `<svg><![CDATA[ ]{ x }> <a href={ z }>`, x=`]`, emitted plain per Amendment 3 | — | **HIT** |
+>
+> The pass-3 oracle could not have caught this: its one payload, `zz onxx=1`,
+> contains no `-`, `!` or `]`, so Amendment 3's step 29 would have reported 0
+> hits with rows 1–4 still open. The implementer also found that Amendment
+> 3's collapsed script-data model leaves `<script><!-->` in escaped mode where
+> the spec (§13.2.5.19, script data escape start dash: anything but `-` →
+> reconsume in script data) returns it to plain — html5lib confirms
+> `<script><!--><script></script><a href=zz onxx=1>` puts `onxx` on `<a>`.
+> While extending the harness for this amendment the planner found the same
+> class in the *raw-text* closer: `<style>x</sty{ x }><a href={ z }>` with
+> `x = "le"` and `<style>x<{ x }style>…` with `x = "/"` both inject today
+> (the scanner is mid-closer when the interpolation arrives, and the string
+> finishes `</style` with the literal `>` after it); and a *lure* through an
+> inexact exit — `<!--> <a x="--> <b href={ z }>">` — injects today because
+> the scanner, still believing itself inside the comment, quotes `z` inside
+> what the browser reads as a quoted value, and the inserted `"` closes it.
+>
+> **The maintainer's decision: Option B.** Refuse any interpolation inside
+> an HTML comment (of any spelling), inside `<script>` (every script-data
+> sub-state, including inline SVG `<script>`), and inside `<![CDATA[ … ]]>`.
+> Do not model the recovery behaviour of the comment sub-states, the script
+> escaped/double-escaped states, or CDATA's `]` counting against a payload.
+> A refusal can never be an injection, and this is the "more magic than it's
+> worth" verdict CLAUDE.md anticipates. The scanner still recognises *entry*
+> into each region and finds its *exit* wherever that is needed to keep
+> scanning the rest of the page — on literal text only, which the refusal
+> guarantees — and never decides the safety of an interpolation inside one.
+> **Option A** — a closure rule adding every sub-state reachable over the
+> escaper's output alphabet — is rejected in Decision 13. `<style>`,
+> `<title>`, `<textarea>` and the other RCDATA/RAWTEXT elements stay legal
+> under a per-state argument written out in Decision 13 (the only new rule
+> there: an interpolation while the region's closer is partly matched —
+> `</tit{ x }`, `<{ x }` — is refused as an element name).
+>
+> This amendment **replaces** Amendment 3's Decisions 9–12 where they
+> conflict (each is rewritten in place below, with the struck text marked),
+> adds Decision 13 (the scope, the per-state closure ledger, the exit
+> policy), and rewrites step 22 onward. Steps 1–21 are done and are not
+> redone. **The harness comes first and gates everything else:** the planner
+> already extended `tools/review/html5-oracle/Probes.swift` (payload
+> alphabet, rows 1–5 and the planner's rows as `p4-*`, region-wrapping fuzz
+> shapes, the Prose-shaped realistic list), ran it against `e905c0d`, and
+> committed the outputs as `pass-4-baseline/`: fuzz `parsed=26888
+> rendered-html-with-injection=97 distinct-templates=66`, reproductions
+> `parsed=715 rendered-html-with-injection=331 distinct-templates=31` with
+> `p4-1`, `p4-2`, `p4-3` among the hits, `scanner-oracle hits: 6`, and five
+> `UNEXPECTEDLY COMPILED` lines in the realistic report. Step 22 makes the
+> implementer reproduce those numbers before touching the scanner; only then
+> does the "0 hits" bar apply (step 34).
+>
+> One finding this direction produces, not papered over: Prose's
+> `layouts/application.html.erb:6` writes `var mode = '<%= theme_mode %>';`
+> inside `<script>`, and the pass-3 realistic list had
+> `<script>@for i in xs { console.log({ i }); }</script>`. **Both are refused
+> under B.** The port writes the value on an attribute and reads it from the
+> script — `<html data-theme-mode={ themeMode }>` and
+> `document.documentElement.dataset.themeMode` — which is exactly how every
+> Prose Stimulus controller already receives its data
+> (`data-comment-edit-comment-id-value="<%= comment.id %>"` in
+> `comments/_comment.html.erb:19`; JSON via
+> `data-traffic-chart-data-value="<%= @views_by_day.to_json %>"` in
+> `admin/traffic/show.html.erb:35` and
+> `data-background-preview-colors-value="<%= colors_json %>"` in
+> `admin/settings/edit.html.erb:62`). The realistic list now carries the
+> rewritten layout head as a must-compile and the two script shapes as
+> must-refuse. The `<!--> … leaves a comment open` corrections to the
+> `diagnostic-ambiguous-after-loop` comment and the Goldens README are still
+> accurate and are carried forward (step 30). The three standing traps —
+> `@`-keywords and braces in fixture comments are lexed; `GoldenRunner.update`
+> writes `expected.tokens`/`expected.ast` into `diagnostic-*` fixtures;
+> hand-built in-tag loop tests need the `"<b "` prefix — are restated in
+> Non-Goals and Risks and are to be **filed against #8/#15**, not fixed here.
+> The Complexity Assessment stays **high**, with the reason revised.
+
 ## Understanding
 
 This issue is the security boundary of the template compiler: ADR 0002 says
@@ -226,6 +321,20 @@ on a runtime string (`<!{ x }`), the interpolation is refused (Decision 11).
 And "safe" is now demonstrated against a browser's parser, not against the
 scanner's own opinion of itself (Decision 12).
 
+**After Amendment 4, "the emission every path wants" is judged by one test
+per state, not by intuition about the escaper: can the escaped output of a
+runtime `String`, together with the literal text before and after it,
+complete a closer or opener that the scanner — which reads the
+interpolation as empty — does not see?** Where the answer is yes and the
+answer depends on the string (comments: `--` + `>`; script data: `<!--`'s
+sub-states; CDATA: `]` + `]>`), the position is refused outright, and the
+region is scanned as literal text to find its exit (Decision 13). Where the
+answer is no (element text, quoted values, RCDATA/RAWTEXT content with no
+closer in progress), plain emission stays. Where the answer is "yes, but
+only while a closer is partly matched" (`</tit{ x }`), that one position
+is refused as an element name. Nothing in the scanner reasons about what a
+payload might contain; that reasoning is what Amendment 3 got wrong.
+
 ### Decisions this plan makes
 
 **1. Unquoted attribute interpolations are quoted by codegen; the escaper is
@@ -277,15 +386,15 @@ states; Decision 9 has the full correspondence.)*
 | State | Entered by (tokenizer state, Decision 9) | One path here contributes… |
 |---|---|---|
 | `text` | start; `>` that closes a tag from any in-tag state except a quoted value; `>` that ends a comment (`-->`, `--!>`, `<!-->`, `<!--->`), a bogus comment or a DOCTYPE; `<` + non-letter in text (**data**) | **plain** `buffer.text(expr)` (unchanged) |
-| `comment` | `<!--` (**comment start / comment / comment end dash / comment end / comment end bang**); *(Amendment 3)* `<?`, `</` + non-letter, `<!` + anything but `--`/`[CDATA[` (**bogus comment**, and every **DOCTYPE** state — all end at `>`) | **plain** — a browser is inside a comment or DOCTYPE, which only `>` ends, and the escaper removes `>` |
-| `markupDeclaration` *(Amendment 3, new)* | `<!`, `<!-`, and `<![`…`<![CDATA` while the **markup declaration open** lookahead is unresolved | **refuse** with the new `interpolationInMarkupDeclaration` (Decision 11) — a runtime string must not decide whether a comment or CDATA section opens. Before Amendment 3 these reported `text` and `<!{ x }-->` was a silent injection |
-| `rawText(closer)` | the `>` closing an opening `<script`, `<style`, `<xmp`, `<iframe`, `<noembed`, `<noframes`, `<noscript`, `<plaintext` (**RAWTEXT / script data**), `<title`, `<textarea` (**RCDATA**), or `<![CDATA[` (**CDATA section**) — *and the same `>` leaves a second path in `text`* (Decision 10: the switch is the tree builder's, not the tokenizer's); until the appropriate end tag `</name` followed by whitespace, `/` or `>`, or `]]>` for CDATA — matched across run boundaries. *(Amendment 3 adds the RCDATA/CDATA elements, the delimiter after the closer, and script-data escaping: inside `<script>`, `<!--` … `-->` and a nested `<script>` … `</script>` follow §13.2.5.18–31.)* | **plain** (unchanged — same as ERB; see Risks). Before Amendment 3 `</scripts>` closed the region and `<textarea>`/`<title>` were not regions at all |
+| `comment` *(rewritten by Amendment 4)* | `<!--` (**comment start / comment / comment end dash / comment end / comment end bang**); `<?`, `</` + non-letter, `<!` + anything but `--`/`[CDATA[` (**bogus comment**, and every **DOCTYPE** state — all end at `>`); *(Amendment 4)* also `<!`, `<!-` and `<![`…`<![CDATA` while the **markup declaration open** lookahead is unresolved, and the inside of a `<![CDATA[ … ]]>` section (Amendment 3's separate `markupDeclaration` state is folded in here) | **refuse** with the new `interpolationInComment` (Decision 13). ~~plain — the escaper removes `>`~~ *(struck by Amendment 4: `-`, `!` and `]` pass the escaper, so a string completes `-->`, `--!>` or `]]>` with the literal `>` after it — preamble rows 1–3 and 5)* |
+| `script` *(Amendment 4, new)* | the `>` closing an opening `<script` (**script data**, §13.2.5.4, and its end-tag states .15–.16) — *and the same `>` leaves a second path in `text`* (Decision 10's fork, kept); until the appropriate end tag `</script` + whitespace, `/` or `>`. A `<!--` inside the region (**script data escape start**, .17–.19, the only entry to the escaped states) turns the path into one that **never exits** — Amendment 2's poison, with the script message (Decision 13) | **refuse** with the new `interpolationInScript` (Decision 13), both inside the element and anywhere after a `<script>` whose content contained `<!--` |
+| `rawText(closer)` *(narrowed by Amendment 4)* | the `>` closing an opening `<style`, `<xmp`, `<iframe`, `<noembed`, `<noframes`, `<noscript`, `<plaintext` (**RAWTEXT**), `<title`, `<textarea` (**RCDATA**) — *and the same `>` leaves a second path in `text`* (Decision 10); until the appropriate end tag `</name` followed by whitespace, `/` or `>`, matched across run boundaries. *(Script data and CDATA are no longer here — see the `script` and `comment` rows.)* | **plain** while no closer is in progress (`matched == 0` — same as ERB; the per-state argument is in Decision 13); **refuse** `interpolationAsElementName` while one is (`<{ x }`, `</tit{ x }`, `</title{ x }` — the string can finish the end tag with the literal after it: preamble, the `p4-7`/`p4-9` rows) |
 | `tag` | whitespace after the tag name, `/`, or the end of an attribute value (**before attribute name / attribute name / after attribute name / after attribute value (quoted) / self-closing start tag**); until `>` | **refuse** `CodegenError.interpolationInsideTag` (Decision 3). *(Amendment 3: `=` in **before attribute name** — `<a ={ z }>` — starts an attribute *named* `=`, so it stays `tag` and refuses; before Amendment 3 it entered `attributeValueStart` and codegen's quotes became name characters)* |
 | `elementName` *(Amendment 2)* | `<` or `</` in `text`, and the tag name that follows (**tag open / end tag open / tag name**) until whitespace, `/` or `>` — *(Amendment 3)* any other scalar continues the name, as §13.2.5.8 says, so `<a={ z }>` is refused here and not quoted | **refuse** `interpolationAsElementName` (Decision 8) |
 | `attributeValueStart` | `=` after an attribute name (**before attribute value**); survives whitespace | **quoted** (Decision 1) |
 | `unquotedValue` | a non-quote, non-whitespace character in `attributeValueStart` (**attribute value (unquoted)**); back to `tag` on whitespace, `text` on `>` | **refuse** `interpolationInsideTag` — a partial unquoted value (`href=/t/{ slug }`) cannot be quoted correctly |
 | `quotedValue(quote)` | `"` or `'` in `attributeValueStart` (**attribute value (double-/single-quoted)**); to `tag` on the matching quote | **plain** (unchanged) |
-| `ambiguous` *(Amendment 1)* | a join whose arms disagree; clears by itself when the candidate paths reconverge — **or** *(Amendment 2)* the `unknown` path a non-state-neutral loop leaves behind, which never clears — **or** *(Amendment 3)* the two paths a region-opening tag leaves behind, which reconverge at the region's end tag | reported by `state` when the paths' `State`s differ. What codegen does is decided by `verdict` (Decision 10): all paths plain → plain; all quoted → quoted; all refuse → that refusal; anything mixed → **refuse** with `interpolationInAmbiguousContext` (Decisions 6 and 7) or, when a region path is among the disagreeing paths and no path is `unknown`, the new `interpolationInTextElement` (Decision 11) |
+| `ambiguous` *(Amendment 1)* | a join whose arms disagree; clears by itself when the candidate paths reconverge — **or** *(Amendment 2)* the `unknown` path a non-state-neutral loop leaves behind, which never clears — **or** *(Amendment 3)* the two paths a region-opening tag leaves behind, which reconverge at the region's end tag | reported by `state` when the paths' `State`s differ. What codegen does is decided by `verdict` (Decision 10, combine rule rewritten by Amendment 4): any path in `script` → `interpolationInScript`; else any path in `comment` → `interpolationInComment`; else any `unknown` path → `interpolationInAmbiguousContext`; else all paths agree → that emission (plain / quoted / the first path's refusal); else, when the set holds a region fork → `interpolationInTextElement`; else `interpolationInAmbiguousContext` (Decisions 6 and 7) |
 
 The scanner is deliberately dumb: it does not know element names beyond
 `script`/`style`, does not validate HTML, and carries its progress across
@@ -330,10 +439,17 @@ positions at the interpolation's `{` (the character the developer edits):
 Amendment 1 adds a **third** case; Decision 6 argues why neither of these two
 can carry it. Amendment 2 adds a **fourth**, `interpolationAsElementName`;
 Decision 8 argues why `interpolationInsideTag` cannot carry that one either.
-Amendment 3 adds a **fifth** and **sixth**, `interpolationInMarkupDeclaration`
+~~Amendment 3 adds a **fifth** and **sixth**, `interpolationInMarkupDeclaration`
 and `interpolationInTextElement`; Decision 11 argues each. Six cases is the
-ceiling this plan expects: every refusing position the tokenizer has is now
-named.
+ceiling this plan expects.~~ *(Rewritten by Amendment 4.)* Amendment 4 adds
+a **fifth**, **sixth** and **seventh**: `interpolationInComment` (comment,
+bogus comment, DOCTYPE, CDATA section, and the `<!`/`<!-`/`<![CDATA` prefix
+that opens one — Amendment 3's `interpolationInMarkupDeclaration` is folded
+into it), `interpolationInScript`, and `interpolationInTextElement` (the
+fork's disagreement inside `<style>`/`<title>`/`<textarea>`/…). Decision 13
+argues each and gives the messages. Seven is the ceiling: every refusing
+position the tokenizer has is now named, and every region the scanner does
+not judge has a message that says so.
 
 **4. The auto-quote emission, precisely**, so the golden is predictable:
 
@@ -657,16 +773,19 @@ scalars (`\t \n \f \r ` space), *alpha* is ASCII alpha, *close* means
 | `afterAttributeValueQuoted` | after attribute value (quoted) (.39) | ws → `beforeAttributeName`; `/` → `selfClosingStartTag`; `>` → close; anything else → `beforeAttributeName` *and reconsume* (missing-whitespace-between-attributes — so `<a x="y"={ z }>` reaches `attributeName`, not a value) | `tag` |
 | `selfClosingStartTag` | self-closing start tag (.40) | `>` → close; anything else → `beforeAttributeName` and reconsume (so `<a/={ z }>` reaches `attributeName`) | `tag` |
 | `bogusComment` | bogus comment (.41); **also every DOCTYPE state (.53–.68)** | `>` → `data`; nothing else leaves | `comment` |
-| `markupDeclarationOpen` | markup declaration open (.42), lookahead unresolved after `<!` | `-` → `commentOpenDash`; `[` → `cdataOpen(1)`; `>` → `data` (a bogus comment that ends at once); anything else → `bogusComment` (DOCTYPE and incorrectly-opened-comment both run to `>`) | `markupDeclaration` |
-| `commentOpenDash` | (.42), after `<!-` | `-` → `commentStart`; `>` → `data`; anything else → `bogusComment` | `markupDeclaration` |
-| `cdataOpen(matched)` | (.42), after `<![`, `<![C`, … `<![CDATA` — matching `[CDATA[` case-sensitively | next expected scalar → advance; the final `[` → **fork**: one path `rawText(closer: "]]>")`, one path `bogusComment` (Decision 10: CDATA sections exist only in foreign content, otherwise it is a bogus comment); `>` → `data`; any other mismatch → `bogusComment` | `markupDeclaration` |
+| `markupDeclarationOpen` | markup declaration open (.42), lookahead unresolved after `<!` | `-` → `commentOpenDash`; `[` → `cdataOpen(1)`; `>` → `data` (a bogus comment that ends at once); anything else → `bogusComment` (DOCTYPE and incorrectly-opened-comment both run to `>`) | `comment` *(Amendment 4: was `markupDeclaration`)* |
+| `commentOpenDash` | (.42), after `<!-` | `-` → `commentStart`; `>` → `data`; anything else → `bogusComment` | `comment` *(Amendment 4)* |
+| `cdataOpen(matched)` | (.42), after `<![`, `<![C`, … `<![CDATA` — matching `[CDATA[` case-sensitively | next expected scalar → advance; the final `[` → **fork**: one path `cdataSection`, one path `bogusComment` (Decision 10: CDATA sections exist only in foreign content, otherwise it is a bogus comment); `>` → `data`; any other mismatch → `bogusComment` | `comment` *(Amendment 4)* |
+| `cdataSection` / `cdataSectionBracket` / `cdataSectionEnd` *(Amendment 4, new — replaces the `rawText(closer: "]]>")` spelling)* | CDATA section (.69), CDATA section bracket (.70), CDATA section end (.71) | `]` → bracket; in bracket `]` → end, else → section; in end `>` → `data`, `]` → **stay** (so `]]]>` closes — html5lib confirms; the generic restart matcher would say it does not), else → section. All three are refuse states; no interpolation is ever judged inside | `comment` |
 | `commentStart` | comment start (.43) | `-` → `commentStartDash`; `>` → `data` (abrupt-closing-of-empty-comment — **`<!-->`**); anything else → `comment` | `comment` |
 | `commentStartDash` | comment start dash (.44) | `-` → `commentEnd`; `>` → `data` (**`<!--->`**); anything else → `comment` | `comment` |
 | `comment` | comment (.45); **comment less-than sign / bang / bang dash / bang dash dash (.46–.49) collapsed** | `-` → `commentEndDash`; anything else → stay | `comment` |
 | `commentEndDash` | comment end dash (.50) | `-` → `commentEnd`; anything else → `comment` | `comment` |
 | `commentEnd` | comment end (.51) | `>` → `data`; `!` → `commentEndBang`; `-` → stay; anything else → `comment` | `comment` |
 | `commentEndBang` | comment end bang (.52) | `-` → `commentEndDash`; `>` → `data` (incorrectly-closed-comment — **`--!>`**); anything else → `comment` | `comment` |
-| `rawText(region, …)` | RCDATA (.2, .9–.11), RAWTEXT (.3, .12–.14), script data (.4, .15–.31), CDATA section (.69–.71), PLAINTEXT (.5) | RCDATA/RAWTEXT/script: `</name` (ASCII case-insensitive, matched across runs as today) **followed by ws, `/` or `>`** — an *appropriate end tag* — → the closing tag's `beforeAttributeName` / `selfClosingStartTag` / close respectively (`</scripts>` no longer closes anything); script data additionally keeps `mode ∈ {plain, escaped, doubleEscaped}`: in `plain`, `<!--` → `escaped`; in `escaped`, `-->` → `plain` and `<script` + delimiter → `doubleEscaped`; in `doubleEscaped`, `-->` → `escaped` and `</script` + delimiter → `escaped` (not out); `</script` + delimiter leaves only from `plain` or `escaped`. CDATA: `]]>` → `data`. PLAINTEXT: never leaves in a browser; modelled with closer `</plaintext` — an early exit is safe because the browser never leaves the region, so nothing the scanner does after it can be read as a tag | `rawText(closer)` |
+| `rawText(closer, matched)` *(rewritten by Amendment 4)* | RCDATA (.2, .9–.11), RAWTEXT (.3, .12–.14), PLAINTEXT (.5) | `</name` (ASCII case-insensitive, matched across runs as today; `matched` counts from the `<`) **followed by ws, `/` or `>`** — an *appropriate end tag* — → the closing tag's `beforeAttributeName` / `selfClosingStartTag` / close respectively (`</titles>` closes nothing: after the full name, a non-delimiter scalar drops `matched` to 0 — or to 1 if it is `<`). PLAINTEXT: never leaves in a browser; modelled with closer `</plaintext` — an early exit is safe because the browser never leaves the region, so nothing the scanner does after it can be read as a tag | `rawText(closer)` while `matched == 0`; **`elementName`** while `matched ≥ 1` (Decision 13: the string can finish the end tag with the literal after it) |
+| `script(closerMatched, commentMatched)` *(Amendment 4, new — split out of `rawText`)* | script data (.4), script data less-than sign (.15), script data end tag open/name (.16), script data escape start (.17), script data escape start dash (.18); **and nothing from .19 onward** | `</script` + delimiter → as for `rawText` (matched across runs, `</scripts>` closes nothing); the four-scalar sequence `<!--` → `scriptUnmodelled` (the only entry into the escaped states, §13.2.5.17–18: `<!` then `-` then `-`; `<!-x` returns to script data). Both matchers restart on mismatch with the "the mismatching scalar may begin the string" rule; they share the `<` | `script` |
+| `scriptUnmodelled` *(Amendment 4, new)* | *(stands for .19–.31 — script data escaped … double escaped end tag name — which are **not modelled**)* | nothing — like `unknown`, it consumes every scalar and never changes; it never reconverges with the data path, so a `<script>` that contained `<!--` refuses every later interpolation on the page with the script message | `script` |
 | `unknown` | *(no tokenizer state — Amendment 2's poison)* | nothing | `ambiguous` |
 
 *Collapses, each justified:*
@@ -684,17 +803,24 @@ scalars (`\t \n \f \r ` space), *alpha* is ASCII alpha, *close* means
   model already is (`<!--` inside a comment reaches `commentEnd` through
   `--`, and `>` then closes it in both models). html5lib: `<!-- <!--> <b
   …>` — the comment ends at `<!-->`, and the collapsed scanner agrees.
-- **Script-data sub-states (.15–.31) into a mode plus matchers.** The
-  seventeen states track four fixed strings; the collapsed model keeps the
-  mode and a progress counter per string, reset on mismatch with the
-  "restart if the mismatching scalar begins the string" rule the current
-  closer matcher already uses. Path equality stays canonical (a counter is
-  0 between matches), so a loop whose body is inside a `<script>` is still
-  neutral. **This is modelled, not poisoned:** the alternative — poison the
-  path on `<!--` inside script — would refuse every interpolation after an
-  old-style `<script><!-- … //--></script>` block, and its diagnostic would
-  say "which @if arm ran", which is untrue. Forty lines against the oracle
-  is the cheaper debt.
+- ~~**Script-data sub-states (.15–.31) into a mode plus matchers.** … **This
+  is modelled, not poisoned.**~~ *(Struck by Amendment 4.)* The collapsed
+  model was wrong at `<script><!-->` (escape start dash → `>` reconsumes in
+  script data, so the browser is back in *plain* script data and the first
+  `</script>` closes it; the model stayed "escaped" and a later `<a href={ z }>`
+  was emitted plain — html5lib confirms the injection). Amendment 4 models
+  .15–.18 exactly on literal text (two matchers sharing the `<`) and
+  **poisons on `<!--`** with `scriptUnmodelled`. The old objection —
+  "the diagnostic would say 'which @if arm ran'" — is answered by giving the
+  poisoned path its own `State.script` and therefore the script message,
+  which names the cause ("after a `<script>` whose content contains `<!--`").
+  The cost is that a page with an old-style `<script><!-- … //--></script>`
+  block refuses every interpolation after it; no Prose view has one, and the
+  remedy is to delete the `<!--` (browsers have not needed it since HTML 4).
+- **CDATA section (.69–.71): three states, not the restart matcher.**
+  `]]]>` closes a CDATA section (end state: `]` → stay); a generic
+  "restart on mismatch" matcher for the closer `]]>` drops to 1 at the third
+  `]` and misses the `>`. Decision 9's table spells the three states.
 - **Character references (.72–.80): ignored.** They return to their return
   state and change no structure. An `&` inside an unquoted value is a
   parse-error class the scanner refuses anyway.
@@ -708,21 +834,23 @@ scalars (`\t \n \f \r ` space), *alpha* is ASCII alpha, *close* means
 
 | # | Template (`z = "zz onxx=alert(1)"`) | Today | After |
 |---|---|---|---|
-| 1 | `<!{ x }--> <a href={ z }>` (x = `foo`), `<!-{ x }-> …`, `<!{ x } > <a title="--> <b href={ z }>"` (x = `--`) | plain / injects | `interpolationInMarkupDeclaration` at `{ x }` |
+| 1 | `<!{ x }--> <a href={ z }>` (x = `foo`), `<!-{ x }-> …`, `<!{ x } > <a title="--> <b href={ z }>"` (x = `--`) | plain / injects | `interpolationInComment` at `{ x }` *(Amendment 4: was `interpolationInMarkupDeclaration`)* |
 | 2 | `<!--> <a href={ z }>`, `<!---> …`, `<!-- x --!> …` | plain (stuck in `comment`) / injects | quoted |
 | 3 | `<a ={ z }>`, `<a/={ z }>`, `<a x="y"={ z }>` | quoted, quotes become name chars / injects | `interpolationInsideTag` |
 | 3b | `<a={ z }>` | same | `interpolationAsElementName` (a browser's tag name is `a="zz`) |
 | 4 | `</ <script><a href={ z }></script>`, `</<script>…`, `</1<!-- > <a href={ z }>`, `<? <script>…`, `<?<!-- > …` | plain / injects | quoted (bogus comment ends at the `>` of `<script>` / `<!-- >`) |
-| 5 | `<svg><script><b href={ z }></script></svg>`, same with `<style>` | plain (`rawText`) / injects | `interpolationInTextElement` (fork: script-data path plain, data path quoted) |
+| 5 | `<svg><script><b href={ z }></script></svg>`, same with `<style>` | plain (`rawText`) / injects | `interpolationInScript` for `<script>` (the script path refuses on its own, fork or no fork); `interpolationInTextElement` for `<style>` (fork: RAWTEXT path plain, data path quoted) *(Amendment 4)* |
 | 6 | `<textarea><a x=" </textarea><b href={ z }> ">`, same with `<title>` | plain (`quotedValue`) / injects | `interpolationInTextElement` (RCDATA path plain, data path quoted… the paths disagree) |
-| 7 | `<script><!--<script></script><a x="</script><b href={ z }>` | plain (`quotedValue`) / injects | `interpolationInTextElement` (script path: double-escaped, exits at the second `</script>`, then quoted; data path: comment, plain) |
-| 8 | `<svg><![CDATA[ > <!-- ]]> <b href={ z }>` | plain (`comment`) / injects | `interpolationInTextElement` (CDATA path quoted, bogus path plain) |
-| 9 | `<script>x</scripts><!-- </script><b href={ z }>-->`, `<script>x</scripts><a href="</script><b href={ z }>">` | plain / injects | `interpolationInTextElement` (script path stays raw past `</scripts>`, data path comment/quoted) |
+| 7 | `<script><!--<script></script><a x="</script><b href={ z }>` | plain (`quotedValue`) / injects | `interpolationInScript` *(Amendment 4: the script path became `scriptUnmodelled` at `<!--` and never exits; the data path's opinion is irrelevant because a script refusal wins)* |
+| 8 | `<svg><![CDATA[ > <!-- ]]> <b href={ z }>` | plain (`comment`) / injects | `interpolationInComment` *(Amendment 4: CDATA path quoted, bogus path inside `<!-- ]]> <b href=` — a comment refusal wins over a quoted path)* |
+| 9 | `<script>x</scripts><!-- </script><b href={ z }>-->`, `<script>x</scripts><a href="</script><b href={ z }>">` | plain / injects | `interpolationInScript` *(Amendment 4: the script path stays in script data past `</scripts>`; in the first shape it also hit `<!--` and is `scriptUnmodelled`)* |
 
-Rows 5–9 are the five found while anchoring; their html5lib lines were run
-during planning against the vendored html5lib in the reviewer's scratchpad
-and must be re-run by the implementer in step 22 (the oracle, not this
-table, is the authority).
+Rows 5–9 are the five found while anchoring. *(Amendment 4)* All nine rows,
+the preamble's rows 1–5 and the planner's `p4-*` rows are in the committed
+harness's reproduction list, and `pass-4-baseline/repro-oracle.txt` is their
+html5lib run against `e905c0d` (31 distinct injecting templates). The
+implementer reproduces that file in step 22 and drives it to zero in step 34
+— the oracle, not this table, is the authority.
 
 **10. (Amendment 3) A region-opening tag forks the path, and ambiguity is
 about emission, not `State`.** The tokenizer does not switch itself into
@@ -752,30 +880,51 @@ nothing after such an element is ambiguous.
 
 *Verdict, not state.* With the fork, `<title>{ title }</title>` has two
 paths whose `State`s differ (`rawText` vs `text`) and whose *emissions* do
-not (both plain). `codegen-coalesced-text` pins exactly that template, and
-Prose's `layouts/application.html.erb` interpolates `theme_mode` inside a
-`<script>` string literal — both must keep compiling byte-for-byte. So
-`MarkupContext` gains:
+not (both plain). `codegen-coalesced-text` pins exactly that template and it
+must keep compiling byte-for-byte. ~~Prose's `layouts/application.html.erb`
+interpolates `theme_mode` inside a `<script>` string literal — both must
+keep compiling.~~ *(Struck by Amendment 4: that Prose line is refused under
+Option B and the port rewrites it onto a `data-` attribute; see the
+preamble and Decision 13.)* So `MarkupContext` gains:
 
 ```swift
 /// What codegen may do with an interpolation here, agreed by every path.
 enum Verdict: Equatable {
-    case plain              // every path: text, comment, rawText, quotedValue
+    case plain              // every path: text, rawText(matched == 0), quotedValue
     case quoted             // every path: attributeValueStart
-    case refuse(State)      // every path refuses; the first path's state
-    case ambiguous(Reason)  // the paths disagree, or one is unknown
+    case refuse(State)      // some path refuses — see the combine rule for which state
+    case ambiguous(Reason)  // the paths disagree on plain/quoted, or one is unknown
     enum Reason: Equatable { case arms, textElement }
 }
 var verdict: Verdict
 ```
 
-Per-path emission: `text`/`comment`/`rawText`/`quotedValue` → plain;
-`attributeValueStart` → quoted; `tag`/`unquotedValue`/`elementName`/
-`markupDeclaration` → refuse(state); `unknown` → ambiguous. Combine: if any
-path is `unknown` → `.ambiguous(.arms)`; else if all paths' emissions are
-equal → that emission (for refusals, the first path's `State`); else if the
-context's `hasRegionFork` flag is set → `.ambiguous(.textElement)`; else →
-`.ambiguous(.arms)`. `hasRegionFork` is a **context-level** `Bool`, not a
+*(Amendment 4 rewrote the comments: `comment` is no longer a plain state,
+`rawText` is plain only with no closer in progress, and `refuse` no longer
+requires every path to agree — a refusing region path wins.)*
+
+*(Rewritten by Amendment 4.)* Per-path emission: `text`, `quotedValue`, and
+`rawText` with `matched == 0` → plain; `attributeValueStart` → quoted;
+`script` (including `scriptUnmodelled`) → refuse(.script); `comment` (all
+of: comment states, bogus comment, DOCTYPE, the `<!`/`<!-`/`<![CDATA`
+prefixes, the CDATA section states) → refuse(.comment); `tag`,
+`unquotedValue`, `elementName` (including `rawText` with `matched ≥ 1`) →
+refuse(that state); `unknown` → ambiguous. **Combine, in this order:**
+
+1. any path refuse(.script) → `.refuse(.script)`;
+2. else any path refuse(.comment) → `.refuse(.comment)`;
+3. else any path `unknown` → `.ambiguous(.arms)`;
+4. else all paths' emissions equal → that emission;
+5. else all paths refuse (with different tag-position states) → `.refuse` with the first path's state;
+6. else if the context's `hasRegionFork` flag is set → `.ambiguous(.textElement)`;
+7. else → `.ambiguous(.arms)`.
+
+Rules 1–2 exist so that `<script>{ x }</script>` reports the script message
+and not "two readings differ": the data path is in element text there and
+would otherwise turn the verdict into a fork disagreement. Region refusals
+win over everything because on *some* browser reading the author's
+interpolation is inside that region, and that is the fact the message must
+carry. `hasRegionFork` is a **context-level** `Bool`, not a
 path field — a path field would break `Path` equality and the paths would
 never reconverge: set when `scan` receives a forked path, OR-ed by `union`,
 cleared by `dedupe` whenever the set collapses to one path. (A per-path
@@ -783,26 +932,41 @@ cleared by `dedupe` whenever the set collapses to one path. (A per-path
 path has already left its region and is in `beforeAttributeValue` when it
 disagrees with the bogus-comment path.) `state` keeps its current meaning
 (the paths' common `State`, else `.ambiguous`) for tests and docs;
-`needsQuotes` switches on `verdict` instead. Soundness of "all plain → plain": whichever path is the
-browser's, plain emission of an escaped string is inert in data (no `<`),
-in a quoted value (no quote), in a comment/DOCTYPE/bogus comment (no `>`),
-and in any text region (no `<`, no `]]>`). Soundness of "all quoted →
-quoted": only `beforeAttributeValue` says quoted, so every path is there
-and the browser is too — provided the path that models the browser is in the
-set, which is the fork's guarantee. The `Reason` only chooses the message;
-both reasons refuse.
+`needsQuotes` switches on `verdict` instead.
 
-*What this costs.* An interpolation inside `<script>`/`<style>`/`<title>`/
-`<textarea>`/`<noscript>`/… compiles when the content before it contains no
-markup the data path would read as a tag or comment — every Prose case, and
-the reviewer's `<script>@for i in xs { console.log({ i }); }</script>`. It
-is refused when a `<` + letter, `<!--`, `</`, `<?` or an unbalanced quote
-precedes it inside the element: `<script>if (a<b) f({ n });</script>`
-(the `scriptContentIsNotATag` unit expectation inverts — Test Strategy),
-`<noscript><img src={ x }></noscript>` (quoted `src="{ x }"` still compiles).
-The remedy in the message is "keep `<` out of the content or pass the value
-through a `data-` attribute", which is also the JS-context advice this plan's
-Non-Goals already give.
+~~Soundness of "all plain → plain": whichever path is the browser's, plain
+emission of an escaped string is inert in data (no `<`), in a quoted value
+(no quote), in a comment/DOCTYPE/bogus comment (no `>`), and in any text
+region (no `<`, no `]]>`).~~ *(Struck by Amendment 4 — this is the argument
+that was wrong. "No `>`" shows the string cannot close a comment alone; it
+says nothing about the string plus the literal `>` after it. The replacement
+is Decision 13's per-state ledger, whose test is "escaped output plus the
+surrounding literal", and under which `comment` is not a plain state at
+all.)* Soundness of "all quoted → quoted" is unchanged: only
+`beforeAttributeValue` says quoted, so every path is there and the browser
+is too — provided the path that models the browser is in the set, which is
+the fork's guarantee. The `Reason` only chooses the message; both reasons
+refuse.
+
+*What this costs (rewritten by Amendment 4).* An interpolation inside
+`<style>`, `<title>`, `<textarea>`, `<noscript>` and the other RCDATA/RAWTEXT
+elements compiles when the content before it, inside the element, contains
+nothing the data path would read as a tag, comment or quote and no end-tag
+prefix is in progress — `<title>{ title }</title>`,
+`<textarea name="body">{ body }</textarea>`, `<style>.a \{ color: { c } \}</style>`.
+It is refused when a `<` + letter, `<!--`, `</`, `<?` or an unbalanced quote
+precedes it inside the element (`<noscript><img src={ x }></noscript>` —
+quoted `src="{ x }"` still compiles) with `interpolationInTextElement`, and
+when it sits inside a partly matched end tag (`</tit{ x }le>`) with
+`interpolationAsElementName`. An interpolation inside `<script>` is refused
+**always**, with `interpolationInScript` — including
+`<script>@for i in xs { console.log({ i }); }</script>` and Prose's
+`var mode = '{ theme }'`, both of which compiled under every earlier commit
+(the `scriptContentIsNotATag` unit expectation inverts for that reason, not
+Amendment 3's — Test Strategy). The remedy in the script message is the
+`data-` attribute pattern Prose already uses for Stimulus; the remedy in the
+text-element message is "keep `<` and quotes out of the content before it,
+or move the value to an attribute".
 
 **11. (Amendment 3) Where the spec and a simple scanner diverge, this is the
 refuse-versus-model ledger, and two new `CodegenError` cases carry the
@@ -812,32 +976,58 @@ a real template and the spec's behaviour is a pure tokenizer fact.
 
 | Divergence | Choice | Cost in false refusals |
 |---|---|---|
-| `<!{ x }`, `<!-{ x }`, `<![CDA{ x }` — a runtime string would finish the opener | **refuse** (`interpolationInMarkupDeclaration`) | none: no real template interpolates into `<!` |
-| `<!-->`, `<!--->`, `--!>` end a comment | **model** (three comment states) | none; before this, a comment closed this way silently unquoted everything after it |
+| `<!{ x }`, `<!-{ x }`, `<![CDA{ x }` — a runtime string would finish the opener | **refuse** (`interpolationInComment` — *Amendment 4 folded `interpolationInMarkupDeclaration` into it*) | none: no real template interpolates into `<!` |
+| `<!-->`, `<!--->`, `--!>` end a comment | **model** the exit (the six comment states of Decision 9) on literal text — *Amendment 4: the text is always literal because no interpolation may sit inside* | none; before this, a comment closed this way silently unquoted everything after it, and an inexact exit is a lure (`p4-10`) |
+| `<!-- { x } -->` — an interpolation inside a comment of any spelling | **refuse** (`interpolationInComment`) — *Amendment 4*. The string plus the literal after it can complete `-->`, `--!>`, `<!-->` (preamble rows 1–3) | `<!-- { x } -->` no longer compiles; no Prose view interpolates into a comment (`grep '<!--.*<%' app/views` is empty) |
 | `=` with no attribute name | **model** the spec's attribute states; the position is then `.tag` and the existing `interpolationInsideTag` remedy ("write name={ expr }") is exactly right | none: `<a ={ z }>` is a typo |
 | `<a={ z }>` — `=` continues the tag name | **model** (tag name takes any scalar); refused as `interpolationAsElementName`, whose message is literally what a browser does | none |
-| `<?…>`, `</x…>`, `<!x…>` bogus comments | **model** as `.comment` (plain) rather than refuse: the region is inert, ends only at `>`, and a diagnostic here would be lint, not safety. The maintainer's "strong candidate for refusal" is noted; refusal is one `needsQuotes` arm away if wanted later, and needs no new case (map `bogusComment` to `markupDeclaration`) | none |
-| DOCTYPE internals | **collapse** to bogus comment (Decision 9) | none |
-| RCDATA/RAWTEXT/script/PLAINTEXT regions and CDATA | **model** the region *and* **fork** (Decision 10) — the only sound answer without a tree builder | interpolations after markup-like content inside those elements (Decision 10) |
-| script-data escaping | **model** exactly (Decision 9) | none |
+| `<?…>`, `</x…>`, `<!x…>` bogus comments, DOCTYPE internals | **model** the region (ends at `>`) and **refuse** an interpolation inside it (`interpolationInComment`) — *Amendment 4 reverses Amendment 3's "inert, plain"*. The closure test passes for these (the only closer is `>`, which the escaper removes), so this refusal is for uniformity of the rule an author learns — "never inside a comment" — not for safety | none: `<?{ x }>` and `<!DOCTYPE { x }>` are typos |
+| RCDATA/RAWTEXT/PLAINTEXT regions (`<style>`, `<title>`, `<textarea>`, `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>`, `<noscript>`, `<plaintext>`) | **model** the region *and* **fork** (Decision 10); **plain** inside while no end-tag prefix is matched; **refuse** (`interpolationAsElementName`) while one is — *Amendment 4* | interpolations after markup-like content inside those elements (Decision 10), and `</tit{ x }le>`-style splits |
+| `<script>` in HTML or inline SVG | **model** entry, the appropriate end tag, and `<!--` (§13.2.5.4, .15–.18) on literal text; **refuse** every interpolation inside (`interpolationInScript`); **fork** at the start tag as for the other regions — *Amendment 4* | Prose's `var mode = '{ theme }'` and `<script>@for … { console.log({ i }) }</script>` are refused; the `data-` attribute pattern replaces them |
+| script-data escaped and double-escaped states (.19–.31) | ~~**model** exactly~~ **poison** on `<!--` inside `<script>` (`scriptUnmodelled`, never exits, script message) — *Amendment 4* | every interpolation after a `<script>` whose content has `<!--`; no Prose view has one |
+| `<![CDATA[ … ]]>` | **model** the three CDATA section states on literal text and **fork** with bogus comment; **refuse** an interpolation inside (`interpolationInComment`) — *Amendment 4* | `<svg><![CDATA[ { x } ]]></svg>` no longer compiles; no Prose view has CDATA |
 | foreign content, integration points, insertion modes that ignore a start tag, the scripting flag | **never tracked** — the fork covers every case by keeping both tokenizer futures | as above |
 | `</scripts>` and other non-appropriate end tags | **model** (delimiter after the closer) | none; before this the scanner left the region early |
 
-*The two new cases* (sibling `CodegenError` cases; position the
-interpolation's `{`; one sentence, no trailing period, `LexError` house
-style; **no existing message changes**, so no existing golden moves):
+~~*The two new cases*~~ *(Rewritten by Amendment 4.)* **The three new cases**
+(sibling `CodegenError` cases; position the interpolation's `{`; one
+sentence, no trailing period, `LexError` house style; **no existing message
+changes**, so no existing golden moves — Amendment 3's
+`interpolationInMarkupDeclaration` is not built and does not exist):
 
-- `case interpolationInMarkupDeclaration(position: SourcePosition)` —
-  fires for `State.markupDeclaration`. Message:
-  `An interpolation cannot finish a <!, <!-- or <![CDATA[ opener — write the comment or declaration out in full and interpolate inside it`.
-  Why not reuse: `interpolationAsElementName` says "write each tag out and
-  choose with @if or @switch" — there is no tag; `interpolationInsideTag`
-  says "write name={ expr }" — there is no attribute. Doc comment names
-  `<!{ x }-->` and states that the escaper's five entities cannot stop
-  `--` from completing `<!--`.
+- `case interpolationInComment(position: SourcePosition)` — fires for
+  `Verdict.refuse(.comment)`: inside `<!-- … -->` in any of its states,
+  inside a bogus comment (`<?…>`, `</ …>`, `<!x…>`) or DOCTYPE, inside
+  `<![CDATA[ … ]]>`, and on the `<!`, `<!-`, `<![CDATA` prefixes. Message:
+  `An interpolation cannot sit inside a comment, a <!DOCTYPE>, a <![CDATA[ section or the <! that opens one — a runtime value could complete the closer together with the text after it, so move the interpolation outside or delete it`.
+  Why not reuse: `interpolationAsElementName` says "write each tag out" —
+  there is no tag; `interpolationInsideTag` says "write name={ expr }" —
+  there is no attribute; `interpolationInAmbiguousContext` says "make every
+  arm leave the tag in the same place" — there is no arm. Doc comment names
+  `<!-- { x } -->` with `x = "--"` and `<!{ x }-->`, and states that the
+  escaper's five entities leave `-`, `!` and `]` alone.
+- `case interpolationInScript(position: SourcePosition)` — fires for
+  `Verdict.refuse(.script)`: inside `<script>` on any browser reading, and
+  anywhere after a `<script>` whose content contained `<!--`. Message:
+  `An interpolation cannot sit inside <script> (in HTML or inline SVG) or anywhere after a <script> whose content contains <!-- — keep the script static (literal braces are written \{ \}), pass the value through a data- attribute the script reads such as data-theme-mode={ mode } or a Stimulus data-*-value, and keep <!-- out of scripts`.
+  The remedy is the pattern the Prose views already use for every value a
+  Stimulus controller reads: `data-comment-edit-comment-id-value="<%= comment.id %>"`
+  (`comments/_comment.html.erb:19`), and for structured data a JSON string
+  on a quoted attribute, `data-traffic-chart-data-value="<%= @views_by_day.to_json %>"`
+  (`admin/traffic/show.html.erb:35`). In a Cumulus template that is
+  `data-comment-edit-comment-id-value={ comment.id }` (auto-quoted) or
+  `data-traffic-chart-data-value="{ json }"`; the layout's theme script
+  becomes `<html data-theme-mode={ themeMode }>` read with
+  `document.documentElement.dataset.themeMode`. The braces clause is there
+  because a stray `{ … }` in JavaScript is lexed as an interpolation (ADR
+  0002) and would otherwise be reported as an interpolation the author did
+  not write. Doc comment names both producers and says the second one is a
+  poison: the path never exits, so the refusal reaches the end of the file.
 - `case interpolationInTextElement(position: SourcePosition)` — fires for
-  `Verdict.ambiguous(.textElement)`. Message:
-  `A browser may read the content of this <script>, <style>, <title>, <textarea> or similar element either as text or as markup (inside inline SVG or MathML, or with scripting off for <noscript>), and markup before this interpolation makes the two readings differ — keep < and <!-- out of the element's content, or pass the value through a data- attribute`.
+  `Verdict.ambiguous(.textElement)`. Message (reworded from Amendment 3:
+  `<script>` is out of the list, and `<!--` is no longer the example because
+  a `<!--` on the data path is now a comment refusal):
+  `A browser may read the content of this <style>, <title>, <textarea> or similar element either as text or as markup (inside inline SVG or MathML, or with scripting off for <noscript>), and the two readings place this interpolation differently — keep < and quotes out of the element's content before it, or move the value to an attribute`.
   Why not reuse `interpolationInAmbiguousContext`: its remedy is "make every
   arm leave the tag in the same place", and the author wrote no arm; that is
   the wrong-remedy class Amendment 2 already refused to ship. Rewording the
@@ -846,8 +1036,8 @@ style; **no existing message changes**, so no existing golden moves):
 
 `interpolationInAmbiguousContext` keeps both of its producers (arms, loops)
 and is also what a poisoned set reports — its message covers those. The
-`CodegenError` type doc gains "or inside an element whose content a browser
-might read as markup, or finishing a comment opener".
+`CodegenError` type doc gains "or inside a comment, a script, or an element
+whose content a browser might read as markup".
 
 **12. (Amendment 3) html5lib is the acceptance bar; it lives in
 `tools/review/html5-oracle/` as a committed review-time tool and nowhere
@@ -860,9 +1050,10 @@ own tests did not. The scratchpad it lived in is session-scoped, so the
 planner copied it verbatim to the worktree:
 
 - `tools/review/html5-oracle/oracle.py` — the html5lib half (unchanged).
-- `tools/review/html5-oracle/Probes.swift` — the Swift half, verbatim from
-  `ZZReview3Probes.swift`, including its hard-coded scratchpad `outDir`,
-  which step 22 replaces with an environment variable.
+- `tools/review/html5-oracle/Probes.swift` — the Swift half, originally
+  verbatim from `ZZReview3Probes.swift`; *(Amendment 4)* now extended by the
+  planner (env-var `outDir`, payload alphabet, `p4-*` rows, region-wrapping
+  fuzz, Prose-shaped realistic list — see the harness section below).
 - `tools/review/html5-oracle/pass-3-baseline/{repro-report.txt,
   repro-b.txt, fuzz-report.txt, realistic-report.txt}` — pass 3's outputs,
   so "0 hits" is measurable against "115 distinct templates".
@@ -883,32 +1074,206 @@ whether a CI job should run the oracle. Arguments for: it is the only test
 that has ever found these holes, and the fuzz takes seconds. Against: it
 needs Python on the runner, is non-deterministic by seed unless pinned, and
 CLAUDE.md's dependency rule was written to keep the build graph small, not
-to forbid tooling. A README in the tool directory (step 27) says what it is,
-how to run it, and that it is review-time only.
+to forbid tooling. A README in the tool directory (written by the planner
+for Amendment 4) says what it is, how to run it, the committed baselines,
+and that it is review-time only.
 
-**Harness changes step 22 makes** (the reviewer's harness was written
-against Amendment 2's scanner):
+**Harness changes — made by the planner for Amendment 4, committed in
+`tools/review/html5-oracle/`** (Amendment 3's list of changes for step 22 is
+superseded; the implementer makes only the two *after-run* edits named at
+the end of this section):
 
-- `isSafe(_:)` switches from `MarkupContext.State` to
-  `MarkupContext.verdict` — with the fork, a fresh scan of concrete output
-  inside `<title>` reports `.ambiguous` and would count as a scanner-oracle
-  hit; `.plain`/`.quoted` are the safe verdicts.
-- The fuzz fragment list gains `<svg>`, `</svg>`, `<title>`, `</title>`,
+- `outDir` reads `CUMULUS_ORACLE_OUT` (fatalError if unset) and creates it.
+- **Payload alphabet.** Reproductions render each case for
+  `x ∈ {"", "--", "-", "!", "--!", "]", "]]", "]]]", "foo", "DOCTYPE", "le", "ipt", "/"}`;
+  `z` is always `zz onxx=alert(1)`, `y` is `yy onyy=1`. The fuzz picks a
+  payload **per interpolation** from a list that mixes marker strings
+  (`zz onxx=1`), marker strings with closer fragments attached
+  (`zz onxx=1--`, `zz onxx=1-`, `--zz onxx=1`, `zz onxx=1--!`, `]]zz onxx=1`,
+  `zz onxx=1]]`, …) and bare closer fragments (`--`, `-`, `!`, `--!`, `]`,
+  `]]`, `]]]`, `/`, `ipt`, `le`, `ript`, `tle`). Pass 3's single payload
+  could not complete a closer; this one can.
+- **Reproduction list** = pass 3's 24 + the six `repro-b` cases + Decision
+  9's rows 5–9 + 23 `p4-*` rows: the preamble's rows 1–5, the mid-closer
+  shapes (`</tit{ x }`, `</sty{ x }`, `</scr{ x }`, `<{ x }style`), the two
+  exact-exit lures (`<!--> <a x="--> <b href={ z }>">` and the
+  double-escaped one), `<script><!-- x --> </script><a href={ z }>` (the
+  poison case), `<!DOCTYPE { x }>`, the plain-inside-region shapes that B
+  refuses (`<!-- { x } -->`, `<script>var m = '{ x }';</script>`,
+  `<svg><![CDATA[ { x } ]]></svg>`), the plain-inside-region shapes that stay
+  legal (`<style>.a \{ color: { x } \}</style>`, `<title>{ x }</title>`,
+  `<textarea name="body">{ x }</textarea>`), `<svg><title>x</title></svg><a href={ z }>`,
+  `<svg><![CDATA[ x ]]]></svg><a href={ z }>` (the `]]]>` closer),
+  `<script>x</script ><a href={ z }>` (appropriate end tag with whitespace),
+  and the Prose layout rewrite
+  `<html data-theme-mode={ x }><script>var m = document.documentElement.dataset.themeMode;</script><title>{ y }</title><a href={ z }></html>`.
+- **Fuzz.** Fragments gain `<svg>`, `</svg>`, `<title>`, `</title>`,
   `<textarea>`, `</textarea>`, `<noscript>`, `</noscript>`, `<![CDATA[`,
-  `]]>`, `<?`, `</scripts>`, `--!>` is already there. Depth and count stay.
-- The reproduction list gains the six `repro-b` cases (which the pass-3
-  harness in the scratchpad does *not* contain — the reviewer ran them
-  separately) and Decision 9's rows 5–9, each with the payload on `z`.
-- The realistic list gains `<title>{ title }</title>`,
-  `<script>var mode = '{ theme }';</script>`, `<textarea name="body">{ body }</textarea>`,
-  `<noscript><img src="{ pixel }"></noscript>`, `<svg><title>Icon</title><path d="M0"/></svg><a href={ z }>`,
-  and `@for s in scripts { <script src={ s }></script> }<p>{ y }</p>` — all
-  must compile, the last one neutral.
+  `]]>`, `]`, `<?`, `</scripts>`, `<script><!--`, `</scr`, `ipt>`, `</sty`,
+  `le>`, `</tit`, `<script`, `--`, `]]`. The generator gains a second
+  branch (15 % at depth < 2) that wraps a generated inner string in
+  `<!-- … -->`, `<!--…>`, `<script>…</script>`, `<svg><![CDATA[ … ]]></svg>`,
+  `<style>…</style>`, `<title>…</title>` or `<textarea>…</textarea>`, so
+  interpolations land inside regions on purpose. Four executions per
+  compiled template instead of three; the JSON cap is 80 000 lines.
+- **Realistic list.** Must-compile gains the rewritten Prose layout head,
+  `<title>{ title }</title>`, `<textarea name="body" rows="3">{ body }</textarea>`,
+  `<noscript><img src="{ pixel }"></noscript>`, the SVG-title rejoin, the
+  neutral script loop, `<script src="/app.js" data-comment-edit-comment-id-value={ id }></script><a href={ z }>`,
+  `<div data-controller="traffic-chart" data-traffic-chart-data-value="{ json }"></div>`,
+  `<style>.a \{ color: { c } \}</style><a href={ z }>`, a static comment
+  followed by `<a href={ z }>`, `<!--><a href={ z }>`, and
+  `<script>if (a<b) \{ x = 1 \}</script><a href={ z }>` (a static script
+  with a `<` in it — the data path must rejoin at `</script>`).
+  Must-refuse gains `<script>@for i in xs { console.log({ i }); }</script>`
+  (moved from must-compile), `<script>var mode = '{ theme }';</script>`,
+  `<!-- { x } -->`, `<svg><![CDATA[ { x } ]]></svg>` and
+  `<script><!-- x --></script><a href={ z }>`.
+- `refusalKey` buckets unknown cases as `other:<description>` so the
+  after-run report is readable before the keys are added.
 
-Acceptance in step 29: `oracle.py` over `fuzz.jsonl` and over the
-reproduction JSON lines reports `rendered-html-with-injection=0
-distinct-templates=0`; the scanner-oracle hit count is 0; the realistic
-report shows no `REFUSED` line for a template listed as must-compile.
+**Baseline, measured by the planner against `e905c0d` with this harness and
+committed as `pass-4-baseline/`** (step 22 reproduces these exactly):
+
+```
+repro:  parsed=715   rendered-html-with-injection=331 distinct-templates=31
+fuzz:   parsed=26888 rendered-html-with-injection=97  distinct-templates=66
+fuzz-report: total=40000 compiled=8792 lexOrParse=0
+             refused=[ambiguous 14883, elementName 1087, insideTag 694, partial 316]
+             executions=35168 jsonLines=26888  scanner-oracle hits: 6
+realistic:   5 × UNEXPECTEDLY COMPILED, 0 × REFUSED
+```
+
+The 31 injecting reproductions include `p4-1`, `p4-2`, `p4-3` (rows 1–3),
+`p4-7`, `p4-8`, `p4-9` (mid-closer), `p4-10`, `p4-11` (exact-exit lures),
+and every pass-3 row. `p4-4` and `p4-5` are *not* hits at baseline — as the
+implementer predicted, they are safe today and would have regressed under
+Amendment 3. The six scanner-oracle hits (pass 3 had 0) are the scanner
+disagreeing with a fresh scan of its own output once a payload carries `-`
+or `]` — the same class, seen from inside.
+
+**Acceptance in step 34**, after the two after-run edits to `Probes.swift`
+(`isSafe` on `verdict` with `.plain`/`.quoted` safe; `refusalKey` gains the
+three new cases): `oracle.py` over `fuzz.jsonl` and `repro.jsonl` reports
+`rendered-html-with-injection=0 distinct-templates=0`; `scanner-oracle
+hits: 0`; the realistic report has no `REFUSED:` line and no
+`UNEXPECTEDLY COMPILED:` line; every reproduction marked "refused" in
+Decision 9's table or in the `p4-*` list above shows `REFUSED:` with the
+named error in `repro-report.txt`.
+
+**13. (Amendment 4) Option B — the scanner never judges an interpolation
+inside a comment, a `<script>` or a CDATA section; every state that still
+permits one passes the "escaped output plus surrounding literal" test; and
+region exits are found on literal text.** Written against
+`MarkupContext.swift` and `TemplateCodegen.swift` at `e905c0d` (Amendment 3
+is unbuilt; the current code has fifteen `Scan` cases, `rawText(closer:
+matched:)` for `script`/`style` only, no fork, no `verdict`).
+
+*The test.* For a scanner state S in which codegen would emit an escaped
+runtime `String` plain, ask: is there a string over the escaper's output
+alphabet (everything but `& < > " '`) such that *preceding literal* +
+*string* + *following literal* moves the browser's tokenizer somewhere the
+scanner — which reads the interpolation as empty — does not go? If yes,
+plain emission in S is unsound. The per-state ledger:
+
+| State | Closer / opener that could be completed | Alphabet needed | Verdict |
+|---|---|---|---|
+| `data` | `<` (tag open) | `<` — **not** in the alphabet; a preceding literal `<` would already have moved the scanner to `tagOpen` | **plain, sound** |
+| `attributeValueQuoted(q)` | `q` alone — a single scalar, no multi-scalar closer | `"`/`'` — not in the alphabet | **plain, sound** |
+| `beforeAttributeValue` (auto-quoted) | codegen wraps the string in `"…"`; then as above, and `requireValueEnds` guarantees the closing quote precedes a delimiter | — | **quoted, sound** |
+| `rawText` (RCDATA/RAWTEXT), `matched == 0` | `</name` + delimiter; needs `<` to begin | `<` — not in the alphabet; and no prefix is in progress | **plain, sound** (character references decode to characters, never to markup, in RCDATA) |
+| `rawText`, `matched ≥ 1` | the rest of `</name` plus the delimiter — `<` + `/`, `</tit` + `le>`, `</title` + ` ` (a full match awaiting its delimiter is still `matched ≥ 1`: `</titlezz …` is not an appropriate end tag, html5lib confirms) | letters, `/`, space — **all in the alphabet** | **refuse** as `elementName` — `interpolationAsElementName`, whose message ("an element name cannot be an interpolation") is exactly what the author wrote |
+| `comment`, `commentEndDash`, `commentEnd`, `commentEndBang`, `commentStart`, `commentStartDash` | `-->`, `--!>`, `<!-->`, `<!--->` — the string supplies `-`, `--`, `!`, `--!` and the literal supplies `>` | `-`, `!` — in the alphabet (preamble rows 1–3) | **refuse** — `interpolationInComment` |
+| `bogusComment` (incl. DOCTYPE), `markupDeclarationOpen`, `commentOpenDash`, `cdataOpen` | `>` alone for the first; the openers `<!--`/`<![CDATA[` for the prefixes | `>` not in the alphabet; `-`, `[`, letters are | **refuse** — `interpolationInComment` (the prefixes for safety; the bogus/DOCTYPE inside for one rule an author can learn) |
+| `cdataSection*` | `]]>` — string supplies `]`, `]]`; literal supplies `>` or `]>` | `]` — in the alphabet (preamble row 5) | **refuse** — `interpolationInComment` |
+| `script`, `scriptUnmodelled` | `</script` + delimiter (needs `<` — sound on its own), **but** the escaped/double-escaped states are not modelled, so the scanner cannot say where the region ends once `<!--` is in play, and inline-SVG `<script>` is markup | — | **refuse** — `interpolationInScript` (the maintainer's decision; no per-payload argument is attempted) |
+| `tag`-family, `elementName`-family, `attributeValueUnquoted` | — | — | **refuse** (unchanged from earlier amendments) |
+| `unknown` | — | — | **refuse** `interpolationInAmbiguousContext` (unchanged) |
+
+Every state with a "sound" verdict above is one where the alphabet cannot
+produce the *first* scalar of any closer or opener and no closer is in
+progress; that is the whole argument, and it does not depend on what a
+payload might contain beyond "no `<`, `>`, `"`, `'`, `&`". The
+`hasRegionFork` combine rule then requires every path to be individually
+sound before emitting plain, so a browser reading the page under either
+tree-builder future sees an inert string.
+
+*Scope, settled per element.*
+
+- **`<script>` — refused**, in HTML and inline SVG, every sub-state. Prose
+  has exactly one interpolation inside a script (`layouts/application.html.erb:6`)
+  and it moves to `<html data-theme-mode={ themeMode }>` — the same
+  mechanism as all thirty-odd `data-*-value` attributes the Prose Stimulus
+  controllers read. Recorded as a port note in the preamble.
+- **`<style>` — stays legal** under the RCDATA/RAWTEXT row. RAWTEXT has no
+  escape states, its only exit is the appropriate end tag, and the
+  `matched ≥ 1` refusal closes the mid-closer hole. Prose interpolates no
+  `<style>` content today (`grep '<style' app/views` is empty; theme colours
+  ride on `style="background-color: <%= … %>"`, a quoted attribute), so no
+  need pulls a refusal *or* a permission; permission is chosen because the
+  machinery exists for `<title>` regardless and a refusal would be a rule
+  with no safety gain. CSS-context escaping remains the standing Non-Goal.
+- **`<title>`/`<textarea>` (RCDATA) — stay legal**, same row.
+  `codegen-coalesced-text` pins `<title>{ title }</title>`; Prose's layout
+  has `<title><%= content_for(:title) || site_name %></title>` and every
+  form has a `text_area`. html5lib confirms the fork is still needed for
+  them (`<svg><title><a href=zz onxx=1></title></svg>` puts `onxx` on `<a>`),
+  and Amendment 3's row 6 (`<textarea><a x=" </textarea><b href={ z }> ">`)
+  is closed by the fork's disagreement.
+- **`<noscript>`, `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>`,
+  `<plaintext>` — stay legal** under the same row and fork; nothing in Prose
+  uses them except `<noscript>` around a pixel, which is `src="…"` and
+  compiles.
+- **Comments, bogus comments, DOCTYPE, CDATA — refused.** One state
+  (`State.comment`), one message.
+
+*Region exit: literal scanning, not poison-on-first-interpolation.* Two
+policies were on the table. (a) Poison the context from the first
+interpolation inside an abandoned region onward. (b) Allow no interpolation
+inside, so the region's text is fully literal and its closer can be scanned
+exactly against the spec. **(b) is chosen**, for three reasons. First, under
+B there *is* no first interpolation inside a comment/script/CDATA region to
+poison from — it is refused — so (a) collapses into "poison every page that
+contains a comment", and every fixture in the corpus starts with one. Second,
+exactness of the exit is not optional: an inexact exit is a *lure* even with
+no interpolation inside the region (`<!--> <a x="--> <b href={ z }>">`,
+`p4-10`, injects today exactly because the scanner leaves the comment late
+and quotes `z` inside what the browser reads as a quoted value). Third,
+literal text makes exactness cheap: the six comment states, the three CDATA
+states and the appropriate-end-tag rule are pure tokenizer facts with no
+payload in them. The one region whose exit is *not* tractable on literal
+text without the states the maintainer ruled out — script data after
+`<!--` — uses poison (`scriptUnmodelled`), with the script message so the
+author is told the cause. That path never rejoins the data path, so a
+`<script>` containing `<!--` makes the rest of the page ambiguous forever;
+every later interpolation is refused with the script message, and a loop
+around such a script is non-neutral (its exit contains a path its entry did
+not). This is the honest answer for a construct no Prose view has.
+
+*Why not Option A.* A closure rule — "in comment state, add every sub-state
+reachable from here over the escaper's output alphabet, and emit plain only
+if all of them are still inside the comment" — was rejected because: (1) it
+reintroduces payload reasoning into the scanner, which is the exact place
+Amendment 3 was wrong; (2) from `comment` the reachable set over
+`{-, !, …}` includes `commentEnd`, whose next literal `>` closes the
+comment, so the rule's answer depends on the *following* literal text, and
+that text may sit across directive arms and loop iterations — a second
+walker, which Decision 7 already rejected; (3) the oracle cannot confirm it
+without enumerating payloads per state; (4) what it would buy is
+`<!-- { x } -->` and `<script>var m = '{ x }'</script>`, one of which no
+Prose view writes and the other of which has an idiomatic, safer spelling.
+
+*Directive arms and loops under B.* Nothing new: a `@if` whose arms leave
+one path in a comment and one in data joins to a set with a comment path,
+and rule 2 of the combine refuses the next interpolation with the comment
+message; a loop whose body opens a comment it does not close is non-neutral
+as before (Decision 7); a loop whose body holds a whole `<!-- … -->`,
+`<script>…</script>` (without `<!--`) or `<![CDATA[ … ]]>` is neutral because
+the paths reconverge and dedupe at the region's exit. The
+`diagnostic-ambiguous-after-loop` fixture's `<!--{ y }-->` is reached with
+the context equal to `MarkupContext.unknown` — a single path that ignores
+`<!--` — so rule 3 fires and its `expected.diagnostics` stays byte-identical
+(step 25 proves it).
 
 ### Interpretations flagged
 
@@ -987,6 +1352,29 @@ the maintainer at the plan gate (2026-09-09): auto-quote, no new ADR.**
   matter unless the maintainer decides to run it in CI (Decision 12's open
   question).
 - `MarkupContext` is `internal` to `CumulusTemplates`. No new public API.
+- *(Amendment 4)* **"No `{ expr }` inside a comment, a `<script>` or a
+  CDATA section" is an app-developer-visible rule, and this plan's verdict is
+  that it is covered by ADR 0002's escaping policy as a *restriction*, not
+  a new API — so the pipeline does not stop — with one flag for the
+  maintainer.** The argument: ADR 0002 locks "`{ expr }` interpolates with
+  HTML escaping always on" and "raw output exists only through `SafeHTML`";
+  it does not promise that `{ expr }` is legal in every markup position, and
+  three earlier refusals of the same kind (`<div { attrs }>`, `<{ tag }>`,
+  the arm/loop ambiguity) were accepted at the plan gate as compiler-library
+  errors on the ground that they change which templates are *refused*, never
+  what a compiling template renders. This one is the same: no new syntax, no
+  type an app developer names, no runtime change. What is different is that
+  it is the first refusal that **reshapes a real Prose view** (the theme
+  script), so it is recorded in three places an author will meet it — the
+  `interpolationInScript` message, the conventions skill, and the Goldens
+  README. **Flag:** if the maintainer reads "where `{ expr }` may appear" as
+  part of the template language's contract rather than an escaping-policy
+  limit, the right record is a one-paragraph addendum to ADR 0002 ("`{ expr }`
+  is refused inside comments, `<script>` and CDATA; pass values to scripts
+  through `data-` attributes") — a short, separate change that this plan
+  recommends filing as a follow-up either way, but does not treat as a
+  prerequisite. That reading would stop the pipeline until the addendum
+  lands; the planner does not think it is required, for the reasons above.
 
 ## Files to Touch
 
@@ -1101,81 +1489,112 @@ fixtures are diagnostics-only, so `expectedMirroredCount` stays 11 and no
 compiled copy is added), the golden harness, the three existing diagnostic
 messages, any existing `expected.*`, `.gitignore`.
 
-**Amendment 3 — files the third re-run touches (steps 22–30):**
+~~**Amendment 3 — files the third re-run touches (steps 22–30)**~~
+**Amendment 4 — files the fourth re-run touches (steps 22–36).** Amendment
+3's list is replaced in full; nothing from it was built.
 
 - `Sources/CumulusTemplates/MarkupContext.swift` — *(amend, substantially)*:
-  `Path.Scan` rebuilt per Decision 9 — cases renamed to their tokenizer
-  states, the in-tag states split (`beforeAttributeName`, `attributeName`,
-  `afterAttributeName`, `beforeAttributeValue`, `attributeValueQuoted`,
-  `attributeValueUnquoted`, `afterAttributeValueQuoted`,
-  `selfClosingStartTag`), the comment states completed (`commentStart`,
-  `commentStartDash`, `commentEndDash`, `commentEnd`, `commentEndBang`),
-  `bogusComment`, `markupDeclarationOpen`/`commentOpenDash`/`cdataOpen`, and
-  `rawText` generalised to RCDATA/RAWTEXT/script data (with escape mode)/
-  CDATA/PLAINTEXT with the appropriate-end-tag delimiter; `tagName` takes any
-  scalar; `State.markupDeclaration`; `Verdict` and `verdict`; the
-  context-level `hasRegionFork` flag (set on fork, OR-ed by `union`, cleared
-  by `dedupe` at one path); `consume`
-  returns an optional forked `Path` and `scan` drives scalars from the outer
-  loop; `closeTag()` forks on the ten region elements. The `Scan` doc comment
-  carries Decision 9's table; `State.text`'s doc loses the "a `<!DOCTYPE …>`
-  reports this too" sentence (that position is `.comment` now, and the prefix
-  is `.markupDeclaration`); the header's "deliberately dumb" paragraph says
-  the scanner is a named subset of WHATWG §13.2.5 and that region tags fork.
+  `Path.Scan` rebuilt per Decision 9 as amended — cases named after their
+  tokenizer states, the in-tag states split (`beforeAttributeName`,
+  `attributeName`, `afterAttributeName`, `beforeAttributeValue`,
+  `attributeValueQuoted`, `attributeValueUnquoted`,
+  `afterAttributeValueQuoted`, `selfClosingStartTag`), the comment states
+  completed (`commentStart`, `commentStartDash`, `commentEndDash`,
+  `commentEnd`, `commentEndBang`), `bogusComment`,
+  `markupDeclarationOpen`/`commentOpenDash`/`cdataOpen`, the three
+  `cdataSection*` states, `rawText(closer:matched:)` narrowed to
+  RCDATA/RAWTEXT/PLAINTEXT with the appropriate-end-tag delimiter,
+  `script(closerMatched:commentMatched:)` and `scriptUnmodelled`; `tagName`
+  takes any scalar; `State.script` added, `State.comment` widened (doc lists
+  everything it covers), `State.rawText`'s doc says `matched ≥ 1` reports
+  `elementName`; `Verdict`, `verdict` and the combine rule of Decision 10 as
+  amended; the context-level `hasRegionFork` flag; `consume` returns an
+  optional forked `Path` and `scan` drives scalars from the outer loop;
+  `closeTag()` forks on the ten region elements. The `Scan` doc comment
+  carries Decision 9's table (as amended); `State.text`'s doc loses the "a
+  `<!DOCTYPE …>` reports this too" sentence; the header's "deliberately
+  dumb" paragraph says the scanner is a named subset of WHATWG §13.2.5, that
+  region tags fork, and that comments, scripts and CDATA are recognised but
+  never judged from inside.
 - `Sources/CumulusTemplates/TemplateCodegen.swift` — *(amend)*: `needsQuotes`
-  takes the context (or its `verdict`) and switches on `Verdict`; two new
-  throw sites; the header's item 2 names the tokenizer and the fork in one
-  sentence each; the "closure is never computed" paragraph is unchanged.
-- `Sources/CumulusTemplates/CodegenError.swift` — *(amend)*: the two cases of
-  Decision 11, their `position` and `message`; the type doc sentence.
+  takes the context's `verdict` and switches on `Verdict`; three new throw
+  sites; the header's item 2 names the tokenizer, the fork, and the three
+  refused regions in one sentence each; the "closure is never computed"
+  paragraph is unchanged.
+- `Sources/CumulusTemplates/CodegenError.swift` — *(amend)*: the three cases
+  of Decision 11 as amended (`interpolationInComment`,
+  `interpolationInScript`, `interpolationInTextElement`), their `position`
+  and `message`; the type doc sentence. **Not** `interpolationInMarkupDeclaration`.
 - `Tests/CumulusTemplatesTests/MarkupContextTests.swift` — *(amend)*: the
-  spec-taken `scans` rows, the region rows that now report `.ambiguous`, a
-  new `verdicts` table, the fork/reconverge tests, the script-escape rows
-  (Test Strategy).
-- `Tests/CumulusTemplatesTests/CodegenTests.swift` — *(amend)*: the nine
-  reproduction classes as refusals, the positives that must keep compiling,
-  the inverted `scriptContentIsNotATag`, the two new cases in
+  spec-taken `scans` rows, the region rows that now report `.ambiguous`, the
+  `verdicts` table, the fork/reconverge tests, the script-poison and
+  CDATA-closer rows (Test Strategy).
+- `Tests/CumulusTemplatesTests/CodegenTests.swift` — *(amend)*: every
+  reproduction class as a refusal (Decision 9's nine rows, the preamble's
+  five, the `p4-*` shapes), the positives that must keep compiling, the
+  inverted `scriptContentIsNotATag`, the three new cases in
   `attributeErrorsAreDiagnostics`.
-- `Tests/CumulusTemplatesTests/Goldens/diagnostic-interpolation-in-markup-declaration/{input.html,expected.diagnostics}`
-  — *(new)*: `<!{ x }--> <a href={ z }>` through the real lexer.
+- `Tests/CumulusTemplatesTests/Goldens/diagnostic-interpolation-in-comment/{input.html,expected.diagnostics}`
+  — *(new)*: `<!-- { x } --> <a href={ z }>` through the real lexer — the
+  preamble's row 1 shape.
+- `Tests/CumulusTemplatesTests/Goldens/diagnostic-interpolation-in-script/{input.html,expected.diagnostics}`
+  — *(new)*: Prose's `<script>var mode = '{ theme }';</script>` — the shape
+  the port will actually meet.
 - `Tests/CumulusTemplatesTests/Goldens/diagnostic-interpolation-in-text-element/{input.html,expected.diagnostics}`
-  — *(new)*: `<script>if (a<b) f({ n });</script>` — the shortest
-  reproduction of the fork's refusal and the one an author is most likely to
-  meet.
-- `Tests/CumulusTemplatesTests/Goldens/codegen-comment-closers/{input.html,expected.tokens,expected.ast,expected.swift}`
-  — *(new)*: `<!--> <a href={ z }>` plus `<!-- x --!> <b title={ y }>` compile
-  and both values are quoted — Blocking 2 pinned as a positive.
+  — *(new)*: `<noscript><img src={ pixel }></noscript>` — the fork's
+  refusal in the one text-element shape a Prose-style page plausibly writes
+  (quoted `src="{ pixel }"` compiles; the fixture comment says so).
+- `Tests/CumulusTemplatesTests/Goldens/codegen-text-regions/{input.html,expected.tokens,expected.ast,expected.swift}`
+  — *(new)*: one positive fixture for everything B keeps legal, so the
+  rule's edge is pinned from both sides: `<!--> <a href={ z }>` and
+  `<!-- x --!> <b title={ y }>` (comment closers, values quoted),
+  `<html data-theme-mode={ mode }>` + a **static** `<script>` reading
+  `dataset.themeMode` (the Prose rewrite), `<title>{ title }</title>`,
+  `<textarea name="body">{ body }</textarea>`,
+  `<style>.a \{ color: { c } \}</style>`, and a trailing `<a href={ z }>`
+  after the regions (paths reconverged, value quoted). All props are
+  `String`, so `Models.swift` is untouched.
 - `Tests/CumulusTemplatesTests/Goldens/diagnostic-ambiguous-after-loop/input.html`
-  — *(amend, line 1 only)*: the comment's "leaves a comment open, so a second
-  pass moves the markup" becomes "ends its comment at once and leaves a tag
-  open, so a second pass moves the markup". **`expected.diagnostics` must be
-  byte-identical** (same line, same column; the error is on line 3).
+  — *(amend, line 1 only — carried forward from Amendment 3, still
+  accurate)*: "leaves a comment open, so a second pass moves the markup"
+  becomes "ends its comment at once and leaves a tag open, so a second pass
+  moves the markup". **`expected.diagnostics` must be byte-identical.**
 - `Tests/CumulusTemplatesTests/Goldens/README.md` — *(amend)*: "eleven
-  `diagnostic-*`" → thirteen; a row for `codegen-comment-closers`; the
-  "Attribute quoting" loop paragraph's "a body that leaves a comment open"
-  sentence corrected; a new paragraph "Text elements fork the scanner" naming
-  the ten elements, CDATA, and the two new fixtures.
-- `Tests/CumulusViewTests/CompiledGoldens/codegen-comment-closers.swift` —
+  `diagnostic-*`" → fourteen; a row for `codegen-text-regions` and the three
+  diagnostic fixtures; the "Attribute quoting" loop paragraph's "a body that
+  leaves a comment open" sentence corrected (carried forward); a new
+  paragraph "Comments, scripts and CDATA are never interpolated; text
+  elements fork the scanner" naming the rule, the `data-` remedy, the ten
+  elements and the four new fixtures.
+- `Tests/CumulusViewTests/CompiledGoldens/codegen-text-regions.swift` —
   *(new)*: verbatim copy; `expectedMirroredCount` 11 → 12 in
-  `Tests/CumulusViewTests/CompiledGoldenTests.swift` *(amend)* with one render
-  test proving both values come out quoted.
-- `.claude/skills/cumulus-conventions/SKILL.md` — *(amend)*: one bullet: the
-  content of `<script>`, `<style>`, `<title>`, `<textarea>` (and the rarer
-  raw-text elements) may hold `{ expr }` only where nothing before it in the
-  element looks like a tag or comment; a `<!` is never completed by an
-  interpolation.
-- `tools/review/html5-oracle/{oracle.py,Probes.swift,README.md,pass-3-baseline/*}`
-  — *(new; `oracle.py`, `Probes.swift` and the baseline were copied by the
-  planner, `README.md` is step 27's)*: the review-time acceptance tool
-  (Decision 12). `Probes.swift` is edited in step 22 for the env-var output
-  dir, the verdict-based scanner oracle, the new fragments and the new cases.
+  `Tests/CumulusViewTests/CompiledGoldenTests.swift` *(amend)* with one
+  render test: hostile `z`/`y` come out quoted, `mode = "x onmouseover=1"`
+  lands inside `data-theme-mode="…"`, and `title`/`body`/`c` with `<` and
+  `"` in them are escaped in place.
+- `.claude/skills/cumulus-conventions/SKILL.md` — *(amend)*: one bullet:
+  `{ expr }` is a compile error inside an HTML comment, inside `<script>`
+  (HTML or inline SVG) and inside `<![CDATA[`; pass a value to a script
+  through a `data-` attribute (`<html data-theme-mode={ mode }>`, or a
+  Stimulus `data-*-value`), exactly as Prose's controllers do; inside
+  `<style>`, `<title>`, `<textarea>` it is legal where nothing before it in
+  the element looks like a tag or quote.
+- `tools/review/html5-oracle/Probes.swift` — *(amended by the planner;
+  two after-run edits by the implementer in step 34)*: `isSafe` on
+  `verdict`; `refusalKey` gains the three cases.
+- `tools/review/html5-oracle/README.md`, `tools/review/html5-oracle/pass-4-baseline/*`
+  — *(new, written by the planner; not touched by the implementer except to
+  add the after-run summary lines to the README's Baselines section in
+  step 35)*.
 
-**Amendment 3 does not touch:** any existing `expected.*` (the
+**Amendment 4 does not touch:** any existing `expected.*` (the
 `diagnostic-ambiguous-after-loop` edit is to `input.html`'s comment line and
-leaves its expectation byte-identical — step 23 proves it), the four existing
+leaves its expectation byte-identical — step 25 proves it), the four existing
 diagnostic messages, the golden harness, `Package.swift`, `.gitignore`,
-`Sources/CumulusView/**`, the lexer/parser/token/AST files, `docs/adr/`, CI
-configuration (`.github/workflows/ci.yml`, `bin/check`).
+`Sources/CumulusView/**`, `CompiledGoldens/Models.swift`, the
+lexer/parser/token/AST files, `docs/adr/` (see ADR Coverage's flag), CI
+configuration (`.github/workflows/ci.yml`, `bin/check`), `oracle.py`,
+`pass-3-baseline/*`.
 
 **Not touched:** `Sources/CumulusView/**`, `Sources/CumulusTemplates/{Lexer,Token,Parser,TemplateNode,TemplateAST,DirectiveKeyword}.swift`
 (no token or AST change; no `expected.tokens`/`expected.ast` may move), every
@@ -1395,113 +1814,180 @@ Sources Tests Plugins && swift build --build-tests && swift test`) green.
     as pass 2 verified), links both review comments, and lists the two
     process notes as follow-ups to file against #8/#15.
 
-**Amendment 3 — the third re-run starts here.** Every step ends with
-`bin/check` green except 22, which ends with the listed tests *failing*.
+~~**Amendment 3 — the third re-run starts here.**~~ *(Amendment 3's steps
+22–30 were never run and are replaced below in full.)*
 
-22. **Pin every reproduction as a failing test, and measure the baseline
-    with the oracle, before touching the scanner.**
-    (a) Add the two `CodegenError` cases of Decision 11 (position, message,
+**Amendment 4 — the fourth re-run starts here.** Every step ends with
+`bin/check` green except 22 and 23, which end with the listed tests
+*failing*. The harness step is first and gates everything else.
+
+22. **Reproduce the committed oracle baseline against `e905c0d` before
+    touching anything.** The planner already extended and committed the
+    harness and its baseline; this step proves the implementer's environment
+    reproduces it, so the "after" numbers in step 34 mean something.
+    `python3 -m venv .build/oracle-venv && .build/oracle-venv/bin/pip install html5lib==1.1`
+    (skip if present). Then exactly:
+
+    ```sh
+    cp tools/review/html5-oracle/Probes.swift Tests/CumulusTemplatesTests/ZZOracleProbes.swift
+    CUMULUS_ORACLE_OUT=$PWD/.build/oracle swift test --filter ZZOracleProbes
+    rm Tests/CumulusTemplatesTests/ZZOracleProbes.swift
+    git status --porcelain            # nothing under Tests/
+    .build/oracle-venv/bin/python3 tools/review/html5-oracle/oracle.py .build/oracle/repro.jsonl | tail -1
+    .build/oracle-venv/bin/python3 tools/review/html5-oracle/oracle.py .build/oracle/fuzz.jsonl  | tail -1
+    head -2 .build/oracle/fuzz-report.txt
+    grep -c 'UNEXPECTEDLY COMPILED' .build/oracle/realistic-report.txt
+    ```
+
+    **Required output, byte-for-byte on the summary lines:**
+    `parsed=715 rendered-html-with-injection=331 distinct-templates=31`;
+    `parsed=26888 rendered-html-with-injection=97 distinct-templates=66`;
+    `total=40000 compiled=8792 lexOrParse=0 … executions=35168 jsonLines=26888`
+    and `scanner-oracle hits: 6`; `5`. The repro `HIT` lines must include
+    `p4-1-comment-payload-dashes` (x=`--`), `p4-2-comment-payload-dash`
+    (x=`-`), `p4-3-comment-payload-bang` (x=`!`), and must **not** include
+    `p4-4-script-comment-payload` or `p4-5-cdata-payload-bracket`.
+    `diff .build/oracle/repro-oracle.txt tools/review/html5-oracle/pass-4-baseline/repro-oracle.txt`
+    (after `tee`-ing the oracle output) is empty. If any number differs,
+    stop: either the harness copy is stale or the checkout is not `e905c0d`
+    + plan commits. Record the four summary lines in the PR body as the
+    "before".
+23. **Pin every reproduction as a failing test.** (a) Add the three
+    `CodegenError` cases of Decision 11 as amended (position, message,
     conformance rows in `attributeErrorsAreDiagnostics`) so the tests
-    compile. (b) In `CodegenAttributeContextTests`, add one refusal test per
-    row of Decision 9's reproduction table (Test Strategy names them) and
-    the positives that must keep compiling. (c) In `MarkupContextTests`, add
-    the spec-taken `scans` rows and the `verdicts` table; `verdict` does not
-    exist yet, so add it as a stub that maps `state` naively (plain for
-    text/comment/rawText/quotedValue, quoted for attributeValueStart, refuse
-    otherwise, ambiguous for `.ambiguous`) — the fork rows will fail, which
-    is the point. (d) Oracle baseline: create `.build/oracle-venv`, install
-    html5lib 1.1; edit `tools/review/html5-oracle/Probes.swift` so `outDir`
-    reads `ProcessInfo.processInfo.environment["CUMULUS_ORACLE_OUT"]`
-    (fatalError if unset), `isSafe` uses `verdict`, and the fragment,
-    reproduction and realistic lists gain Decision 12's additions; copy it
-    to `Tests/CumulusTemplatesTests/ZZOracleProbes.swift`, run
-    `CUMULUS_ORACLE_OUT=$PWD/.build/oracle swift test --filter ZZOracleProbes`,
-    then `.build/oracle-venv/bin/python3 tools/review/html5-oracle/oracle.py .build/oracle/fuzz.jsonl`
-    and the same over `repro.jsonl`; **delete the copy**. Record the hit
-    counts in the PR body as the "before" (pass 3's were 115 distinct
-    templates on the fuzz; the new reproduction rows must each show a HIT).
-    `swift test` now shows the new refusal tests and the fork `scans` rows
-    failing, and every positive passing.
-23. **Rebuild `Path.Scan` per Decision 9, without the fork.** Rename and
-    split the cases, add the comment states, the bogus-comment/markup-
-    declaration/CDATA-open states, the delimiter after the raw-text closer,
-    script-data escape mode, `tagName` taking any scalar, and
-    `State.markupDeclaration`. Put Decision 9's table in the `Scan` doc
-    comment. Add `Verdict` for real (still single-path). Run the whole suite
-    and then the mechanical check that has caught every regression so far:
+    compile — nothing throws them yet. (b) In `CodegenAttributeContextTests`
+    add the refusals and positives Test Strategy names under Amendment 4.
+    (c) In `MarkupContextTests` add the spec-taken `scans` rows and the
+    `verdicts` table; `verdict` does not exist yet, so add it as a stub that
+    maps `state` naively (plain for text/rawText/quotedValue, quoted for
+    attributeValueStart, refuse(.comment) for comment, refuse for the rest,
+    ambiguous for `.ambiguous`) — the fork rows, the comment/script/CDATA
+    refusals and the mid-closer rows fail, which is the point. `swift build
+    --build-tests` passes; `swift test` shows exactly the new refusal tests,
+    the fork rows and the inverted `scriptContentIsNotATag` failing, and
+    every positive (including the Prose-rewrite shapes) passing.
+24. **Rebuild `Path.Scan` per Decision 9 as amended, without the fork.**
+    Rename and split the cases; add the comment states, `bogusComment`,
+    `markupDeclarationOpen`/`commentOpenDash`/`cdataOpen`, the three
+    `cdataSection*` states, the appropriate-end-tag delimiter on `rawText`,
+    `script`'s two matchers and `scriptUnmodelled`, `tagName` taking any
+    scalar, `State.script`, the widened `State.comment`, the `matched ≥ 1 →
+    .elementName` mapping. Put Decision 9's table (as amended) in the `Scan`
+    doc comment. Add `Verdict` for real (single-path: rules 1–5 of the
+    combine). Run the whole suite, then the mechanical check that has caught
+    every regression so far:
     `git status --porcelain -- Tests/CumulusTemplatesTests/Goldens Tests/CumulusViewTests/CompiledGoldens`
-    prints **nothing** — the fixture edits come later, so *any* line here is
-    a false positive in an existing input (`html-passthrough`'s
-    `if (a < b && c > d)` and `codegen-literal-escapes`'s `<script>` are the
-    likely ones; a `<` + space must return to data). Rows 1–4 and 9 of the
-    reproduction table now pass; rows 5–8 still fail.
-24. **The fork and the verdict.** `consume` returns the forked path;
+    prints **nothing** — *any* line is a false positive in an existing input
+    (`html-passthrough`'s `if (a < b && c > d)` inside a static `<script>`
+    must stay static; its `<!DOCTYPE html>` and every fixture's leading
+    `<!-- props … -->` comment contain no interpolation; `codegen-coalesced-text`'s
+    `<title>{ title }</title>` must be plain with `matched == 0`;
+    `diagnostic-ambiguous-after-loop` reaches `<!--{ y }-->` with the
+    `unknown` context, so its error must still be
+    `interpolationInAmbiguousContext` at `3:32`, not the comment case). The
+    preamble's rows 1–3, Decision 9's rows 1–4 and 7, 9, the mid-closer
+    tests and the comment/script/CDATA refusals now pass; the fork rows
+    (Decision 9's 5, 6, 8; `<noscript>`; the `svg-title` rejoin) still fail.
+25. **The fork and the full verdict.** `consume` returns the forked path;
     `scan` drives scalars from the outer loop with per-scalar dedupe;
     `closeTag()` forks on the ten region elements and `cdataOpen` on its
-    final `[`; `verdict` combines per Decision 10; `needsQuotes` switches on
-    it and throws the two new cases. Every step-22 test passes. Repeat the
-    step-23 `git status` check — **this is the step that moves
-    `codegen-coalesced-text` if ambiguity is still decided by `State`**
-    (its `<title>{ title }</title>` would be refused) and moves
-    `html-passthrough`/`codegen-literal-escapes` if the region path and the
-    data path fail to reconverge at `</script>` (a leftover `tagName` or
-    escape-mode field on one of them: reset every field the moment it stops
-    mattering, as Amendment 1's `closeTag()` rule says).
-25. **The three fixtures and the corrected comment.** Regenerate with
-    `CUMULUS_UPDATE_GOLDENS=1 swift test`; delete the `expected.tokens` /
-    `expected.ast` update mode writes for the two `diagnostic-*` fixtures
-    (process trap 2); read every new expectation by hand: the
-    markup-declaration diagnostic at line 3, the column of the `{` after
-    `<!`; the text-element diagnostic at the `{` before `n`; the
-    `codegen-comment-closers` `.swift` with `href=\"` and `title=\"` in the
-    raw runs. Neither new comment contains a brace or an `@`-keyword (trap
-    1). Edit line 1 of `diagnostic-ambiguous-after-loop/input.html` as Files
-    to Touch says, run check mode, and prove
+    final `[`; `hasRegionFork`; the combine rule's steps 6–7;
+    `needsQuotes` switches on `verdict` and throws the three new cases.
+    Every step-23 test passes. Repeat the step-24 `git status` check — this
+    is the step that moves `codegen-coalesced-text` if ambiguity is decided
+    by `State` instead of `verdict`, and moves
+    `html-passthrough`/`codegen-literal-escapes`/`escaped-braces` if the
+    region path and the data path fail to reconverge at `</script>` or
+    `</style>` (a leftover `tagName`, matcher counter or `isClosingTag` on
+    one of them: reset every field the moment it stops mattering, as
+    Amendment 1's `closeTag()` rule says). Then prove the after-loop fixture
+    by hand: `swift test --filter GoldenTests` green and
+    `git diff --stat -- Tests/CumulusTemplatesTests/Goldens/diagnostic-ambiguous-after-loop`
+    empty.
+26. **The four fixtures and the corrected comment.** Write the four
+    `input.html` files from Files to Touch. Neither comment line contains a
+    brace or an `@`-keyword (trap 1). Regenerate with
+    `CUMULUS_UPDATE_GOLDENS=1 swift test`; **delete the `expected.tokens` /
+    `expected.ast`** update mode writes for the three `diagnostic-*`
+    fixtures (trap 2). Read every new expectation by hand: the comment
+    diagnostic at line 3, the column of the `{` after `<!-- `; the script
+    diagnostic at the `{` after `'`; the text-element diagnostic at the `{`
+    after `src=`; the `codegen-text-regions` `.swift` with `href=\"`,
+    `title=\"` and `data-theme-mode=\"` in raw runs, plain `buffer.text(title)`,
+    `buffer.text(body)`, `buffer.text(c)`, and the static script emitted
+    inside one `buffer.raw`. Edit line 1 of
+    `diagnostic-ambiguous-after-loop/input.html` as Files to Touch says, run
+    check mode, and prove
     `git diff --stat -- Tests/CumulusTemplatesTests/Goldens/diagnostic-ambiguous-after-loop`
     shows `input.html` only. Then
     `git status --porcelain -- Tests/CumulusTemplatesTests/Goldens` shows
-    exactly three `??` directories, that one ` M input.html`, and ` M README.md`
-    once step 27 is done — nothing else.
-26. **The compiled copy.** Copy `codegen-comment-closers/expected.swift`
-    into `CompiledGoldens/`, `expectedMirroredCount` → 12, one render test
-    with the hostile `Tag`: both attribute values appear quoted, `onxx`/
-    `onmouseover` never follows a space outside quotes, and the comment
-    closers themselves are rendered verbatim.
-27. **Docs.** `MarkupContext` header and `Scan` table (if not already
-    complete from step 23); `TemplateCodegen` header; `CodegenError` type
-    doc; Goldens README (count, row, corrected loop sentence, new
-    paragraph); conventions skill bullet;
-    `tools/review/html5-oracle/README.md` (what it is, the exact commands
-    from step 22, "review-time only — not CI, not a dependency", and that
-    `Probes.swift` must never be left in `Tests/`). Nothing in `docs/adr/`.
-28. **Prose-shaped sanity, by hand.** Compile these through the pipeline
-    in a scratch test and delete it: Prose's `application.html.erb` head
-    (`<script>` with `var mode = '{ theme }'`, then `<title>{ title }</title>`,
-    then `<meta content="{ siteName }">`), a `<form>` with
-    `<textarea name="body">{ post.body }</textarea>` and
-    `<select>@for t in tags { <option value={ t.slug } @if t.selected { selected }>{ t.name }</option> }</select>`,
-    and an inline SVG icon with `<svg><title>x</title><path d="…"/></svg>`
-    followed by `<a href={ path }>`. All compile, none quoted where the
-    source was quoted.
-29. **Oracle acceptance.** Repeat step 22(d) exactly. Required:
+    exactly four `??` directories, that one ` M input.html`, and ` M README.md`
+    once step 30 is done — nothing else.
+27. **The compiled copy.** Copy `codegen-text-regions/expected.swift` into
+    `CompiledGoldens/`, `expectedMirroredCount` → 12, one render test per
+    Files to Touch: hostile values, every attribute value quoted, `onxx`/
+    `onmouseover` never after a space outside quotes, the comment closers
+    and the static script rendered verbatim, `<` in `title`/`body`/`c`
+    escaped in place.
+28. **Fuzz-scale sanity of neutrality, by hand.** In a scratch test (delete
+    it after): `@for i in xs { <!-- { i } --> }` refuses with the comment
+    message; `@for i in xs { <!-- static --><li>{ i }</li> }<p>{ y }</p>`,
+    `@for s in xs { <script src={ s }></script> }<p>{ y }</p>` and
+    `@for i in xs { <svg><![CDATA[ x ]]></svg><li>{ i }</li> }<p>{ y }</p>`
+    compile with plain `buffer.text(y)`; `<script><!-- --></script>@for i in xs { <li>{ i }</li> }`
+    refuses `{ i }` with the script message (poison, not the loop
+    message).
+29. **Docs.** `MarkupContext` header and `Scan` table (if not complete from
+    step 24); `TemplateCodegen` header; `CodegenError` type doc; conventions
+    skill bullet. Nothing in `docs/adr/` (ADR Coverage's flag is the
+    maintainer's call, recorded in the PR body).
+30. **Goldens README.** Count, four rows, the corrected loop sentence
+    (carried forward from Amendment 3), the new paragraph. Repeat the
+    step-26 `git status` line; it now shows ` M README.md` too.
+31. **Prose-shaped sanity, by hand.** Compile these through the pipeline in
+    a scratch test and delete it: the rewritten `application.html.erb` head
+    (`<html data-theme-mode={ themeMode }>`, the static theme script,
+    `<title>{ title }</title>`, `<meta name="application-name" content="{ siteName }">`);
+    a `<form>` with `<textarea name="body">{ post.body }</textarea>` and
+    `<select>@for t in tags { <option value={ t.slug } @if t.selected { selected }>{ t.name }</option> }</select>`;
+    `<div data-controller="comment-edit" data-comment-edit-comment-id-value={ comment.id }>`;
+    an inline SVG icon `<svg><title>x</title><path d="…"/></svg><a href={ path }>`.
+    All compile, none quoted where the source was quoted. And the
+    *original* Prose head with `var mode = '{ themeMode }'` refuses with the
+    script message at the `{`.
+32. **Harness after-run edits.** In `tools/review/html5-oracle/Probes.swift`:
+    `isSafe` takes `MarkupContext.Verdict` (`.plain`/`.quoted` → true, else
+    false) and `execute` records `ctx.verdict` instead of `ctx.state` in
+    `Hit`; `refusalKey` gains `.interpolationInComment → "comment"`,
+    `.interpolationInScript → "script"`, `.interpolationInTextElement →
+    "textElement"`. Nothing else in the file changes.
+33. *(reserved — intentionally empty so step numbers in the Test Strategy
+    and Risks sections stay stable if a reviewer inserts a step here.)*
+34. **Oracle acceptance.** Repeat step 22's commands exactly. Required:
     `rendered-html-with-injection=0 distinct-templates=0` for both
-    `fuzz.jsonl` and `repro.jsonl`; `scanner-oracle hits: 0`; no `REFUSED`
-    line in `realistic-report.txt` for a must-compile template; every
-    template in the reproduction list marked "refused" in Decision 9 shows
-    `REFUSED:` with the named error. Paste the four report files' summary
-    lines into the PR body next to the step-22 baseline. Delete the copied
-    probe file; `git status` clean apart from the files in Files to Touch.
-30. **`/preflight`**, then commit **staging explicit paths** — never
+    `repro.jsonl` and `fuzz.jsonl`; `scanner-oracle hits: 0`;
+    `grep -c 'UNEXPECTEDLY COMPILED\|^REFUSED:' realistic-report.txt` → `0`;
+    every reproduction that Decision 9's table or Decision 12's `p4-*` list
+    marks refused shows `REFUSED:` with the named error in
+    `repro-report.txt`, and `p4-14`…`p4-16` (comment/script/CDATA plain) are
+    among them while `p4-17`…`p4-23` compile. Delete the copied probe file;
+    `git status` clean apart from the files in Files to Touch.
+35. **Record the after-run.** Append the four after-run summary lines to the
+    "Baselines" section of `tools/review/html5-oracle/README.md` under a
+    "After Amendment 4 (`<sha>`)" heading. Do not overwrite
+    `pass-4-baseline/`.
+36. **`/preflight`**, then commit **staging explicit paths** — never
     `git add -A` / `commit -a` — including `tools/review/html5-oracle/**`
-    and this plan. The PR body names M0, quotes the step 23/24/25 "no
+    and this plan. The PR body names M0, quotes the step 24/25/26 "no
     existing golden moved" checks, the final
     `git diff master...HEAD --name-only --diff-filter=M -- Tests/CumulusTemplatesTests/Goldens Tests/CumulusViewTests/CompiledGoldens`
     (must list only `Goldens/README.md`,
     `Goldens/diagnostic-ambiguous-after-loop/input.html`,
     `CompiledGoldens/Models.swift` and `CompiledGoldenTests.swift`), the
-    oracle before/after, links all three review comments, and lists the two
-    process notes as follow-ups to file against #8/#15 plus Decision 12's
-    CI question for the maintainer.
+    oracle before/after, links all three review comments, the Prose port
+    note (theme script → `data-theme-mode`), ADR Coverage's flag for the
+    maintainer, Decision 12's CI question, and the three standing traps as
+    follow-ups to file against #8/#15.
 
 ## Test Strategy
 
@@ -1682,110 +2168,169 @@ before an interpolation.
 **Not tested in-repo:** the compile-time negatives that #14 already verified
 by hand (`raw(String)`, `text(Post())`). Nothing in this issue adds a new one.
 
-**Amendment 3 — `MarkupContextTests`** (same suite; every expected value in
-a new row is taken from the spec state named in Decision 9, not from what
-the scanner happens to do):
+~~**Amendment 3 — `MarkupContextTests` / `CodegenAttributeContextTests` /
+golden fixtures**~~ *(never built; replaced in full by the Amendment 4
+sections below).*
 
-- `scans` rows, spec-taken: `("<a =", .tag)`, `("<a x =", .attributeValueStart)`,
+**Amendment 4 — `MarkupContextTests`** (same suite; every expected value in
+a new row is taken from the spec state named in Decision 9 as amended, not
+from what the scanner happens to do):
+
+- `scans` rows, spec-taken, unchanged from Amendment 3's list except the
+  `State` name: `("<a =", .tag)`, `("<a x =", .attributeValueStart)`,
   `("<a/=", .tag)`, `("<a x/=", .tag)`, `("<a x=\"y\"=", .tag)`,
   `("<a x=\"y\"z=", .attributeValueStart)`, `("<a=", .elementName)`,
-  `("<a\"x=", .elementName)`, `("<!", .markupDeclaration)`,
-  `("<!-", .markupDeclaration)`, `("<![CDATA", .markupDeclaration)`,
-  `("<!x", .comment)`, `("<!>", .text)`, `("<!->", .text)`,
-  `("<!DOCTYPE html PUBLIC \"a>", .text)`, `("<!-->", .text)`,
-  `("<!--->", .text)`, `("<!-- x --!>", .text)`, `("<!-- x --!", .comment)`,
-  `("<!-- x --", .comment)`, `("<!-- x ---", .comment)`, `("<!-- <!-->", .text)`,
-  `("<?x", .comment)`, `("<?x>", .text)`, `("</ x", .comment)`,
-  `("</<script>", .text)`, `("</1<!-- >", .text)`, `("</>", .text)`,
-  `("<<a", .elementName)`, `("<1", .text)`.
+  `("<a\"x=", .elementName)`, `("<!", .comment)`, `("<!-", .comment)`,
+  `("<![CDATA", .comment)`, `("<!x", .comment)`, `("<!>", .text)`,
+  `("<!->", .text)`, `("<!DOCTYPE html PUBLIC \"a>", .text)`,
+  `("<!-->", .text)`, `("<!--->", .text)`, `("<!-- x --!>", .text)`,
+  `("<!-- x --!", .comment)`, `("<!-- x --", .comment)`,
+  `("<!-- x ---", .comment)`, `("<!-- <!-->", .text)`, `("<?x", .comment)`,
+  `("<?x>", .text)`, `("</ x", .comment)`, `("</<script>", .text)`,
+  `("</1<!-- >", .text)`, `("</>", .text)`, `("<<a", .elementName)`,
+  `("<1", .text)`.
+- `scans` rows for the Amendment 4 states: `("<script>", .ambiguous)` (script
+  path `.script`, data path `.text`); `("<script>x</script>", .text)`;
+  `("<script>x</scripts>", .ambiguous)`; `("<script><!--", .ambiguous)`;
+  `("<script><!-- x --></script>", .ambiguous)` (the poisoned path never
+  rejoins); `("<script><!-x</script>", .text)` (`<!-` + non-dash is not an
+  escape start); `("<title>x</tit", .ambiguous)` (rawText path
+  `.elementName`, data path `.elementName` — equal `State`s but unequal
+  paths; add a `verdicts` row for it below); `("<svg><![CDATA[ x ]]>", .text)`
+  (both paths back in data); `("<svg><![CDATA[ x ]]]>", .text)`;
+  `("<svg><![CDATA[ x ]]", .ambiguous)`.
 - `scans` rows that **move** because a region now forks (Decision 10):
-  `("<script>if (a<b) x=", .rawText(closer: "</script"))` →
-  `.ambiguous`, `("<textarea>a < b", .text)` → `.ambiguous`. Rows that
-  reconverge stay: `("<script>x</SCRIPT>", .text)`,
-  `("<script>x</script><a href=", .attributeValueStart)`,
-  `("<style>.a{color:red}</style>", .text)`, and the incremental
-  `("<script></scr", "ipt>", .text)`.
+  `("<script>if (a<b) x=", .rawText(closer: "</script"))` → `.ambiguous`,
+  `("<textarea>a < b", .text)` → `.ambiguous`. Rows that reconverge stay:
+  `("<script>x</SCRIPT>", .text)`, `("<script>x</script><a href=", .attributeValueStart)`,
+  `("<style>.a{color:red}</style>", .text)`, `("<!-- <a href=", .comment)`,
+  and the incremental `("<script></scr", "ipt>", .text)`.
 - New `verdicts` table, `@Test(arguments:)` over `(text, MarkupContext.Verdict)`:
   `("<title>", .plain)`, `("<textarea><a x=\"", .plain)`,
-  `("<script>var m = '", .plain)`, `("<script>if (a<b) x=", .ambiguous(.textElement))`,
-  `("<script>x</scripts><a href=", .ambiguous(.textElement))`,
+  `("<style>.a ", .plain)`, `("<noscript><img src=\"", .plain)`,
+  `("<!-->", .plain)`, `("<a href=", .quoted)`,
   `("<script>x</script ><a href=", .quoted)`,
   `("<script>x</script/><a href=", .quoted)`,
-  `("<script><!--<script></script><a x=\"</script><b href=", .ambiguous(.textElement))`,
-  `("<script><!-- x --></script><a href=", .quoted)`,
-  `("<svg><![CDATA[ > <!-- ]]> <b href=", .ambiguous(.textElement))`,
-  `("<![CDATA[ x ]]><b href=", .quoted)`,
+  `("<svg><![CDATA[ x ]]><b href=", .quoted)`,
+  `("<svg><![CDATA[ x ]]]><b href=", .quoted)`,
+  `("<svg><title>x</title></svg><a href=", .quoted)`;
+  refusals: `("<script>", .refuse(.script))`, `("<script>var m = '", .refuse(.script))`,
+  `("<svg><script><b href=", .refuse(.script))`,
+  `("<script>x</scripts><a href=", .refuse(.script))`,
+  `("<script><!-- x --></script><a href=", .refuse(.script))`,
+  `("<script><!--<script></script><a x=\"</script><b href=", .refuse(.script))`,
+  `("<!-- ", .refuse(.comment))`, `("<!-- x --", .refuse(.comment))`,
+  `("<!", .refuse(.comment))`, `("<!-", .refuse(.comment))`,
+  `("<![CDATA", .refuse(.comment))`, `("<!DOCTYPE ", .refuse(.comment))`,
+  `("<?x ", .refuse(.comment))`, `("<svg><![CDATA[ ", .refuse(.comment))`,
+  `("<svg><![CDATA[ > <!-- ]]> <b href=", .refuse(.comment))` (rule 2 beats
+  the CDATA path's `quoted`),
+  `("<title>x<", .refuse(.elementName))`, `("<title>x</tit", .refuse(.elementName))`,
+  `("<title>x</title", .refuse(.elementName))`, `("<style>x</sty", .refuse(.elementName))`,
+  `("<a ", .refuse(.tag))`, `("<", .refuse(.elementName))`;
+  fork disagreements: `("<script>if (a<b) x=", .refuse(.script))` (rule 1,
+  **not** `.ambiguous(.textElement)`), `("<style>a<b x=", .ambiguous(.textElement))`,
+  `("<textarea><a x=\" </textarea><b href=", .ambiguous(.textElement))`,
   `("<noscript><img src=", .ambiguous(.textElement))`,
-  `("<noscript><img src=\"", .plain)`, `("<plaintext><a href=", .ambiguous(.textElement))`,
-  `("<a href=", .quoted)`, `("<a ", .refuse(.tag))`, `("<", .refuse(.elementName))`,
-  `("<!", .refuse(.markupDeclaration))`, `("<!-->", .plain)`.
+  `("<plaintext><a href=", .ambiguous(.textElement))`.
 - `regionPathsReconvergeAtTheEndTag`: after `"<script>if (a<b) x=\"y\"</script>"`
-  the context `== MarkupContext()`; the same for `<title>`, `<textarea>` and
-  `<![CDATA[ a > b ]]>`. `unknownUnionStaysAmbiguous` is unchanged and the
-  poison verdict is `.ambiguous(.arms)`.
-- `scriptEscapeModeFollowsTheSpec` (the data path reads every `<!--` as a
-  comment, so each probe closes that comment with `-->` before asking, which
-  isolates the script path's answer): `"<script><!--</script>--><a href="` →
-  `.quoted` (escaped: the appropriate end tag leaves);
-  `"<script><!--<script></script>--><a href="` → `.ambiguous(.textElement)`
-  (double-escaped: `</script>` only drops back to escaped, `-->` returns to
-  plain script data, so the script path is still inside `<script>` and says
-  plain while the data path says quoted — an implementer who leaves at the
-  first `</script>` gets `.quoted` and fails this row); then scanning
-  `"</script><a href="` on the same context → `.quoted`.
+  the context `== MarkupContext()`; the same for `<title>`, `<textarea>`,
+  `<style>` and `<svg><![CDATA[ a > b ]]>`. `scriptWithCommentNeverRejoins`:
+  after `"<script><!-- x --></script><p>"` the context `!= MarkupContext()`
+  and `verdict == .refuse(.script)`. `unknownUnionStaysAmbiguous` is
+  unchanged and the poison verdict is `.ambiguous(.arms)`.
+- `cdataCloserIsNotTheRestartMatcher`: `"<svg><![CDATA[ x ]]]><b href="` →
+  `.quoted` (an implementer who reuses the `</script` matcher for `]]>` gets
+  `.refuse(.comment)` on the CDATA path and fails this row).
 
-**Amendment 3 — `CodegenAttributeContextTests`** (hand-built AST,
-`Self.position`; one test per reproduction row of Decision 9):
+**Amendment 4 — `CodegenAttributeContextTests`** (hand-built AST,
+`Self.position`; in-tag loop bodies use the `"<b "` prefix with the space —
+trap 3):
 
-- Refused with `interpolationInMarkupDeclaration`:
-  `markupDeclarationPrefixIsRefused` over `"<!"`, `"<!-"`, `"<![CDA"`
-  (parameterised).
+- Refused with `interpolationInComment`: `commentPrefixIsRefused` over
+  `"<!"`, `"<!-"`, `"<![CDA"`; `interpolationInsideACommentIsRefused` over
+  `"<!-- "`, `"<!-- x -"`, `"<!-- x --"`, `"<?"`, `"</ "`, `"<!DOCTYPE "`,
+  `"<svg><![CDATA[ "` (parameterised; each followed by `.interpolation("x")`
+  and a closing literal); `cdataInForeignContentIsNotAssumed` (row 8).
+- Refused with `interpolationInScript`: `interpolationInsideScriptIsRefused`
+  over `"<script>"`, `"<script>var m = '"`, `"<svg><script><b href="`,
+  `"<script>x</scripts><a href="` (row 9, first shape),
+  `"<script><!--<script></script><a x=\"</script><b href="` (row 7);
+  `scriptCommentPoisonsThePage`
+  (`[.text("<script><!-- x --></script><a href="), .interpolation("z"), .text(">")]`);
+  `proseThemeScriptIsRefused`
+  (`[.text("<script>var mode = '"), .interpolation("theme"), .text("';</script>")]`);
+  and the inverted `scriptContentIsNotATag` — renamed
+  `interpolationInsideScriptWithMarkupIsRefused`, same node list, now
+  `#expect(throws: CodegenError.interpolationInScript(position: Self.position))`.
+- Refused with `interpolationAsElementName`: `endTagPrefixInsideATextElementIsRefused`
+  over `"<title>x<"`, `"<title>x</tit"`, `"<style>x</sty"`, `"<title>x</title"`
+  (each followed by `.interpolation("x")`, `.text(">")`).
 - Refused with `interpolationInsideTag`: `equalsWithoutAnAttributeNameIsRefused`
   over `"<a ="`, `"<a/="`, `"<a x=\"y\"="`; with `interpolationAsElementName`:
   `"<a="` (add to `elementNameInterpolationIsRefused`'s arguments).
 - Refused with `interpolationInTextElement`:
-  `scriptInsideForeignContentIsNotAssumed` (`<svg><script><b href={ z }></script></svg>`),
   `rcdataThatOpensAQuoteIsNotAssumed` (`<textarea><a x=" </textarea><b href={ z }> ">`),
-  `doubleEscapedScriptIsNotClosedEarly` (row 7),
-  `cdataInForeignContentIsNotAssumed` (row 8),
-  `nonAppropriateEndTagDoesNotCloseRawText` (row 9, both shapes),
-  and the inverted `scriptContentIsNotATag` — renamed
-  `markupBeforeAnInterpolationInsideScriptIsRefused`, same node list,
-  now `#expect(throws:)`.
+  `rawTextInsideForeignContentIsNotAssumed` (`<svg><style><b href={ z }></style></svg>`),
+  `noscriptUnquotedSourceIsRefused` (`<noscript><img src={ x }></noscript>`).
 - Positives (compile, and the assertion says what the emitted Swift
   contains): `commentClosersEndTheComment` (`<!-->`, `<!--->`, `--!>` each
   followed by `<a href={ z }>` → `href=\"` in the raw run);
-  `bogusCommentEndsAtTheNextGreaterThan` (rows 4 → quoted);
-  `textElementContentWithoutMarkupIsPlain` (`<script>var m = '{ x }';</script>`,
-  `<title>{ x }</title>`, `<textarea>{ x }</textarea>`,
+  `abruptCommentDoesNotLureAQuote`
+  (`[.text("<!--> <a x=\"--> <b href="), .interpolation("z"), .text(">\">")]`
+  → plain `buffer.text(z)`, no inserted `\"` — the `p4-10` lure);
+  `bogusCommentEndsAtTheNextGreaterThan` (Decision 9's row 4 → quoted);
+  `textElementContentWithoutMarkupIsPlain` (`<title>{ x }</title>`,
+  `<textarea>{ x }</textarea>`, `<style>.a \{ color: { x } \}</style>`,
   `<noscript><img src="{ x }"></noscript>` → plain `buffer.text(x)`, no `\"`);
-  `loopOverWholeScriptElementsIsNeutral`
+  `staticScriptWithMarkupRejoins`
+  (`[.text("<script>if (a<b) \\{ x = 1 \\}</script><a href="), .interpolation("z"), .text(">")]`
+  → quoted — note the escaped braces are literal text by the time the AST is
+  hand-built, so spell them `{ x = 1 }` inside the `.text`);
+  `dataAttributeOnScriptTagIsQuoted`
+  (`[.text("<script src=\"/a.js\" data-comment-edit-comment-id-value="), .interpolation("id"), .text("></script><a href="), .interpolation("z"), .text(">")]`
+  → both quoted); `loopOverWholeScriptElementsIsNeutral`
   (`@for s in xs { <script src={ s }></script> }` then `{ y }` → plain);
-  `svgTitleRejoinsBeforeTheNextTag` (`<svg><title>x</title></svg><a href={ z }>` → quoted).
-- `attributeErrorsAreDiagnostics` gains both new cases.
+  `loopOverWholeCommentsIsNeutral`
+  (`@for i in xs { <!-- static --><li>{ i }</li> }` then `{ y }` → plain);
+  `svgTitleRejoinsBeforeTheNextTag` (`<svg><title>x</title></svg><a href={ z }>` → quoted);
+  `cdataTripleBracketCloses` (`<svg><![CDATA[ x ]]]></svg><a href={ z }>` → quoted).
+- `attributeErrorsAreDiagnostics` gains all three new cases.
 
-**Amendment 3 — golden fixtures:** `diagnostic-interpolation-in-markup-declaration`
-and `diagnostic-interpolation-in-text-element` (diagnostics only — same
-convention and same reasons as Amendment 2's two), `codegen-comment-closers`
-(tokens, ast, swift, plus the compiled copy and render test). The
-`diagnostic-ambiguous-after-loop` fixture's expectation is untouched; only
-its input comment changes.
+**Amendment 4 — golden fixtures:** `diagnostic-interpolation-in-comment`,
+`diagnostic-interpolation-in-script`, `diagnostic-interpolation-in-text-element`
+(diagnostics only — same convention and same reasons as Amendment 2's two),
+`codegen-text-regions` (tokens, ast, swift, plus the compiled copy and
+render test). The `diagnostic-ambiguous-after-loop` fixture's expectation is
+untouched; only its input comment changes. Every reproduction is pinned both
+as a hand-built unit test (the case) and, where a fixture exists, through
+the real lexer (the message and the position), as the corpus convention
+requires.
 
 **What changes in existing tests, and why it is not a regression:**
-`scriptContentIsNotATag` inverts because its premise — a `<` inside
-`<script>` never opens a tag — is false inside inline SVG, which html5lib
-demonstrates (Decision 9, row 5); the test kept a hole open. The two `scans`
-rows that move to `.ambiguous` do so because the region now has two
-tokenizer futures and `state` reports honestly that they differ; the
-`verdicts` table pins what codegen actually does there. The `("</a", …)`
-row and every other Amendment 2 expectation are unchanged. **No existing
-`expected.*`, compiled copy, or diagnostic message changes** — the step
-23/24/25 checks are the proof, and step 25 proves the one edited input's
-expectation is byte-identical.
+`scriptContentIsNotATag` inverts because under Option B *no* interpolation
+is legal inside `<script>` — not, as Amendment 3 argued, because of the `<`
+before it (that reason still holds for inline SVG, but the refusal no longer
+depends on it). The two `scans` rows that move to `.ambiguous` do so because
+the region now has two tokenizer futures and `state` reports honestly that
+they differ; the `verdicts` table pins what codegen actually does there. The
+`("<!-- <a href=", .comment)` row keeps its `State` and gains a `verdicts`
+row saying that state now refuses. The `("</a", …)` row and every other
+Amendment 2 expectation are unchanged. **No existing `expected.*`, compiled
+copy, or diagnostic message changes** — the step 24/25/26 checks are the
+proof, and step 26 proves the one edited input's expectation is
+byte-identical. The planner's grep over `Goldens/*/input.html` and
+`GoldenHarnessFixtures/*/input.html` found no fixture that interpolates
+inside a comment or a `<script>` (`html-passthrough`'s script is static;
+`codegen-literal-escapes`'s script is static; every leading
+`<!-- props … -->` is static; `diagnostic-ambiguous-after-loop`'s
+`<!--{ y }-->` is reached in the `unknown` context and keeps its error), so
+**no existing golden moves under B**.
 
-**Acceptance beyond the suite:** Decision 12's oracle run in step 29. It
-is not a Swift test and never will be under this plan; it is the reviewer's
-tool, made reproducible.
+**Acceptance beyond the suite:** Decision 12's oracle run in step 34,
+against the baseline the implementer reproduced in step 22. It is not a
+Swift test and never will be under this plan; it is the reviewer's tool,
+made reproducible.
 
 ## Non-Goals
 
@@ -1877,13 +2422,38 @@ tool, made reproducible.
 - *(Amendment 3)* **No exact DOCTYPE, no nested-comment states, no
   character references.** The collapses in Decision 9 are justified there;
   adding those states back buys no safety.
-- *(Amendment 3)* **No refusal inside bogus comments** (`<?{ x }>`,
-  `</ { x }>`). Decision 11 chose to model them as inert comments. A lint
-  for the typo is a #8 nicety.
-- *(Amendment 3)* **No JS/CSS-context escaping inside text elements** — the
-  original Non-Goal stands. The fork only decides *whether the browser is in
-  a text element at all*; what escaper is right inside one is still "the HTML
-  one, as ERB", and the new message points authors at `data-` attributes.
+- ~~*(Amendment 3)* **No refusal inside bogus comments** (`<?{ x }>`,
+  `</ { x }>`).~~ *(Reversed by Amendment 4: bogus comments and DOCTYPE
+  internals are refused with the comment message, for one rule an author
+  can learn. See Decision 11's ledger.)*
+- *(Amendment 3, kept)* **No JS/CSS-context escaping inside text elements**
+  — the original Non-Goal stands for `<style>`, `<title>`, `<textarea>`.
+  *(Amendment 4)* For `<script>` the question no longer arises: nothing is
+  interpolated there.
+- *(Amendment 4)* **No modelling of the script-data escaped or
+  double-escaped states (§13.2.5.19–31), no CDATA `]`-counting against a
+  payload, no comment sub-state recovery against a payload.** That is the
+  maintainer's decision. An implementer who finds themselves writing
+  "if the payload ends with `-`…" has left the plan. The scanner reasons
+  about literal text only; the payload's alphabet appears in exactly one
+  place, Decision 13's ledger, and only to justify refusals.
+- *(Amendment 4)* **No Option A closure rule**, and no lookahead over the
+  literal text after an interpolation to decide whether a comment's `>` is
+  coming. Decision 13 says why.
+- *(Amendment 4)* **No exception for "obviously safe" script
+  interpolations** — not `JSON`-typed props, not a `SafeJS` type, not
+  string-literal detection (`'{ x }'`). Prose has one such line and its
+  rewrite is one attribute; anything cleverer is an M1+ gap issue with its
+  own ADR, if a port ever needs it.
+- *(Amendment 4)* **No refusal of `<style>`, `<title>`, `<textarea>` content
+  for uniformity with `<script>`.** Decision 13 argues each; a refusal there
+  would move `codegen-coalesced-text` and refuse Prose's `<title>`.
+- *(Amendment 4)* **No poison from a comment or CDATA section.** Their exits
+  are exact on literal text; only `<script>` after `<!--` poisons.
+- *(Amendment 4)* **No fixture that pins the Prose theme script as it is
+  written in ERB.** The port note is in the preamble and the PR body; the
+  fixture pins the *refusal* (`diagnostic-interpolation-in-script`) and the
+  *rewrite* (`codegen-text-regions`), which is what the port needs.
 - *(Amendment 3)* **No CI job for the oracle, no Python in `bin/check`, no
   vendored `pylib`, no html5lib port to Swift.** Decision 12: review-time
   tool, committed, run by hand. The CI question is raised for the
@@ -1899,6 +2469,15 @@ tool, made reproducible.
   `tools/`; whether any of it belongs in CI is Decision 12's open question.
 - *(Amendment 3)* **No fix for the two process traps, a fourth time.** Same
   two, same destination (#8/#15), same PR-body mention.
+- *(Amendment 4)* **No fix for the three standing traps, a fifth time.**
+  (1) An `@`-keyword or a brace inside a fixture's leading HTML comment is
+  lexed as a directive or interpolation. (2) `GoldenRunner.update` writes
+  `expected.tokens`/`expected.ast` into `diagnostic-*` fixtures; delete by
+  hand. (3) A hand-built loop test whose body sits inside a tag must spell
+  the prefix `"<b "` with the trailing space, or `tagName` grows per
+  iteration and the loop is non-neutral for the wrong reason. All three are
+  named in the PR body as follow-ups to file against #8/#15; none is touched
+  here.
 
 ## Risks
 
@@ -2010,29 +2589,67 @@ tool, made reproducible.
   deduped per scalar, so the set is small in practice; Amendment 2's
   "no cap" non-goal still stands, and the `2^k` shape needs chained `@if`s,
   not regions.
-- *(Amendment 3)* **Reconvergence depends on field hygiene, again.** A
-  region path leaving at `</script>` must have `mode`, every matcher counter,
-  `tagName` and `isClosingTag` back at their defaults, or it will not equal
-  the data path that read `</script>` as an end tag, every loop with a script
-  inside becomes non-neutral, and `html-passthrough` moves. Step 24's `git
-  status` check and `regionPathsReconvergeAtTheEndTag` are the guards.
-- *(Amendment 3)* **The `scriptContentIsNotATag` inversion is a behaviour
-  change an author can hit.** `<script>if (a<b) f({ n });</script>` compiled
-  under every earlier commit and is refused now, with a message that names
-  the reason. Prose has no such template (its one in-script interpolation is
-  a string literal after no `<`), and the maintainer's standing rule is that
-  a refusal is never a security regression. It is recorded here so the
-  reviewer does not read it as an accident.
-- *(Amendment 3)* **Message length.** `interpolationInTextElement`'s message
-  is two clauses longer than the house style has needed so far. #8 owns
-  formatting; keep it one sentence with no trailing period and let #8 wrap
-  it. Do not shorten it by dropping the SVG/MathML clause — that clause is
-  the only thing that tells the author why a `<` in a script matters.
-- *(Amendment 3)* **The oracle is only as good as its fragments and its
-  payload.** Pass 3's fuzz missed rows 5–9 because its fragment list had no
-  `<svg>`, `<textarea>`, `<title>` or `<![CDATA[`. Decision 12 adds them;
-  a future reviewer adding a scanner state must add the fragments that reach
-  it, and the README says so.
+- *(Amendment 3, amended)* **Reconvergence depends on field hygiene, again.**
+  A region path leaving at `</script>`/`</style>`/`</title>` must have both
+  matcher counters, `tagName` and `isClosingTag` back at their defaults, or
+  it will not equal the data path that read the end tag as an end tag, every
+  loop with a script inside becomes non-neutral, and `html-passthrough` /
+  `codegen-literal-escapes` / `escaped-braces` move. Step 25's `git status`
+  check and `regionPathsReconvergeAtTheEndTag` are the guards. *(Amendment
+  4)* The one path that must **not** reconverge is `scriptUnmodelled`;
+  `scriptWithCommentNeverRejoins` pins that it does not.
+- *(Amendment 3, rewritten by Amendment 4)* **The `scriptContentIsNotATag`
+  inversion is a behaviour change an author can hit — and so is the whole
+  script refusal.** `<script>var mode = '{ theme }';</script>` compiled
+  under every earlier commit, is the literal shape of Prose's layout, and is
+  refused now with a message that names the alternative. The maintainer's
+  standing rule is that a refusal is never a security regression; the port
+  cost is one attribute. It is recorded here and in the preamble so the
+  reviewer does not read it as an accident, and so the port's `/port` run
+  knows to expect it.
+- *(Amendment 3, amended)* **Message length.** `interpolationInScript`'s
+  and `interpolationInTextElement`'s messages are each two clauses longer
+  than the house style has needed so far. #8 owns formatting; keep them one
+  sentence with no trailing period and let #8 wrap them. Do not shorten the
+  script message by dropping the `data-` example or the `<!--` clause — the
+  first is the remedy, the second is the only thing that tells an author
+  why an interpolation *after* a script was refused.
+- *(Amendment 3, amended)* **The oracle is only as good as its fragments and
+  its payload.** Pass 3's fuzz missed rows 5–9 because its fragment list had
+  no `<svg>`, `<textarea>`, `<title>` or `<![CDATA[`, and missed the
+  preamble's rows 1–3 because its one payload had no `-`, `!` or `]`.
+  Decision 12's harness adds both; a future reviewer adding a scanner state
+  must add the fragments *and the payload characters* that reach it, and the
+  README says so.
+- *(Amendment 4)* **A `<!--` inside `<style>` is a false refusal with a
+  confusing message.** `<style>/* <!-- */ .a \{ color: { c } \}</style>` puts
+  the data path in a comment; rule 2 refuses `{ c }` with the comment
+  message though the author is inside CSS. html5lib confirms RAWTEXT ignores
+  the `<!--`, so this is the safe direction on the wrong browser reading,
+  and it is rare (a CSS comment containing `<!--`). Not fixed; recorded so
+  the reviewer does not read it as a hole.
+- *(Amendment 4)* **The combine rule's order is now load-bearing for
+  messages, not only for safety.** Swapping rules 1 and 2 would report
+  `<script><!-- </script> <a href={ z }>` as "inside a comment" (the data
+  path is in one) instead of "after a script containing `<!--`". The
+  `verdicts` rows pin the order; keep the switch in the order Decision 10
+  lists.
+- *(Amendment 4)* **Two matchers share the `<` inside `<script>`.** `</scr`
+  and `<!-` both begin with `<`; on `<` both counters start, on `/` one
+  continues and the other resets, on `!` the reverse. A single "restart on
+  mismatch" counter cannot track both. The spec's own states (.15 script
+  data less-than sign → `/` or `!`) are the simplest correct shape; the
+  `("<script><!-x</script>", .text)` and `("<script></scr", "ipt>", .text)`
+  rows pin the two branches.
+- *(Amendment 4)* **`matched ≥ 1` refusal reaches ordinary text.** A
+  literal `<` inside `<textarea>` or `<title>` followed by an interpolation
+  — `<title>a <{ x }</title>` — is refused as an element name, while
+  `<title>a < { x }</title>` (space after `<`) is plain. That mirrors the
+  existing `x<y` window in element text (Decision 8) and needs the same
+  `&lt;`. Documented in `State.rawText`'s doc; not fixed.
+- *(Amendment 4)* **The ADR question is open** (ADR Coverage). If the
+  maintainer rules that the refusal needs an ADR 0002 addendum, the build
+  waits on a one-paragraph record; nothing in the code changes.
 
 ## Complexity Assessment
 
@@ -2081,3 +2698,20 @@ accordingly, and review stays at the rigor it has had. The decision
 *inside* the amendment — anchor to the spec and fork where the tokenizer
 cannot decide — is what makes a fourth round unlikely; it does not make
 this round small.
+
+**After Amendment 4: still high, for a different reason, and smaller than
+Amendment 3 would have been.** What is removed: the three-mode script
+sub-model, the "all plain → plain" soundness argument, and every place the
+scanner reasoned about what a payload might contain. What replaces it is
+smaller and dumber — a refusal per region, three CDATA states, two literal
+matchers inside `<script>`, one poison — and the correctness argument is a
+one-line test per permitted state (Decision 13's ledger) that a reviewer can
+check without the spec open. The scanner is still a ~25-case tokenizer
+subset with a fork and a verdict, its blast radius is still the XSS boundary,
+and the acceptance bar is still an external parser; that keeps it `high`.
+The reason a *fifth* amendment is unlikely is not that the grammar is now
+complete — it is that the grammar no longer has to be: every region whose
+grammar could interact with a payload is refused, the harness now carries the
+payload alphabet that would expose such an interaction, and the baseline
+proves the harness sees it. Build routes to the `high` lane; review stays at
+the rigor it has had.
