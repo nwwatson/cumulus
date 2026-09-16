@@ -1,0 +1,19 @@
+1:1 text          "<!-- props: tag: Tag — a conditional supplying one of two whole attribute values; each arm quotes its own -->\n"
+2:1 template      2:11 "tag: Tag"
+2:20 text          "\n<a href="
+3:9 directive     @if "tag.isNew"
+3:23 blockOpen
+3:24 text          " "
+3:25 interpolation "tag.path"
+3:37 text          " "
+3:38 blockClose
+3:39 text          " "
+3:40 directive     @else ""
+3:46 blockOpen
+3:47 text          " "
+3:48 interpolation "tag.slug"
+3:60 text          " "
+3:61 blockClose
+3:62 text          ">"
+3:63 interpolation "tag.name"
+3:75 text          "</a>\n"

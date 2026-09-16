@@ -1,0 +1,1 @@
+error: 3:70: The markup around this interpolation depends on which @if arm ran or on how many loop iterations came before it — make every arm leave the tag in the same place, or put the whole name="…" inside each arm

@@ -1,6 +1,6 @@
 ---
 name: cumulus-codegen-contract
-description: Verified constraints on the template codegen stage — #sourceLocation semantics, generated-code lint/visibility decisions, the type-name seam #6/#7 must reconcile — for planning #5/#6/#7/#8/#10
+description: Verified constraints on the template codegen stage — #sourceLocation semantics, generated-code lint/visibility decisions, the type-name seam #6/#7 must reconcile, the markup-context refusal regions — for planning #5/#6/#7/#8/#10
 metadata:
   type: project
 ---
@@ -44,9 +44,57 @@ template-compiler plans must build on rather than re-derive:
 **Why:** These were each a judgment call or a verified language fact;
 re-deciding them per issue would fork the golden corpus.
 
-**How to apply:** Cite this when planning #5 (emits `buffer.text` only),
-#6/#7 (naming + delete the `notYetSupported` paths), #8 (payload
-positions, end-to-end `#sourceLocation` test), #10 (the plugin writes what
+- Codegen is the one stage that sees text and interpolations together
+  with no golden-format fallout, so markup-context logic (attribute
+  quoting, #5) lives there as text rewriting, never in the lexer/tokens.
+  No existing fixture interpolates inside a plain HTML tag, a comment or a
+  `<script>` (only `codegen-coalesced-text`'s `<title>{ title }</title>`
+  sits inside a text element), so context-sensitive codegen changes must
+  leave every existing `expected.swift` byte-identical — a moved golden
+  means a false positive.
+
+- `MarkupContext` (#5, amended after PR #40 review) is a *set of scanner
+  paths*, not one linear feed: codegen snapshots it at every directive,
+  runs each arm from the snapshot (implicit empty arm for `@if` without a
+  terminal `@else` and for loops; none for `@switch`), and unions the
+  exits. Disagreement is `State.ambiguous` and only an *interpolation*
+  there is diagnosed (`interpolationInAmbiguousContext`); disagreement
+  alone is never an error. A loop body whose exit is not a subset of its
+  entry and that contains an interpolation is refused (second-iteration
+  hazard). Any later stage that emits a body — `@children`, component
+  bodies (#6/#7) — must say which entry state that body is scanned from
+  and how its exit joins back; "just feed it linearly" is the bug #40
+  had to fix.
+
+- *(#5 Amendment 4, 2026-09-16 — supersedes Amendment 3, which was never
+  built)* The template language **refuses `{ expr }` inside an HTML
+  comment of any spelling (incl. bogus comments, DOCTYPE, the `<!` prefix),
+  inside `<script>` in HTML or inline SVG, and inside `<![CDATA[`**; a
+  `<script>` whose content contains `<!--` poisons the rest of the page
+  (path `scriptUnmodelled`, never rejoins). `<style>`, `<title>`,
+  `<textarea>` and the other RCDATA/RAWTEXT elements stay legal with a
+  fork (region path / data path) and refuse while an end-tag prefix is
+  partly matched. Region-opening tags fork because only the tree builder
+  knows whether the tokenizer switches; codegen acts on
+  `MarkupContext.verdict`, whose combine order is load-bearing (script
+  refusal > comment refusal > unknown > agreement > fork disagreement).
+  Planned `CodegenError` cases: seven (`interpolationInComment`,
+  `interpolationInScript`, `interpolationInTextElement` are the new ones;
+  no `interpolationInMarkupDeclaration`). Values reach JavaScript through
+  `data-` attributes — the Prose Stimulus pattern
+  (`data-*-value="<%= … %>"`, JSON via `.to_json`); Prose's layout theme
+  script is the one view the port must rewrite for this. Acceptance for
+  scanner changes is the html5lib harness in `tools/review/html5-oracle/`
+  (review-time only; never CI or `Package.swift`), with committed
+  `pass-N-baseline/` directories the implementer must reproduce. Verify
+  all of this against the source before citing — the implementer may have
+  amended it.
+
+**How to apply:** Cite this when planning #5 (emits `buffer.text`, plus attribute quotes),
+#6/#7 (naming + delete the `notYetSupported` paths; `@children` inside a
+refused region is refused too — say so), #8 (payload positions,
+end-to-end `#sourceLocation` test), #10 (the plugin writes what
 `TemplateCodegen.emit()` returns). Verify against `Sources/CumulusTemplates`
 first — the implementer may have amended the plan. Related:
-[[cumulus-view-runtime-contract]], [[cumulus-golden-harness-contract]].
+[[cumulus-view-runtime-contract]], [[cumulus-golden-harness-contract]],
+[[spec-anchored-grammar]].

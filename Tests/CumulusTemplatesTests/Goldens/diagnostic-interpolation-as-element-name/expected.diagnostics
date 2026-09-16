@@ -1,0 +1,1 @@
+error: 3:2: An element name cannot be an interpolation — write each tag out and choose between them with @if or @switch

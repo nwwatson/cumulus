@@ -20,7 +20,7 @@ struct CompiledGoldenParityTests {
     /// The number of mirrored copies, pinned so a discovery that resolves
     /// nothing reports red instead of running zero parameterised cases. Bump it
     /// when a copy is deliberately added or removed.
-    static let expectedMirroredCount = 8
+    static let expectedMirroredCount = 12
 
     static let testsRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // CumulusViewTests
@@ -157,6 +157,112 @@ struct CompiledGoldenRenderTests {
 
         #expect(html.contains("<h1>&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;</h1>"))
         #expect(!html.contains("<script>alert"))
+    }
+
+    @Test("a String is escaped and the same content in SafeHTML is not")
+    func stringAndSafeHTMLDiverge() {
+        let hostile = "<script>alert('x')</script>"
+        let html = CodegenEscapingByType(
+            post: Post(title: hostile, body: SafeHTML(trusted: hostile))
+        ).renderedHTML()
+
+        #expect(html.contains("<h1>&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;</h1>"))
+        #expect(html.contains("<div class=\"body\"><script>alert('x')</script></div>"))
+    }
+
+    @Test("an interpolated nil renders nothing, not Optional(...)")
+    func nilOptionalRendersNothing() {
+        let html = CodegenEscapingByType(post: Post(title: "Hello", subtitle: nil)).renderedHTML()
+
+        #expect(html.contains("<p></p>"))
+        #expect(!html.contains("Optional"))
+    }
+
+    /// Hostile on purpose: a space in an unquoted value would add an
+    /// attribute, a quote would end one, and `<s>` would open an element.
+    static let hostileTag = Tag(
+        name: "a\"b' onmouseover=alert(1)",
+        path: "/t/x y",
+        slug: "<s>"
+    )
+
+    @Test("an unquoted attribute value is quoted by codegen and escaped by the buffer")
+    func unquotedAttributeIsQuotedAndEscaped() {
+        let html = CodegenAttributeInterpolation(tag: Self.hostileTag).renderedHTML()
+
+        #expect(
+            html.contains(
+                "<a href=\"/t/x y\" class=\"tag &lt;s&gt;\" "
+                    + "title='a&quot;b&#39; onmouseover=alert(1)'>"
+                    + "a&quot;b&#39; onmouseover=alert(1)</a>"
+            )
+        )
+        #expect(!html.contains("<s>"))
+    }
+
+    @Test("an attribute opened inside an @if closes its quote inside the block")
+    func conditionalAttributeClosesItsQuoteInsideTheBlock() {
+        var tag = Self.hostileTag
+        tag.isNew = true
+        let withAttribute = CodegenAttributeInterpolation(tag: tag).renderedHTML()
+        tag.isNew = false
+        let without = CodegenAttributeInterpolation(tag: tag).renderedHTML()
+
+        #expect(
+            withAttribute.contains(
+                "<input value=\"a&quot;b&#39; onmouseover=alert(1)\"  data-new=\"&lt;s&gt;\"  />"
+            )
+        )
+        #expect(without.contains("<input value=\"a&quot;b&#39; onmouseover=alert(1)\"  />"))
+        #expect(!without.contains("data-new"))
+    }
+
+    @Test("each arm of a conditional attribute value quotes its own value")
+    func eachArmQuotesItsOwnAttributeValue() {
+        var tag = Self.hostileTag
+        tag.isNew = true
+        let new = CodegenConditionalAttributeValue(tag: tag).renderedHTML()
+        tag.isNew = false
+        let old = CodegenConditionalAttributeValue(tag: tag).renderedHTML()
+
+        #expect(new.contains("<a href= \"/t/x y\" >"))
+        #expect(old.contains("<a href= \"&lt;s&gt;\" >"))
+        #expect(!new.contains("<s>"))
+        #expect(!old.contains("<s>"))
+    }
+
+    /// Hostile on purpose: a space in an unquoted value would add an
+    /// attribute, a quote would end one, and `<` would open a tag or finish
+    /// a text element's end tag.
+    @Test("values around comments, a static script and text elements are quoted or escaped in place")
+    func textRegionsQuoteAndEscape() {
+        let hostile = "zz\" onxx=1 </title></textarea></style><b>"
+        let html = CodegenTextRegions(
+            z: hostile,
+            y: "yy onyy=1",
+            mode: "x onmouseover=1",
+            title: hostile,
+            body: hostile,
+            c: hostile
+        ).renderedHTML()
+        let escaped = "zz&quot; onxx=1 &lt;/title&gt;&lt;/textarea&gt;&lt;/style&gt;&lt;b&gt;"
+
+        #expect(
+            html.contains(
+                """
+                <!--> <a href="\(escaped)">
+                <!-- x --!> <b title="yy onyy=1">
+                <html data-theme-mode="x onmouseover=1">
+                <script>var m = document.documentElement.dataset.themeMode;</script>
+                <title>\(escaped)</title>
+                <textarea name="body">\(escaped)</textarea>
+                <style>.a { color: \(escaped) }</style>
+                <a href="\(escaped)">
+                """
+            )
+        )
+        #expect(!html.contains("<b>"))
+        #expect(!html.contains("</title></textarea>"))
     }
 
     @Test("text on both sides of the header is one coalesced literal")

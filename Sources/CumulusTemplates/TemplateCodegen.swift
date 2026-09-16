@@ -12,10 +12,61 @@
 /// Codegen never interprets the Swift a developer wrote. Every payload —
 /// prop types, `{ expr }`, directive clauses — is emitted verbatim, and
 /// `#sourceLocation(file:line:)` pragmas put the Swift compiler's diagnostics
-/// back on the template's line. The one thing codegen does rewrite is text it
-/// owns rather than text a developer wrote: static markup and the source path
-/// inside a pragma are both encoded as Swift string literals, so a quote or a
-/// backslash in a view's path cannot break the mapping.
+/// back on the template's line. The two things codegen does rewrite are text
+/// it owns rather than text a developer wrote:
+///
+/// 1. **Literal encoding.** Static markup and the source path inside a pragma
+///    are encoded as Swift string literals, so a quote or a backslash in a
+///    view's path cannot break the mapping.
+/// 2. **Attribute quotes.** `<a href={ url }>` is emitted as
+///    `href="…"`, because `HTMLBuffer`'s five-entity escaper is correct
+///    inside quotes and cannot make an *unquoted* value safe — a space in the
+///    value would add an attribute. `MarkupContext` says where in the markup
+///    each interpolation sits; a whole unquoted value gains quotes, and any
+///    other position inside a tag is `CodegenError.interpolationInsideTag`
+///    rather than a silent rewrite (ADR 0002).
+///
+/// "Where it sits" is a state of the WHATWG HTML tokenizer, not an informal
+/// model of HTML: `MarkupContext` names every state it tracks after the spec's.
+/// Where the tokenizer's next state is the tree builder's decision — a
+/// `<title>`, `<textarea>`, `<style>` or similar start tag enters a text region
+/// in HTML content but not inside inline SVG — the context forks and codegen
+/// emits only what every fork agrees on, refusing the rest with
+/// `CodegenError.interpolationInTextElement`. Three regions are recognised but
+/// never judged from inside, because a runtime value could finish their closer
+/// together with the literal text after it: an interpolation in a comment,
+/// bogus comment, `<!DOCTYPE>` or CDATA section is
+/// `CodegenError.interpolationInComment`, and one inside `<script>` (or after a
+/// `<script>` containing `<!--`) is `CodegenError.interpolationInScript`.
+///
+/// That answer has to hold on *every* runtime path, not on the one the source
+/// happens to read like, so a directive **branches** the context: each arm is
+/// scanned from the state the directive was entered in, and the arms' exits —
+/// plus the entry itself for the arm the template did not write — are joined.
+/// Where the arms disagree the markup around an interpolation is unknowable,
+/// and codegen refuses it with
+/// `CodegenError.interpolationInAmbiguousContext`. Arms that disagree with no
+/// interpolation between them and the point where they reconverge are not
+/// diagnosed: only an interpolation that would otherwise be decided against
+/// one arbitrary path is.
+///
+/// A loop is not a join of two arms: its body can run again from where it
+/// stopped, so the states after it are the closure of the body over every
+/// iteration count. When the body leaves only paths the loop was entered in it
+/// is state-neutral and the context after it is exactly the entry; otherwise
+/// the loop is refused if it interpolates (iteration two would place that
+/// interpolation differently) and leaves `MarkupContext.unknown` behind it if
+/// it does not, so the next interpolation anywhere after it is refused too.
+/// The closure itself is never computed: it would need a second, output-free
+/// walker that honours the same forks and quote insertions as this one, and
+/// two walkers that must agree is a new bug class in the part of the compiler
+/// that decides escaping. The test is therefore "not provably neutral after
+/// one pass", which conservatively poisons a body that is in fact a fixpoint
+/// (`@for i in xs { <!-- }`) — markup that is broken by construction anyway.
+///
+/// An interpolation where an element's name belongs (`<{ tag }>`) is refused
+/// outright with `CodegenError.interpolationAsElementName`: no quoting helps,
+/// because the escaper's five entities leave letters, spaces and `=` alone.
 ///
 /// ### What `#sourceLocation` can and cannot do
 ///
@@ -51,7 +102,17 @@ public struct TemplateCodegen: Sendable {
     /// The complete generated Swift file, ending in exactly one newline.
     ///
     /// - Throws: `CodegenError.notYetSupported` for `@layout`, `@children`
-    ///   and component calls, whose codegen lands with #6 and #7.
+    ///   and component calls, whose codegen lands with #6 and #7;
+    ///   `.interpolationInsideTag` or `.partialUnquotedAttributeValue` for an
+    ///   interpolation inside a tag that is not a whole attribute value;
+    ///   `.interpolationInAmbiguousContext` for one whose surrounding markup
+    ///   depends on which directive arm ran or on how many loop iterations
+    ///   did; `.interpolationAsElementName` for one standing in for an
+    ///   element's name or finishing a text element's end tag;
+    ///   `.interpolationInComment` and `.interpolationInScript` for one inside
+    ///   a comment, DOCTYPE, CDATA section or script;
+    ///   `.interpolationInTextElement` for one a text element's two readings
+    ///   place differently.
     public func emit() throws -> String {
         var lines: [String] = [
             "// Generated by CumulusTemplates from \(sourceFile) — do not edit.",
@@ -62,7 +123,8 @@ public struct TemplateCodegen: Sendable {
         ]
         lines.append(contentsOf: propertyLines())
         lines.append("    func render(into buffer: inout HTMLBuffer, context: RenderContext) {")
-        try emit(ast.nodes, indent: 2, into: &lines)
+        var context = MarkupContext()
+        try emit(ast.nodes, indent: 2, context: &context, into: &lines)
         lines.append("    }")
         lines.append("}")
         return lines.joined(separator: "\n") + "\n"
@@ -97,14 +159,21 @@ public struct TemplateCodegen: Sendable {
         _ nodes: [TemplateNode],
         indent: Int,
         insideSwitch: Bool = false,
+        context: inout MarkupContext,
         into lines: inout [String]
     ) throws {
         var pending = ""
+        // A `@switch`'s arms are its children, so their fork and join happen
+        // here rather than in `emit(keyword:…)`: emitting them one list at a
+        // time would lose the "nothing before the first case" rule.
+        let switchEntry = context
+        var switchJoin: MarkupContext?
 
         for (index, node) in nodes.enumerated() {
             switch node.kind {
             case .text(let value):
                 pending += value
+                context.scan(value)
             case .header:
                 continue
             case .layout:
@@ -117,12 +186,30 @@ public struct TemplateCodegen: Sendable {
                     position: node.position
                 )
             case .interpolation(let swift):
+                let quoted = try needsQuotes(context.verdict, at: node.position)
+                if quoted {
+                    // The run ends in `name=` plus any whitespace; the opening
+                    // quote belongs to that literal, not to a second append.
+                    pending += "\""
+                    context.scan("\"")
+                }
                 flush(&pending, indent: indent, into: &lines)
                 lines.append(pragma(at: node.position))
                 lines.append("\(indentation(indent))buffer.text(\(swift))")
                 lines.append("#sourceLocation()")
+                if quoted {
+                    // Seeded, not flushed: the closing quote coalesces with
+                    // whatever markup follows, and is flushed alone at the end
+                    // of the block when an `@if` opened the attribute.
+                    pending += "\""
+                    context.scan("\"")
+                    try requireValueEnds(after: node, in: nodes, at: index)
+                }
             case .directive(let keyword, let condition, let children, let elseBranch):
                 flush(&pending, indent: indent, into: &lines)
+                // Each `@case` / `@default` arm runs from the state the
+                // `@switch` was entered in; only one of them runs at runtime.
+                var arm = insideSwitch ? switchEntry : context
                 try emit(
                     keyword: keyword,
                     condition: condition,
@@ -133,11 +220,98 @@ public struct TemplateCodegen: Sendable {
                     // Nothing at all — not even a pragma — may sit between
                     // `switch x {` and its first `case`.
                     positioned: !(insideSwitch && index == 0),
+                    context: &arm,
                     into: &lines
                 )
+                if insideSwitch {
+                    switchJoin = switchJoin?.union(arm) ?? arm
+                } else {
+                    context = arm
+                }
             }
         }
         flush(&pending, indent: indent, into: &lines)
+        // Swift's `switch` is exhaustive and the parser lets nothing but arms
+        // inside one, so there is no implicit "no arm ran" path to join — and
+        // an arm-less `@switch`, which would leave `switchJoin` nil, is not a
+        // tree the parser can produce.
+        if let switchJoin { context = switchJoin }
+    }
+
+    /// Whether an interpolation in this markup position needs quotes around
+    /// it — and the fence that refuses the positions no quoting can rescue.
+    ///
+    /// - Returns: `true` when the interpolation is a whole unquoted attribute
+    ///   value on every path, which codegen quotes; `false` for element text,
+    ///   already-quoted values and the content of `<title>`, `<textarea>`,
+    ///   `<style>` and similar elements with no end tag in progress, all of
+    ///   which are emitted exactly as they were before this rule existed.
+    private func needsQuotes(
+        _ verdict: MarkupContext.Verdict,
+        at position: SourcePosition
+    ) throws -> Bool {
+        switch verdict {
+        case .plain:
+            return false
+        case .quoted:
+            return true
+        case .refuse(.script):
+            // `<script>var mode = '{ theme }'`: nothing is judged inside a
+            // script, and after one containing `<!--` nothing is judged at all.
+            throw CodegenError.interpolationInScript(position: position)
+        case .refuse(.comment):
+            // `<!-- { x } -->` with `x = "--"`: the value finishes the closer
+            // together with the `>` after it.
+            throw CodegenError.interpolationInComment(position: position)
+        case .refuse(.tag), .refuse(.unquotedValue):
+            // `<div { attrs }>` and `<a href=/t/{ slug }>`: a space in the
+            // value adds an attribute, and no escaper stops that.
+            throw CodegenError.interpolationInsideTag(position: position)
+        case .refuse(.elementName):
+            // `<{ tag }>`, `<h{ level }>` and `</tit{ x }`: the escaper leaves
+            // letters, spaces, `=` and `/` alone, so a value here can spell or
+            // finish a whole tag.
+            throw CodegenError.interpolationAsElementName(position: position)
+        case .refuse:
+            // No path refuses in a plain, quoted or ambiguous state; if one
+            // ever did, refusing is the safe direction.
+            throw CodegenError.interpolationInAmbiguousContext(position: position)
+        case .ambiguous(.textElement):
+            // A text element's content read as text and as markup (inline
+            // SVG) places the interpolation differently.
+            throw CodegenError.interpolationInTextElement(position: position)
+        case .ambiguous(.arms):
+            // The arms of a directive left the markup in different places, so
+            // there is no one answer: quoting would be wrong on some paths and
+            // plain emission on others.
+            throw CodegenError.interpolationInAmbiguousContext(position: position)
+        }
+    }
+
+    /// An auto-quoted value must be the whole value: the closing quote codegen
+    /// inserts has to land where the value really ends. Anything but the end
+    /// of the block, or text beginning with whitespace, `>` or `/>`, means it
+    /// would not.
+    private func requireValueEnds(
+        after node: TemplateNode,
+        in nodes: [TemplateNode],
+        at index: Int
+    ) throws {
+        let next = nodes.indices.contains(index + 1) ? nodes[index + 1] : nil
+        guard let next else { return }
+        // Scalars, not characters: `\r\n` is one grapheme cluster equal to
+        // neither `"\r"` nor `"\n"`, and a value ended by a Windows line break
+        // is ordinary markup.
+        guard case .text(let value) = next.kind, let first = value.unicodeScalars.first else {
+            throw CodegenError.partialUnquotedAttributeValue(position: node.position)
+        }
+
+        let ends =
+            first == " " || first == "\t" || first == "\n" || first == "\r" || first == "\u{0C}"
+            || first == ">" || value.hasPrefix("/>")
+        guard ends else {
+            throw CodegenError.partialUnquotedAttributeValue(position: node.position)
+        }
     }
 
     /// Emits one control-flow directive: the Swift keyword, the developer's
@@ -153,6 +327,7 @@ public struct TemplateCodegen: Sendable {
         at position: SourcePosition,
         indent: Int,
         positioned: Bool = true,
+        context: inout MarkupContext,
         into lines: inout [String]
     ) throws {
         switch keyword {
@@ -166,7 +341,7 @@ public struct TemplateCodegen: Sendable {
             lines.append("#sourceLocation()")
 
             let before = lines.count
-            try emit(children, indent: indent + 1, into: &lines)
+            try emit(children, indent: indent + 1, context: &context, into: &lines)
             // Swift rejects an empty case label; this is the one statement
             // codegen writes that the template did not.
             if lines.count == before { lines.append(indentation(indent + 1) + "break") }
@@ -183,16 +358,110 @@ public struct TemplateCodegen: Sendable {
             // so the reset waits for the first `@case`, which emits its own
             // pragma pair. Nothing is emitted in between, so no line moves.
             if keyword != .switch { lines.append("#sourceLocation()") }
-            try emit(children, indent: indent + 1, insideSwitch: keyword == .switch, into: &lines)
-            try emit(elseBranch, indent: indent, into: &lines)
+
+            // Every arm is scanned from the state the directive was entered
+            // in, because at runtime exactly one of them runs — a loop body
+            // runs zero or more times — and the states they leave are joined.
+            let entry = context
+            var body = entry
+            try emit(
+                children,
+                indent: indent + 1,
+                insideSwitch: keyword == .switch,
+                context: &body,
+                into: &lines
+            )
+
+            switch keyword {
+            case .switch:
+                // The arms were already joined by the walk over the children.
+                context = body
+            case .for, .while:
+                if body.isSubset(of: entry) {
+                    // State-neutral: one pass leaves only paths the loop was
+                    // entered in, so by induction every iteration count does,
+                    // and zero iterations leave `entry` itself.
+                    context = entry
+                } else if let interpolation = Self.firstInterpolation(in: children) {
+                    // Iteration two enters the body in the state iteration one
+                    // left, so an interpolation inside it was decided against a
+                    // state that only holds on the first pass.
+                    throw CodegenError.interpolationInAmbiguousContext(position: interpolation)
+                } else {
+                    // The states after the loop are the closure of the body
+                    // over every iteration count, which this scanner does not
+                    // compute; anything interpolated later is refused rather
+                    // than decided against a state no path is in.
+                    context = .unknown
+                }
+            default:
+                var join = body
+                try emit(elseBranch, indent: indent, entry: entry, join: &join, into: &lines)
+                // The arm the template did not write: with no terminal
+                // `@else`, "no arm ran" leaves the directive's entry state.
+                if !Self.hasTerminalElse(elseBranch) { join = join.union(entry) }
+                context = join
+            }
             lines.append(indentation(indent) + "}")
+        }
+    }
+
+    /// Whether an `@if` chain ends in an `@else` — if it does not, one runtime
+    /// path skips the whole chain.
+    private static func hasTerminalElse(_ branch: ElseBranch?) -> Bool {
+        switch branch {
+        case nil: return false
+        case .elseBlock: return true
+        case .elseIf(_, _, let next, _): return hasTerminalElse(next)
+        }
+    }
+
+    /// The position of the first interpolation in a subtree, in source order,
+    /// recursing through nested directives and their arms. The loop rule
+    /// reports there, because that is the interpolation a second iteration
+    /// would place differently.
+    private static func firstInterpolation(in nodes: [TemplateNode]) -> SourcePosition? {
+        for node in nodes {
+            switch node.kind {
+            case .interpolation:
+                return node.position
+            case .directive(_, _, let children, let elseBranch):
+                if let found = firstInterpolation(in: children) { return found }
+                if let found = firstInterpolation(in: elseBranch) { return found }
+            case .component(_, _, let children):
+                if let found = firstInterpolation(in: children) { return found }
+            case .text, .header, .layout, .children:
+                continue
+            }
+        }
+        return nil
+    }
+
+    private static func firstInterpolation(in branch: ElseBranch?) -> SourcePosition? {
+        switch branch {
+        case nil:
+            return nil
+        case .elseIf(_, let children, let next, _):
+            return firstInterpolation(in: children) ?? firstInterpolation(in: next)
+        case .elseBlock(let children, _):
+            return firstInterpolation(in: children)
         }
     }
 
     /// Emits the tail of an `@if` chain. Each arm closes the previous block on
     /// its own line — `} else if b {` — under a pragma carrying the arm's own
     /// position, never the `@if`'s.
-    private func emit(_ branch: ElseBranch?, indent: Int, into lines: inout [String]) throws {
+    ///
+    /// Every arm is scanned from `entry`, the state the `@if` was entered in,
+    /// and adds the state it leaves to `join`: the markup after the chain has
+    /// to be safe whichever arm ran.
+    private func emit(
+        _ branch: ElseBranch?,
+        indent: Int,
+        entry: MarkupContext,
+        join: inout MarkupContext,
+        into lines: inout [String]
+    ) throws {
         switch branch {
         case nil:
             return
@@ -200,13 +469,17 @@ public struct TemplateCodegen: Sendable {
             lines.append(pragma(at: position))
             lines.append(indentation(indent) + "} else if \(condition) {")
             lines.append("#sourceLocation()")
-            try emit(children, indent: indent + 1, into: &lines)
-            try emit(next, indent: indent, into: &lines)
+            var arm = entry
+            try emit(children, indent: indent + 1, context: &arm, into: &lines)
+            join = join.union(arm)
+            try emit(next, indent: indent, entry: entry, join: &join, into: &lines)
         case .elseBlock(let children, let position):
             lines.append(pragma(at: position))
             lines.append(indentation(indent) + "} else {")
             lines.append("#sourceLocation()")
-            try emit(children, indent: indent + 1, into: &lines)
+            var arm = entry
+            try emit(children, indent: indent + 1, context: &arm, into: &lines)
+            join = join.union(arm)
         }
     }
 

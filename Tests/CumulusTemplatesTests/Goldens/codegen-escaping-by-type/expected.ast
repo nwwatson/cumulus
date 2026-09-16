@@ -1,0 +1,10 @@
+1:1 text          "<!-- props: post: Post — one escaper, chosen by the value\'s type, not by codegen -->\n"
+2:1 template
+2:11   prop          post: Post
+2:22 text          "\n<h1>"
+3:5 interpolation "post.title"
+3:19 text          "</h1>\n<div class=\"body\">"
+4:19 interpolation "post.body"
+4:32 text          "</div>\n<p>"
+5:4 interpolation "post.subtitle"
+5:21 text          "</p>\n"

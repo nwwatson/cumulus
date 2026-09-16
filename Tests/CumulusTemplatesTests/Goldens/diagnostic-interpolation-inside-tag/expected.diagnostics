@@ -1,0 +1,1 @@
+error: 3:6: An interpolation inside a tag must be a whole attribute value — write name={ expr } or name="…{ expr }…"; for a conditional attribute use @if

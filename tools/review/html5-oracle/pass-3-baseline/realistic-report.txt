@@ -1,0 +1,25 @@
+OK: @template(items: [Item], active: Bool, label: String)⏎<ul class="list @if active
+OK: @for i in xs { @for j in ys { <li>{ j }</li> } }<p>{ y }</p>
+OK: @if c { @for i in xs { <li>{ i }</li> } }<p>{ y }</p>
+OK: @for i in xs { @if c { <b>{ i }</b> } }<p>{ y }</p>
+OK: @for i in xs { @if c { <b> } }<p>{ y }</p>
+OK: <tr>@for c in cols { <td class=@if c.x { "a" } @else { "b" }>{ c }</td> }</tr>
+OK: <div class="@for c in cs { { c } }">x</div>
+OK: <script>@for i in xs { console.log({ i }); }</script>
+OK: <table>@for r in rows { <tr>@for c in r { <td title={ c.t }>{ c }</td> }</tr> }<
+OK: @while more { <li>{ x }</li> }<a href={ z }>
+OK: <select>@for o in opts { <option value={ o.v } @if o.sel { selected }>{ o.n }</o
+refused as expected: @for i in xs { @if c { <a href= } }<p>{ y }</p>
+   interpolationInAmbiguousContext(position: 1:39)
+refused as expected: @for i in xs { @if c { <a href=" } @else { <a href=" } }"<p>{ y }</p>
+   interpolationInAmbiguousContext(position: 1:61)
+refused as expected: @for i in xs { <a x=" }"<b href={ z }>
+   interpolationInAmbiguousContext(position: 1:33)
+refused as expected: @for i in xs { <!-- }@for j in ys { <p>{ j }</p> }
+   interpolationInAmbiguousContext(position: 1:40)
+refused as expected: @if c { @for i in xs { <!-- } }<p>{ y }</p>
+   interpolationInAmbiguousContext(position: 1:35)
+refused as expected: @for i in xs { @for j in ys { <!-- } }<p>{ y }</p>
+   interpolationInAmbiguousContext(position: 1:42)
+refused as expected: @for i in xs { @for j in ys { <p> } <!-- }<p>{ y }</p>
+   interpolationInAmbiguousContext(position: 1:46)

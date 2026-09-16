@@ -60,6 +60,35 @@ Rules that must hold in every template you write:
   (`Int`, `Double`, `Bool`, `Date`, `UUID`, …), and optionals of those; `nil`
   renders nothing. A model or a raw-value enum does NOT compile — spell out
   the field (`{ post.title }`, `{ post.status.rawValue }`).
+- `name={ expr }` on an ordinary tag is quoted for you — codegen emits
+  `name="…"` because escaping alone cannot make an unquoted value safe. A
+  value longer than one expression must be written quoted:
+  `href="{ base }/posts"`, `class="tag { tag.slug }"`. An interpolation
+  anywhere else inside a tag (`<div { attrs }>`, `href=/t/{ slug }`) is a
+  compile error; for a conditional attribute put the *whole* `name={ expr }`
+  inside the `@if` (`<a @if tag.isNew { data-new={ tag.slug } }>`), or the
+  `@if` inside the quotes.
+- A directive whose arms leave a tag in different places
+  (`<a @if x { href=" } @else { href= }`) makes any interpolation after it a
+  compile error: codegen scans every arm and only one of them runs, so the
+  markup around that interpolation is unknowable. The same goes for a loop
+  whose body leaves the markup somewhere other than where it entered
+  (`@for i in xs { <b title=" }`) — everything after such a loop is
+  unknowable, because the body runs again from where it stopped. Make every
+  arm, and every loop body, leave the tag in the same place.
+- An element name is never an interpolation. `<{ tag }>` and `<h{ level }>`
+  are compile errors — escaping cannot make that position safe — so write the
+  tags out and choose between them with `@if` or `@switch`.
+- `{ expr }` is a compile error inside an HTML comment (`<!-- … -->`, and
+  `<!DOCTYPE>`/`<?…>`), inside `<script>` (HTML or inline SVG) and inside
+  `<![CDATA[`: a runtime value could finish the closer together with the text
+  after it. Pass a value to a script through a `data-` attribute the script
+  reads — `<html data-theme-mode={ mode }>` read with
+  `document.documentElement.dataset.themeMode`, or a Stimulus
+  `data-*-value={ … }` — exactly as Prose's controllers do. Inside `<style>`,
+  `<title>` and `<textarea>` it is legal where nothing before it in the
+  element looks like a tag or a quote (`<title>{ title }</title>`); write
+  `src="{ x }"` rather than `src={ x }` inside `<noscript>`.
 - Control flow is literal Swift after `@` (`@if let`, `@for … where`,
   ternaries inside braces). Never invent template-only syntax.
 - `@case` and `@default` live directly inside a `@switch` block — nothing but

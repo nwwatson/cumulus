@@ -1,0 +1,12 @@
+total=40000 compiled=8792 lexOrParse=0 refused=["partial": 316, "insideTag": 694, "elementName": 1087, "ambiguous": 14883] executions=35168 jsonLines=26888
+scanner-oracle hits: 6
+  tag :: <!--<script><style>{ y }]]</script></script><title><<script><!--
+--]]--</title>@if c { <h<textarea><<!--<![CDATA[ }{ y }@while c { ]<style><!--]] }></svg>@while c { </tit</sty{ y }<title>@if c { <title> <!--<![CDATA[<script><!--<title> } } :: "<!--<script><style>]]zz onxx=1]]</script></script><title><<script><!--\n--]]--</title> <h<textarea><<!--<![CDATA[ --></svg> </tit</sty"
+  elementName :: <style>@for i in xs { @if c { ]]></</{ y }<script> } @else { { y }{ y }</-- }<b class=@while c { <x<![CDATA[<![CDATA[<b class= }@while c { <p><</sty{ y }<noscript>1 } }le><textarea> :: "<style>  ]]></</--zz onxx=1<script> <b class= <x<![CDATA[<![CDATA[<b class=  <x<![CDATA[<![CDATA[<b class=  <x<![CDATA[<![CDATA[<b class=  <p><</sty]<noscript>1  <p><</style<noscript>1  <p><</sty"
+  elementName :: <style>@for i in xs { @if c { ]]></</{ y }<script> } @else { { y }{ y }</-- }<b class=@while c { <x<![CDATA[<![CDATA[<b class= }@while c { <p><</sty{ y }<noscript>1 } }le><textarea> :: "<style>  ]]></</--zz onxx=1<script> <b class= <x<![CDATA[<![CDATA[<b class=  <x<![CDATA[<![CDATA[<b class=  <x<![CDATA[<![CDATA[<b class=  <p><</sty]<noscript>1  <p><</style<noscript>1  <p><</styzz onxx=1<noscript>1    ]]></</"
+  elementName :: <style>@for i in xs { @if c { ]]></</{ y }<script> } @else { { y }{ y }</-- }<b class=@while c { <x<![CDATA[<![CDATA[<b class= }@while c { <p><</sty{ y }<noscript>1 } }le><textarea> :: "<style>  lezz onxx=1]]</-- <b class= <p><</sty]<noscript>1  <p><</style<noscript>1    ]]></</"
+  elementName :: <!-->@if c { </textarea><svg><!</scripts>ipt> }</noscript></script>{ y }></{ y }<svg> :: "<!--> </textarea><svg><!</scripts>ipt> </noscript></script>zz onxx=1--></"
+  tag :: @while c { <!--><!--><
+
+]]> }<script></scr
+@while c { <![CDATA[-</scr{ y } }<!--<b class=<1><svg><![CDATA[ <svg><b class=<a href= ]]></svg></script>/ :: " <!--><!--><\n\n]]> <script></scr\n <![CDATA[-</scrzz onxx=1  <![CDATA[-</script  <![CDATA[-</scr"

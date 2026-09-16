@@ -1,0 +1,10 @@
+<!-- props: all String — what stays legal around comments, scripts and text elements: closers end comments, a static script, plain text element content, quoted values after them -->
+@template(z: String, y: String, mode: String, title: String, body: String, c: String)
+<!--> <a href={ z }>
+<!-- x --!> <b title={ y }>
+<html data-theme-mode={ mode }>
+<script>var m = document.documentElement.dataset.themeMode;</script>
+<title>{ title }</title>
+<textarea name="body">{ body }</textarea>
+<style>.a \{ color: { c } \}</style>
+<a href={ z }>

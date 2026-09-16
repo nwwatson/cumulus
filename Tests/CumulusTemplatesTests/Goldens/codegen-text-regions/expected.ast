@@ -1,0 +1,23 @@
+1:1 text          "<!-- props: all String — what stays legal around comments, scripts and text elements: closers end comments, a static script, plain text element content, quoted values after them -->\n"
+2:1 template
+2:11   prop          z: String
+2:22   prop          y: String
+2:33   prop          mode: String
+2:47   prop          title: String
+2:62   prop          body: String
+2:76   prop          c: String
+2:86 text          "\n<!--> <a href="
+3:15 interpolation "z"
+3:20 text          ">\n<!-- x --!> <b title="
+4:22 interpolation "y"
+4:27 text          ">\n<html data-theme-mode="
+5:23 interpolation "mode"
+5:31 text          ">\n<script>var m = document.documentElement.dataset.themeMode;</script>\n<title>"
+7:8 interpolation "title"
+7:17 text          "</title>\n<textarea name=\"body\">"
+8:23 interpolation "body"
+8:31 text          "</textarea>\n<style>.a { color: "
+9:21 interpolation "c"
+9:26 text          " }</style>\n<a href="
+10:9 interpolation "z"
+10:14 text          ">\n"

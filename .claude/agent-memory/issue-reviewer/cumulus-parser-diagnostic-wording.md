@@ -18,6 +18,11 @@ directive means "which construct does the sentence tell the developer to
 edit?" is a legitimate review question even when the error case and position
 are correct.
 
+Recurred in `CodegenError` (PR #40 pass 4): `interpolationInTextElement`'s
+remedy ("move the value to an attribute") did not fit its own fixture, where
+the value already was in an attribute and the fix was to quote it. Codegen
+messages need the same check as parser ones.
+
 **How to apply:** when reviewing template-compiler diagnostics, read each
 message against an input that triggers it and ask whether the remedy it names
 exists in the source. Report as non-blocking unless it violates a criterion.
