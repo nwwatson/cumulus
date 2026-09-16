@@ -1,0 +1,1 @@
+error: 2:7: '@children' renders a slot this template does not declare — add children: Slot to its @template header

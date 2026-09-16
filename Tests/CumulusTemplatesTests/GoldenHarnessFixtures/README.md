@@ -15,3 +15,4 @@ out of `../Goldens/` so the real corpus stays all-passing.
 | `no-expectations` | a fixture pinning nothing at all is a failure |
 | `pending` | a `PENDING` fixture pinning nothing passes, and update mode leaves it alone |
 | `stale-pending` | a `PENDING` marker alongside a real expectation is a failure |
+| `companion` | a companion template beside `input.html` (`part.html`) is discovered as its own fixture, `companion/part`, and checked against `part.expected.*` |

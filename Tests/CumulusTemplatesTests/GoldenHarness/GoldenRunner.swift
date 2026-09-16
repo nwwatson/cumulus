@@ -106,8 +106,7 @@ enum GoldenRunner {
     /// A pending fixture is an agreed input with no expectations. The only way
     /// it can fail is by holding one anyway — which means the marker is stale.
     private static func checkPending(_ fixture: GoldenFixture) -> [String] {
-        let candidates = GoldenStage.allCases.map(\.filename) + [GoldenStage.diagnosticsFilename]
-        let pinned = candidates.filter { name in
+        let pinned = fixture.expectationFileNames.filter { name in
             FileManager.default.fileExists(atPath: fixture.directory.appendingPathComponent(name).path)
         }
 

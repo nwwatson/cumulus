@@ -53,10 +53,10 @@ enum GoldenCompiler {
                     sourceFile: "\(fixture.name).html"
                 ).emit()
             } catch let error as CodegenError {
-                // A fixture using `@layout`, `@children` or a component tag is
-                // a stage the compiler cannot run *yet* — #6 and #7 land it —
-                // which is exactly what `nil` means here. Delete this catch
-                // when they do; every other codegen error stays a diagnostic.
+                // A fixture using a component tag is a stage the compiler
+                // cannot run *yet* — #7 lands it — which is exactly what `nil`
+                // means here. Delete this catch when it does; every other
+                // codegen error stays a diagnostic.
                 guard case .notYetSupported = error else { throw error }
                 return nil
             }

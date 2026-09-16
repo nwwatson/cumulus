@@ -120,6 +120,27 @@ struct GoldenHarnessTests {
         #expect(GoldenRunner.check(copy).isEmpty)
     }
 
+    /// A companion template (`layout-basic/layout.html`) is compiler input
+    /// too: it runs as its own case, with its expectations beside it under
+    /// its stem (`layout.expected.swift`).
+    @Test("a companion template is discovered and checked as its own fixture")
+    func companionTemplates() throws {
+        let discovered = GoldenFixture.discover(in: GoldenCorpus.harnessFixtures)
+        let names = discovered.map(\.name)
+        #expect(names.contains("companion"))
+        #expect(names.contains("companion/part"))
+
+        let part = try #require(discovered.first { $0.name == "companion/part" })
+        #expect(part.inputURL.lastPathComponent == "part.html")
+        #expect(part.url(for: .tokens).lastPathComponent == "part.expected.tokens")
+        #expect(part.diagnosticsURL.lastPathComponent == "part.expected.diagnostics")
+        #expect(GoldenRunner.check(part).isEmpty)
+
+        let primary = try #require(discovered.first { $0.name == "companion" })
+        #expect(primary.url(for: .tokens).lastPathComponent == "expected.tokens")
+        #expect(GoldenRunner.check(primary).isEmpty)
+    }
+
     @Test("the diff marks only the lines that moved")
     func diffFormatting() {
         let diff = GoldenDiff.format(expected: "a\nb\nc", actual: "a\nx\nc", label: "expected.tokens")

@@ -1,0 +1,1 @@
+error: 1:11: 'children' is a reserved prop name — it is the slot a wrapping template renders with '@children', so it must be typed 'Slot'

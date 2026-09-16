@@ -316,6 +316,81 @@ struct MarkupContextTests {
         #expect(context.verdict == .quoted)
     }
 
+    // MARK: Element text (#6)
+
+    /// Where `@children` may sit: a slot emits markup, not an escaped value,
+    /// so it needs every path in element text. The text-element rows
+    /// (`<title>`, `<textarea>`, `<style>`, `<noscript>`, `<plaintext>`) are
+    /// the ones that separate this predicate from `verdict == .plain`, which
+    /// holds there.
+    @Test(
+        "element text is every path in the data state",
+        arguments: [
+            ("", true),
+            ("<p>hello", true),
+            ("<a>", true),
+            ("<br/>", true),
+            ("<!-- x -->", true),
+            ("<!-->", true),
+            ("<!DOCTYPE html>", true),
+            ("<script>x</script>", true),
+            ("<style>.a{}</style>", true),
+            ("<svg><title>x</title></svg>", true),
+            ("<svg><![CDATA[ x ]]>", true),
+            ("<a href=\"", false),
+            ("<a href=", false),
+            ("<a href=x", false),
+            ("<a ", false),
+            ("<", false),
+            ("</", false),
+            ("<!-- ", false),
+            ("<!", false),
+            ("<script>", false),
+            ("<script><!-- x --></script><p>", false),
+            ("<title>", false),
+            ("<textarea>", false),
+            ("<style>", false),
+            ("<noscript>", false),
+            ("<plaintext>", false),
+            ("<title>x</tit", false),
+        ]
+    )
+    func isElementText(text: String, expected: Bool) {
+        var context = MarkupContext()
+        context.scan(text)
+
+        #expect(context.isElementText == expected)
+    }
+
+    /// The `@if x { <a title=" }` shape with no `@else`: neither existing
+    /// surface answers "may markup go here?" — the collapsed state is only a
+    /// report, and the verdict is plain on every path.
+    @Test("element text is false when any path disagrees")
+    func isElementTextIsFalseWhenAnyPathDisagrees() {
+        var quoted = MarkupContext()
+        quoted.scan("<a title=\"")
+        let joined = MarkupContext().union(quoted)
+
+        #expect(joined.state == .ambiguous)
+        #expect(joined.verdict == .plain)
+        #expect(joined.isElementText == false)
+    }
+
+    @Test("element text is false on the unknown path")
+    func isElementTextIsFalseOnTheUnknownPath() {
+        #expect(MarkupContext.unknown.isElementText == false)
+        #expect(MarkupContext.unknown.union(MarkupContext()).isElementText == false)
+    }
+
+    @Test("element text returns when the paths reconverge")
+    func isElementTextReturnsOnReconvergence() {
+        var joined = Self.disagreeing
+        #expect(joined.isElementText == false)
+
+        joined.scan("y\">")
+        #expect(joined.isElementText == true)
+    }
+
     @Test("an empty run leaves the state alone")
     func emptyRunIsANoOp() {
         var context = MarkupContext()

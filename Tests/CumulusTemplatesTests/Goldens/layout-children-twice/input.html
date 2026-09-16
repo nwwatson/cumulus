@@ -1,0 +1,6 @@
+<!-- props: title, children — the slot renders once per occurrence -->
+@template(title: String, children: Slot)
+<header>@children</header>
+@if title.isEmpty {
+  <footer>@children</footer>
+}

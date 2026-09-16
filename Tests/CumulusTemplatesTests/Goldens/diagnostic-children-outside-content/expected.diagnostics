@@ -1,0 +1,1 @@
+error: 2:11: '@children' renders markup, so it can only sit in element content — move it out of this attribute value, tag, comment, <script> or text element such as <title>, <textarea> or <style>, and make every @if arm and loop body before it leave the markup in element content

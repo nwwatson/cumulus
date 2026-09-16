@@ -20,7 +20,7 @@ struct CompiledGoldenParityTests {
     /// The number of mirrored copies, pinned so a discovery that resolves
     /// nothing reports red instead of running zero parameterised cases. Bump it
     /// when a copy is deliberately added or removed.
-    static let expectedMirroredCount = 12
+    static let expectedMirroredCount = 16
 
     static let testsRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // CumulusViewTests
@@ -56,7 +56,7 @@ struct CompiledGoldenParityTests {
         var description: String {
             """
             CompiledGoldens/\(name).swift has no golden at \
-            Tests/CumulusTemplatesTests/Goldens/\(name)/expected.swift. \
+            Tests/CumulusTemplatesTests/\(CompiledGoldenParityTests.goldenPath(for: name)). \
             Either the fixture was renamed or the copy was added without one; \
             a copy in CompiledGoldens/ that mirrors nothing is not a support \
             file — add it to CompiledGoldenParityTests.supportFiles if it is.
@@ -64,10 +64,22 @@ struct CompiledGoldenParityTests {
         }
     }
 
+    /// The golden a copy mirrors, relative to `Tests/CumulusTemplatesTests`.
+    /// A copy named `<fixture>.<stem>` mirrors a companion template's golden,
+    /// `Goldens/<fixture>/<stem>.expected.swift` (`layout-basic.layout`).
+    static func goldenPath(for name: String) -> String {
+        guard let dot = name.firstIndex(of: ".") else {
+            return "Goldens/\(name)/expected.swift"
+        }
+        let fixture = name[..<dot]
+        let stem = name[name.index(after: dot)...]
+        return "Goldens/\(fixture)/\(stem).expected.swift"
+    }
+
     static func goldenURL(for name: String) throws -> URL {
         let url =
             testsRoot
-            .appendingPathComponent("CumulusTemplatesTests/Goldens/\(name)/expected.swift")
+            .appendingPathComponent("CumulusTemplatesTests/\(goldenPath(for: name))")
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw MissingGolden(name: name)
         }
@@ -79,6 +91,14 @@ struct CompiledGoldenParityTests {
         #expect(!Self.mirrored.isEmpty, "no compiled copies were discovered — path resolution broke")
         #expect(Self.mirrored.count == Self.expectedMirroredCount)
         #expect(!Self.mirrored.contains("Models"))
+    }
+
+    @Test("a copy of a companion template mirrors the companion's golden")
+    func companionGoldenPath() {
+        #expect(Self.goldenPath(for: "layout-basic") == "Goldens/layout-basic/expected.swift")
+        #expect(
+            Self.goldenPath(for: "layout-basic.layout") == "Goldens/layout-basic/layout.expected.swift"
+        )
     }
 
     @Test("a copy with no golden fails with a readable message")
@@ -101,7 +121,7 @@ struct CompiledGoldenParityTests {
             try normalized(golden) == normalized(copy),
             """
             \(name).swift has drifted from its golden. After a golden refresh, re-copy: \
-            cp Tests/CumulusTemplatesTests/Goldens/\(name)/expected.swift \
+            cp Tests/CumulusTemplatesTests/\(Self.goldenPath(for: name)) \
             Tests/CumulusViewTests/CompiledGoldens/\(name).swift
             """
         )
@@ -129,6 +149,8 @@ struct CompiledGoldenRenderTests {
         )
     }
 
+    /// Also the "a template without `@layout` renders bare" case for #6:
+    /// `CodegenProps` declares no layout and renders its own markup only.
     @Test("props reach the markup through the synthesized memberwise init")
     func propsRender() {
         let html = CodegenProps(
@@ -275,6 +297,62 @@ struct CompiledGoldenRenderTests {
 
                 """
         )
+    }
+
+    // MARK: Layouts (#6)
+
+    @Test("a page renders inside its layout, whose props came from the page")
+    func pageRendersInsideItsLayout() {
+        let html = LayoutBasic(post: Post(title: "Nick & <co>", subtitle: "Sub")).renderedHTML()
+
+        let document =
+            "\n<!DOCTYPE html>\n<html>\n"
+            + "  <head><title>Nick &amp; &lt;co&gt;</title></head>\n"
+            + "  <body><main class=\"site-main\">"
+            + "\n\n<article>\n"
+            + "  <h1 class=\"post-detail__title\">Nick &amp; &lt;co&gt;</h1>\n  "
+            + "\n    <p class=\"post-detail__subtitle\">Sub</p>\n  "
+            + "\n</article>\n"
+            + "</main></body>\n</html>\n"
+        #expect(html == document)
+    }
+
+    @Test("a layout constructed without children renders an empty slot")
+    func layoutRendersBareWithAnEmptySlot() {
+        let html = LayoutBasicLayout(title: "t").renderedHTML()
+
+        #expect(html.contains("<main class=\"site-main\"></main>"))
+        #expect(html.contains("<title>t</title>"))
+    }
+
+    @Test("a layout that declares its own @layout renders its body inside the outer one")
+    func nestedLayoutsWrapInOrder() {
+        var inner = TemplateHeader(post: Post(title: "Outer"), currentUser: nil)
+        inner.children = Slot { buffer, _ in buffer.raw("<p>x</p>") }
+        let html = inner.renderedHTML()
+
+        #expect(html.hasPrefix("\n<!DOCTYPE html>"))
+        #expect(html.contains("<title>Outer</title>"))
+        #expect(
+            html.contains(
+                "<main class=\"site-main\">\n\n<main class=\"site-main\"><p>x</p></main>\n</main>"
+            )
+        )
+    }
+
+    @Test("@children renders the body once per occurrence that runs")
+    func childrenRenderOncePerOccurrence() {
+        let body = Slot { buffer, _ in buffer.raw("<i>body</i>") }
+        var both = LayoutChildrenTwice(title: "")
+        both.children = body
+        var once = LayoutChildrenTwice(title: "t")
+        once.children = body
+
+        let bothHTML = both.renderedHTML()
+        #expect(bothHTML.contains("<header><i>body</i></header>"))
+        #expect(bothHTML.contains("<footer><i>body</i></footer>"))
+        #expect(bothHTML.components(separatedBy: "<i>body</i>").count - 1 == 2)
+        #expect(once.renderedHTML().components(separatedBy: "<i>body</i>").count - 1 == 1)
     }
 
     @Test("the arm codegen filled with a break renders nothing")

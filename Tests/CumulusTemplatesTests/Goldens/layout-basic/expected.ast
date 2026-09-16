@@ -1,0 +1,12 @@
+1:1 template
+1:11   prop          post: Post
+1:22 text          "\n"
+2:1 layout        "Layouts.Public(title: post.title)"
+2:43 text          "\n<article>\n  <h1 class=\"post-detail__title\">"
+4:34 interpolation "post.title"
+4:48 text          "</h1>\n  "
+5:3 directive     @if "let subtitle = post.subtitle"
+5:37   text          "\n    <p class=\"post-detail__subtitle\">"
+6:38   interpolation "subtitle"
+6:50   text          "</p>\n  "
+7:4 text          "\n</article>\n"

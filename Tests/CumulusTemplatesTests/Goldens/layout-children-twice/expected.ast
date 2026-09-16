@@ -1,0 +1,12 @@
+1:1 text          "<!-- props: title, children — the slot renders once per occurrence -->\n"
+2:1 template
+2:11   prop          title: String
+2:26   prop          children: Slot
+2:41 text          "\n<header>"
+3:9 children
+3:18 text          "</header>\n"
+4:1 directive     @if "title.isEmpty"
+4:20   text          "\n  <footer>"
+5:11   children
+5:20   text          "</footer>\n"
+6:2 text          "\n"
