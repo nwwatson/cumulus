@@ -1,0 +1,6 @@
+1:1 template      1:11 "title: String, children: Slot"
+1:41 text          "\n"
+2:1 layout        2:9 "Layouts.Outer(title: title)"
+2:37 text          "\n<section class=\"inner\">"
+3:24 children
+3:33 text          "</section>\n"

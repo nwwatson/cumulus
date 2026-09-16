@@ -105,11 +105,12 @@ Rules that must hold in every template you write:
   `<Form model={ draft } …>`. Never name fields with strings.
 - A template that wraps content declares `children: Slot` in its header and
   renders it with `@children` — same rule in layouts and components. `children`
-  is a reserved prop name. Named slots do not exist yet; file a gap.
+  and `layout` are reserved prop names. Named slots do not exist yet; file a gap.
 - `@children` sits in element content only — not in an attribute value (even
   a quoted one, where `{ expr }` is fine), a tag, a comment, `<script>`, or a
   text element such as `<title>`, `<textarea>`, `<style>` or `<noscript>`, and
-  not after an `@if` or loop whose arms leave the markup in different places.
+  not after an `@if` whose arms leave the markup in different places, and not
+  inside, or after, a loop whose body leaves the markup somewhere else.
   A `children: Slot` template conforms to `Layout`, and its init's last
   parameter is `children: Slot = .empty`. Everything in a page that uses
   `@layout(…)` — including markup written above the `@layout` line — renders

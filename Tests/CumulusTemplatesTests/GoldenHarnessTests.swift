@@ -141,6 +141,20 @@ struct GoldenHarnessTests {
         #expect(GoldenRunner.check(primary).isEmpty)
     }
 
+    /// The harness has no channel to pin a warning in until #8 lands, so a
+    /// fixture that compiles and warns is a failure rather than a silent pass.
+    /// No false positive on a warning-free fixture: `passingFixture` covers it.
+    @Test("a fixture whose Swift stage warns is a failure")
+    func unexpectedWarning() throws {
+        let failures = GoldenRunner.check(fixture("unexpected-warning"))
+        let message = try #require(failures.first)
+
+        #expect(failures.count == 1)
+        #expect(message.contains("warned"))
+        #expect(message.contains("#8"))
+        #expect(message.contains("children: Slot"))
+    }
+
     @Test("the diff marks only the lines that moved")
     func diffFormatting() {
         let diff = GoldenDiff.format(expected: "a\nb\nc", actual: "a\nx\nc", label: "expected.tokens")

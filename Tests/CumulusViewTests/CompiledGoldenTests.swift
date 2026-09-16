@@ -20,7 +20,7 @@ struct CompiledGoldenParityTests {
     /// The number of mirrored copies, pinned so a discovery that resolves
     /// nothing reports red instead of running zero parameterised cases. Bump it
     /// when a copy is deliberately added or removed.
-    static let expectedMirroredCount = 16
+    static let expectedMirroredCount = 19
 
     static let testsRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // CumulusViewTests
@@ -325,6 +325,10 @@ struct CompiledGoldenRenderTests {
         #expect(html.contains("<title>t</title>"))
     }
 
+    /// `layout-nested` pins the page → inner → outer chain through real
+    /// `@layout(…)` expressions (`threeFileNestedLayoutsWrapInOrder`); this test
+    /// still uniquely proves that assigning an outer `children` from Swift works
+    /// on a struct that also has its own `@layout`.
     @Test("a layout that declares its own @layout renders its body inside the outer one")
     func nestedLayoutsWrapInOrder() {
         var inner = TemplateHeader(post: Post(title: "Outer"), currentUser: nil)
@@ -338,6 +342,20 @@ struct CompiledGoldenRenderTests {
                 "<main class=\"site-main\">\n\n<main class=\"site-main\"><p>x</p></main>\n</main>"
             )
         )
+    }
+
+    @Test("a page inside a layout inside a layout renders outer, then inner, then the page")
+    func threeFileNestedLayoutsWrapInOrder() {
+        let html = LayoutNested(post: Post(title: "Nick & <co>")).renderedHTML()
+
+        let document =
+            "\n<!DOCTYPE html>\n<html><head><title>Nick &amp; &lt;co&gt;</title></head>\n"
+            + "<body><main class=\"outer\">"
+            + "\n\n<section class=\"inner\">"
+            + "\n\n<article>Nick &amp; &lt;co&gt;</article>\n"
+            + "</section>\n"
+            + "</main></body></html>\n"
+        #expect(html == document)
     }
 
     @Test("@children renders the body once per occurrence that runs")

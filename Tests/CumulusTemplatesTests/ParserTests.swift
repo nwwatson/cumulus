@@ -674,6 +674,21 @@ struct ParserErrorTests {
         )
     }
 
+    @Test("a prop named layout is refused with a message naming @layout and the remedy")
+    func aLayoutPropIsReserved() throws {
+        let thrown = try error("@template(layout: String)\n<p>{ layout }</p>")
+        #expect(
+            thrown
+                == .reservedPropName(
+                    label: "layout",
+                    position: SourcePosition(line: 1, column: 11, offset: 10)
+                )
+        )
+        #expect(thrown.message.contains("'layout'"))
+        #expect(thrown.message.contains("@layout"))
+        #expect(thrown.message.contains("rename"))
+    }
+
     @Test("a malformed prop in a multi-line header points at its own line")
     func aMalformedPropInAMultiLineHeaderPointsAtItsOwnLine() throws {
         #expect(

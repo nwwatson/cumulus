@@ -80,8 +80,10 @@
 /// is legal only where *every* path is in element text
 /// (`MarkupContext.isElementText`), not merely where an interpolation would be
 /// plain: in an attribute value (quoted too), a tag, a comment, `<script>`, a
-/// text element such as `<title>`, or after arms or a loop that leave the
-/// markup elsewhere it is `CodegenError.childrenOutsideContent`. It does not
+/// text element such as `<title>`, after arms or a loop that leave the markup
+/// elsewhere, or inside a loop body that does not return to it (iteration two
+/// would enter the body elsewhere, the same rule that refuses an interpolation
+/// there) it is `CodegenError.childrenOutsideContent`. It does not
 /// move the context: the slot's own markup is judged in its own file.
 ///
 /// `@layout(expr)` wraps the whole body: `var layout = expr`, then
@@ -508,11 +510,16 @@ public struct TemplateCodegen: Sendable {
                     // entered in, so by induction every iteration count does,
                     // and zero iterations leave `entry` itself.
                     context = entry
-                } else if let interpolation = Self.firstInterpolation(in: children) {
+                } else if let hazard = Self.firstHazard(in: children) {
                     // Iteration two enters the body in the state iteration one
-                    // left, so an interpolation inside it was decided against a
-                    // state that only holds on the first pass.
-                    throw CodegenError.interpolationInAmbiguousContext(position: interpolation)
+                    // left, so an interpolation or a `@children` inside it was
+                    // decided against a state that only holds on the first pass.
+                    switch hazard {
+                    case .interpolation(let position):
+                        throw CodegenError.interpolationInAmbiguousContext(position: position)
+                    case .children(let position):
+                        throw CodegenError.childrenOutsideContent(position: position)
+                    }
                 } else {
                     // The states after the loop are the closure of the body
                     // over every iteration count, which this scanner does not
@@ -542,35 +549,48 @@ public struct TemplateCodegen: Sendable {
         }
     }
 
-    /// The position of the first interpolation in a subtree, in source order,
-    /// recursing through nested directives and their arms. The loop rule
-    /// reports there, because that is the interpolation a second iteration
-    /// would place differently.
-    private static func firstInterpolation(in nodes: [TemplateNode]) -> SourcePosition? {
+    /// A node whose emission is decided against the markup context it is
+    /// reached in, and so is placed differently by a loop iteration that
+    /// enters its body in another state.
+    private enum Hazard {
+        /// `{ expr }` — refused as `interpolationInAmbiguousContext`.
+        case interpolation(SourcePosition)
+        /// `@children` — refused as `childrenOutsideContent`.
+        case children(SourcePosition)
+    }
+
+    /// The first interpolation or `@children` in a subtree, in source order,
+    /// recursing through nested directives, their arms and component bodies.
+    /// The loop rule reports there, because that is the node a second
+    /// iteration would place differently. One walker for both kinds, so the
+    /// escaped-value rule and the markup-emitter rule cannot drift apart.
+    private static func firstHazard(in nodes: [TemplateNode]) -> Hazard? {
         for node in nodes {
             switch node.kind {
             case .interpolation:
-                return node.position
+                return .interpolation(node.position)
+            case .children:
+                return .children(node.position)
             case .directive(_, _, let children, let elseBranch):
-                if let found = firstInterpolation(in: children) { return found }
-                if let found = firstInterpolation(in: elseBranch) { return found }
+                if let found = firstHazard(in: children) { return found }
+                if let found = firstHazard(in: elseBranch) { return found }
             case .component(_, _, let children):
-                if let found = firstInterpolation(in: children) { return found }
-            case .text, .header, .layout, .children:
+                if let found = firstHazard(in: children) { return found }
+            case .text, .header, .layout:
                 continue
             }
         }
         return nil
     }
 
-    private static func firstInterpolation(in branch: ElseBranch?) -> SourcePosition? {
+    private static func firstHazard(in branch: ElseBranch?) -> Hazard? {
         switch branch {
         case nil:
             return nil
         case .elseIf(_, let children, let next, _):
-            return firstInterpolation(in: children) ?? firstInterpolation(in: next)
+            return firstHazard(in: children) ?? firstHazard(in: next)
         case .elseBlock(let children, _):
-            return firstInterpolation(in: children)
+            return firstHazard(in: children)
         }
     }
 

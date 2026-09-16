@@ -51,8 +51,9 @@ module is a compiler warning, and every fixture's input is `input.html`.
 | `codegen-conditional-attribute-value` | an `@if` supplying one of two whole attribute values: each arm quotes its own, and the join leaves the tag where both arms left it | yes |
 | `codegen-text-regions` | what stays legal around comments, scripts and text elements: `<!-->` and `--!>` end a comment, a static `<script>` and a `data-` attribute replace an interpolated script, `<title>`/`<textarea>`/`<style>` content is plain, and values after them are quoted | yes |
 | `layout-basic` | a page's `@layout(…)` wraps its whole body in the layout's `Slot`; the companion `layout.html` is a `Layout` with `var children: Slot = .empty` rendering `@children` in `<main>` | yes (both) |
-| `template-header` | a layout that declares its own `@layout` (nested layouts); `children` is emitted last | yes |
+| `template-header` | pins the shape of a layout that declares its own `@layout`; `layout-nested` pins the chain; `children` is emitted last | yes |
 | `layout-children-twice` | `@children` twice, once inside an `@if`, is two `children.render` statements | yes |
+| `layout-nested` | a page → inner layout → outer layout chain through real `@layout(…)` expressions: `input.html` names `Layouts.Inner`, the companion `inner.html` is a `Layout` that names `Layouts.Outer`, and `outer.html` renders `@children` bare | yes (all three) |
 
 A fixture holding a component tag pins **no** `expected.swift`:
 `TemplateCodegen` throws `CodegenError.notYetSupported` and the harness reads
@@ -60,21 +61,26 @@ that as "the compiler cannot run this stage yet", the same as any unbuilt
 stage. `component-call` is the fixture in that class; it gains its
 `expected.swift` when #7 lands, and the catch in `GoldenCompiler.produce` goes
 with it. Two other classes of fixture also pin no `expected.swift`, for
-different reasons: the seventeen `diagnostic-*` fixtures are rejected before or
+different reasons: the `diagnostic-*` fixtures are rejected before or
 during codegen, and the PENDING fixtures below pin no expectation at all.
 
 ### Slots
 
 `children: Slot` and `@children` are pinned from both sides:
 `diagnostic-reserved-children-name` (a `children` prop of any other type),
+`diagnostic-reserved-layout-name` (a `layout` prop of any type, which the
+generated `var layout` for `@layout(…)` would shadow),
 `diagnostic-undeclared-children` (`@children` with no declaration), and
 `diagnostic-children-outside-content` (`<a title="@children">` — a slot emits
 markup, so it may only sit where every path is in element content; a quoted
 attribute value, where an escaped `{ expr }` is legal, is refused, as are text
-elements such as `<title>`, which the unit tests cover). A declared slot with no
+elements such as `<title>`, and not inside, or after, a loop whose body leaves
+the markup somewhere else, which the unit tests cover). A declared slot with no
 `@children` is a *warning*, which `TemplateCodegen.warnings()` returns and no
 fixture pins: `expected.diagnostics` means "rejected", and a fixture that
-compiles and warns needs the warning channel #8 designs.
+compiles and warns needs the warning channel #8 designs. Until then the harness
+fails any fixture whose Swift stage warns, so the corpus cannot start warning
+unnoticed.
 
 ### Attribute quoting
 

@@ -14,6 +14,10 @@ enum GoldenRunner {
         var stages: [GoldenStage: String] = [:]
         var unavailable: Set<GoldenStage> = []
         var diagnostics: String?
+        /// `warning: line:col: message` lines, filled only when the Swift stage
+        /// produced output. A golden fixture must leave this empty: the harness
+        /// has no warning channel until #8.
+        var warnings: [String] = []
     }
 
     static func compile(_ fixture: GoldenFixture) throws -> Output {
@@ -36,6 +40,9 @@ enum GoldenRunner {
                 )
                 break
             }
+        }
+        if output.stages[.swift] != nil {
+            output.warnings = try GoldenCompiler.warnings(fixture: fixture, source: source)
         }
         return output
     }
@@ -89,6 +96,16 @@ enum GoldenRunner {
                     """
                 )
             }
+        }
+
+        for warning in output.warnings {
+            failures.append(
+                """
+                \(fixture.name): compiled, but warned — the harness has no warning channel to pin \
+                this in until #8 lands, so a golden fixture must not warn.
+                \(warning)
+                """
+            )
         }
 
         if !pinnedAny {

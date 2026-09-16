@@ -202,6 +202,27 @@ enum GoldenCompiler {
         return "\(position.line):\(position.column) \(indent)\(body)"
     }
 
+    /// The codegen warnings for a fixture whose Swift stage compiled, one
+    /// `warning: line:col: message` per line. Not an expectation stage: the
+    /// harness only checks that it is empty, until #8 gives warnings a
+    /// channel a fixture can pin.
+    static func warnings(fixture: GoldenFixture, source: String) throws -> [String] {
+        let ast = try Parser(tokens: try Lexer(source: source).tokenize()).parse()
+        return TemplateCodegen(
+            ast: ast,
+            typeName: try TemplateTypeName.derive(fromViewPath: fixture.name),
+            sourceFile: "\(fixture.name).html"
+        )
+        .warnings()
+        .map(describe)
+    }
+
+    /// How a codegen warning is written: `describe(_ error:)`'s shape with the
+    /// severity word changed.
+    static func describe(_ warning: CodegenWarning) -> String {
+        "warning: \(warning.position): \(warning.message)"
+    }
+
     /// How a thrown compiler error is written into `expected.diagnostics`.
     ///
     /// #8 prefixes the template path and adds a source snippet; the format

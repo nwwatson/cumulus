@@ -509,6 +509,82 @@ struct CodegenChildrenTests {
         #expect(swift.contains("children.render("))
     }
 
+    // Inside a loop body: iteration two enters the body in the state iteration
+    // one left, so a `@children` that is in element text on the first pass is
+    // refused when the body does not return there — as an interpolation is.
+
+    @Test(
+        "@children inside a loop body that is not state-neutral is refused",
+        arguments: [(DirectiveKeyword.for, "x in xs"), (.while, "more")]
+    )
+    func refusedInsideANonNeutralLoopBody(keyword: DirectiveKeyword, condition: String) {
+        #expect(throws: CodegenError.childrenOutsideContent(position: Self.position)) {
+            try emit([directive(keyword, condition, [.children, .text("<a title=\"")])])
+        }
+    }
+
+    @Test("@children inside an @if inside a non-neutral loop body is refused")
+    func refusedInsideANonNeutralLoopBodyNestedInAnIf() {
+        let body = [directive(.if, "c", [.children, .text("<a title=\"")])]
+        #expect(throws: CodegenError.childrenOutsideContent(position: Self.position)) {
+            try emit([directive(.for, "x in xs", body)])
+        }
+    }
+
+    @Test("@children inside an @else arm inside a non-neutral loop body is refused")
+    func refusedInsideANonNeutralLoopBodyNestedInAnElse() {
+        let chain = NodeKind.directive(
+            keyword: .if,
+            condition: "c",
+            children: [node(.text("<p>"))],
+            elseBranch: .elseBlock(
+                children: [node(.children), node(.text("<a title=\""))],
+                position: Self.position
+            )
+        )
+        #expect(throws: CodegenError.childrenOutsideContent(position: Self.position)) {
+            try emit([directive(.for, "x in xs", [chain])])
+        }
+    }
+
+    @Test("the loop rule is about the body's exit, not the text around @children")
+    func refusedInsideANonNeutralLoopBodyThatLeavesACommentOpen() {
+        #expect(throws: CodegenError.childrenOutsideContent(position: Self.position)) {
+            try emit([directive(.for, "x in xs", [.text("<p>"), .children, .text("</p><!--")])])
+        }
+    }
+
+    @Test("in a non-neutral loop body the first hazard in source order is reported")
+    func firstHazardInSourceOrderWins() {
+        // Both hazards sit in element text on the first pass, so neither is
+        // refused by its own lexical check; only the loop rule decides.
+        #expect(throws: CodegenError.interpolationInAmbiguousContext(position: Self.position)) {
+            try emit([
+                directive(
+                    .for, "x in xs", [.interpolation(swift: "x"), .children, .text("<a title=\"")])
+            ])
+        }
+        #expect(throws: CodegenError.childrenOutsideContent(position: Self.position)) {
+            try emit([
+                directive(
+                    .for, "x in xs", [.children, .text("<a title=\""), .interpolation(swift: "x")])
+            ])
+        }
+    }
+
+    @Test("@children inside a state-neutral loop body compiles")
+    func acceptedInsideANeutralLoopBody() throws {
+        let swift = try emit([directive(.for, "x in xs", [.text("<li>"), .children, .text("</li>")])])
+        #expect(swift.contains("\n            children.render("))
+    }
+
+    @Test("a neutral loop nested in a neutral loop keeps the outer body neutral")
+    func nestedNeutralLoopInsideANeutralLoop() throws {
+        let inner = directive(.for, "y in ys", [.text("<li>"), .children, .text("</li>")])
+        let swift = try emit([directive(.for, "x in xs", [inner])])
+        #expect(swift.contains("children.render("))
+    }
+
     @Test("markup after @children is judged from the state before it")
     func contextCarriesAcrossChildren() throws {
         let swift = try emit([

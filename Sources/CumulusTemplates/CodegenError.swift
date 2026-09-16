@@ -78,8 +78,9 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
     /// anywhere but element content on every path. A slot emits markup, not an
     /// escaped value, so a position where an escaped `{ expr }` is legal (a
     /// quoted attribute value, a text element's content) is still refused, as
-    /// are tags, comments, scripts and the markup after an `@if` or loop whose
-    /// paths leave it somewhere else. Position: the `@children`.
+    /// are tags, comments, scripts, the markup after an `@if` or loop whose
+    /// paths leave it somewhere else, or inside a loop body that does not
+    /// return the markup to element content. Position: the `@children`.
     case childrenOutsideContent(position: SourcePosition)
 
     /// A construct `TemplateCodegen` does not emit yet, named as a value

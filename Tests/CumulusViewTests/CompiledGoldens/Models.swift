@@ -38,7 +38,10 @@ enum Status: Sendable {
 /// `Layouts.Public`, while `TemplateTypeName.derive`'s flat rule names the
 /// compiled companion `LayoutBasicLayout`. Which spelling generated code uses
 /// for `layouts/` (and `components/`) is deferred to #7; until then this alias
-/// lets the `@layout(Layouts.Public(…))` goldens compile as written.
+/// lets the `@layout(Layouts.Public(…))`, `Layouts.Inner(…)` and
+/// `Layouts.Outer(…)` goldens compile as written.
 enum Layouts {
     typealias Public = LayoutBasicLayout
+    typealias Inner = LayoutNestedInner
+    typealias Outer = LayoutNestedOuter
 }

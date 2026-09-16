@@ -40,6 +40,47 @@
 > Complexity Assessment are corrected in place below; no emitted-Swift shape
 > changes, so the `swiftc` verification of Decision 1 stands as written.
 
+> **Amendment 2 (2026-09-16) — four findings from the PR #42 review
+> (`docs/reviews/issue-6-pr-42.md`), all approved for fixing on this
+> branch.** The branch at 2200c13 implements steps 1–11 and is green under
+> `bin/check`. The review found: **(1) Blocking** — a `@children` inside a
+> loop body that is not state-neutral is judged against the first iteration
+> only. `TemplateCodegen` checks `context.isElementText` at the node's
+> lexical position (`TemplateCodegen.swift:298`), which holds on iteration
+> one; the loop rule (`:505-522`) refuses a non-neutral body only through
+> `firstInterpolation` (`:549`), whose walker explicitly `continue`s past
+> `.children` (`:559`). So `@template(children: Slot)\n@for x in xs
+> {\n@children<a title="\n}` compiles, and from iteration two the slot's
+> markup renders inside a quoted attribute value — while the `{ x }` twin is
+> refused with `interpolationInAmbiguousContext`. Decision 3's control-flow
+> paragraph was wrong in one clause: "`@children` is a state-neutral node in
+> every arm and every loop body, so the existing union and subset rules see
+> nothing new" is true for *arms* (each is scanned from the directive's
+> entry state, which is what the lexical check sees) and false for *loop
+> bodies*, whose second-iteration entry state is exactly the path the
+> interpolation rule already refuses. Decision 3 is corrected: in a
+> non-neutral loop body a `@children` is refused with
+> `childrenOutsideContent` exactly as an interpolation there is refused with
+> `interpolationInAmbiguousContext`, first hazard in source order wins.
+> **(2)** The generated `var layout` shadows a prop named `layout`:
+> `@template(layout: String)` + `@layout(Outer(title: layout))` +
+> `{ layout }` fails with a Swift type error on the page's line. `layout` is
+> reserved at parse time the way `children` is — always, not only when the
+> template writes `@layout` (Decision 4 says why); `buffer`/`context` stay
+> out of scope and are filed as a follow-up. **(3)** `TemplateCodegen
+> .warnings()` has no caller, so a corpus fixture that starts warning would
+> go unnoticed; the harness now fails any fixture whose Swift stage warns,
+> with a self-test fixture — the smallest design that is not #8's channel.
+> **(4)** No golden is a page → inner layout → outer layout *chain* through
+> real `@layout(…)` expressions; `layout-nested/` (three templates in one
+> directory) adds it and complements `template-header` rather than replacing
+> it (Decision 8). Decisions 3, 4 and 7, ADR Coverage, Files to Touch, Test
+> Strategy, Non-Goals, Risks and the Complexity Assessment are corrected in
+> place; the Order of Operations gains steps 12–16 as a delta on top of the
+> branch, not a replay. Review nits: 3 is done (one line in a file already
+> touched); 1 and 2 are not, for the reasons in Non-Goals. The
+> `Layouts.Public` naming stays deferred to #7.
+
 ## Understanding
 
 The issue asks for the last compiler stage a page needs before it can be
@@ -62,12 +103,21 @@ Most of the front half is already on master. Audited criterion by criterion:
 | `@children` without a declaration is an error | Not done |
 | Declared-but-unused `children` is a warning | Not done, and **no warning channel exists anywhere in the compiler** (see below) |
 | `@children` twice renders twice; nested layouts; bare templates | Fall out of the codegen shape; need tests, not machinery |
-| Goldens: page + layout pair, page + nested layouts pair, Swift and HTML | Not done — and the harness compiles only `input.html`, so the agreed companion `layout-basic/layout.html` is never compiled today |
+| Goldens: page + layout pair, page + nested layouts pair, Swift and HTML | Not done — and the harness compiles only `input.html`, so the agreed companion `layout-basic/layout.html` is never compiled today. *(Amendment 2: the pair landed as `layout-basic`; the nested criterion was met by `template-header` plus a hand-assigned-slot render test, but no golden chains three files through real `@layout(…)` expressions — `layout-nested` adds that.)* |
 
 So the remaining work is: ~100 lines of codegen, one internal
 `MarkupContext` query, two error cases, one warning type, one harness
 capability (compiling companion templates), and fixtures. (The two runtime
 types are already built — see the table.)
+
+*(Amendment 2 — the branch at 2200c13, audited against the review:)*
+
+| Review finding | State on the branch | This amendment |
+|---|---|---|
+| `@children` in a non-neutral loop body compiles (Blocking 1) | Hole: the lexical check passes on iteration one; `firstInterpolation` skips `.children` | The loop rule treats `@children` as a second-iteration hazard (Decision 3, step 12) |
+| A prop named `layout` is shadowed by `var layout` (Should fix 1) | Named in Risks and deferred to #8; reachable today | Reserved at parse time, always (Decision 4, step 13) |
+| `warnings()` has no caller (Should fix 2) | Pinned by `CodegenWarningTests` only; the harness ignores it | The harness fails a fixture that warns; self-test fixture (Decision 4, step 14) |
+| No three-file nested golden (Should fix 3) | `template-header` pins the shape; `nestedLayoutsWrapInOrder` hand-assigns the slot | `layout-nested/` chain golden + render test (Decision 8, step 15) |
 
 ### Decisions this plan makes
 
@@ -191,11 +241,66 @@ leave the data state, which is the same assumption every template makes
 about its own end today (a page ending mid-tag is broken markup by
 construction and is not diagnosed either). Because it is only ever accepted
 where every path is in data, "leaves data" is also the only exit that is
-consistent with where it is allowed. Fork/join is therefore trivially
-preserved: `@children` is a state-neutral node in every arm and every loop
-body, so the existing union and subset rules see nothing new. A test pins
-that markup *after* `@children` is still judged from the state before it
+consistent with where it is allowed. A test pins that markup *after*
+`@children` is still judged from the state before it
 (`<p>@children<a href={ x }>` → quoted).
+
+**Control flow — corrected by Amendment 2.** The original paragraph said
+that because `@children` is state-neutral, "the existing union and subset
+rules see nothing new". That holds for **arms**: every `@if`/`@else`/
+`@case` arm is scanned from the directive's entry state, so the state the
+lexical `isElementText` check sees at a `@children` inside an arm *is* the
+state that arm runs in, on every runtime path. It does **not** hold for
+**loop bodies**. The scanner runs a loop body once, from the loop's entry
+state; iteration two enters the body in the state iteration one *left*.
+The `.for`/`.while` rule already knows this — when `body ⊄ entry` it
+refuses the body's first interpolation, because that interpolation was
+decided against a first-pass state — but its walker (`firstInterpolation`)
+skips `.children`, so a `@children` in the same body was accepted against
+the same first-pass state and the loop merely poisoned the context
+afterwards. The fix is to make the loop rule see a markup emitter and an
+escaped value as the same hazard:
+
+- In the `.for`/`.while` branch, when `body.isSubset(of: entry)` is false,
+  find the first **hazard** in the body in source order — an
+  `.interpolation` *or* a `.children` node, recursing into nested
+  directives, their arms and component bodies exactly as
+  `firstInterpolation` does today — and throw
+  `interpolationInAmbiguousContext(position:)` for an interpolation or
+  `childrenOutsideContent(position:)` for a `@children`, at that node.
+  Only when the body holds neither does the context become `.unknown`.
+  Implement it by generalising `firstInterpolation(in:)` into one walker
+  that returns the first of either kind (a two-case private enum or a
+  `(isChildren: Bool, position:)` pair — the implementer's choice) rather
+  than a second parallel walker, so the two rules cannot drift apart again.
+- `childrenOutsideContent` is the right error, not a new case: the
+  template's fault is the same one the lexical check refuses — on a
+  runtime path the slot sits outside element content — and the message's
+  second clause ("make every @if arm and loop body before it leave the
+  markup in element content") is the remedy. "Before it" is slightly off
+  for a body that *contains* the node; that is message polish (#8/#35),
+  and rewording now would move `diagnostic-children-outside-content` and
+  the message unit test for no behavioural gain.
+- "First hazard in source order" means a body `{ { x }<a title="@children }`
+  reports the interpolation and `{ @children<a title="{ x } }` reports the
+  `@children` — the position the developer looks at first in either case.
+  Nested loops need no extra rule: an inner non-neutral loop refuses at its
+  own body, and an inner neutral loop leaves its entry state, so the outer
+  body's neutrality is judged as it is today.
+- Positive: a **state-neutral** loop body (`@for x in xs {
+  <li>@children</li> }`) is accepted exactly as before — `body ⊆ entry`
+  and the lexical check both hold — so ordinary "render the slot per row"
+  layouts keep compiling. The closure argument from Amendment 1 of #5 is
+  unchanged: neutrality of one pass proves every iteration count.
+
+Three documents claim the refusal already covered this and must be true
+after the fix: `TemplateCodegen`'s header ("or after arms or a loop that
+leave the markup elsewhere", lines 82–84 at 2200c13) gains "or inside a
+loop body that does not return to it"; `CodegenError.childrenOutsideContent`'s
+`///` (`CodegenError.swift` ~77–83 — the review's "~945" is the line in the
+combined diff, not the file) gains the same clause; the `Goldens/README.md`
+"Slots" paragraph and the SKILL bullet say "and not inside, or after, a
+loop whose body leaves the markup somewhere else".
 
 **4. Two codegen diagnostics, one warning type, no warning channel.**
 `CodegenError` gains `undeclaredChildren(position:)` (thrown at the
@@ -224,6 +329,74 @@ warnings in this issue — `expected.diagnostics` means "rejected", and a
 fixture that compiles *and* warns needs the channel #8 designs — so the
 warning is pinned by a unit suite, and the golden README says where its
 fixture will come from.
+
+**4a. *(Amendment 2)* The harness enforces "no fixture warns".** Nothing
+called `warnings()`, so a corpus fixture that began warning would pass
+silently. Two designs were weighed against the harness README's contract
+("a fixture either compiles cleanly or has `expected.diagnostics`, never
+both"): pinning warnings per fixture (`expected.warnings`) would add a
+fourth expectation kind, a `warning:` line format and update-mode
+semantics — that *is* #8's channel, designed in a test harness. The
+smaller design is a corpus invariant: `GoldenRunner.Output` gains
+`warnings: [String]`, filled — only when the `.swift` stage produced
+output — by a new `GoldenCompiler.warnings(fixture:source:)` that runs
+lexer → parser → `TemplateCodegen.warnings()` and formats each as
+`warning: line:col: message` (the `describe(_ error:)` shape with the
+severity word changed); `GoldenRunner.check` appends one failure per
+warning: *"`<fixture>`: compiled, but warned — the harness has no warning
+channel to pin this in until #8 lands, so a golden fixture must not warn.
+`<warning>`"*. Update mode is untouched (it blesses what compiles; the
+next check run catches the warning, which is the same order as today's
+"update then read what it wrote"). A PENDING fixture never reaches
+`compile`, a `diagnostic-*` fixture never produces Swift, and
+`component-call`'s Swift stage is `nil`, so none of those can trip it;
+every current slot fixture renders `@children`, so the corpus is green
+under the invariant today. Hand-off to #8, named in the PR body: the
+inputs are `CodegenWarning`, `TemplateCodegen.warnings()` and
+`GoldenRunner.Output.warnings`; when #8's channel lets a fixture pin a
+warning, the check-failure becomes "warned with nothing pinned", the
+mirror of `unpinnedDiagnostics`.
+
+**4b. *(Amendment 2)* `layout` is a reserved prop name — always.** ADR
+0004 spells the emission as `var layout = <expr>` inside `render`, so a
+prop named `layout` is shadowed everywhere in the body: `{ layout }`
+becomes `buffer.text(layout)` where `layout` is the *layout value*, and the
+developer gets a Swift type error on the page's line for a prop whose type
+is right. The name cannot be changed (the ADR fixes it and every golden
+pins it), so the check goes where `children`'s is: `TemplateProp.parse`
+throws `ParseError.reservedPropName(label: "layout", position:)`. Two
+choices, with the reasoning:
+
+- *Always, not only when the template writes `@layout`.* `TemplateProp
+  .parse` sees one header entry and nothing else; conditional reservation
+  would move the check into `Parser` (which sees both nodes) or codegen,
+  splitting the reserved-name rule across two stages for the benefit of
+  letting a `layout` prop exist in a template that will break the moment
+  someone adds a `@layout(…)` line — a name that is legal until you use a
+  feature is a trap, not a convenience. `children` is reserved
+  unconditionally for the same reason (a `children: String` is refused
+  even in a page that never renders a slot). One rule, one place, one
+  message.
+- *`buffer` and `context` (and `render`, `self`) stay out of scope.* They
+  are the same class — the #4 plan named them and filed them under #8 —
+  but they predate this PR and deciding the *full* list (Swift keywords?
+  `Self`? `renderedHTML`?) is a small design in its own right. Reserve
+  only the name this PR's emission introduced; implement the check as a
+  `static let reservedLabels: Set<String> = ["layout"]` beside the
+  `children` guard, so the follow-up is a one-line set change; file the
+  follow-up as one issue ("reserve the names generated code uses:
+  `buffer`, `context`, `render`, `self`") rather than three surprises, as
+  the review suggests.
+- *Message.* `ParseError.reservedPropName`'s message is today the
+  `children` sentence verbatim. Keep the case and its associated values —
+  `TemplatePropTests`, `ParserTests:705` and
+  `diagnostic-reserved-children-name` all pin the `children` shape and
+  must not move — and switch the message on `label`: `children` keeps its
+  sentence; any other label gets *"'`<label>`' is a reserved prop name —
+  the generated template uses it for the value of its `@layout(…)`, so a
+  prop of that name would be shadowed inside the body; rename the prop"*.
+  Rails analogue in the `///`: none — ERB locals shadow nothing because
+  `yield` is not a local.
 
 **5. The harness compiles companion templates.** `Goldens/README.md` and
 `/golden` both say "`input.html` — plus any companion templates it needs —
@@ -262,7 +435,9 @@ comment naming the follow-up. See ADR Coverage and Risks. *(Amendment 1:
 confirmed at the gate — the `Layouts.Public` vs `LayoutsPublic` question is
 deferred to #7 and recorded there; the typealias approach stands.)*
 
-**7. `template-header` becomes the nested-layout golden.** Its input uses
+**7. `template-header` becomes the nested-layout golden** *(Amendment 2:
+the nested-layout **shape** golden — the three-file chain is Decision 8's
+`layout-nested`)*. Its input uses
 `@layout(…)` and `@children` without declaring `children: Slot`, which
 under ADR 0004 is now an error (`undeclaredChildren`), so the fixture
 cannot keep its current input and gain the `expected.swift` the README
@@ -274,6 +449,44 @@ line; the line-1 trailing text's column). The #4 non-goal "no edits to
 existing fixture inputs to make them compile" was about adding headers to
 headerless fixtures; this input is *invalid* under an accepted ADR, which
 is different. The undeclared case gets its own `diagnostic-*` fixture.
+
+**8. *(Amendment 2)* `layout-nested` is the three-file chain golden;
+`template-header` stays.** The issue's Tests line asks for "a page + nested
+layouts pair, asserting generated Swift and final HTML". Decision 7 read
+that as "a layout that itself declares `@layout`" and proved it with
+`template-header`'s Swift plus `nestedLayoutsWrapInOrder`, which
+hand-assigns `TemplateHeader.children` — the mechanism, but not a page
+whose `@layout(…)` *names* the nested layout. `layout-nested/` adds that
+chain, with all three templates in one fixture directory (the harness
+compiles companions now):
+
+- `input.html` — `@template(post: Post)` /
+  `@layout(Layouts.Inner(title: post.title))` / `<article>{ post.title
+  }</article>`;
+- `inner.html` — `@template(title: String, children: Slot)` /
+  `@layout(Layouts.Outer(title: title))` / `<section
+  class="inner">@children</section>`;
+- `outer.html` — `@template(title: String, children: Slot)` / `<!DOCTYPE
+  html>` / `<html><head><title>{ title }</title></head>` / `<body><main
+  class="outer">@children</main></body></html>`.
+
+The layout expressions are spelled `Layouts.Inner`/`Layouts.Outer`, not
+`LayoutNestedInner`/`LayoutNestedOuter`, for the same reason `layout-basic`
+writes `Layouts.Public`: the fixture inputs keep the ADR's spelling and
+the compiled corpus's `Models.swift` glue (`enum Layouts`) gains two
+typealiases, so the naming seam stays exactly as deferred to #7 and no
+input pins the flat rule. The companions are named `inner`/`outer`, never
+`layout`, because `layout-basic.layout` already puts a `layout.html`
+`#fileID` in `CumulusViewTests` (Risks). **Complement, not replace:**
+`template-header` is the #2/#3 header golden as well as the "layout that
+declares `@layout`" Swift-shape pin (children hoisted last *and* the
+wrapper in one struct); deleting it would move three goldens and lose the
+only fixture whose props precede `children` in the header. Its README row
+is reworded to "pins the shape of a layout that declares its own
+`@layout`; `layout-nested` pins the chain", and `nestedLayoutsWrapInOrder`
+keeps its hand-assigned slot (it is the only test that proves an *outer*
+`children` assignment from the Swift side still works when the struct also
+has a `@layout`).
 
 ### Interpretations flagged
 
@@ -336,6 +549,28 @@ ends in a bare `yield` (`application.html.erb:87`, `admin.html.erb:56`,
   "what the developer sees"); no ADR.
 - Emitting `children` last (decision 2) is a generated-code detail inside
   ADR 0004's "memberwise init defaulting `children: Slot = .empty`".
+- *(Amendment 2)* **The loop-body refusal (Decision 3, corrected)** is the
+  same class as Amendment 1's rule: a compiler refusal of already-
+  expressible markup, no new syntax or type. Covered by the same reasoning
+  and by the same recommended extends-record.
+- *(Amendment 2)* **Reserving `layout` (Decision 4b) is app-facing** — it
+  restricts what a developer may write in a `@template` header, and the
+  `children` reservation was made in an accepted record (ADR 0004,
+  "`children` is a reserved prop name"). It does **not** stop the
+  pipeline: ADR 0004 itself spells the generated `var layout = …`, so a
+  `layout` prop could never have worked under the accepted record — the
+  reservation is the compiler saying so early rather than Swift saying so
+  late, which is the class of change (a refusal, no new surface) ruled "no
+  ADR" at the #5 gates. **Recommendation:** fold it into the extends-record
+  Amendment 1 already recommends, retitled along the lines of *"000N —
+  Where `@children` is refused, and the header names ADR 0004's emission
+  reserves · extends 0004"*: one sentence for the `@children` placement
+  rule, one for "`layout` is reserved because the emission names it,
+  `children` because the slot does", and a pointer to the follow-up issue
+  for `buffer`/`context`. The implementer does not write it; the PR body
+  names it and the SKILL bullet carries the rule meanwhile.
+- *(Amendment 2)* The harness warning invariant (Decision 4a) and the
+  `layout-nested` fixture (Decision 8) are test infrastructure; no ADR.
 
 **Not covered — a real gap, but not one this issue must close:** ADR 0004
 assumes `Layouts.Public` resolves and says nothing about how. Nothing in
@@ -432,10 +667,85 @@ if #7's planner does not absorb it.
 
 **Not touched:** `Sources/CumulusTemplates/{Lexer,Parser,TemplateProp,
 TemplateTypeName,Token,TemplateNode}.swift` (`MarkupContext.swift` left
-this list in Amendment 1), `Package.swift`,
+this list in Amendment 1; `TemplateProp.swift` and `ParseError.swift` leave
+it in Amendment 2), `Package.swift`,
 `Plugins/**`, `docs/adr/**`, `Sources/CumulusView/{HTMLBuffer,RenderContext,
 SafeHTML,Template}.swift`, every `expected.*` outside the fixtures listed
 above, the `component-children` PENDING marker, `component-call`.
+
+**Amendment 2 — files the delta touches (everything above is already on
+the branch at 2200c13):**
+
+- `Sources/CumulusTemplates/TemplateCodegen.swift` — the `.for`/`.while`
+  branch consults one "first hazard" walker (generalised from
+  `firstInterpolation`, both overloads) that returns the first
+  `.interpolation` *or* `.children` in source order, and throws
+  `childrenOutsideContent` for the latter; header doc lines 82–84 gain the
+  loop-body clause.
+- `Sources/CumulusTemplates/CodegenError.swift` — `childrenOutsideContent`'s
+  `///` gains "or inside a loop body that does not return the markup to
+  element content". Message text unchanged (Decision 3, Non-Goals).
+- `Sources/CumulusTemplates/TemplateProp.swift` — `parse` refuses labels in
+  a `static let reservedLabels: Set<String> = ["layout"]` with
+  `ParseError.reservedPropName`, beside the existing `children` guard; the
+  type's header doc names both reservations.
+- `Sources/CumulusTemplates/ParseError.swift` — `reservedPropName`'s `///`
+  and `message` cover `layout`: the message switches on `label`, the
+  `children` sentence byte-identical.
+- `Tests/CumulusTemplatesTests/CodegenTests.swift` — `CodegenChildrenTests`
+  gains the loop-body cases in Test Strategy.
+- `Tests/CumulusTemplatesTests/TemplatePropTests.swift` —
+  `layoutIsReservedForTheLayoutValue`.
+- `Tests/CumulusTemplatesTests/ParserTests.swift` — one message assertion
+  (`layout` message names `@layout` and "rename"), beside the existing
+  `reservedPropName` case at :705, since that suite is where messages are
+  asserted through the real parser.
+- `Tests/CumulusTemplatesTests/Goldens/diagnostic-reserved-layout-name/` —
+  **new**; `input.html` + `expected.diagnostics`.
+- `Tests/CumulusTemplatesTests/GoldenHarness/GoldenStage.swift` —
+  `GoldenCompiler.warnings(fixture:source:) -> [String]` and a
+  `describe(_ warning: CodegenWarning)` in the `describe(_ error:)` shape.
+- `Tests/CumulusTemplatesTests/GoldenHarness/GoldenRunner.swift` —
+  `Output.warnings`, filled in `compile` when `.swift` produced; `check`
+  appends the "compiled, but warned" failure.
+- `Tests/CumulusTemplatesTests/GoldenHarnessFixtures/unexpected-warning/` —
+  **new** self-test fixture: `input.html` (`@template(children: Slot)` +
+  `<main></main>`) and `expected.tokens`; README row.
+- `Tests/CumulusTemplatesTests/GoldenHarnessTests.swift` —
+  `unexpectedWarning` (check fails, message names the warning and #8) and
+  `passingFixture` still green (no false positive on a warning-free
+  fixture).
+- `Tests/CumulusTemplatesTests/Goldens/layout-nested/` — **new**;
+  `input.html`, `inner.html`, `outer.html` and their nine
+  `[<stem>.]expected.{tokens,ast,swift}`.
+- `Tests/CumulusTemplatesTests/Goldens/README.md` — "Slots" paragraph
+  (loop-body clause; the harness now fails a fixture that warns);
+  `layout-nested` row; `template-header` row reworded (Decision 8);
+  `diagnostic-reserved-layout-name` named beside
+  `diagnostic-reserved-children-name`; nit 3: "the seventeen `diagnostic-*`
+  fixtures" → "the `diagnostic-*` fixtures" (the count would be wrong
+  after this amendment anyway).
+- `Tests/CumulusViewTests/CompiledGoldens/Models.swift` — `enum Layouts`
+  gains `typealias Inner = LayoutNestedInner` and `typealias Outer =
+  LayoutNestedOuter`, same comment.
+- `Tests/CumulusViewTests/CompiledGoldens/layout-nested.swift`,
+  `layout-nested.inner.swift`, `layout-nested.outer.swift` — **new**
+  verbatim copies.
+- `Tests/CumulusViewTests/CompiledGoldenTests.swift` —
+  `expectedMirroredCount` 16 → 19; `threeFileNestedLayoutsWrapInOrder`
+  render test; `nestedLayoutsWrapInOrder`'s doc comment says what it still
+  uniquely proves.
+- `.claude/skills/cumulus-conventions/SKILL.md` — the `@children` bullet
+  gains the loop-body clause; the reserved-name sentence becomes "`children`
+  and `layout` are reserved prop names".
+- `docs/plans/issue-6.md` — this amendment.
+
+**Amendment 2 does not touch:** `Sources/CumulusTemplates/MarkupContext.swift`
+(the predicate is right; the hole was in who asked it), `Parser.swift`,
+`Lexer.swift`, `CodegenWarning.swift`, `Sources/CumulusView/**`,
+`docs/adr/**`, `template-header/*`, `layout-basic/*`,
+`diagnostic-children-outside-content/*` (message unchanged), every other
+`expected.*`.
 
 ## Order of Operations
 
@@ -522,6 +832,69 @@ unchanged moves in the same step as the codegen that invalidates it.
     naming gap (deferred to #7) and the `#7` hand-off (children last),
     recommends the ADR 0004 extends-record from ADR Coverage, and lists the
     two goldens that moved and why.
+
+### Amendment 2 — delta on top of 2200c13
+
+Steps 1–11 are done and are not replayed. Each step below is green under
+`bin/check` on its own; none is bundled, because nothing in the existing
+corpus uses a `layout` prop, a `@children` inside a loop, or a warning
+fixture (verified by grep at 2200c13), so each change lands additively.
+After **every** step run `git status --porcelain
+Tests/CumulusTemplatesTests/Goldens` and confirm it lists only the paths
+that step names — a moved `expected.*` anywhere else is a regression, not
+a refresh.
+
+12. **Loop-body hazard (Blocking 1).** Generalise `firstInterpolation`
+    (both overloads) into one walker returning the first `.interpolation`
+    or `.children` in source order; in the non-neutral `.for`/`.while`
+    branch throw `interpolationInAmbiguousContext` or
+    `childrenOutsideContent` accordingly, else `.unknown`. Fix the three
+    doc claims (TemplateCodegen header, `CodegenError` `///`,
+    `Goldens/README.md` Slots paragraph) and the SKILL bullet. Add the
+    `CodegenChildrenTests` cases in Test Strategy. No golden moves
+    (`git status` on `Goldens/` shows only `README.md`). Green alone.
+13. **Reserve `layout` (Should fix 1).** `TemplateProp.reservedLabels`
+    guard; `ParseError.reservedPropName` message switched on `label`;
+    `TemplatePropTests.layoutIsReservedForTheLayoutValue`; the
+    `ParserTests` message assertion; new
+    `diagnostic-reserved-layout-name` fixture — write `input.html`, run
+    `CUMULUS_UPDATE_GOLDENS=1 swift test`, read `expected.diagnostics`
+    (expect `error: 1:11: 'layout' is a reserved prop name — …`), and
+    delete the stray `expected.tokens` update mode also writes (README
+    trap; this fixture is rejected by the *parser*, so the lexer's tokens
+    are the only stray — `diagnostic-*` fixtures hold
+    `expected.diagnostics` alone). Confirm
+    `diagnostic-reserved-children-name/expected.diagnostics` is
+    byte-identical. Green alone.
+14. **Harness warning invariant (Should fix 2).** `GoldenCompiler
+    .warnings`, `Output.warnings`, the `check` failure, the
+    `unexpected-warning` self-test fixture (produce its `expected.tokens`
+    the way `updateModeBlessesOutput` does — a scratch
+    `GoldenRunner.update` on a copy, or by hand from the `passing` fixture's
+    format — keep only `expected.tokens`, matching `passing`), the
+    `GoldenHarnessTests.unexpectedWarning` case, the harness README row,
+    and the Goldens README sentence. Run the full suite **without** update
+    mode: every corpus fixture must stay green under the invariant. Green
+    alone.
+15. **`layout-nested` + compiled corpus (Should fix 3).** Write the three
+    inputs from Decision 8; `CUMULUS_UPDATE_GOLDENS=1 swift test`; read all
+    nine `expected.*` by hand (shapes in Test Strategy); `git status` on
+    `Goldens/` shows only `layout-nested/*` and `README.md`. Then, in the
+    same step because the parity count pins them together: copy the three
+    `expected.swift` files, add the two `Layouts` typealiases,
+    `expectedMirroredCount = 19`, the render test, the README rows. Read
+    the build log for the copies (warning-free; `inner.html`/`outer.html`
+    are unique `#fileID`s). Green alone.
+16. **Docs and PR.** README nit 3; SKILL bullet (done in 12/13, re-read);
+    `///` on the changed `ParseError` case; `/preflight`. Stage the paths
+    in "Amendment 2 — files the delta touches" explicitly — never `git add
+    -A` (the `.claude/agent-memory/**` and `docs/reviews/**` working-tree
+    changes are not this PR's). PR body: add a "Review round 1" section
+    listing the four fixes, the nits not taken and why, the follow-up
+    issue to file (`buffer`/`context`/`render`/`self` reservation), the
+    #8 hand-off (`CodegenWarning`, `TemplateCodegen.warnings()`,
+    `GoldenRunner.Output.warnings`), and the extends-record recommendation
+    as retitled in ADR Coverage.
 
 ## Test Strategy
 
@@ -679,6 +1052,99 @@ changes. `MarkupContextTests` only gains cases; no existing `scans` or
 `verdicts` row changes, because the predicate is new and the scanner is
 untouched. Nothing else may move; step 9's `git status` check enforces it.
 
+### Amendment 2 additions
+
+**`CodegenChildrenTests` (step 12)** — build bodies from `NodeKind`s with
+the suite's existing `directive(_:_:_:)` helper; every refusal asserts
+`childrenOutsideContent` at `Self.position`, every interpolation refusal
+`interpolationInAmbiguousContext` at the same position (the suite's nodes
+share one position, which is fine — what is asserted is *which* error):
+- `refusedInsideANonNeutralLoopBody(keyword:)`, parameterised over `.for`
+  ("x in xs") and `.while` ("more"): body `[.children, .text("<a
+  title=\"")]` — the review's repro.
+- `refusedInsideANonNeutralLoopBodyNestedInAnIf`: `.for` body
+  `[directive(.if, "c", [.children, .text("<a title=\"")])]` — the `@if`
+  without `@else` joins its entry, the union is not a subset of the loop's
+  entry, and the walker recurses into the arm.
+- `refusedInsideANonNeutralLoopBodyThatLeavesACommentOpen`: `.for` body
+  `[.text("<p>"), .children, .text("</p><!--")]` — proves the rule is
+  about the body's *exit*, not the text around the node (the node's
+  lexical context is element text).
+- `firstHazardInSourceOrderWins`: body `[.interpolation(swift: "x"),
+  .text("<a title=\""), .children]` → `interpolationInAmbiguousContext`;
+  body `[.children, .text("<a title=\""), .interpolation(swift: "x")]` →
+  `childrenOutsideContent`.
+- `acceptedInsideANeutralLoopBody`: `.for` body `[.text("<li>"),
+  .children, .text("</li>")]` compiles and contains `children.render(`
+  at the loop's indent (`\n            children.render`).
+- `nestedNeutralLoopInsideANeutralLoop`: `.for` body
+  `[directive(.for, "y in ys", [.text("<li>"), .children,
+  .text("</li>")])]` compiles — an inner neutral loop leaves the outer
+  body neutral.
+Existing `refusedAfterANonNeutralLoop` and `acceptedAfterANeutralLoop`
+stay as they are; the new cases are *inside* the body, which is what was
+missing.
+
+**`TemplatePropTests` (step 13)** — `layoutIsReservedForTheLayoutValue`:
+`error("layout: String") == .reservedPropName(label: "layout", position:
+Self.origin)`; and `layout: Slot` is refused too (the type does not
+rescue it, unlike `children`). **`ParserTests`** — through the real
+parser, `@template(layout: String)`'s message contains `'layout'`,
+`@layout` and `rename`; the `children` message assertion at :705 is
+unchanged.
+
+**Goldens (step 13, 15):**
+- `diagnostic-reserved-layout-name` — `input.html`:
+  ```html
+  @template(layout: String)
+  <p>{ layout }</p>
+  ```
+  `expected.diagnostics`: `error: 1:11: 'layout' is a reserved prop name —
+  the generated template uses it for the value of its @layout(…), so a
+  prop of that name would be shadowed inside the body; rename the prop`
+  (column 11 = the entry after `@template(`, as the `children` fixture).
+- `layout-nested` — `expected.swift`: `struct LayoutNested: Template`,
+  `let post: Post`, the Decision 1 wrapper around `var layout =
+  Layouts.Inner(title: post.title)`, `buffer.raw("\n\n<article>")`,
+  `buffer.text(post.title)`, `buffer.raw("</article>\n")`.
+  `inner.expected.swift`: `struct LayoutNestedInner: Layout`, `let title`,
+  `var children: Slot = .empty`, the wrapper around `Layouts.Outer(title:
+  title)` with `children.render(…)` inside the closure between
+  `"\n\n<section class=\"inner\">"` and `"</section>\n"`.
+  `outer.expected.swift`: `struct LayoutNestedOuter: Layout`, no wrapper,
+  `buffer.text(title)` inside `<title>` and `children.render(…)` inside
+  `<main class="outer">`. Pragma files are `layout-nested.html`,
+  `layout-nested/inner.html`, `layout-nested/outer.html`.
+
+**Harness self-test (step 14)** — `GoldenHarnessTests.unexpectedWarning`:
+`GoldenRunner.check(fixture("unexpected-warning"))` returns exactly one
+failure containing `warned`, `#8` and `children: Slot`; and
+`GoldenRunner.check(fixture("passing")).isEmpty` still (no warning on a
+warning-free fixture — the existing `passingFixture` case covers it, note
+it in the new test's doc). The corpus run itself is the integration test:
+every non-pending fixture passes under the invariant.
+
+**Compiled corpus (step 15)** — parity: 19 copies;
+`CompiledGoldenRenderTests.threeFileNestedLayoutsWrapInOrder`:
+`LayoutNested(post: Post(title: "Nick & <co>")).renderedHTML()` equals,
+as one string, `"\n<!DOCTYPE html>\n<html><head><title>Nick &amp;
+&lt;co&gt;</title></head>\n<body><main class=\"outer\">\n\n<section
+class=\"inner\">\n\n<article>Nick &amp; &lt;co&gt;</article>\n</section>\n
+</main></body></html>\n"` — derive the exact newlines from the three
+`expected.swift` files rather than from this sketch, and assert equality,
+not `contains`, so the nesting *order* (outer → inner → page) is the
+thing pinned. Escaping is proved through all three layers by the `&`/`<`
+in the title.
+
+**Existing tests and goldens that change under Amendment 2, and why it is
+not a regression:** `expectedMirroredCount` (copies added); the harness
+README and Goldens README rows (fixtures added; nit 3 count removed); the
+`template-header` README row wording. **No existing `expected.*` moves** —
+`diagnostic-reserved-children-name` and
+`diagnostic-children-outside-content` in particular must stay
+byte-identical, which is why the messages are switched on label and left
+unchanged respectively.
+
 ## Non-Goals
 
 - **No `Layouts` namespace, no change to `TemplateTypeName.derive`, no
@@ -698,9 +1164,31 @@ untouched. Nothing else may move; step 9's `git status` check enforces it.
   `@template(…)`; verbatim stays verbatim.
 - **No `public` structs or explicit inits** in generated code (#4,
   decision 3).
-- **No reserved-name check for props named `layout`, `buffer`, `context`
-  or `self`** — the #4 plan already filed that under #8; `layout` joins
-  the list in the PR body, not the code.
+- **No reserved-name check for props named `buffer`, `context`, `render`
+  or `self`** — *(corrected by Amendment 2: `layout` **is** reserved now,
+  Decision 4b)*. The others predate this PR; the #4 plan filed them under
+  #8, and this amendment files them as one follow-up issue named in the
+  PR body. Do not add them to `reservedLabels` here.
+- *(Amendment 2)* **No conditional reservation** — do not make `layout`
+  legal in a template without `@layout`; Decision 4b says why.
+- *(Amendment 2)* **No `expected.warnings` stage, no `warning:` golden
+  format, no update-mode handling of warnings** — the harness invariant is
+  "a golden fixture must not warn", nothing more; #8 designs the channel.
+- *(Amendment 2)* **No change to `childrenOutsideContent`'s message**
+  (review nit 2, not taken): shortening it moves
+  `diagnostic-children-outside-content/expected.diagnostics` and
+  `childrenOutsideContentNamesTheRegions`, which is not a one-line change
+  in a file this amendment otherwise touches; #8/#35 own message polish.
+- *(Amendment 2)* **No edit to ADR 0004** (review nit 1, not taken):
+  accepted records are never edited; the "illustrative `#sourceLocation`
+  block" note belongs in the extends-record ADR Coverage recommends.
+- *(Amendment 2)* **Do not delete or rewrite `template-header`** to make
+  `layout-nested` the only nested fixture (Decision 8).
+- *(Amendment 2)* **No new `CodegenError` case for the loop-body
+  refusal** — `childrenOutsideContent` is the right one (Decision 3).
+- *(Amendment 2)* **No second scan-only walker or loop fixpoint** — the
+  loop rule stays "not provably neutral after one pass ⇒ refuse the first
+  hazard or poison"; the amendment only widens what counts as a hazard.
 - **No parser or lexer changes.** The reserved-name error already lives in
   `TemplateProp.parse`; do not move it to codegen for symmetry.
 - **No `TemplateAST` API growth** beyond, at most, a `layoutNode` accessor.
@@ -723,12 +1211,27 @@ untouched. Nothing else may move; step 9's `git status` check enforces it.
   instead parses the callee's header, the hoist is harmless; if it does
   not know about the hoist it will emit `children:` last anyway and be
   right by accident. Say it in the PR body so it is not an accident.
-- **`var layout` shadows a prop named `layout`.** `@template(layout:
-  Foo)` with `@layout(Outer(x: layout))` produces "variable used within its
-  own initial value". Same class as the existing `buffer`/`context` shadow
-  (#4 Risks); named in the PR, fixed with #8's reserved-name work. Do not
-  rename the variable to something uglier to avoid it — the ADR spells
-  `layout`.
+- **`var layout` shadows a prop named `layout`.** *(Closed by Amendment 2,
+  Decision 4b — `layout` is reserved at parse time.)* The review measured
+  the actual failure: the `@layout` line itself compiles (Swift resolves
+  `layout` in the initializer to `self.layout`), and the *body's*
+  `buffer.text(layout)` fails with "cannot convert value of type 'Outer'"
+  on the page's line. The variable is not renamed — the ADR spells
+  `layout`. `buffer`/`context` remain open (#4 Risks; follow-up issue).
+- *(Amendment 2)* **The loop-hazard walker must recurse exactly as
+  `firstInterpolation` did.** If the generalised walker forgets the
+  `ElseBranch` overload or component bodies, a `@children` in an `@else`
+  arm inside a non-neutral loop slips through again. The
+  `…NestedInAnIf` test covers the `@if` arm; add an `@else` arm variant if
+  the implementer restructures the walker rather than generalising it.
+- *(Amendment 2)* **The harness invariant runs the lexer and parser a
+  fourth time per fixture.** The harness already lexes once per stage, so
+  this is in kind, not a new cost; if `GoldenCompiler.produce` is ever
+  refactored to compile once, fold `warnings` into that.
+- *(Amendment 2)* **`Layouts.Inner`/`Layouts.Outer` widen the test glue.**
+  Three aliases in `Models.swift` is still glue, but a reviewer may read
+  it as the namespace decision being made by accretion. It is not: the
+  comment names #7, and no `Sources/` file spells `Layouts`.
 - **Companion harness change touches discovery for every directory.**
   `GoldenHarnessFixtures/*` hold only `input.html`, so nothing changes
   there; step 2 runs the whole suite before any fixture is added to prove
@@ -783,3 +1286,11 @@ fifty lines. Amendment 1 adds one computed property and its tests to a
 file the plan had not touched; it does not change the assessment. The
 naming seam is the one place a reviewer could turn this into a high, and
 the plan keeps it out on purpose (deferred to #7).
+
+*(Amendment 2)* Still **medium**. The blocking fix is a widening of an
+existing walker plus one branch in a rule the codebase already has —
+under thirty lines — and the other three are a `Set` guard with a
+message, a harness invariant with one self-test, and a fixture with copies.
+None changes an emitted-Swift shape, so every existing `expected.*` stays
+byte-identical; the amendment's real cost is the six loop-body tests, which
+are the tests that would have caught the hole.
