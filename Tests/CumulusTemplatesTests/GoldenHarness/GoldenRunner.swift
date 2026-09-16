@@ -14,6 +14,10 @@ enum GoldenRunner {
         var stages: [GoldenStage: String] = [:]
         var unavailable: Set<GoldenStage> = []
         var diagnostics: String?
+        /// `warning: line:col: message` lines, filled only when the Swift stage
+        /// produced output. A golden fixture must leave this empty: the harness
+        /// has no warning channel until #8.
+        var warnings: [String] = []
     }
 
     static func compile(_ fixture: GoldenFixture) throws -> Output {
@@ -36,6 +40,9 @@ enum GoldenRunner {
                 )
                 break
             }
+        }
+        if output.stages[.swift] != nil {
+            output.warnings = try GoldenCompiler.warnings(fixture: fixture, source: source)
         }
         return output
     }
@@ -91,6 +98,16 @@ enum GoldenRunner {
             }
         }
 
+        for warning in output.warnings {
+            failures.append(
+                """
+                \(fixture.name): compiled, but warned — the harness has no warning channel to pin \
+                this in until #8 lands, so a golden fixture must not warn.
+                \(warning)
+                """
+            )
+        }
+
         if !pinnedAny {
             failures.append(
                 """
@@ -106,8 +123,7 @@ enum GoldenRunner {
     /// A pending fixture is an agreed input with no expectations. The only way
     /// it can fail is by holding one anyway — which means the marker is stale.
     private static func checkPending(_ fixture: GoldenFixture) -> [String] {
-        let candidates = GoldenStage.allCases.map(\.filename) + [GoldenStage.diagnosticsFilename]
-        let pinned = candidates.filter { name in
+        let pinned = fixture.expectationFileNames.filter { name in
             FileManager.default.fileExists(atPath: fixture.directory.appendingPathComponent(name).path)
         }
 

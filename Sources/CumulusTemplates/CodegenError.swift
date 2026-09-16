@@ -3,10 +3,12 @@
 /// The third sibling of `LexError` and `ParseError`: those name lexical and
 /// structural failures, this one names the ways an otherwise well-formed tree
 /// cannot become a `Template` struct — a construct whose codegen has not
-/// landed, a view path with no type name in it, and an interpolation sitting
+/// landed, a view path with no type name in it, an interpolation sitting
 /// somewhere inside a tag, or standing in for its name, or inside a comment, a
 /// script, or an element whose content a browser might read as markup, that
-/// escaping alone cannot make safe (ADR 0002).
+/// escaping alone cannot make safe (ADR 0002), and a `@children` with no
+/// `children: Slot` declaration behind it or outside element content
+/// (ADR 0004).
 ///
 /// Nothing here is a *type* error. Wrong prop types, unknown members and
 /// mistyped conditions are the Swift compiler's job downstream, reached at the
@@ -67,14 +69,23 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
     /// (or, for `<noscript>`, with scripting off), where the two readings place
     /// the interpolation differently. Position: the interpolation's `{`.
     case interpolationInTextElement(position: SourcePosition)
+    /// `@children` in a template whose `@template` header declares no
+    /// `children: Slot` prop, or that has no header at all. Rails analogue:
+    /// none — `yield` needs no declaration; ADR 0004 makes the slot a typed
+    /// member. Position: the `@children`.
+    case undeclaredChildren(position: SourcePosition)
+    /// `<a title="@children">`, `<title>@children</title>` — a `@children`
+    /// anywhere but element content on every path. A slot emits markup, not an
+    /// escaped value, so a position where an escaped `{ expr }` is legal (a
+    /// quoted attribute value, a text element's content) is still refused, as
+    /// are tags, comments, scripts, the markup after an `@if` or loop whose
+    /// paths leave it somewhere else, or inside a loop body that does not
+    /// return the markup to element content. Position: the `@children`.
+    case childrenOutsideContent(position: SourcePosition)
 
     /// A construct `TemplateCodegen` does not emit yet, named as a value
     /// rather than a string so the harness can match on exactly one case.
     public enum Construct: Equatable, Sendable {
-        /// `@layout(…)` — awaits #6.
-        case layout
-        /// `@children` — awaits #6.
-        case children
         /// `<Card …>` — awaits #7.
         case component(name: String)
     }
@@ -89,7 +100,8 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
         case .interpolationInsideTag(let position), .partialUnquotedAttributeValue(let position),
             .interpolationInAmbiguousContext(let position),
             .interpolationAsElementName(let position), .interpolationInComment(let position),
-            .interpolationInScript(let position), .interpolationInTextElement(let position):
+            .interpolationInScript(let position), .interpolationInTextElement(let position),
+            .undeclaredChildren(let position), .childrenOutsideContent(let position):
             return position
         }
     }
@@ -100,10 +112,6 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
         switch self {
         case .notYetSupported(let construct, _):
             switch construct {
-            case .layout:
-                return "'@layout(…)' is not compiled yet — #6 lands layouts"
-            case .children:
-                return "'@children' is not compiled yet — #6 lands slots"
             case .component(let name):
                 return "'<\(name)>' is not compiled yet — #7 lands components"
             }
@@ -150,6 +158,18 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
                 off for <noscript>), and the two readings place this interpolation differently — \
                 quote the value (name="{ expr }"); if it is not an attribute value, or the content \
                 before it opens a tag or a quote that is never closed, move the value outside the element
+                """
+        case .undeclaredChildren:
+            return """
+                '@children' renders a slot this template does not declare — add children: Slot \
+                to its @template header
+                """
+        case .childrenOutsideContent:
+            return """
+                '@children' renders markup, so it can only sit in element content — move it out of \
+                this attribute value, tag, comment, <script> or text element such as <title>, \
+                <textarea> or <style>, and make every @if arm and loop body before it leave the \
+                markup in element content
                 """
         }
     }

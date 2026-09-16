@@ -1,0 +1,7 @@
+1:1 template
+1:11   prop          post: Post
+1:22 text          "\n"
+2:1 layout        "Layouts.Inner(title: post.title)"
+2:42 text          "\n<article>"
+3:10 interpolation "post.title"
+3:24 text          "</article>\n"

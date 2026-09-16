@@ -1,7 +1,8 @@
 1:1 template
 1:11   prop          post: Post
 1:23   prop          currentUser: User? optional
-1:42 text          "\n"
+1:43   prop          children: Slot
+1:58 text          "\n"
 2:1 layout        "Layouts.Public(title: post.title)"
 2:43 text          "\n<main class=\"site-main\">"
 3:25 children

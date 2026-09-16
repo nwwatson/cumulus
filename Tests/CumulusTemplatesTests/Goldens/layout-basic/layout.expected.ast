@@ -1,0 +1,8 @@
+1:1 template
+1:11   prop          title: String
+1:26   prop          children: Slot
+1:41 text          "\n<!DOCTYPE html>\n<html>\n  <head><title>"
+4:16 interpolation "title"
+4:25 text          "</title></head>\n  <body><main class=\"site-main\">"
+5:33 children
+5:42 text          "</main></body>\n</html>\n"

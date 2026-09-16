@@ -143,4 +143,18 @@ struct TemplatePropTests {
                 == .reservedPropName(label: "children", position: Self.origin)
         )
     }
+
+    /// The generated `render` declares `var layout = …` for `@layout(…)`, so a
+    /// prop of that name would be shadowed; unlike `children`, no type rescues
+    /// it.
+    @Test func layoutIsReservedForTheLayoutValue() throws {
+        #expect(
+            try error("layout: String")
+                == .reservedPropName(label: "layout", position: Self.origin)
+        )
+        #expect(
+            try error("layout: Slot")
+                == .reservedPropName(label: "layout", position: Self.origin)
+        )
+    }
 }

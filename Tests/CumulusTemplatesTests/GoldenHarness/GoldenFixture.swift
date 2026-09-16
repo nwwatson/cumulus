@@ -24,22 +24,52 @@ enum GoldenCorpus {
     )
 }
 
-/// One golden case: a directory holding `input.html` and the expectation files
-/// for whichever compiler stages are checked in.
+/// One golden case: a template in a fixture directory and the expectation
+/// files for whichever compiler stages are checked in.
+///
+/// A directory's `input.html` is its primary fixture, named after the
+/// directory. Any other `.html` beside it is a *companion* template the
+/// primary needs — `layout-basic/layout.html` — and is a fixture of its own,
+/// named `<directory>/<stem>`, whose expectations carry its stem as a prefix
+/// (`layout.expected.swift`). Primary and companions share the directory's
+/// `PENDING` marker.
 struct GoldenFixture: Sendable, CustomTestStringConvertible {
     let name: String
     let directory: URL
+    /// The template file this fixture compiles, relative to `directory`.
+    let inputFileName: String
+    /// Prepended to every expectation's file name: empty for the primary,
+    /// `"<stem>."` for a companion.
+    let expectationPrefix: String
+
+    init(
+        name: String,
+        directory: URL,
+        inputFileName: String = "input.html",
+        expectationPrefix: String = ""
+    ) {
+        self.name = name
+        self.directory = directory
+        self.inputFileName = inputFileName
+        self.expectationPrefix = expectationPrefix
+    }
 
     var testDescription: String { name }
 
-    var inputURL: URL { directory.appendingPathComponent("input.html") }
+    var inputURL: URL { directory.appendingPathComponent(inputFileName) }
 
     func url(for stage: GoldenStage) -> URL {
-        directory.appendingPathComponent(stage.filename)
+        directory.appendingPathComponent(expectationPrefix + stage.filename)
     }
 
     var diagnosticsURL: URL {
-        directory.appendingPathComponent(GoldenStage.diagnosticsFilename)
+        directory.appendingPathComponent(expectationPrefix + GoldenStage.diagnosticsFilename)
+    }
+
+    /// Every expectation file name this fixture could pin, in stage order.
+    var expectationFileNames: [String] {
+        (GoldenStage.allCases.map(\.filename) + [GoldenStage.diagnosticsFilename])
+            .map { expectationPrefix + $0 }
     }
 
     /// A `PENDING` file marks a fixture whose input is agreed but whose
@@ -60,8 +90,9 @@ struct GoldenFixture: Sendable, CustomTestStringConvertible {
         try String(contentsOf: inputURL, encoding: .utf8)
     }
 
-    /// Fixture directories directly under `directory`, sorted by name so test
-    /// ordering and failure output are stable.
+    /// One fixture per template under `directory`: each subdirectory's
+    /// primary, then its companions, sorted by name so test ordering and
+    /// failure output are stable.
     static func discover(in directory: URL) -> [GoldenFixture] {
         let contents =
             (try? FileManager.default.contentsOfDirectory(
@@ -76,8 +107,29 @@ struct GoldenFixture: Sendable, CustomTestStringConvertible {
                 let values = try? url.resourceValues(forKeys: [.isDirectoryKey])
                 return values?.isDirectory == true
             }
-            .map { GoldenFixture(name: $0.lastPathComponent, directory: $0) }
+            .flatMap { fixtures(in: $0) }
             .sorted { $0.name < $1.name }
+    }
+
+    private static func fixtures(in directory: URL) -> [GoldenFixture] {
+        let name = directory.lastPathComponent
+        let companions =
+            ((try? FileManager.default.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+            )) ?? [])
+            .filter { $0.pathExtension == "html" && $0.lastPathComponent != "input.html" }
+            .map { url in
+                let stem = url.deletingPathExtension().lastPathComponent
+                return GoldenFixture(
+                    name: "\(name)/\(stem)",
+                    directory: directory,
+                    inputFileName: url.lastPathComponent,
+                    expectationPrefix: "\(stem)."
+                )
+            }
+        return [GoldenFixture(name: name, directory: directory)] + companions
     }
 
     /// The corpus every compiler change is measured against.

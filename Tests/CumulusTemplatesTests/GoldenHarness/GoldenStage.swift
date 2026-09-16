@@ -53,10 +53,10 @@ enum GoldenCompiler {
                     sourceFile: "\(fixture.name).html"
                 ).emit()
             } catch let error as CodegenError {
-                // A fixture using `@layout`, `@children` or a component tag is
-                // a stage the compiler cannot run *yet* — #6 and #7 land it —
-                // which is exactly what `nil` means here. Delete this catch
-                // when they do; every other codegen error stays a diagnostic.
+                // A fixture using a component tag is a stage the compiler
+                // cannot run *yet* — #7 lands it — which is exactly what `nil`
+                // means here. Delete this catch when it does; every other
+                // codegen error stays a diagnostic.
                 guard case .notYetSupported = error else { throw error }
                 return nil
             }
@@ -200,6 +200,27 @@ enum GoldenCompiler {
         let padding = kind.count < 13 ? String(repeating: " ", count: 13 - kind.count) : ""
         let body = detail.isEmpty ? kind : "\(kind)\(padding) \(detail)"
         return "\(position.line):\(position.column) \(indent)\(body)"
+    }
+
+    /// The codegen warnings for a fixture whose Swift stage compiled, one
+    /// `warning: line:col: message` per line. Not an expectation stage: the
+    /// harness only checks that it is empty, until #8 gives warnings a
+    /// channel a fixture can pin.
+    static func warnings(fixture: GoldenFixture, source: String) throws -> [String] {
+        let ast = try Parser(tokens: try Lexer(source: source).tokenize()).parse()
+        return TemplateCodegen(
+            ast: ast,
+            typeName: try TemplateTypeName.derive(fromViewPath: fixture.name),
+            sourceFile: "\(fixture.name).html"
+        )
+        .warnings()
+        .map(describe)
+    }
+
+    /// How a codegen warning is written: `describe(_ error:)`'s shape with the
+    /// severity word changed.
+    static func describe(_ warning: CodegenWarning) -> String {
+        "warning: \(warning.position): \(warning.message)"
     }
 
     /// How a thrown compiler error is written into `expected.diagnostics`.

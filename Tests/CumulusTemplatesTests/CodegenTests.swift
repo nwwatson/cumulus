@@ -35,12 +35,12 @@ struct TemplateTypeNameTests {
     func errorsAreDiagnostics() {
         let position = Self.position
         let error: any TemplateDiagnostic = CodegenError.notYetSupported(
-            construct: .children,
+            construct: .component(name: "Card"),
             position: position
         )
         #expect(error.position == position)
-        #expect(error.message.contains("@children"))
-        #expect(error.message.contains("#6"))
+        #expect(error.message.contains("<Card>"))
+        #expect(error.message.contains("#7"))
     }
 
     @Test(
@@ -53,6 +53,8 @@ struct TemplateTypeNameTests {
             CodegenError.interpolationInComment(position: Self.position),
             CodegenError.interpolationInScript(position: Self.position),
             CodegenError.interpolationInTextElement(position: Self.position),
+            CodegenError.undeclaredChildren(position: Self.position),
+            CodegenError.childrenOutsideContent(position: Self.position),
         ]
     )
     func attributeErrorsAreDiagnostics(error: CodegenError) {
@@ -61,6 +63,25 @@ struct TemplateTypeNameTests {
         #expect(diagnostic.position == Self.position)
         #expect(!diagnostic.message.isEmpty)
         #expect(!diagnostic.message.hasSuffix("."))
+    }
+
+    @Test("an undeclared @children names the declaration it is missing")
+    func undeclaredChildrenNamesTheDeclaration() {
+        let message = CodegenError.undeclaredChildren(position: Self.position).message
+
+        #expect(message.contains("'@children'"))
+        #expect(message.contains("children: Slot"))
+    }
+
+    @Test("a @children outside element content says where it may sit, text elements included")
+    func childrenOutsideContentNamesTheRegions() {
+        let message = CodegenError.childrenOutsideContent(position: Self.position).message
+
+        #expect(message.contains("'@children'"))
+        #expect(message.contains("element content"))
+        for region in ["attribute value", "comment", "<script>", "<title>", "<textarea>", "<style>"] {
+            #expect(message.contains(region))
+        }
     }
 
     static let position = SourcePosition(line: 4, column: 2, offset: 30)
@@ -153,6 +174,541 @@ struct CodegenStructureTests {
 
     private func emit(_ ast: TemplateAST, typeName: String) throws -> String {
         try TemplateCodegen(ast: ast, typeName: typeName, sourceFile: "posts/show.html").emit()
+    }
+}
+
+/// A template declaring `children: Slot` is a `Layout` (#6, ADR 0004).
+@Suite("Codegen slot props")
+struct CodegenSlotPropsTests {
+    @Test("children becomes a defaulted var, and the struct conforms to Layout")
+    func childrenIsADefaultedVar() throws {
+        let swift = try emit([prop("title", "String", line: 1), prop("children", "Slot", line: 2)])
+
+        #expect(
+            swift.contains(
+                """
+                struct Page: Layout {
+                #sourceLocation(file: "page.html", line: 1)
+                    let title: String
+                #sourceLocation(file: "page.html", line: 2)
+                    var children: Slot = .empty
+                #sourceLocation()
+
+                    func render(into buffer: inout HTMLBuffer, context: RenderContext) {
+                """
+            )
+        )
+    }
+
+    /// So the memberwise init always ends in `children: Slot = .empty`, which
+    /// a component call site in another file (#7) can rely on.
+    @Test("children is emitted last wherever the header declares it, under its own pragma")
+    func childrenIsHoistedLast() throws {
+        let swift = try emit([
+            prop("children", "Slot", line: 1),
+            prop("title", "String", line: 2),
+            prop("count", "Int", line: 3),
+        ])
+
+        #expect(
+            swift.contains(
+                """
+                struct Page: Layout {
+                #sourceLocation(file: "page.html", line: 2)
+                    let title: String
+                #sourceLocation(file: "page.html", line: 3)
+                    let count: Int
+                #sourceLocation(file: "page.html", line: 1)
+                    var children: Slot = .empty
+                #sourceLocation()
+                """
+            )
+        )
+    }
+
+    @Test("a header without children emits only lets and conforms to Template")
+    func headerWithoutChildrenIsATemplate() throws {
+        let swift = try emit([prop("title", "String", line: 1)])
+
+        #expect(swift.contains("struct Page: Template {\n"))
+        #expect(!swift.contains("var "))
+        #expect(!swift.contains("Layout"))
+    }
+
+    private func prop(_ label: String, _ type: String, line: Int) -> TemplateProp {
+        TemplateProp(
+            label: label,
+            type: type,
+            isOptional: false,
+            position: SourcePosition(line: line, column: 11, offset: 10)
+        )
+    }
+
+    private func emit(_ props: [TemplateProp]) throws -> String {
+        let header = TemplateNode(
+            kind: .header(props: props),
+            position: SourcePosition(line: 1, column: 1, offset: 0)
+        )
+        return try TemplateCodegen(
+            ast: TemplateAST(nodes: [header]),
+            typeName: "Page",
+            sourceFile: "page.html"
+        ).emit()
+    }
+}
+
+/// `@layout(expr)` wraps the whole body in the layout's slot (#6, ADR 0004).
+@Suite("Codegen layouts")
+struct CodegenLayoutTests {
+    @Test("a layout is constructed from its expression, handed the body, then rendered")
+    func layoutWrapsTheBody() throws {
+        let swift = try emit([
+            node(.layout(swift: "Layouts.Public(title: post.title)"), line: 2),
+            node(.text("<article>"), line: 3),
+            node(.interpolation(swift: "post.title"), line: 3),
+            node(.text("</article>"), line: 3),
+        ])
+
+        #expect(
+            swift.contains(
+                """
+                    func render(into buffer: inout HTMLBuffer, context: RenderContext) {
+                #sourceLocation(file: "page.html", line: 2)
+                        var layout = Layouts.Public(title: post.title)
+                #sourceLocation()
+                        layout.children = Slot { buffer, context in
+                            buffer.raw("<article>")
+                #sourceLocation(file: "page.html", line: 3)
+                            buffer.text(post.title)
+                #sourceLocation()
+                            buffer.raw("</article>")
+                        }
+                        layout.render(into: &buffer, context: context)
+                    }
+                }
+
+                """
+            )
+        )
+    }
+
+    @Test("text on both sides of the header and the layout is one literal inside the slot")
+    func textAroundTheLayoutCoalesces() throws {
+        let swift = try emit([
+            node(.text("<!-- page -->\n"), line: 1),
+            node(.header(props: []), line: 2),
+            node(.text("\n"), line: 2),
+            node(.layout(swift: "Outer()"), line: 3),
+            node(.text("\n<p>x</p>\n"), line: 3),
+        ])
+
+        #expect(
+            swift.contains(
+                """
+                        layout.children = Slot { buffer, context in
+                            buffer.raw("<!-- page -->\\n\\n\\n<p>x</p>\\n")
+                        }
+                """
+            )
+        )
+        #expect(swift.split(separator: "\n").filter { $0.contains("buffer.raw(") }.count == 1)
+    }
+
+    @Test("a layout with no body hands it an empty closure")
+    func emptyBody() throws {
+        let swift = try emit([node(.layout(swift: "Outer()"), line: 1)])
+
+        #expect(
+            swift.contains(
+                """
+                        layout.children = Slot { buffer, context in
+                        }
+                        layout.render(into: &buffer, context: context)
+                """
+            )
+        )
+    }
+
+    @Test("a template without @layout renders its body directly")
+    func noLayoutRendersBare() throws {
+        let swift = try emit([node(.text("<p>x</p>"), line: 1)])
+
+        #expect(!swift.contains("layout"))
+        #expect(!swift.contains("Slot"))
+        #expect(
+            swift.contains(
+                """
+                    func render(into buffer: inout HTMLBuffer, context: RenderContext) {
+                        buffer.raw("<p>x</p>")
+                    }
+                """
+            )
+        )
+    }
+
+    private func node(_ kind: NodeKind, line: Int) -> TemplateNode {
+        TemplateNode(kind: kind, position: SourcePosition(line: line, column: 1, offset: 0))
+    }
+
+    private func emit(_ nodes: [TemplateNode]) throws -> String {
+        try TemplateCodegen(
+            ast: TemplateAST(nodes: nodes),
+            typeName: "Page",
+            sourceFile: "page.html"
+        ).emit()
+    }
+}
+
+/// `@children` renders the slot, and only where every path is in element
+/// content (#6, ADR 0004).
+@Suite("Codegen children")
+struct CodegenChildrenTests {
+    private static let position = SourcePosition(line: 3, column: 10, offset: 20)
+
+    @Test("@children is one buffer-passing statement under a pragma pair")
+    func emitsOneStatement() throws {
+        let swift = try emit([.text("<main>"), .children, .text("</main>")])
+
+        #expect(
+            swift.contains(
+                """
+                        buffer.raw("<main>")
+                #sourceLocation(file: "fixture.html", line: 3)
+                        children.render(into: &buffer, context: context)
+                #sourceLocation()
+                        buffer.raw("</main>")
+                """
+            )
+        )
+    }
+
+    @Test("@children twice renders the slot twice")
+    func twiceEmitsTwoStatements() throws {
+        let swift = try emit([.text("<header>"), .children, .text("</header><footer>"), .children])
+
+        let renders = swift.split(separator: "\n").filter {
+            $0 == "        children.render(into: &buffer, context: context)"
+        }
+        #expect(renders.count == 2)
+    }
+
+    @Test("@children inside an @if is emitted at the arm's indentation")
+    func insideADirective() throws {
+        let swift = try emit([directive(.if, "a", [.text("<p>"), .children, .text("</p>")])])
+
+        #expect(swift.contains("\n            children.render(into: &buffer, context: context)\n"))
+    }
+
+    @Test("@children with no header at all is an undeclared slot")
+    func undeclaredWithoutAHeader() {
+        #expect(throws: CodegenError.undeclaredChildren(position: Self.position)) {
+            try TemplateCodegen(
+                ast: TemplateAST(nodes: [node(.text("<main>")), node(.children)]),
+                typeName: "Fixture",
+                sourceFile: "fixture.html"
+            ).emit()
+        }
+    }
+
+    @Test("@children with a header that does not declare children is an undeclared slot")
+    func undeclaredWithAHeader() {
+        let header = node(
+            .header(props: [
+                TemplateProp(label: "title", type: "String", isOptional: false, position: Self.position)
+            ])
+        )
+        #expect(throws: CodegenError.undeclaredChildren(position: Self.position)) {
+            try TemplateCodegen(
+                ast: TemplateAST(nodes: [header, node(.text("<main>")), node(.children)]),
+                typeName: "Fixture",
+                sourceFile: "fixture.html"
+            ).emit()
+        }
+    }
+
+    @Test(
+        "@children anywhere but element content is refused",
+        arguments: [
+            "<a title=\"",  // a quoted value, where an escaped { expr } is legal
+            "<a title=x",
+            "<a href=",
+            "<div ",
+            "<",
+            "<!-- ",
+            "<!",
+            "<!DOCTYPE ",
+            "<![CDATA[",
+            "<script>",
+            "<script><!-- x --></script><p>",
+            // Text elements: the verdict there is plain, but a slot's markup
+            // would render as the element's text.
+            "<title>",
+            "<textarea>",
+            "<style>",
+            "<noscript>",
+            "<title>x</tit",
+        ]
+    )
+    func refusedOutsideElementContent(prefix: String) {
+        #expect(throws: CodegenError.childrenOutsideContent(position: Self.position)) {
+            try emit([.text(prefix), .children])
+        }
+    }
+
+    @Test("@children after an @if with no @else that opens a quote is refused")
+    func refusedAfterAnIfThatOpensAQuote() {
+        #expect(throws: CodegenError.childrenOutsideContent(position: Self.position)) {
+            try emit([directive(.if, "x", [.text("<a title=\"")]), .children])
+        }
+    }
+
+    @Test("@children after arms that leave the markup in different places is refused")
+    func refusedAfterDisagreeingArms() {
+        let chain = NodeKind.directive(
+            keyword: .if,
+            condition: "x",
+            children: [node(.text("<a>"))],
+            elseBranch: .elseBlock(children: [node(.text("<a title=\""))], position: Self.position)
+        )
+        #expect(throws: CodegenError.childrenOutsideContent(position: Self.position)) {
+            try emit([chain, .children])
+        }
+    }
+
+    @Test("@children after a loop that is not state-neutral is refused")
+    func refusedAfterANonNeutralLoop() {
+        #expect(throws: CodegenError.childrenOutsideContent(position: Self.position)) {
+            try emit([directive(.for, "i in xs", [.text("<b title=\"")]), .children])
+        }
+    }
+
+    @Test("@children inside an @if arm opened in a quoted value is refused")
+    func refusedInsideAnArmInAQuotedValue() {
+        #expect(throws: CodegenError.childrenOutsideContent(position: Self.position)) {
+            try emit([.text("<a title=\""), directive(.if, "x", [.children]), .text("\">")])
+        }
+    }
+
+    @Test(
+        "@children where every path is back in element content compiles",
+        arguments: ["<p>", "<!-- x -->", "<!-->", "<script>x</script>", "<svg><title>x</title></svg>"]
+    )
+    func acceptedInElementContent(prefix: String) throws {
+        #expect(try emit([.text(prefix), .children]).contains("children.render("))
+    }
+
+    @Test("@children after arms that agree compiles")
+    func acceptedAfterAgreeingArms() throws {
+        let swift = try emit([directive(.if, "x", [.text("<p>a</p>")]), .children])
+        #expect(swift.contains("children.render("))
+    }
+
+    @Test("@children after a state-neutral loop compiles")
+    func acceptedAfterANeutralLoop() throws {
+        let swift = try emit([directive(.for, "i in xs", [.text("<li>x</li>")]), .children])
+        #expect(swift.contains("children.render("))
+    }
+
+    // Inside a loop body: iteration two enters the body in the state iteration
+    // one left, so a `@children` that is in element text on the first pass is
+    // refused when the body does not return there — as an interpolation is.
+
+    @Test(
+        "@children inside a loop body that is not state-neutral is refused",
+        arguments: [(DirectiveKeyword.for, "x in xs"), (.while, "more")]
+    )
+    func refusedInsideANonNeutralLoopBody(keyword: DirectiveKeyword, condition: String) {
+        #expect(throws: CodegenError.childrenOutsideContent(position: Self.position)) {
+            try emit([directive(keyword, condition, [.children, .text("<a title=\"")])])
+        }
+    }
+
+    @Test("@children inside an @if inside a non-neutral loop body is refused")
+    func refusedInsideANonNeutralLoopBodyNestedInAnIf() {
+        let body = [directive(.if, "c", [.children, .text("<a title=\"")])]
+        #expect(throws: CodegenError.childrenOutsideContent(position: Self.position)) {
+            try emit([directive(.for, "x in xs", body)])
+        }
+    }
+
+    @Test("@children inside an @else arm inside a non-neutral loop body is refused")
+    func refusedInsideANonNeutralLoopBodyNestedInAnElse() {
+        let chain = NodeKind.directive(
+            keyword: .if,
+            condition: "c",
+            children: [node(.text("<p>"))],
+            elseBranch: .elseBlock(
+                children: [node(.children), node(.text("<a title=\""))],
+                position: Self.position
+            )
+        )
+        #expect(throws: CodegenError.childrenOutsideContent(position: Self.position)) {
+            try emit([directive(.for, "x in xs", [chain])])
+        }
+    }
+
+    @Test("the loop rule is about the body's exit, not the text around @children")
+    func refusedInsideANonNeutralLoopBodyThatLeavesACommentOpen() {
+        #expect(throws: CodegenError.childrenOutsideContent(position: Self.position)) {
+            try emit([directive(.for, "x in xs", [.text("<p>"), .children, .text("</p><!--")])])
+        }
+    }
+
+    @Test("in a non-neutral loop body the first hazard in source order is reported")
+    func firstHazardInSourceOrderWins() {
+        // Both hazards sit in element text on the first pass, so neither is
+        // refused by its own lexical check; only the loop rule decides.
+        #expect(throws: CodegenError.interpolationInAmbiguousContext(position: Self.position)) {
+            try emit([
+                directive(
+                    .for, "x in xs", [.interpolation(swift: "x"), .children, .text("<a title=\"")])
+            ])
+        }
+        #expect(throws: CodegenError.childrenOutsideContent(position: Self.position)) {
+            try emit([
+                directive(
+                    .for, "x in xs", [.children, .text("<a title=\""), .interpolation(swift: "x")])
+            ])
+        }
+    }
+
+    @Test("@children inside a state-neutral loop body compiles")
+    func acceptedInsideANeutralLoopBody() throws {
+        let swift = try emit([directive(.for, "x in xs", [.text("<li>"), .children, .text("</li>")])])
+        #expect(swift.contains("\n            children.render("))
+    }
+
+    @Test("a neutral loop nested in a neutral loop keeps the outer body neutral")
+    func nestedNeutralLoopInsideANeutralLoop() throws {
+        let inner = directive(.for, "y in ys", [.text("<li>"), .children, .text("</li>")])
+        let swift = try emit([directive(.for, "x in xs", [inner])])
+        #expect(swift.contains("children.render("))
+    }
+
+    @Test("markup after @children is judged from the state before it")
+    func contextCarriesAcrossChildren() throws {
+        let swift = try emit([
+            .text("<p>"), .children, .text("<a href="), .interpolation(swift: "x"), .text(">"),
+        ])
+
+        #expect(swift.contains(#"buffer.raw("<a href=\"")"#))
+        #expect(swift.contains(#"buffer.raw("\">")"#))
+    }
+
+    private func directive(_ keyword: DirectiveKeyword, _ condition: String, _ children: [NodeKind])
+        -> NodeKind
+    {
+        .directive(
+            keyword: keyword,
+            condition: condition,
+            children: children.map { node($0) },
+            elseBranch: nil
+        )
+    }
+
+    private func node(_ kind: NodeKind) -> TemplateNode {
+        TemplateNode(kind: kind, position: Self.position)
+    }
+
+    /// The nodes after a header declaring `children: Slot`.
+    private func emit(_ kinds: [NodeKind]) throws -> String {
+        let header = node(
+            .header(props: [
+                TemplateProp(label: "children", type: "Slot", isOptional: false, position: Self.position)
+            ])
+        )
+        return try TemplateCodegen(
+            ast: TemplateAST(nodes: [header] + kinds.map { node($0) }),
+            typeName: "Fixture",
+            sourceFile: "fixture.html"
+        ).emit()
+    }
+}
+
+/// The zero-occurrence warning (#6, ADR 0004): a value, not a thrown error.
+@Suite("Codegen warnings")
+struct CodegenWarningTests {
+    private static let propPosition = SourcePosition(line: 1, column: 25, offset: 24)
+    private static let position = SourcePosition(line: 3, column: 1, offset: 40)
+
+    @Test("a declared slot that is never rendered warns at its declaration")
+    func unusedChildrenWarns() {
+        let warnings = codegen([.text("<main></main>")]).warnings()
+
+        #expect(warnings == [.unusedChildren(position: Self.propPosition)])
+        #expect(warnings.first?.position == Self.propPosition)
+        #expect(warnings.first?.message.contains("children: Slot") == true)
+        #expect(warnings.first?.message.contains("'@children'") == true)
+    }
+
+    @Test("a slot rendered at top level does not warn")
+    func usedAtTopLevel() {
+        #expect(codegen([.text("<main>"), .children]).warnings().isEmpty)
+    }
+
+    @Test("a slot rendered twice does not warn")
+    func usedTwice() {
+        #expect(codegen([.children, .children]).warnings().isEmpty)
+    }
+
+    @Test("a slot rendered only inside an @else arm does not warn")
+    func usedInsideAnElseArm() {
+        let chain = NodeKind.directive(
+            keyword: .if,
+            condition: "x",
+            children: [node(.text("<p>none</p>"))],
+            elseBranch: .elseBlock(children: [node(.children)], position: Self.position)
+        )
+        #expect(codegen([chain]).warnings().isEmpty)
+    }
+
+    @Test("a slot rendered only inside a @switch case does not warn")
+    func usedInsideASwitchCase() {
+        let arm = node(
+            .directive(keyword: .case, condition: ".a", children: [node(.children)], elseBranch: nil)
+        )
+        let switchNode = NodeKind.directive(
+            keyword: .switch,
+            condition: "x",
+            children: [arm],
+            elseBranch: nil
+        )
+        #expect(codegen([switchNode]).warnings().isEmpty)
+    }
+
+    @Test("a template that declares no slot does not warn, even with @children in it")
+    func undeclaredDoesNotWarn() {
+        let codegen = TemplateCodegen(
+            ast: TemplateAST(nodes: [node(.text("<main>")), node(.children)]),
+            typeName: "Fixture",
+            sourceFile: "fixture.html"
+        )
+        #expect(codegen.warnings().isEmpty)
+    }
+
+    private func node(_ kind: NodeKind) -> TemplateNode {
+        TemplateNode(kind: kind, position: Self.position)
+    }
+
+    /// A template whose header declares `title: String, children: Slot`.
+    private func codegen(_ kinds: [NodeKind]) -> TemplateCodegen {
+        let header = TemplateNode(
+            kind: .header(props: [
+                TemplateProp(
+                    label: "title",
+                    type: "String",
+                    isOptional: false,
+                    position: SourcePosition(line: 1, column: 11, offset: 10)
+                ),
+                TemplateProp(label: "children", type: "Slot", isOptional: false, position: Self.propPosition),
+            ]),
+            position: SourcePosition(line: 1, column: 1, offset: 0)
+        )
+        return TemplateCodegen(
+            ast: TemplateAST(nodes: [header] + kinds.map { node($0) }),
+            typeName: "Fixture",
+            sourceFile: "fixture.html"
+        )
     }
 }
 
@@ -427,12 +983,10 @@ struct CodegenUnsupportedTests {
     @Test(
         "a construct whose codegen has not landed is refused at its own position",
         arguments: [
-            (NodeKind.layout(swift: "Layouts.Public()"), CodegenError.Construct.layout, "'@layout"),
-            (.children, .children, "'@children'"),
             (
-                .component(name: "Card", attributes: [], children: []),
-                .component(name: "Card"), "'<Card>'"
-            ),
+                NodeKind.component(name: "Card", attributes: [], children: []),
+                CodegenError.Construct.component(name: "Card"), "'<Card>'"
+            )
         ]
     )
     func refusesConstruct(kind: NodeKind, construct: CodegenError.Construct, named: String) {

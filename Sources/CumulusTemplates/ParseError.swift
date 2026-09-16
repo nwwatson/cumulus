@@ -56,10 +56,13 @@ public enum ParseError: TemplateDiagnostic, Equatable, Sendable {
     /// default is synthesized by codegen, not written by a developer.
     /// Position: the entry.
     case propDefaultValueUnsupported(label: String, position: SourcePosition)
-    /// A prop named `children` typed as anything but `Slot`. `children` is
-    /// reserved (ADR 0004) and shadowing it must fail here with a clear
-    /// message rather than downstream with a confusing Swift one.
-    /// Position: the entry.
+    /// A prop named `children` typed as anything but `Slot`, or a prop named
+    /// `layout` of any type. `children` is reserved (ADR 0004) for the slot;
+    /// `layout` because the generated `render` declares `var layout = <expr>`
+    /// for `@layout(…)`, which would shadow the prop inside the body. Either
+    /// must fail here with a clear message rather than downstream with a
+    /// confusing Swift one. Rails analogue: none — ERB locals shadow nothing,
+    /// because `yield` is not a local. Position: the entry.
     case reservedPropName(label: String, position: SourcePosition)
     /// A second `@template(…)` in one file. Position: the second one.
     case duplicateHeader(position: SourcePosition)
@@ -134,10 +137,15 @@ public enum ParseError: TemplateDiagnostic, Equatable, Sendable {
             return "Prop '\(label)' has no type — write '\(label): Type'"
         case .propDefaultValueUnsupported(let label, _):
             return "Prop '\(label)' has a default value — '@template' props take none"
-        case .reservedPropName(let label, _):
+        case .reservedPropName(let label, _) where label == "children":
             return
                 "'\(label)' is a reserved prop name — it is the slot a wrapping template renders "
                 + "with '@children', so it must be typed 'Slot'"
+        case .reservedPropName(let label, _):
+            return
+                "'\(label)' is a reserved prop name — the generated template uses it for the value "
+                + "of its @layout(…), so a prop of that name would be shadowed inside the body; "
+                + "rename the prop"
         case .duplicateHeader:
             return "A template declares at most one '@template(…)' header"
         case .duplicateLayout:

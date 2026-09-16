@@ -68,6 +68,33 @@
 /// outright with `CodegenError.interpolationAsElementName`: no quoting helps,
 /// because the escaper's five entities leave letters, spaces and `=` alone.
 ///
+/// ### Layouts and slots
+///
+/// A header declaring `children: Slot` makes the struct a `Layout`, with
+/// `var children: Slot = .empty` emitted after every other prop wherever the
+/// header declares it, so the synthesized memberwise init always ends in a
+/// defaulted `children:` (ADR 0004). `@children` emits exactly
+/// `children.render(into: &buffer, context: context)` — buffer-passing, no
+/// intermediate `String` — and is `CodegenError.undeclaredChildren` without
+/// that declaration. A slot emits markup rather than an escaped value, so it
+/// is legal only where *every* path is in element text
+/// (`MarkupContext.isElementText`), not merely where an interpolation would be
+/// plain: in an attribute value (quoted too), a tag, a comment, `<script>`, a
+/// text element such as `<title>`, after arms or a loop that leave the markup
+/// elsewhere, or inside a loop body that does not return to it (iteration two
+/// would enter the body elsewhere, the same rule that refuses an interpolation
+/// there) it is `CodegenError.childrenOutsideContent`. It does not
+/// move the context: the slot's own markup is judged in its own file.
+///
+/// `@layout(expr)` wraps the whole body: `var layout = expr`, then
+/// `layout.children = Slot { buffer, context in … }` holding the walk over
+/// every top-level node, then `layout.render(into:context:)`. The closure's
+/// parameters shadow `render`'s, which is what keeps every emitted statement
+/// unchanged inside it. The `@layout` node itself contributes nothing and does
+/// not interrupt a text run, exactly like the header, and the markup is scanned
+/// from element text as a bare page's is. A declared slot with no `@children`
+/// anywhere is a warning, not an error — see `warnings()`.
+///
 /// ### What `#sourceLocation` can and cannot do
 ///
 /// The pragma is statement-level, so the **line** a Swift error reports is
@@ -101,8 +128,10 @@ public struct TemplateCodegen: Sendable {
 
     /// The complete generated Swift file, ending in exactly one newline.
     ///
-    /// - Throws: `CodegenError.notYetSupported` for `@layout`, `@children`
-    ///   and component calls, whose codegen lands with #6 and #7;
+    /// - Throws: `CodegenError.notYetSupported` for component calls, whose
+    ///   codegen lands with #7; `.undeclaredChildren` for a `@children` in a
+    ///   template that declares no `children: Slot`;
+    ///   `.childrenOutsideContent` for one anywhere but element content;
     ///   `.interpolationInsideTag` or `.partialUnquotedAttributeValue` for an
     ///   interpolation inside a tag that is not a whole attribute value;
     ///   `.interpolationInAmbiguousContext` for one whose surrounding markup
@@ -119,27 +148,111 @@ public struct TemplateCodegen: Sendable {
             "// swift-format-ignore-file",
             "import CumulusView",
             "",
-            "struct \(typeName): Template {",
+            "struct \(typeName): \(declaresChildren ? "Layout" : "Template") {",
         ]
         lines.append(contentsOf: propertyLines())
         lines.append("    func render(into buffer: inout HTMLBuffer, context: RenderContext) {")
         var context = MarkupContext()
-        try emit(ast.nodes, indent: 2, context: &context, into: &lines)
+        if let layout = layoutNode {
+            // The closure's parameters shadow `render`'s own on purpose: an
+            // escaping closure cannot capture an `inout`, and the shadowing
+            // keeps every statement the walk emits correct inside it.
+            lines.append(pragma(at: layout.position))
+            lines.append("\(indentation(2))var layout = \(layout.swift)")
+            lines.append("#sourceLocation()")
+            lines.append("\(indentation(2))layout.children = Slot { buffer, context in")
+            try emit(ast.nodes, indent: 3, context: &context, into: &lines)
+            lines.append("\(indentation(2))}")
+            lines.append("\(indentation(2))layout.render(into: &buffer, context: context)")
+        } else {
+            try emit(ast.nodes, indent: 2, context: &context, into: &lines)
+        }
         lines.append("    }")
         lines.append("}")
         return lines.joined(separator: "\n") + "\n"
     }
 
+    /// What `emit()` compiles without complaint but is probably a mistake.
+    /// Pure and non-throwing, and not called by `emit()`: a caller that wants
+    /// both asks for both, and #8 decides how they are reported.
+    ///
+    /// Today the one warning is ADR 0004's: a header declaring
+    /// `children: Slot` with no `@children` anywhere in the template —
+    /// counting every lexical occurrence, inside directive arms and component
+    /// bodies included — reported at the `children` prop.
+    public func warnings() -> [CodegenWarning] {
+        guard let slot = ast.header?.first(where: { $0.label == Self.childrenLabel }) else {
+            return []
+        }
+        return Self.containsChildren(in: ast.nodes) ? [] : [.unusedChildren(position: slot.position)]
+    }
+
+    /// Whether a subtree holds a `@children`, recursing through directives,
+    /// their arms and component bodies.
+    private static func containsChildren(in nodes: [TemplateNode]) -> Bool {
+        nodes.contains { node in
+            switch node.kind {
+            case .children:
+                return true
+            case .directive(_, _, let children, let elseBranch):
+                return containsChildren(in: children) || containsChildren(in: elseBranch)
+            case .component(_, _, let children):
+                return containsChildren(in: children)
+            case .text, .interpolation, .header, .layout:
+                return false
+            }
+        }
+    }
+
+    private static func containsChildren(in branch: ElseBranch?) -> Bool {
+        switch branch {
+        case nil:
+            return false
+        case .elseIf(_, let children, let next, _):
+            return containsChildren(in: children) || containsChildren(in: next)
+        case .elseBlock(let children, _):
+            return containsChildren(in: children)
+        }
+    }
+
+    /// The template's `@layout(…)`: its pass-through Swift, and the position
+    /// its pragma carries. The parser allows at most one, at top level.
+    private var layoutNode: (swift: String, position: SourcePosition)? {
+        for node in ast.nodes {
+            if case .layout(let swift) = node.kind { return (swift, node.position) }
+        }
+        return nil
+    }
+
+    /// Whether the header declares the `children` slot. The parser already
+    /// refuses a `children` prop of any type but `Slot`
+    /// (`ParseError.reservedPropName`), so the label alone decides.
+    private var declaresChildren: Bool {
+        ast.header?.contains { $0.label == Self.childrenLabel } ?? false
+    }
+
+    private static let childrenLabel = "children"
+
     /// One `let` per prop, each under a pragma carrying that prop's own line,
     /// then a single reset so the `render` below maps to the generated file.
     /// A headerless template — most of the corpus — emits nothing here.
+    ///
+    /// `children` is the exception: a `var` defaulted to `.empty`, which the
+    /// synthesized memberwise init turns into a defaulted parameter, emitted
+    /// after every other prop wherever the header declares it — so the init
+    /// always ends in `children: Slot = .empty`, which a component call site
+    /// compiled in another file can rely on without seeing the header.
     private func propertyLines() -> [String] {
         guard let props = ast.header, !props.isEmpty else { return [] }
 
         var lines: [String] = []
-        for prop in props {
+        for prop in props where prop.label != Self.childrenLabel {
             lines.append(pragma(at: prop.position))
             lines.append("    let \(prop.label): \(prop.type)")
+        }
+        for prop in props where prop.label == Self.childrenLabel {
+            lines.append(pragma(at: prop.position))
+            lines.append("    var \(prop.label): \(prop.type) = .empty")
         }
         lines.append("#sourceLocation()")
         lines.append("")
@@ -154,7 +267,8 @@ public struct TemplateCodegen: Sendable {
     /// A `@template(…)` header contributes nothing here — its props are the
     /// struct's stored properties — and it deliberately does not interrupt a
     /// text run, so the newline before it and the markup after it become one
-    /// `raw`.
+    /// `raw`. A `@layout(…)` is the same: `emit()` has already wrapped the
+    /// whole walk in the layout's slot.
     private func emit(
         _ nodes: [TemplateNode],
         indent: Int,
@@ -174,12 +288,26 @@ public struct TemplateCodegen: Sendable {
             case .text(let value):
                 pending += value
                 context.scan(value)
-            case .header:
+            case .header, .layout:
                 continue
-            case .layout:
-                throw CodegenError.notYetSupported(construct: .layout, position: node.position)
             case .children:
-                throw CodegenError.notYetSupported(construct: .children, position: node.position)
+                guard declaresChildren else {
+                    throw CodegenError.undeclaredChildren(position: node.position)
+                }
+                // A slot emits markup, not an escaped value, so `verdict`'s
+                // `.plain` — which a quoted value and a `<title>` also get — is
+                // not enough: every path has to be in element text.
+                guard context.isElementText else {
+                    throw CodegenError.childrenOutsideContent(position: node.position)
+                }
+                // No scan: the slot's own markup is judged when its template
+                // is compiled, from element text, and — like every template —
+                // is assumed to end there, which is the only state `@children`
+                // is accepted in.
+                flush(&pending, indent: indent, into: &lines)
+                lines.append(pragma(at: node.position))
+                lines.append("\(indentation(indent))children.render(into: &buffer, context: context)")
+                lines.append("#sourceLocation()")
             case .component(let name, _, _):
                 throw CodegenError.notYetSupported(
                     construct: .component(name: name),
@@ -382,11 +510,16 @@ public struct TemplateCodegen: Sendable {
                     // entered in, so by induction every iteration count does,
                     // and zero iterations leave `entry` itself.
                     context = entry
-                } else if let interpolation = Self.firstInterpolation(in: children) {
+                } else if let hazard = Self.firstHazard(in: children) {
                     // Iteration two enters the body in the state iteration one
-                    // left, so an interpolation inside it was decided against a
-                    // state that only holds on the first pass.
-                    throw CodegenError.interpolationInAmbiguousContext(position: interpolation)
+                    // left, so an interpolation or a `@children` inside it was
+                    // decided against a state that only holds on the first pass.
+                    switch hazard {
+                    case .interpolation(let position):
+                        throw CodegenError.interpolationInAmbiguousContext(position: position)
+                    case .children(let position):
+                        throw CodegenError.childrenOutsideContent(position: position)
+                    }
                 } else {
                     // The states after the loop are the closure of the body
                     // over every iteration count, which this scanner does not
@@ -416,35 +549,48 @@ public struct TemplateCodegen: Sendable {
         }
     }
 
-    /// The position of the first interpolation in a subtree, in source order,
-    /// recursing through nested directives and their arms. The loop rule
-    /// reports there, because that is the interpolation a second iteration
-    /// would place differently.
-    private static func firstInterpolation(in nodes: [TemplateNode]) -> SourcePosition? {
+    /// A node whose emission is decided against the markup context it is
+    /// reached in, and so is placed differently by a loop iteration that
+    /// enters its body in another state.
+    private enum Hazard {
+        /// `{ expr }` — refused as `interpolationInAmbiguousContext`.
+        case interpolation(SourcePosition)
+        /// `@children` — refused as `childrenOutsideContent`.
+        case children(SourcePosition)
+    }
+
+    /// The first interpolation or `@children` in a subtree, in source order,
+    /// recursing through nested directives, their arms and component bodies.
+    /// The loop rule reports there, because that is the node a second
+    /// iteration would place differently. One walker for both kinds, so the
+    /// escaped-value rule and the markup-emitter rule cannot drift apart.
+    private static func firstHazard(in nodes: [TemplateNode]) -> Hazard? {
         for node in nodes {
             switch node.kind {
             case .interpolation:
-                return node.position
+                return .interpolation(node.position)
+            case .children:
+                return .children(node.position)
             case .directive(_, _, let children, let elseBranch):
-                if let found = firstInterpolation(in: children) { return found }
-                if let found = firstInterpolation(in: elseBranch) { return found }
+                if let found = firstHazard(in: children) { return found }
+                if let found = firstHazard(in: elseBranch) { return found }
             case .component(_, _, let children):
-                if let found = firstInterpolation(in: children) { return found }
-            case .text, .header, .layout, .children:
+                if let found = firstHazard(in: children) { return found }
+            case .text, .header, .layout:
                 continue
             }
         }
         return nil
     }
 
-    private static func firstInterpolation(in branch: ElseBranch?) -> SourcePosition? {
+    private static func firstHazard(in branch: ElseBranch?) -> Hazard? {
         switch branch {
         case nil:
             return nil
         case .elseIf(_, let children, let next, _):
-            return firstInterpolation(in: children) ?? firstInterpolation(in: next)
+            return firstHazard(in: children) ?? firstHazard(in: next)
         case .elseBlock(let children, _):
-            return firstInterpolation(in: children)
+            return firstHazard(in: children)
         }
     }
 

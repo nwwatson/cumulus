@@ -5,6 +5,12 @@
 /// that the type is real Swift the compiler checks, so the header is the
 /// template's complete typed contract (ADR 0002).
 ///
+/// Two labels are reserved: `children`, which must be typed `Slot` because it
+/// names the slot a wrapping template renders, and `layout`, which is refused
+/// whatever its type because the generated `render` uses it for the value of
+/// `@layout(…)` (ADR 0004). Rails analogue: none — ERB locals shadow nothing,
+/// because `yield` is not a local.
+///
 /// `type` is the raw source the developer wrote, captured verbatim like every
 /// other Swift payload in this compiler — `"User?"`, `"[Post]"`,
 /// `"Dictionary<String, [Int]>"`. Codegen emits it unchanged into the
@@ -125,6 +131,11 @@ extension TemplateProp {
         return delta
     }
 
+    /// Labels no prop may take, of any type: names the generated `render`
+    /// body declares itself. `layout` is the local ADR 0004's
+    /// `var layout = <expr>` introduces for `@layout(…)`.
+    static let reservedLabels: Set<String> = ["layout"]
+
     private static func parse(_ entry: String, at position: SourcePosition) throws -> TemplateProp {
         let characters = Array(entry)
         guard let colon = indexOfTopLevel(":", in: characters) else {
@@ -144,6 +155,11 @@ extension TemplateProp {
         }
         // ADR 0004: `children` names the slot a wrapping template renders.
         guard label != "children" || type == "Slot" else {
+            throw ParseError.reservedPropName(label: label, position: position)
+        }
+        // The generated `render` declares these; a prop so named would be
+        // shadowed inside the body whatever its type.
+        guard !reservedLabels.contains(label) else {
             throw ParseError.reservedPropName(label: label, position: position)
         }
         return TemplateProp(

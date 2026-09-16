@@ -23,6 +23,10 @@
 /// reconverge — and the set collapses back to one — as soon as the markup that
 /// follows brings them to the same place.
 ///
+/// A construct that emits *markup* rather than an escaped value — `@children`
+/// — asks `isElementText` instead of `verdict`: an escaped string is inert in
+/// a quoted value or a `<title>`, where a slot's markup is not.
+///
 /// A loop is the one branch whose arm can run again from where it stopped, so
 /// one pass says nothing about the rest. If the body leaves only paths the loop
 /// was entered in it is *state-neutral* and the context after it is exactly the
@@ -211,6 +215,14 @@ struct MarkupContext: Equatable {
         }
         return hasRegionFork ? .ambiguous(.textElement) : .ambiguous(.arms)
     }
+
+    /// Whether every candidate path is in element text (`State.text`): the
+    /// only position a construct that emits *markup* rather than an escaped
+    /// value — `@children` — may take. Never derived from the collapsed
+    /// `state`, even though the two agree today: `state` is what one path
+    /// reports, for messages, and a text-element fork, a disagreeing directive
+    /// arm, or the `unknown` path each make this false on their own.
+    var isElementText: Bool { paths.allSatisfy { $0.state == .text } }
 
     /// Feeds one text run to every candidate path, in source order. Scalars
     /// drive the outer loop so a path forked mid-run consumes the rest of it.

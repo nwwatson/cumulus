@@ -120,6 +120,41 @@ struct GoldenHarnessTests {
         #expect(GoldenRunner.check(copy).isEmpty)
     }
 
+    /// A companion template (`layout-basic/layout.html`) is compiler input
+    /// too: it runs as its own case, with its expectations beside it under
+    /// its stem (`layout.expected.swift`).
+    @Test("a companion template is discovered and checked as its own fixture")
+    func companionTemplates() throws {
+        let discovered = GoldenFixture.discover(in: GoldenCorpus.harnessFixtures)
+        let names = discovered.map(\.name)
+        #expect(names.contains("companion"))
+        #expect(names.contains("companion/part"))
+
+        let part = try #require(discovered.first { $0.name == "companion/part" })
+        #expect(part.inputURL.lastPathComponent == "part.html")
+        #expect(part.url(for: .tokens).lastPathComponent == "part.expected.tokens")
+        #expect(part.diagnosticsURL.lastPathComponent == "part.expected.diagnostics")
+        #expect(GoldenRunner.check(part).isEmpty)
+
+        let primary = try #require(discovered.first { $0.name == "companion" })
+        #expect(primary.url(for: .tokens).lastPathComponent == "expected.tokens")
+        #expect(GoldenRunner.check(primary).isEmpty)
+    }
+
+    /// The harness has no channel to pin a warning in until #8 lands, so a
+    /// fixture that compiles and warns is a failure rather than a silent pass.
+    /// No false positive on a warning-free fixture: `passingFixture` covers it.
+    @Test("a fixture whose Swift stage warns is a failure")
+    func unexpectedWarning() throws {
+        let failures = GoldenRunner.check(fixture("unexpected-warning"))
+        let message = try #require(failures.first)
+
+        #expect(failures.count == 1)
+        #expect(message.contains("warned"))
+        #expect(message.contains("#8"))
+        #expect(message.contains("children: Slot"))
+    }
+
     @Test("the diff marks only the lines that moved")
     func diffFormatting() {
         let diff = GoldenDiff.format(expected: "a\nb\nc", actual: "a\nx\nc", label: "expected.tokens")
