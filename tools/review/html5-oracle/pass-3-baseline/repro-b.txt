@@ -1,0 +1,24 @@
+### closing-space-script
+</ <script><a href={ z }></script>
+  state at interpolation: rawText(closer: "</script")
+  html: "</ <script><a href=zz onxx=alert(1)></script>"
+### closing-lt-script
+</<script><a href={ z }></script>
+  state at interpolation: rawText(closer: "</script")
+  html: "</<script><a href=zz onxx=alert(1)></script>"
+### closing-digit-comment
+</1<!-- > <a href={ z }>
+  state at interpolation: comment
+  html: "</1<!-- > <a href=zz onxx=alert(1)>"
+### question-script
+<? <script><a href={ z }></script>
+  state at interpolation: rawText(closer: "</script")
+  html: "<? <script><a href=zz onxx=alert(1)></script>"
+### question-comment
+<?<!-- > <a href={ z }>
+  state at interpolation: comment
+  html: "<?<!-- > <a href=zz onxx=alert(1)>"
+### decl-x-script
+<!x <script><a href={ z }></script>
+  state at interpolation: quotedValue(quote: "\"")
+  html: "<!x <script><a href=\"zz onxx=alert(1)\"></script>"

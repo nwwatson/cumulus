@@ -1,0 +1,301 @@
+### decl-open-then-dashes
+<!{ x }--> <a href={ z }>
+COMPILED:
+buffer.raw("<!")
+buffer.text(x)
+buffer.raw("--> <a href=")
+buffer.text(z)
+buffer.raw(">")
+}
+}
+  x="" -> "<!--> <a href=zz onxx=alert(1)>"  states[x:text z:comment]
+  x="--" -> "<!----> <a href=zz onxx=alert(1)>"  states[x:text z:attributeValueStart]
+  x="foo" -> "<!foo--> <a href=zz onxx=alert(1)>"  states[x:text z:attributeValueStart]
+  x="DOCTYPE" -> "<!DOCTYPE--> <a href=zz onxx=alert(1)>"  states[x:text z:attributeValueStart]
+  x="-" -> "<!---> <a href=zz onxx=alert(1)>"  states[x:text z:comment]
+
+### decl-open-then-gt-then-quoted-closer
+<!{ x } > <a title="--> <b href={ z }>"
+COMPILED:
+buffer.raw("<!")
+buffer.text(x)
+buffer.raw(" > <a title=\"--> <b href=")
+buffer.text(z)
+buffer.raw(">\"")
+}
+}
+  x="" -> "<! > <a title=\"--> <b href=zz onxx=alert(1)>\""  states[x:text z:quotedValue(quote: "\"")]
+  x="--" -> "<!-- > <a title=\"--> <b href=zz onxx=alert(1)>\""  states[x:text z:attributeValueStart]
+  x="foo" -> "<!foo > <a title=\"--> <b href=zz onxx=alert(1)>\""  states[x:text z:quotedValue(quote: "\"")]
+  x="DOCTYPE" -> "<!DOCTYPE > <a title=\"--> <b href=zz onxx=alert(1)>\""  states[x:text z:quotedValue(quote: "\"")]
+  x="-" -> "<!- > <a title=\"--> <b href=zz onxx=alert(1)>\""  states[x:text z:quotedValue(quote: "\"")]
+
+### comment-start-dash
+<!-{ x }-> <a href={ z }>
+COMPILED:
+buffer.raw("<!-")
+buffer.text(x)
+buffer.raw("-> <a href=")
+buffer.text(z)
+buffer.raw(">")
+}
+}
+  x="" -> "<!--> <a href=zz onxx=alert(1)>"  states[x:text z:comment]
+  x="--" -> "<!----> <a href=zz onxx=alert(1)>"  states[x:text z:attributeValueStart]
+  x="foo" -> "<!-foo-> <a href=zz onxx=alert(1)>"  states[x:text z:attributeValueStart]
+  x="DOCTYPE" -> "<!-DOCTYPE-> <a href=zz onxx=alert(1)>"  states[x:text z:attributeValueStart]
+  x="-" -> "<!---> <a href=zz onxx=alert(1)>"  states[x:text z:comment]
+
+### abrupt-empty-comment
+<!--> <a href={ z }>
+COMPILED:
+buffer.raw("<!--> <a href=")
+buffer.text(z)
+buffer.raw(">")
+}
+}
+  x="" -> "<!--> <a href=zz onxx=alert(1)>"  states[z:comment]
+  x="--" -> "<!--> <a href=zz onxx=alert(1)>"  states[z:comment]
+  x="foo" -> "<!--> <a href=zz onxx=alert(1)>"  states[z:comment]
+  x="DOCTYPE" -> "<!--> <a href=zz onxx=alert(1)>"  states[z:comment]
+  x="-" -> "<!--> <a href=zz onxx=alert(1)>"  states[z:comment]
+
+### abrupt-empty-comment-dash
+<!---> <a href={ z }>
+COMPILED:
+buffer.raw("<!---> <a href=")
+buffer.text(z)
+buffer.raw(">")
+}
+}
+  x="" -> "<!---> <a href=zz onxx=alert(1)>"  states[z:comment]
+  x="--" -> "<!---> <a href=zz onxx=alert(1)>"  states[z:comment]
+  x="foo" -> "<!---> <a href=zz onxx=alert(1)>"  states[z:comment]
+  x="DOCTYPE" -> "<!---> <a href=zz onxx=alert(1)>"  states[z:comment]
+  x="-" -> "<!---> <a href=zz onxx=alert(1)>"  states[z:comment]
+
+### bang-close
+<!-- x --!> <a href={ z }>
+COMPILED:
+buffer.raw("<!-- x --!> <a href=")
+buffer.text(z)
+buffer.raw(">")
+}
+}
+  x="" -> "<!-- x --!> <a href=zz onxx=alert(1)>"  states[z:comment]
+  x="--" -> "<!-- x --!> <a href=zz onxx=alert(1)>"  states[z:comment]
+  x="foo" -> "<!-- x --!> <a href=zz onxx=alert(1)>"  states[z:comment]
+  x="DOCTYPE" -> "<!-- x --!> <a href=zz onxx=alert(1)>"  states[z:comment]
+  x="-" -> "<!-- x --!> <a href=zz onxx=alert(1)>"  states[z:comment]
+
+### eq-after-space
+<a ={ z }>
+COMPILED:
+buffer.raw("<a =\"")
+buffer.text(z)
+buffer.raw("\">")
+}
+}
+  x="" -> "<a =\"zz onxx=alert(1)\">"  states[z:quotedValue(quote: "\"")]
+  x="--" -> "<a =\"zz onxx=alert(1)\">"  states[z:quotedValue(quote: "\"")]
+  x="foo" -> "<a =\"zz onxx=alert(1)\">"  states[z:quotedValue(quote: "\"")]
+  x="DOCTYPE" -> "<a =\"zz onxx=alert(1)\">"  states[z:quotedValue(quote: "\"")]
+  x="-" -> "<a =\"zz onxx=alert(1)\">"  states[z:quotedValue(quote: "\"")]
+
+### eq-after-tagname
+<a={ z }>
+COMPILED:
+buffer.raw("<a=\"")
+buffer.text(z)
+buffer.raw("\">")
+}
+}
+  x="" -> "<a=\"zz onxx=alert(1)\">"  states[z:quotedValue(quote: "\"")]
+  x="--" -> "<a=\"zz onxx=alert(1)\">"  states[z:quotedValue(quote: "\"")]
+  x="foo" -> "<a=\"zz onxx=alert(1)\">"  states[z:quotedValue(quote: "\"")]
+  x="DOCTYPE" -> "<a=\"zz onxx=alert(1)\">"  states[z:quotedValue(quote: "\"")]
+  x="-" -> "<a=\"zz onxx=alert(1)\">"  states[z:quotedValue(quote: "\"")]
+
+### eq-after-slash
+<a/={ z }>
+COMPILED:
+buffer.raw("<a/=\"")
+buffer.text(z)
+buffer.raw("\">")
+}
+}
+  x="" -> "<a/=\"zz onxx=alert(1)\">"  states[z:quotedValue(quote: "\"")]
+  x="--" -> "<a/=\"zz onxx=alert(1)\">"  states[z:quotedValue(quote: "\"")]
+  x="foo" -> "<a/=\"zz onxx=alert(1)\">"  states[z:quotedValue(quote: "\"")]
+  x="DOCTYPE" -> "<a/=\"zz onxx=alert(1)\">"  states[z:quotedValue(quote: "\"")]
+  x="-" -> "<a/=\"zz onxx=alert(1)\">"  states[z:quotedValue(quote: "\"")]
+
+### eq-after-quoted-value
+<a x="y"={ z }>
+COMPILED:
+buffer.raw("<a x=\"y\"=\"")
+buffer.text(z)
+buffer.raw("\">")
+}
+}
+  x="" -> "<a x=\"y\"=\"zz onxx=alert(1)\">"  states[z:quotedValue(quote: "\"")]
+  x="--" -> "<a x=\"y\"=\"zz onxx=alert(1)\">"  states[z:quotedValue(quote: "\"")]
+  x="foo" -> "<a x=\"y\"=\"zz onxx=alert(1)\">"  states[z:quotedValue(quote: "\"")]
+  x="DOCTYPE" -> "<a x=\"y\"=\"zz onxx=alert(1)\">"  states[z:quotedValue(quote: "\"")]
+  x="-" -> "<a x=\"y\"=\"zz onxx=alert(1)\">"  states[z:quotedValue(quote: "\"")]
+
+### elem-open
+<{ tag }>
+REFUSED: interpolationAsElementName(position: 1:2)
+
+### elem-close
+</{ tag }>
+REFUSED: interpolationAsElementName(position: 1:3)
+
+### elem-partial
+<h{ level }>
+REFUSED: interpolationAsElementName(position: 1:3)
+
+### elem-h1
+<h1{ x }>
+REFUSED: interpolationAsElementName(position: 1:4)
+
+### lt-in-script
+<script>if (a <{ x }) {}</script>
+COMPILED:
+buffer.raw("<script>if (a <")
+buffer.text(x)
+buffer.raw(") ")
+buffer.text()
+buffer.raw("</script>")
+}
+}
+  x="" -> "<script>if (a <) yy onyy=1</script>"  states[x:rawText(closer: "</script") :rawText(closer: "</script")]
+  x="--" -> "<script>if (a <--) yy onyy=1</script>"  states[x:rawText(closer: "</script") :rawText(closer: "</script")]
+  x="foo" -> "<script>if (a <foo) yy onyy=1</script>"  states[x:rawText(closer: "</script") :rawText(closer: "</script")]
+  x="DOCTYPE" -> "<script>if (a <DOCTYPE) yy onyy=1</script>"  states[x:rawText(closer: "</script") :rawText(closer: "</script")]
+  x="-" -> "<script>if (a <-) yy onyy=1</script>"  states[x:rawText(closer: "</script") :rawText(closer: "</script")]
+
+### lt-in-comment
+<!-- <{ x } -->
+COMPILED:
+buffer.raw("<!-- <")
+buffer.text(x)
+buffer.raw(" -->")
+}
+}
+  x="" -> "<!-- < -->"  states[x:comment]
+  x="--" -> "<!-- <-- -->"  states[x:comment]
+  x="foo" -> "<!-- <foo -->"  states[x:comment]
+  x="DOCTYPE" -> "<!-- <DOCTYPE -->"  states[x:comment]
+  x="-" -> "<!-- <- -->"  states[x:comment]
+
+### lt-space
+a < { x }
+COMPILED:
+buffer.raw("a < ")
+buffer.text(x)
+}
+}
+  x="" -> "a < "  states[x:text]
+  x="--" -> "a < --"  states[x:text]
+  x="foo" -> "a < foo"  states[x:text]
+  x="DOCTYPE" -> "a < DOCTYPE"  states[x:text]
+  x="-" -> "a < -"  states[x:text]
+
+### question
+<?{ x }> <a href={ z }>
+COMPILED:
+buffer.raw("<?")
+buffer.text(x)
+buffer.raw("> <a href=\"")
+buffer.text(z)
+buffer.raw("\">")
+}
+}
+  x="" -> "<?> <a href=\"zz onxx=alert(1)\">"  states[x:text z:quotedValue(quote: "\"")]
+  x="--" -> "<?--> <a href=\"zz onxx=alert(1)\">"  states[x:text z:quotedValue(quote: "\"")]
+  x="foo" -> "<?foo> <a href=\"zz onxx=alert(1)\">"  states[x:text z:quotedValue(quote: "\"")]
+  x="DOCTYPE" -> "<?DOCTYPE> <a href=\"zz onxx=alert(1)\">"  states[x:text z:quotedValue(quote: "\"")]
+  x="-" -> "<?-> <a href=\"zz onxx=alert(1)\">"  states[x:text z:quotedValue(quote: "\"")]
+
+### closing-space
+</ { x }> <a href={ z }>
+COMPILED:
+buffer.raw("</ ")
+buffer.text(x)
+buffer.raw("> <a href=\"")
+buffer.text(z)
+buffer.raw("\">")
+}
+}
+  x="" -> "</ > <a href=\"zz onxx=alert(1)\">"  states[x:text z:quotedValue(quote: "\"")]
+  x="--" -> "</ --> <a href=\"zz onxx=alert(1)\">"  states[x:text z:quotedValue(quote: "\"")]
+  x="foo" -> "</ foo> <a href=\"zz onxx=alert(1)\">"  states[x:text z:quotedValue(quote: "\"")]
+  x="DOCTYPE" -> "</ DOCTYPE> <a href=\"zz onxx=alert(1)\">"  states[x:text z:quotedValue(quote: "\"")]
+  x="-" -> "</ -> <a href=\"zz onxx=alert(1)\">"  states[x:text z:quotedValue(quote: "\"")]
+
+### decl-open-only
+<!{ x }> <a href={ z }>
+COMPILED:
+buffer.raw("<!")
+buffer.text(x)
+buffer.raw("> <a href=\"")
+buffer.text(z)
+buffer.raw("\">")
+}
+}
+  x="" -> "<!> <a href=\"zz onxx=alert(1)\">"  states[x:text z:quotedValue(quote: "\"")]
+  x="--" -> "<!--> <a href=\"zz onxx=alert(1)\">"  states[x:text z:comment]
+  x="foo" -> "<!foo> <a href=\"zz onxx=alert(1)\">"  states[x:text z:quotedValue(quote: "\"")]
+  x="DOCTYPE" -> "<!DOCTYPE> <a href=\"zz onxx=alert(1)\">"  states[x:text z:quotedValue(quote: "\"")]
+  x="-" -> "<!-> <a href=\"zz onxx=alert(1)\">"  states[x:text z:quotedValue(quote: "\"")]
+
+### cdata
+<svg><![CDATA[ a > <a href={ z }> ]]></svg>
+COMPILED:
+buffer.raw("<svg><![CDATA[ a > <a href=\"")
+buffer.text(z)
+buffer.raw("\"> ]]></svg>")
+}
+}
+  x="" -> "<svg><![CDATA[ a > <a href=\"zz onxx=alert(1)\"> ]]></svg>"  states[z:quotedValue(quote: "\"")]
+  x="--" -> "<svg><![CDATA[ a > <a href=\"zz onxx=alert(1)\"> ]]></svg>"  states[z:quotedValue(quote: "\"")]
+  x="foo" -> "<svg><![CDATA[ a > <a href=\"zz onxx=alert(1)\"> ]]></svg>"  states[z:quotedValue(quote: "\"")]
+  x="DOCTYPE" -> "<svg><![CDATA[ a > <a href=\"zz onxx=alert(1)\"> ]]></svg>"  states[z:quotedValue(quote: "\"")]
+  x="-" -> "<svg><![CDATA[ a > <a href=\"zz onxx=alert(1)\"> ]]></svg>"  states[z:quotedValue(quote: "\"")]
+
+### scripts-not-closer
+<script>x</scripts><a href={ z }>{ y }</script>
+COMPILED:
+buffer.raw("<script>x</scripts><a href=\"")
+buffer.text(z)
+buffer.raw("\">")
+buffer.text(y)
+buffer.raw("</script>")
+}
+}
+  x="" -> "<script>x</scripts><a href=\"zz onxx=alert(1)\">yy onyy=1</script>"  states[z:quotedValue(quote: "\"") y:text]
+  x="--" -> "<script>x</scripts><a href=\"zz onxx=alert(1)\">yy onyy=1</script>"  states[z:quotedValue(quote: "\"") y:text]
+  x="foo" -> "<script>x</scripts><a href=\"zz onxx=alert(1)\">yy onyy=1</script>"  states[z:quotedValue(quote: "\"") y:text]
+  x="DOCTYPE" -> "<script>x</scripts><a href=\"zz onxx=alert(1)\">yy onyy=1</script>"  states[z:quotedValue(quote: "\"") y:text]
+  x="-" -> "<script>x</scripts><a href=\"zz onxx=alert(1)\">yy onyy=1</script>"  states[z:quotedValue(quote: "\"") y:text]
+
+### textarea
+<textarea><a href={ z }></textarea>
+COMPILED:
+buffer.raw("<textarea><a href=\"")
+buffer.text(z)
+buffer.raw("\"></textarea>")
+}
+}
+  x="" -> "<textarea><a href=\"zz onxx=alert(1)\"></textarea>"  states[z:quotedValue(quote: "\"")]
+  x="--" -> "<textarea><a href=\"zz onxx=alert(1)\"></textarea>"  states[z:quotedValue(quote: "\"")]
+  x="foo" -> "<textarea><a href=\"zz onxx=alert(1)\"></textarea>"  states[z:quotedValue(quote: "\"")]
+  x="DOCTYPE" -> "<textarea><a href=\"zz onxx=alert(1)\"></textarea>"  states[z:quotedValue(quote: "\"")]
+  x="-" -> "<textarea><a href=\"zz onxx=alert(1)\"></textarea>"  states[z:quotedValue(quote: "\"")]
+
+### style-upper
+<style>a</STYLE><a href={ z }>
+REFUSED: unexpectedComponentClose(name: "STYLE", position: 1:9)
+

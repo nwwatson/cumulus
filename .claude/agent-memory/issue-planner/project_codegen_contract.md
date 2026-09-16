@@ -64,6 +64,21 @@ re-deciding them per issue would fork the golden corpus.
   and how its exit joins back; "just feed it linearly" is the bug #40
   had to fix.
 
+- *(#5 Amendment 3, 2026-09-16)* `MarkupContext.Path.Scan` is a named
+  subset of the WHATWG tokenizer (§13.2.5) with the correspondence table in
+  its doc comment. Region-opening tags (`script`, `style`, `title`,
+  `textarea`, `xmp`, `iframe`, `noembed`, `noframes`, `noscript`,
+  `plaintext`) and `<![CDATA[` **fork** the path set because only the tree
+  builder knows whether the tokenizer switches; codegen acts on
+  `MarkupContext.verdict` (plain / quoted / refuse / ambiguous) — *not* on
+  `state`, which reports `.ambiguous` inside any text element even when
+  emission is fine. Six `CodegenError` cases; the two Amendment-3 ones are
+  `interpolationInMarkupDeclaration` (`<!{ x }`) and
+  `interpolationInTextElement` (fork disagreement). Acceptance for scanner
+  changes is the html5lib harness in `tools/review/html5-oracle/`
+  (review-time only; never CI or `Package.swift`). Verify all of this
+  against the source before citing — the implementer may have amended it.
+
 **How to apply:** Cite this when planning #5 (emits `buffer.text`, plus attribute quotes),
 #6/#7 (naming + delete the `notYetSupported` paths), #8 (payload
 positions, end-to-end `#sourceLocation` test), #10 (the plugin writes what

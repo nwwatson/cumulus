@@ -1,0 +1,2 @@
+total=40000 compiled=8598 lexOrParse=0 refused=["elementName": 1267, "insideTag": 783, "partial": 868, "ambiguous": 14653] executions=25794 jsonLines=20381
+scanner-oracle hits: 0
