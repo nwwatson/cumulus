@@ -50,6 +50,9 @@ struct TemplateTypeNameTests {
             CodegenError.partialUnquotedAttributeValue(position: Self.position),
             CodegenError.interpolationInAmbiguousContext(position: Self.position),
             CodegenError.interpolationAsElementName(position: Self.position),
+            CodegenError.interpolationInComment(position: Self.position),
+            CodegenError.interpolationInScript(position: Self.position),
+            CodegenError.interpolationInTextElement(position: Self.position),
         ]
     )
     func attributeErrorsAreDiagnostics(error: CodegenError) {
@@ -603,14 +606,15 @@ struct CodegenAttributeContextTests {
         #expect(swift.contains("buffer.raw(\"\\\"\(encoded)\")"))
     }
 
-    @Test("a less-than inside script content does not open a tag")
-    func scriptContentIsNotATag() throws {
-        let swift = try emit([
-            .text("<script>if (a<b) f("), .interpolation(swift: "n"), .text(");</script>"),
-        ])
-
-        #expect(swift.contains("buffer.text(n)"))
-        #expect(!swift.contains("\\\""))
+    /// Was `scriptContentIsNotATag`, which expected plain emission. Inverted by
+    /// amendment 4: no interpolation is legal inside `<script>` at all.
+    @Test("an interpolation inside script content with markup in it is refused")
+    func interpolationInsideScriptWithMarkupIsRefused() {
+        #expect(throws: CodegenError.interpolationInScript(position: Self.position)) {
+            try emit([
+                .text("<script>if (a<b) f("), .interpolation(swift: "n"), .text(");</script>"),
+            ])
+        }
     }
 
     // MARK: Directive arms (#5, amendment 1)
@@ -884,7 +888,7 @@ struct CodegenAttributeContextTests {
     /// attribute one.
     @Test(
         "an interpolation standing in for an element name is refused",
-        arguments: [("<", "tag"), ("</", "tag"), ("<h", "level")]
+        arguments: [("<", "tag"), ("</", "tag"), ("<h", "level"), ("<a=", "z")]
     )
     func elementNameInterpolationIsRefused(prefix: String, expression: String) {
         #expect(throws: CodegenError.interpolationAsElementName(position: Self.position)) {
@@ -932,6 +936,272 @@ struct CodegenAttributeContextTests {
 
         #expect(swift.contains(#"buffer.raw(" href=\"")"#))
         #expect(swift.contains("buffer.text(z)"))
+    }
+
+    // MARK: Comments, scripts, CDATA and text elements (#5, amendment 4)
+
+    @Test(
+        "an interpolation that would finish a comment opener is refused",
+        arguments: ["<!", "<!-", "<![CDA"]
+    )
+    func commentPrefixIsRefused(prefix: String) {
+        #expect(throws: CodegenError.interpolationInComment(position: Self.position)) {
+            try emit([.text(prefix), .interpolation(swift: "x"), .text("-->")])
+        }
+    }
+
+    @Test(
+        "an interpolation inside a comment, bogus comment, DOCTYPE or CDATA section is refused",
+        arguments: [
+            "<!-- ", "<!-- x -", "<!-- x --", "<?", "</ ", "<!DOCTYPE ", "<svg><![CDATA[ ",
+        ]
+    )
+    func interpolationInsideACommentIsRefused(prefix: String) {
+        #expect(throws: CodegenError.interpolationInComment(position: Self.position)) {
+            try emit([.text(prefix), .interpolation(swift: "x"), .text("> <a href=\"z\">")])
+        }
+    }
+
+    /// Decision 9's row 8: in HTML content `<![CDATA[` is a bogus comment that
+    /// ends at the first `>`, so the `<!--` after it opens a real comment.
+    @Test("a CDATA section is not assumed to be foreign content")
+    func cdataInForeignContentIsNotAssumed() {
+        #expect(throws: CodegenError.interpolationInComment(position: Self.position)) {
+            try emit([
+                .text("<svg><![CDATA[ > <!-- ]]> <b href="), .interpolation(swift: "z"),
+                .text(">"),
+            ])
+        }
+    }
+
+    @Test(
+        "an interpolation inside a script, on any browser reading, is refused",
+        arguments: [
+            "<script>",
+            "<script>var m = '",
+            "<svg><script><b href=",
+            "<script>x</scripts><a href=",
+            "<script><!--<script></script><a x=\"</script><b href=",
+        ]
+    )
+    func interpolationInsideScriptIsRefused(prefix: String) {
+        #expect(throws: CodegenError.interpolationInScript(position: Self.position)) {
+            try emit([.text(prefix), .interpolation(swift: "z"), .text(">")])
+        }
+    }
+
+    @Test("a script whose content contains <!-- refuses every interpolation after it")
+    func scriptCommentPoisonsThePage() {
+        #expect(throws: CodegenError.interpolationInScript(position: Self.position)) {
+            try emit([
+                .text("<script><!-- x --></script><a href="), .interpolation(swift: "z"),
+                .text(">"),
+            ])
+        }
+    }
+
+    /// Prose's `layouts/application.html.erb` as written in ERB. The port
+    /// moves the value onto `<html data-theme-mode={ themeMode }>`.
+    @Test("the Prose theme script, as ERB writes it, is refused")
+    func proseThemeScriptIsRefused() {
+        #expect(throws: CodegenError.interpolationInScript(position: Self.position)) {
+            try emit([
+                .text("<script>var mode = '"), .interpolation(swift: "theme"),
+                .text("';</script>"),
+            ])
+        }
+    }
+
+    @Test(
+        "an interpolation inside a partly matched end tag of a text element is refused",
+        arguments: ["<title>x<", "<title>x</tit", "<style>x</sty", "<title>x</title"]
+    )
+    func endTagPrefixInsideATextElementIsRefused(prefix: String) {
+        #expect(throws: CodegenError.interpolationAsElementName(position: Self.position)) {
+            try emit([.text(prefix), .interpolation(swift: "x"), .text(">")])
+        }
+    }
+
+    @Test(
+        "an equals sign with no attribute name before it starts a name, not a value",
+        arguments: ["<a =", "<a/=", "<a x=\"y\"="]
+    )
+    func equalsWithoutAnAttributeNameIsRefused(prefix: String) {
+        #expect(throws: CodegenError.interpolationInsideTag(position: Self.position)) {
+            try emit([.text(prefix), .interpolation(swift: "z"), .text(">")])
+        }
+    }
+
+    @Test("RCDATA content that opens a quote on the markup reading is refused")
+    func rcdataThatOpensAQuoteIsNotAssumed() {
+        #expect(throws: CodegenError.interpolationInTextElement(position: Self.position)) {
+            try emit([
+                .text("<textarea><a x=\" </textarea><b href="), .interpolation(swift: "z"),
+                .text("> \">"),
+            ])
+        }
+    }
+
+    @Test("RAWTEXT content inside inline SVG is not assumed to be text")
+    func rawTextInsideForeignContentIsNotAssumed() {
+        #expect(throws: CodegenError.interpolationInTextElement(position: Self.position)) {
+            try emit([
+                .text("<svg><style><b href="), .interpolation(swift: "z"),
+                .text("></style></svg>"),
+            ])
+        }
+    }
+
+    @Test("an unquoted source inside noscript is refused")
+    func noscriptUnquotedSourceIsRefused() {
+        #expect(throws: CodegenError.interpolationInTextElement(position: Self.position)) {
+            try emit([
+                .text("<noscript><img src="), .interpolation(swift: "x"),
+                .text("></noscript>"),
+            ])
+        }
+    }
+
+    @Test(
+        "every spelling of a comment's end ends the comment",
+        arguments: ["<!-->", "<!--->", "<!-- x --!>", "<!-- x -->"]
+    )
+    func commentClosersEndTheComment(comment: String) throws {
+        let swift = try emit([
+            .text(comment + "<a href="), .interpolation(swift: "z"), .text(">"),
+        ])
+
+        #expect(swift.contains("href=\\\"\")"))
+    }
+
+    /// `p4-10`: a scanner that left the comment late would quote `z` inside
+    /// what a browser reads as the quoted value `x="--> <b href=`.
+    @Test("an abruptly closed comment does not lure a quote into a value")
+    func abruptCommentDoesNotLureAQuote() throws {
+        let swift = try emit([
+            .text("<!--> <a x=\"--> <b href="), .interpolation(swift: "z"), .text(">\">"),
+        ])
+
+        #expect(swift.contains("buffer.text(z)"))
+        #expect(appendCount(in: swift) == 2)
+        #expect(swift.contains(#"buffer.raw("<!--> <a x=\"--> <b href=")"#))
+    }
+
+    @Test(
+        "a bogus comment ends at the next greater-than",
+        arguments: ["</ <script>", "</<script>", "<? <script>", "<!x <script>"]
+    )
+    func bogusCommentEndsAtTheNextGreaterThan(prefix: String) throws {
+        let swift = try emit([
+            .text(prefix + "<a href="), .interpolation(swift: "z"), .text("></script>"),
+        ])
+
+        #expect(swift.contains("href=\\\"\")"))
+    }
+
+    @Test(
+        "text element content with no markup before the interpolation is plain",
+        arguments: [
+            ("<title>", "</title>"),
+            ("<textarea>", "</textarea>"),
+            ("<style>.a { color: ", " }</style>"),
+            ("<noscript><img src=\"", "\"></noscript>"),
+        ]
+    )
+    func textElementContentWithoutMarkupIsPlain(before: String, after: String) throws {
+        let swift = try emit([.text(before), .interpolation(swift: "x"), .text(after)])
+
+        // No quote was inserted on either side: the runs are the source text.
+        let encoded = { (text: String) in
+            String(text.flatMap { $0 == "\"" ? ["\\", "\""] : [$0] })
+        }
+        #expect(swift.contains("buffer.text(x)"))
+        #expect(appendCount(in: swift) == 2)
+        #expect(swift.contains("buffer.raw(\"\(encoded(before))\")"))
+        #expect(swift.contains("buffer.raw(\"\(encoded(after))\")"))
+    }
+
+    /// The braces are literal text by the time the tree is hand-built — in a
+    /// template they are written `\{ \}`.
+    @Test("a static script with markup in it rejoins at its end tag")
+    func staticScriptWithMarkupRejoins() throws {
+        let swift = try emit([
+            .text("<script>if (a<b) { x = 1 }</script><a href="), .interpolation(swift: "z"),
+            .text(">"),
+        ])
+
+        #expect(swift.contains(#"</script><a href=\"")"#))
+    }
+
+    @Test("a data attribute on a script tag, and a tag after the script, are quoted")
+    func dataAttributeOnScriptTagIsQuoted() throws {
+        let swift = try emit([
+            .text("<script src=\"/a.js\" data-comment-edit-comment-id-value="),
+            .interpolation(swift: "id"),
+            .text("></script><a href="),
+            .interpolation(swift: "z"),
+            .text(">"),
+        ])
+
+        #expect(swift.contains(#"data-comment-edit-comment-id-value=\"")"#))
+        #expect(swift.contains(#"buffer.raw("\"></script><a href=\"")"#))
+    }
+
+    @Test("a loop over whole script elements is state-neutral")
+    func loopOverWholeScriptElementsIsNeutral() throws {
+        let swift = try emit([
+            directive(
+                .for,
+                "s in xs",
+                [.text(" <script src="), .interpolation(swift: "s"), .text("></script> ")]
+            ),
+            .text("<p>"),
+            .interpolation(swift: "y"),
+            .text("</p>"),
+        ])
+
+        #expect(swift.contains("buffer.text(y)"))
+        #expect(swift.contains(#"buffer.raw("<p>")"#))
+    }
+
+    @Test("a loop over whole comments is state-neutral")
+    func loopOverWholeCommentsIsNeutral() throws {
+        let swift = try emit([
+            directive(
+                .for,
+                "i in xs",
+                [
+                    .text(" <!-- static --><li>"), .interpolation(swift: "i"),
+                    .text("</li> "),
+                ]
+            ),
+            .text("<p>"),
+            .interpolation(swift: "y"),
+            .text("</p>"),
+        ])
+
+        #expect(swift.contains("buffer.text(y)"))
+        #expect(swift.contains(#"buffer.raw("<p>")"#))
+    }
+
+    @Test("an SVG title rejoins before the next tag")
+    func svgTitleRejoinsBeforeTheNextTag() throws {
+        let swift = try emit([
+            .text("<svg><title>x</title></svg><a href="), .interpolation(swift: "z"),
+            .text(">"),
+        ])
+
+        #expect(swift.contains(#"</svg><a href=\"")"#))
+    }
+
+    @Test("a CDATA section closes at ]]]>")
+    func cdataTripleBracketCloses() throws {
+        let swift = try emit([
+            .text("<svg><![CDATA[ x ]]]></svg><a href="), .interpolation(swift: "z"),
+            .text(">"),
+        ])
+
+        #expect(swift.contains(#"</svg><a href=\"")"#))
     }
 
     private func directive(

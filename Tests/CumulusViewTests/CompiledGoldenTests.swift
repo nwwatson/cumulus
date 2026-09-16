@@ -20,7 +20,7 @@ struct CompiledGoldenParityTests {
     /// The number of mirrored copies, pinned so a discovery that resolves
     /// nothing reports red instead of running zero parameterised cases. Bump it
     /// when a copy is deliberately added or removed.
-    static let expectedMirroredCount = 11
+    static let expectedMirroredCount = 12
 
     static let testsRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // CumulusViewTests
@@ -229,6 +229,40 @@ struct CompiledGoldenRenderTests {
         #expect(old.contains("<a href= \"&lt;s&gt;\" >"))
         #expect(!new.contains("<s>"))
         #expect(!old.contains("<s>"))
+    }
+
+    /// Hostile on purpose: a space in an unquoted value would add an
+    /// attribute, a quote would end one, and `<` would open a tag or finish
+    /// a text element's end tag.
+    @Test("values around comments, a static script and text elements are quoted or escaped in place")
+    func textRegionsQuoteAndEscape() {
+        let hostile = "zz\" onxx=1 </title></textarea></style><b>"
+        let html = CodegenTextRegions(
+            z: hostile,
+            y: "yy onyy=1",
+            mode: "x onmouseover=1",
+            title: hostile,
+            body: hostile,
+            c: hostile
+        ).renderedHTML()
+        let escaped = "zz&quot; onxx=1 &lt;/title&gt;&lt;/textarea&gt;&lt;/style&gt;&lt;b&gt;"
+
+        #expect(
+            html.contains(
+                """
+                <!--> <a href="\(escaped)">
+                <!-- x --!> <b title="yy onyy=1">
+                <html data-theme-mode="x onmouseover=1">
+                <script>var m = document.documentElement.dataset.themeMode;</script>
+                <title>\(escaped)</title>
+                <textarea name="body">\(escaped)</textarea>
+                <style>.a { color: \(escaped) }</style>
+                <a href="\(escaped)">
+                """
+            )
+        )
+        #expect(!html.contains("<b>"))
+        #expect(!html.contains("</title></textarea>"))
     }
 
     @Test("text on both sides of the header is one coalesced literal")

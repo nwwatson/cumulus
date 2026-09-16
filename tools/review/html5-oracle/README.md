@@ -66,6 +66,18 @@ The bar after Amendment 4 is `rendered-html-with-injection=0
 distinct-templates=0` on both files, `scanner-oracle hits: 0`, and a
 realistic report with no `REFUSED:` and no `UNEXPECTEDLY COMPILED:` line.
 
+### After Amendment 4 (built on `d0509db`; run before commit)
+
+```
+repro:  parsed=234   rendered-html-with-injection=0 distinct-templates=0
+fuzz:   parsed=11014 rendered-html-with-injection=0 distinct-templates=0
+fuzz-report: total=40000 compiled=3580 lexOrParse=0
+             refused=[ambiguous 9407, comment 6104, script 4623, elementName 906,
+                      textElement 609, insideTag 456, partial 209]
+             executions=14320 jsonLines=11014  scanner-oracle hits: 0
+realistic:   0 × UNEXPECTEDLY COMPILED, 0 × REFUSED (22 OK, 12 refused as expected)
+```
+
 Two edits to `Probes.swift` belong to the *after* run, not the baseline:
 `isSafe` switches from `MarkupContext.State` to `MarkupContext.verdict`
 (`.plain` / `.quoted` are safe; `.comment` is no longer a safe position),

@@ -4,8 +4,9 @@
 /// structural failures, this one names the ways an otherwise well-formed tree
 /// cannot become a `Template` struct — a construct whose codegen has not
 /// landed, a view path with no type name in it, and an interpolation sitting
-/// somewhere inside a tag, or standing in for its name, that escaping alone
-/// cannot make safe (ADR 0002).
+/// somewhere inside a tag, or standing in for its name, or inside a comment, a
+/// script, or an element whose content a browser might read as markup, that
+/// escaping alone cannot make safe (ADR 0002).
 ///
 /// Nothing here is a *type* error. Wrong prop types, unknown members and
 /// mistyped conditions are the Swift compiler's job downstream, reached at the
@@ -42,6 +43,30 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
     /// entities), so a `String` there can spell a whole opening tag with
     /// attributes of its own. Position: the interpolation's `{`.
     case interpolationAsElementName(position: SourcePosition)
+    /// `<!-- { x } -->` or `<!{ x }-->` — an interpolation inside an HTML
+    /// comment, a bogus comment (`<?…>`, `</ …>`, `<!x…>`), a `<!DOCTYPE>`, a
+    /// `<![CDATA[ … ]]>` section, or on the `<!`, `<!-` or `<![CDATA` prefix
+    /// that opens one. The escaper's five entities leave `-`, `!` and `]`
+    /// alone, so a value such as `--` finishes `-->` together with the `>` the
+    /// template writes after it, and on a prefix a value decides whether a
+    /// comment opens at all. Codegen never judges a position inside one of
+    /// these regions. Position: the interpolation's `{`.
+    case interpolationInComment(position: SourcePosition)
+    /// `<script>var mode = '{ theme }';</script>` — an interpolation inside
+    /// `<script>`, in HTML or inline SVG, or anywhere after a `<script>` whose
+    /// content contains `<!--`. The script-data escaped states that `<!--`
+    /// enters are not modelled, so that second producer is a poison: the
+    /// scanner never learns where such a script ends, and the refusal reaches
+    /// the end of the file. Rails analogue for the remedy: the
+    /// `data-*-value` attributes a Stimulus controller reads. Position: the
+    /// interpolation's `{`.
+    case interpolationInScript(position: SourcePosition)
+    /// `<noscript><img src={ pixel }></noscript>` — an interpolation inside
+    /// `<style>`, `<title>`, `<textarea>` or another element whose content a
+    /// browser reads as text in HTML but as markup inside inline SVG or MathML
+    /// (or, for `<noscript>`, with scripting off), where the two readings place
+    /// the interpolation differently. Position: the interpolation's `{`.
+    case interpolationInTextElement(position: SourcePosition)
 
     /// A construct `TemplateCodegen` does not emit yet, named as a value
     /// rather than a string so the harness can match on exactly one case.
@@ -63,7 +88,8 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
             return SourcePosition(line: 1, column: 1, offset: 0)
         case .interpolationInsideTag(let position), .partialUnquotedAttributeValue(let position),
             .interpolationInAmbiguousContext(let position),
-            .interpolationAsElementName(let position):
+            .interpolationAsElementName(let position), .interpolationInComment(let position),
+            .interpolationInScript(let position), .interpolationInTextElement(let position):
             return position
         }
     }
@@ -103,6 +129,27 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
             return """
                 An element name cannot be an interpolation — write each tag out and choose \
                 between them with @if or @switch
+                """
+        case .interpolationInComment:
+            return """
+                An interpolation cannot sit inside a comment, a <!DOCTYPE>, a <![CDATA[ section or \
+                the <! that opens one — a runtime value could complete the closer together with the \
+                text after it, so move the interpolation outside or delete it
+                """
+        case .interpolationInScript:
+            return """
+                An interpolation cannot sit inside <script> (in HTML or inline SVG) or anywhere after \
+                a <script> whose content contains <!-- — keep the script static (literal braces are \
+                written \\{ \\}), pass the value through a data- attribute the script reads such as \
+                data-theme-mode={ mode } or a Stimulus data-*-value, and keep <!-- out of scripts
+                """
+        case .interpolationInTextElement:
+            return """
+                A browser may read the content of this <style>, <title>, <textarea> or similar \
+                element either as text or as markup (inside inline SVG or MathML, or with scripting \
+                off for <noscript>), and the two readings place this interpolation differently — \
+                keep < and quotes out of the element's content before it, or move the value to an \
+                attribute
                 """
         }
     }

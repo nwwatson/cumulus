@@ -18,10 +18,10 @@
 /// scanner but a set of candidate scanner **paths**: codegen snapshots the
 /// context at the directive, scans each arm from that snapshot, and `union`s
 /// the arms' exits (plus the entry itself for the arm the template did not
-/// write). When the surviving paths disagree, `state` reports `.ambiguous`
-/// and an interpolation there is refused rather than decided against one
-/// arbitrary path. The paths reconverge — and the set collapses back to one —
-/// as soon as the markup that follows brings them to the same place.
+/// write). When the surviving paths disagree, an interpolation there is
+/// refused rather than decided against one arbitrary path. The paths
+/// reconverge — and the set collapses back to one — as soon as the markup that
+/// follows brings them to the same place.
 ///
 /// A loop is the one branch whose arm can run again from where it stopped, so
 /// one pass says nothing about the rest. If the body leaves only paths the loop
@@ -30,11 +30,29 @@
 /// clears, so every later interpolation is refused rather than decided against
 /// a state no iteration count reaches.
 ///
-/// It is deliberately dumb. It does not validate HTML, knows no element name
-/// but `script` and `style`, and never looks at anything but the Unicode
-/// scalars it is handed (scalars, not `Character`s: `\r\n` is a single
-/// grapheme cluster equal to neither `"\r"` nor `"\n"`, and it has to count
-/// as whitespace inside a tag):
+/// ### A named subset of the HTML tokenizer
+///
+/// Every scanner state is a state of the WHATWG HTML tokenizer (HTML §13.2.5,
+/// "Tokenization"), and `Path.Scan`'s doc carries the correspondence. Where
+/// the tokenizer's next state is decided by the *tree builder* rather than by
+/// the text — a `<script>`, `<style>`, `<title>`, `<textarea>` or similar start
+/// tag switches it into a text region in HTML content and not inside inline
+/// SVG or MathML; `<![CDATA[` is a section in foreign content and a bogus
+/// comment elsewhere — the path **forks**, one copy per future, and the copies
+/// reconverge at the region's end. That is why `state` reports `.ambiguous`
+/// inside `<title>` even though codegen emits there: `verdict`, the emission
+/// every path agrees on, is what codegen acts on.
+///
+/// Comments (of every spelling, including bogus comments and `<!DOCTYPE>`),
+/// `<script>` and CDATA sections are *recognised* — their exits are found
+/// exactly, on literal text — but an interpolation inside one is never
+/// judged: it is refused. The escaper leaves `-`, `!`, `]` and letters alone,
+/// so a runtime value could finish `-->`, `]]>` or a script's escaped states
+/// together with the literal text after it.
+///
+/// It never looks at anything but the Unicode scalars it is handed (scalars,
+/// not `Character`s: `\r\n` is a single grapheme cluster equal to neither
+/// `"\r"` nor `"\n"`, and it has to count as whitespace inside a tag):
 ///
 /// - A `<` in element text followed by an interpolation or a letter is an
 ///   element name (`x<y` puts it in `elementName` and then `tag` until the next
@@ -43,19 +61,31 @@
 /// - Component tags never reach it: the lexer turns `<Card …>` into tokens,
 ///   not text.
 struct MarkupContext: Equatable {
-    /// The markup position a text run ended in — the nine cases codegen
-    /// distinguishes.
+    /// The markup position a text run ended in — the cases codegen
+    /// distinguishes. What codegen *does* is `Verdict`; this is what one
+    /// path reports, and what the paths report together when they agree.
     enum State: Equatable, Sendable {
-        /// Element text, the ordinary case. A `<!DOCTYPE …>` declaration
-        /// reports this too: the escaper removes `>`, so an interpolation
-        /// inside one cannot escape it.
+        /// Element text, the ordinary case.
         case text
-        /// Inside `<!-- … -->`.
+        /// Inside an HTML comment in any of its states, a bogus comment
+        /// (`<?…>`, `</ …>`, `<!x…>`), a `<!DOCTYPE …>`, a `<![CDATA[ … ]]>`
+        /// section, or on the `<!`, `<!-` or `<![CDATA` prefix that opens one.
+        /// No interpolation may sit here.
         case comment
-        /// Inside `<script>` or `<style>`, where markup is not parsed. The
-        /// closer is the literal that ends it (`</script`), matched
-        /// case-insensitively.
+        /// Inside the content of an RCDATA element (`<title>`, `<textarea>`)
+        /// or a RAWTEXT/PLAINTEXT one (`<style>`, `<xmp>`, `<iframe>`,
+        /// `<noembed>`, `<noframes>`, `<noscript>`, `<plaintext>`), with no
+        /// end tag in progress. The closer is the literal that ends it
+        /// (`</title`), matched ASCII case-insensitively and followed by
+        /// whitespace, `/` or `>`. While a closer is partly matched — `<`,
+        /// `</tit`, even the whole `</title` awaiting its delimiter — the path
+        /// reports `elementName` instead: a value there could finish the end
+        /// tag. That includes an ordinary `<` in the text (`<title>a <{ x }`),
+        /// which, like `x<y` in element text, needs `&lt;`.
         case rawText(closer: String)
+        /// Inside `<script>`, or anywhere after a `<script>` whose content
+        /// contains `<!--`. No interpolation may sit here.
+        case script
         /// Inside a tag but not in an attribute value: `<a |`, `<a href="x" |`.
         case tag
         /// Where an element's name is written: just after `<` or `</`, and
@@ -73,17 +103,52 @@ struct MarkupContext: Equatable {
         /// end it.
         case quotedValue(quote: Character)
         /// The candidate paths disagree — which of the states above holds
-        /// depends on which arm ran — or one of them is the `unknown` path a
-        /// loop whose body is not state-neutral leaves behind, where the
-        /// number of iterations decides and the scanner cannot enumerate the
-        /// answers. Not an error to be in — an error to interpolate in.
+        /// depends on which arm ran, or on whether a browser reads a text
+        /// element's content as text or as markup — or one of them is the
+        /// `unknown` path a loop whose body is not state-neutral leaves behind.
+        /// Not an error to be in, and not by itself a refusal: `verdict`
+        /// decides that (inside `<title>` the state is ambiguous and the
+        /// verdict plain).
         case ambiguous
+    }
+
+    /// What codegen may do with an interpolation here, agreed by every path.
+    enum Verdict: Equatable, Sendable {
+        /// Emit the escaped value as it stands: every path is in element
+        /// text, a quoted value, or text-element content with no closer in
+        /// progress.
+        case plain
+        /// Wrap the escaped value in quotes: every path is at the start of an
+        /// attribute value.
+        case quoted
+        /// Refuse. The state names why: `.script` and `.comment` when any path
+        /// is inside such a region; otherwise the in-tag or element-name state
+        /// every path refuses in.
+        case refuse(State)
+        /// Refuse, because the paths want different emissions.
+        case ambiguous(Reason)
+
+        /// Which kind of disagreement — it only chooses the message.
+        enum Reason: Equatable, Sendable {
+            /// Directive arms or loop iterations left the markup in different
+            /// places, or a loop left the `unknown` path behind.
+            case arms
+            /// A text element's two tokenizer futures disagree.
+            case textElement
+        }
     }
 
     /// The candidate scanners, deduped: one for a template with no branch
     /// behind it, two or three just after arms that left the markup in
-    /// different places.
+    /// different places or inside a text element.
     private var paths: [Path]
+
+    /// Whether the set holds a fork made at a text element or CDATA opener.
+    /// A context-level flag, not a path field — a field would break path
+    /// equality and the forked copies would never reconverge. Set when a scan
+    /// forks, OR-ed by `union`, cleared whenever the set collapses to one path.
+    /// It only chooses the message of a refusal.
+    private var hasRegionFork = false
 
     init() {
         paths = [Path()]
@@ -112,11 +177,56 @@ struct MarkupContext: Equatable {
         return first
     }
 
-    /// Feeds one text run to every candidate path, in source order.
+    /// What codegen may do with an interpolation at this point. The combine
+    /// rule's order is load-bearing for the message, not only for safety:
+    ///
+    /// 1. any path inside a script → refuse as `.script`;
+    /// 2. else any path inside a comment, bogus comment, DOCTYPE or CDATA
+    ///    section → refuse as `.comment`;
+    /// 3. else any `unknown` path → ambiguous (arms);
+    /// 4. else every path wants the same emission → that emission;
+    /// 5. else every path refuses → refuse, in the first path's state;
+    /// 6. else, if the set holds a text-element fork → ambiguous (text element);
+    /// 7. else → ambiguous (arms).
+    ///
+    /// Plain is only ever returned when every path is individually plain, so
+    /// whichever path models the browser sees an inert escaped string.
+    var verdict: Verdict {
+        let emissions = paths.map(\.emission)
+        if emissions.contains(.refuse(.script)) { return .refuse(.script) }
+        if emissions.contains(.refuse(.comment)) { return .refuse(.comment) }
+        if emissions.contains(.unknown) { return .ambiguous(.arms) }
+
+        let first = emissions[0]
+        if emissions.allSatisfy({ $0 == first }) {
+            switch first {
+            case .plain: return .plain
+            case .quoted: return .quoted
+            case .refuse(let state): return .refuse(state)
+            case .unknown: return .ambiguous(.arms)
+            }
+        }
+        if case .refuse(let state) = first, emissions.allSatisfy(\.isRefusal) {
+            return .refuse(state)
+        }
+        return hasRegionFork ? .ambiguous(.textElement) : .ambiguous(.arms)
+    }
+
+    /// Feeds one text run to every candidate path, in source order. Scalars
+    /// drive the outer loop so a path forked mid-run consumes the rest of it.
     mutating func scan(_ text: String) {
         guard !text.isEmpty else { return }
-        for index in paths.indices { paths[index].scan(text) }
-        dedupe()
+        for scalar in text.unicodeScalars {
+            var forks: [Path] = []
+            for index in paths.indices {
+                if let fork = paths[index].consume(scalar) { forks.append(fork) }
+            }
+            if !forks.isEmpty {
+                paths.append(contentsOf: forks)
+                hasRegionFork = true
+            }
+            dedupe()
+        }
     }
 
     /// The context after a branch whose arms left `self` and `other`: markup
@@ -124,6 +234,7 @@ struct MarkupContext: Equatable {
     func union(_ other: MarkupContext) -> MarkupContext {
         var result = self
         for path in other.paths where !result.paths.contains(path) { result.paths.append(path) }
+        result.hasRegionFork = (hasRegionFork || other.hasRegionFork) && result.paths.count > 1
         return result
     }
 
@@ -140,6 +251,7 @@ struct MarkupContext: Equatable {
         var unique: [Path] = []
         for path in paths where !unique.contains(path) { unique.append(path) }
         paths = unique
+        if paths.count == 1 { hasRegionFork = false }
     }
 
     /// One candidate scanner: the whole markup state a single runtime path
@@ -150,33 +262,107 @@ struct MarkupContext: Equatable {
     /// stale field would make two paths that behave identically compare
     /// unequal.
     private struct Path: Equatable {
-        /// The scanner's real state, finer-grained than `State`: the partial
-        /// prefixes (`<`, `<!`, `<!-`) are states of their own so no
-        /// lookahead — and so no buffering across runs — is ever needed.
-        private enum Scan: Equatable {
-            case text
+        /// The tokenizer state this path is in — each case is a named state
+        /// (or a justified collapse of several) of WHATWG HTML §13.2.5.
+        /// *ws* is tab, LF, FF, CR and space; *alpha* is ASCII alpha; *close*
+        /// is `closeTag()`, which forks at a text element's start tag.
+        ///
+        /// | Case | Tokenizer state | Leaves on | `State` |
+        /// |---|---|---|---|
+        /// | `data` | data | `<` → `tagOpen` (character references never change structure) | `text` |
+        /// | `tagOpen` | tag open | `!` → `markupDeclarationOpen`; `/` → `endTagOpen`; alpha → `tagName`; `?` → `bogusComment`; `<` → stay; else → `data` | `elementName` |
+        /// | `endTagOpen` | end tag open | alpha → `tagName` (closing); `>` → `data`; else → `bogusComment` | `elementName` |
+        /// | `tagName` | tag name | ws → `beforeAttributeName`; `/` → `selfClosingStartTag`; `>` → close; else appends to the name | `elementName` |
+        /// | `beforeAttributeName` | before attribute name | ws → stay; `/` → `selfClosingStartTag`; `>` → close; else (including `=`) → `attributeName` | `tag` |
+        /// | `attributeName` | attribute name | ws → `afterAttributeName`; `/` → `selfClosingStartTag`; `>` → close; `=` → `beforeAttributeValue`; else → stay | `tag` |
+        /// | `afterAttributeName` | after attribute name | ws → stay; `/` → `selfClosingStartTag`; `=` → `beforeAttributeValue`; `>` → close; else → `attributeName` | `tag` |
+        /// | `beforeAttributeValue` | before attribute value | ws → stay; `"`/`'` → `attributeValueQuoted`; `>` → close; else → `attributeValueUnquoted` | `attributeValueStart` |
+        /// | `attributeValueQuoted` | attribute value (double-quoted), (single-quoted) | the quote → `afterAttributeValueQuoted` | `quotedValue` |
+        /// | `attributeValueUnquoted` | attribute value (unquoted) | ws → `beforeAttributeName`; `>` → close; else → stay | `unquotedValue` |
+        /// | `afterAttributeValueQuoted` | after attribute value (quoted) | ws → `beforeAttributeName`; `/` → `selfClosingStartTag`; `>` → close; else → `attributeName` (reconsumed in before attribute name) | `tag` |
+        /// | `selfClosingStartTag` | self-closing start tag | `>` → close; else reconsumed in before attribute name | `tag` |
+        /// | `bogusComment` | bogus comment; every DOCTYPE state | `>` → `data` | `comment` |
+        /// | `markupDeclarationOpen` | markup declaration open, after `<!` | `-` → `commentOpenDash`; `[` → `cdataOpen`; `>` → `data`; else → `bogusComment` | `comment` |
+        /// | `commentOpenDash` | markup declaration open, after `<!-` | `-` → `commentStart`; `>` → `data`; else → `bogusComment` | `comment` |
+        /// | `cdataOpen` | markup declaration open, inside `[CDATA[` (case-sensitive) | the next scalar of `[CDATA[` → advance; its final `[` → **fork** `cdataSection` and `bogusComment`; `>` → `data`; else → `bogusComment` | `comment` |
+        /// | `cdataSection` | CDATA section | `]` → `cdataSectionBracket` | `comment` |
+        /// | `cdataSectionBracket` | CDATA section bracket | `]` → `cdataSectionEnd`; else → `cdataSection` | `comment` |
+        /// | `cdataSectionEnd` | CDATA section end | `>` → `data`; `]` → stay (`]]]>` closes); else → `cdataSection` | `comment` |
+        /// | `commentStart` | comment start | `-` → `commentStartDash`; `>` → `data` (`<!-->`); else → `comment` | `comment` |
+        /// | `commentStartDash` | comment start dash | `-` → `commentEnd`; `>` → `data` (`<!--->`); else → `comment` | `comment` |
+        /// | `comment` | comment; comment less-than sign, bang, bang dash, bang dash dash | `-` → `commentEndDash` | `comment` |
+        /// | `commentEndDash` | comment end dash | `-` → `commentEnd`; else → `comment` | `comment` |
+        /// | `commentEnd` | comment end | `>` → `data`; `!` → `commentEndBang`; `-` → stay; else → `comment` | `comment` |
+        /// | `commentEndBang` | comment end bang | `-` → `commentEndDash`; `>` → `data` (`--!>`); else → `comment` | `comment` |
+        /// | `rawText` | RCDATA, RAWTEXT, PLAINTEXT, and their less-than sign, end tag open and end tag name states | `</name` + ws / `/` / `>` → the end tag's `beforeAttributeName` / `selfClosingStartTag` / close; a mismatch drops `matched` to 0, or to 1 if it is `<` | `rawText` while `matched == 0`, else `elementName` |
+        /// | `script` | script data, script data less-than sign, end tag open, end tag name, escape start, escape start dash | `</script` + ws / `/` / `>` → as for `rawText`; `<!--` → `scriptUnmodelled`; a mismatch drops both counters to 0, or to 1 if it is `<` | `script` |
+        /// | `scriptUnmodelled` | script data escaped … script data double escape end — **not modelled** | nothing: it never exits | `script` |
+        /// | `unknown` | none — the poison a non-neutral loop leaves | nothing | `ambiguous` |
+        ///
+        /// Collapses, each exact for this scanner's purpose: the DOCTYPE states
+        /// all end at `>` and nowhere else, so they are `bogusComment`; the
+        /// comment less-than-sign states reconsume into `comment`,
+        /// `commentEndDash` or `commentEnd` exactly where `comment` already
+        /// leads; character references return to the state that entered them;
+        /// PLAINTEXT never ends in a browser, and the early exit modelled here
+        /// is safe because nothing after it can be read as markup there. EOF is
+        /// not modelled: the end of a sibling list is not the end of a page.
+        enum Scan: Equatable {
+            case data
             case tagOpen
-            case closingTagOpen
-            case declarationOpen
-            case commentStartDash
-            case declaration
-            case comment
-            case commentDash
-            case commentDashDash
+            case endTagOpen
             case tagName
-            case tag
-            case attributeValueStart
-            case unquotedValue
-            case quotedValue(Unicode.Scalar)
+            case beforeAttributeName
+            case attributeName
+            case afterAttributeName
+            case beforeAttributeValue
+            case attributeValueQuoted(Unicode.Scalar)
+            case attributeValueUnquoted
+            case afterAttributeValueQuoted
+            case selfClosingStartTag
+            case bogusComment
+            case markupDeclarationOpen
+            case commentOpenDash
+            /// `matched` counts the scalars of `[CDATA[` consumed so far.
+            case cdataOpen(matched: Int)
+            case cdataSection
+            case cdataSectionBracket
+            case cdataSectionEnd
+            case commentStart
+            case commentStartDash
+            case comment
+            case commentEndDash
+            case commentEnd
+            case commentEndBang
+            /// `matched` counts the scalars of `closer` (`</title`) consumed,
+            /// from the `<`.
             case rawText(closer: String, matched: Int)
+            /// `closerMatched` counts the scalars of `</script` consumed,
+            /// `commentMatched` those of `<!--`; both count the shared `<`.
+            case script(closerMatched: Int, commentMatched: Int)
+            /// Script data after `<!--`. Consumes everything and never exits.
+            case scriptUnmodelled
             /// Nowhere in particular: the state after a loop whose body moved
             /// the markup. Consumes everything and changes nothing.
             case unknown
         }
 
-        private var scan: Scan = .text
+        /// What a single path wants codegen to do.
+        enum Emission: Equatable {
+            case plain
+            case quoted
+            case refuse(State)
+            case unknown
+
+            var isRefusal: Bool {
+                if case .refuse = self { return true }
+                return false
+            }
+        }
+
+        private var scan: Scan = .data
         /// The name of the tag being read, lowercased, so `>` knows whether it
-        /// opens raw text. Empty outside a tag.
+        /// opens a text element. Empty outside a tag.
         private var tagName = ""
         /// Whether that tag is a closing one — `</script>` opens nothing.
         private var isClosingTag = false
@@ -191,118 +377,220 @@ struct MarkupContext: Equatable {
 
         var state: State {
             switch scan {
-            case .text, .declarationOpen, .commentStartDash, .declaration:
+            case .data:
                 return .text
-            case .comment, .commentDash, .commentDashDash:
-                return .comment
-            case .tagOpen, .closingTagOpen, .tagName:
+            case .tagOpen, .endTagOpen, .tagName:
                 return .elementName
-            case .tag:
+            case .beforeAttributeName, .attributeName, .afterAttributeName,
+                .afterAttributeValueQuoted, .selfClosingStartTag:
                 return .tag
-            case .attributeValueStart:
+            case .beforeAttributeValue:
                 return .attributeValueStart
-            case .unquotedValue:
-                return .unquotedValue
-            case .quotedValue(let quote):
+            case .attributeValueQuoted(let quote):
                 return .quotedValue(quote: Character(quote))
-            case .rawText(let closer, _):
-                return .rawText(closer: closer)
+            case .attributeValueUnquoted:
+                return .unquotedValue
+            case .bogusComment, .markupDeclarationOpen, .commentOpenDash, .cdataOpen,
+                .cdataSection, .cdataSectionBracket, .cdataSectionEnd, .commentStart,
+                .commentStartDash, .comment, .commentEndDash, .commentEnd, .commentEndBang:
+                return .comment
+            case .rawText(let closer, let matched):
+                return matched == 0 ? .rawText(closer: closer) : .elementName
+            case .script, .scriptUnmodelled:
+                return .script
             case .unknown:
                 return .ambiguous
             }
         }
 
-        mutating func scan(_ text: String) {
-            for scalar in text.unicodeScalars { consume(scalar) }
+        var emission: Emission {
+            switch state {
+            case .text, .quotedValue, .rawText:
+                return .plain
+            case .attributeValueStart:
+                return .quoted
+            case .ambiguous:
+                return .unknown
+            case .comment, .script, .tag, .elementName, .unquotedValue:
+                return .refuse(state)
+            }
         }
 
-        private mutating func consume(_ scalar: Unicode.Scalar) {
+        /// Consumes one scalar. Returns the second path when this scalar forks
+        /// the tokenizer's future — the `>` of a text element's start tag, or
+        /// the final `[` of `<![CDATA[`.
+        mutating func consume(_ scalar: Unicode.Scalar) -> Path? {
             switch scan {
-            case .text:
+            case .data:
                 if scalar == "<" { scan = .tagOpen }
             case .tagOpen:
-                if Path.isASCIILetter(scalar) {
-                    beginTag(scalar, closing: false)
+                if scalar == "!" {
+                    scan = .markupDeclarationOpen
                 } else if scalar == "/" {
-                    scan = .closingTagOpen
-                } else if scalar == "!" {
-                    scan = .declarationOpen
-                } else if scalar == "<" {
-                    scan = .tagOpen
-                } else {
-                    scan = .text
+                    scan = .endTagOpen
+                } else if Path.isASCIIAlpha(scalar) {
+                    beginTag(scalar, closing: false)
+                } else if scalar == "?" {
+                    scan = .bogusComment
+                } else if scalar != "<" {
+                    scan = .data
                 }
-            case .closingTagOpen:
-                if Path.isASCIILetter(scalar) {
+            case .endTagOpen:
+                if Path.isASCIIAlpha(scalar) {
                     beginTag(scalar, closing: true)
-                } else if scalar == "<" {
-                    scan = .tagOpen
                 } else {
-                    scan = .text
+                    scan = scalar == ">" ? .data : .bogusComment
                 }
-            case .declarationOpen:
+            case .tagName:
+                if Path.isWhitespace(scalar) {
+                    scan = .beforeAttributeName
+                } else if scalar == "/" {
+                    scan = .selfClosingStartTag
+                } else if scalar == ">" {
+                    return closeTag()
+                } else {
+                    tagName.unicodeScalars.append(Path.lowercased(scalar))
+                }
+            case .beforeAttributeName:
+                if scalar == "/" {
+                    scan = .selfClosingStartTag
+                } else if scalar == ">" {
+                    return closeTag()
+                } else if !Path.isWhitespace(scalar) {
+                    // Including `=`: an attribute whose name starts with it.
+                    scan = .attributeName
+                }
+            case .attributeName:
+                if Path.isWhitespace(scalar) {
+                    scan = .afterAttributeName
+                } else if scalar == "/" {
+                    scan = .selfClosingStartTag
+                } else if scalar == ">" {
+                    return closeTag()
+                } else if scalar == "=" {
+                    scan = .beforeAttributeValue
+                }
+            case .afterAttributeName:
+                if scalar == "/" {
+                    scan = .selfClosingStartTag
+                } else if scalar == "=" {
+                    scan = .beforeAttributeValue
+                } else if scalar == ">" {
+                    return closeTag()
+                } else if !Path.isWhitespace(scalar) {
+                    scan = .attributeName
+                }
+            case .beforeAttributeValue:
+                if scalar == "\"" || scalar == "'" {
+                    scan = .attributeValueQuoted(scalar)
+                } else if scalar == ">" {
+                    return closeTag()
+                } else if !Path.isWhitespace(scalar) {
+                    scan = .attributeValueUnquoted
+                }
+            case .attributeValueQuoted(let quote):
+                if scalar == quote { scan = .afterAttributeValueQuoted }
+            case .attributeValueUnquoted:
+                if Path.isWhitespace(scalar) {
+                    scan = .beforeAttributeName
+                } else if scalar == ">" {
+                    return closeTag()
+                }
+            case .afterAttributeValueQuoted:
+                if Path.isWhitespace(scalar) {
+                    scan = .beforeAttributeName
+                } else if scalar == "/" {
+                    scan = .selfClosingStartTag
+                } else if scalar == ">" {
+                    return closeTag()
+                } else {
+                    // Missing whitespace between attributes: reconsumed in
+                    // before attribute name, where it starts a name.
+                    scan = .attributeName
+                }
+            case .selfClosingStartTag:
+                if scalar == ">" {
+                    return closeTag()
+                } else if Path.isWhitespace(scalar) {
+                    scan = .beforeAttributeName
+                } else if scalar != "/" {
+                    // Reconsumed in before attribute name: `/` comes straight
+                    // back here, anything else starts a name.
+                    scan = .attributeName
+                }
+            case .bogusComment:
+                if scalar == ">" { scan = .data }
+            case .markupDeclarationOpen:
+                if scalar == "-" {
+                    scan = .commentOpenDash
+                } else if scalar == "[" {
+                    scan = .cdataOpen(matched: 1)
+                } else {
+                    // A DOCTYPE and an incorrectly opened comment both run to
+                    // the next `>`.
+                    scan = scalar == ">" ? .data : .bogusComment
+                }
+            case .commentOpenDash:
+                if scalar == "-" {
+                    scan = .commentStart
+                } else {
+                    scan = scalar == ">" ? .data : .bogusComment
+                }
+            case .cdataOpen(let matched):
+                return consumeCDATAOpen(scalar, matched: matched)
+            case .cdataSection:
+                if scalar == "]" { scan = .cdataSectionBracket }
+            case .cdataSectionBracket:
+                scan = scalar == "]" ? .cdataSectionEnd : .cdataSection
+            case .cdataSectionEnd:
+                if scalar == ">" {
+                    scan = .data
+                } else if scalar != "]" {
+                    scan = .cdataSection
+                }
+            case .commentStart:
                 if scalar == "-" {
                     scan = .commentStartDash
-                } else if scalar == ">" {
-                    scan = .text
                 } else {
-                    scan = .declaration
+                    scan = scalar == ">" ? .data : .comment
                 }
             case .commentStartDash:
                 if scalar == "-" {
-                    scan = .comment
-                } else if scalar == ">" {
-                    scan = .text
+                    scan = .commentEnd
                 } else {
-                    scan = .declaration
+                    scan = scalar == ">" ? .data : .comment
                 }
-            case .declaration:
-                if scalar == ">" { scan = .text }
             case .comment:
-                if scalar == "-" { scan = .commentDash }
-            case .commentDash:
-                scan = scalar == "-" ? .commentDashDash : .comment
-            case .commentDashDash:
+                if scalar == "-" { scan = .commentEndDash }
+            case .commentEndDash:
+                scan = scalar == "-" ? .commentEnd : .comment
+            case .commentEnd:
                 if scalar == ">" {
-                    scan = .text
+                    scan = .data
+                } else if scalar == "!" {
+                    scan = .commentEndBang
                 } else if scalar != "-" {
                     scan = .comment
                 }
-            case .tagName:
-                if Path.isTagNameScalar(scalar) {
-                    tagName.unicodeScalars.append(Path.lowercased(scalar))
+            case .commentEndBang:
+                if scalar == "-" {
+                    scan = .commentEndDash
                 } else {
-                    scan = .tag
-                    consume(scalar)
+                    scan = scalar == ">" ? .data : .comment
                 }
-            case .tag:
-                if scalar == ">" {
-                    closeTag()
-                } else if scalar == "=" {
-                    scan = .attributeValueStart
-                }
-            case .attributeValueStart:
-                if scalar == ">" {
-                    closeTag()
-                } else if scalar == "\"" || scalar == "'" {
-                    scan = .quotedValue(scalar)
-                } else if !Path.isWhitespace(scalar) {
-                    scan = .unquotedValue
-                }
-            case .unquotedValue:
-                if scalar == ">" {
-                    closeTag()
-                } else if Path.isWhitespace(scalar) {
-                    scan = .tag
-                }
-            case .quotedValue(let quote):
-                if scalar == quote { scan = .tag }
             case .rawText(let closer, let matched):
-                consumeRawText(scalar, closer: closer, matched: matched)
-            case .unknown:
-                // Nothing a poisoned path reads can tell it where it is.
-                return
+                return consumeRawText(scalar, closer: closer, matched: matched)
+            case .script(let closerMatched, let commentMatched):
+                return consumeScript(
+                    scalar,
+                    closerMatched: closerMatched,
+                    commentMatched: commentMatched
+                )
+            case .scriptUnmodelled, .unknown:
+                // Nothing such a path reads can tell it where it is.
+                break
             }
+            return nil
         }
 
         private mutating func beginTag(_ first: Unicode.Scalar, closing: Bool) {
@@ -311,48 +599,142 @@ struct MarkupContext: Equatable {
             scan = .tagName
         }
 
-        /// `>` ends a tag. Only an *opening* `<script>` or `<style>` starts a
-        /// run of raw text; everything else lands back in element text.
+        /// `>` ends a tag. An *opening* tag whose name is a text element's
+        /// forks: this path enters the element's region, and the returned
+        /// path stays in data, because whether the tokenizer switches is the
+        /// tree builder's decision (HTML content: yes; inline SVG or MathML:
+        /// no; `<noscript>`: only with scripting on). Everything else lands
+        /// back in data.
         ///
         /// The tag fields are cleared here, not left behind: two paths back in
         /// element text after `<p>x</p>` and after `<div>y</div>` behave
         /// identically from here on and must compare equal, or every arm of
         /// every directive would look like a disagreement.
-        private mutating func closeTag() {
-            let opensRawText = !isClosingTag && (tagName == "script" || tagName == "style")
-            scan = opensRawText ? .rawText(closer: "</\(tagName)", matched: 0) : .text
+        private mutating func closeTag() -> Path? {
+            let region = isClosingTag ? nil : Path.region(openedBy: tagName)
+            scan = .data
             tagName = ""
             isClosingTag = false
+            guard let region else { return nil }
+            let data = self
+            scan = region
+            return data
         }
 
-        /// Inside `<script>`/`<style>`, the only thing that matters is the
-        /// closing tag's name, matched ASCII case-insensitively one scalar at
-        /// a time — across text runs, so `</scr{ y }ipt>` closes it too.
+        /// The tokenizer state a start tag's element switches to in HTML
+        /// content, if any (HTML §13.2.6.4).
+        private static func region(openedBy name: String) -> Scan? {
+            switch name {
+            case "script":
+                return .script(closerMatched: 0, commentMatched: 0)
+            case "title", "textarea", "style", "xmp", "iframe", "noembed", "noframes", "noscript",
+                "plaintext":
+                return .rawText(closer: "</\(name)", matched: 0)
+            default:
+                return nil
+            }
+        }
+
+        /// After `<![`: the rest of `[CDATA[`, case-sensitively. The final `[`
+        /// forks, because a CDATA section exists only in foreign content and
+        /// the same text is a bogus comment everywhere else.
+        private mutating func consumeCDATAOpen(_ scalar: Unicode.Scalar, matched: Int) -> Path? {
+            let opener = Array("[CDATA[".unicodeScalars)
+            guard scalar == opener[matched] else {
+                scan = scalar == ">" ? .data : .bogusComment
+                return nil
+            }
+            guard matched + 1 == opener.count else {
+                scan = .cdataOpen(matched: matched + 1)
+                return nil
+            }
+            var bogus = self
+            bogus.scan = .bogusComment
+            scan = .cdataSection
+            return bogus
+        }
+
+        /// Inside an RCDATA/RAWTEXT/PLAINTEXT element, the only thing that
+        /// matters is its *appropriate end tag*: the closer, matched ASCII
+        /// case-insensitively one scalar at a time — across text runs, so
+        /// `</tit{ y }le>` is seen — and then whitespace, `/` or `>`.
+        /// `</titles>` closes nothing.
         private mutating func consumeRawText(
             _ scalar: Unicode.Scalar,
             closer: String,
             matched: Int
-        ) {
+        ) -> Path? {
             let scalars = Array(closer.unicodeScalars)
-            guard matched < scalars.count, Path.matches(scalar, scalars[matched]) else {
-                // A mismatch restarts the match, allowing for the case where
-                // the scalar that broke it opens the closer itself
-                // (`<</script`).
-                let restarted = scalars.first.map { Path.matches(scalar, $0) } ?? false
-                scan = .rawText(closer: closer, matched: restarted ? 1 : 0)
-                return
+            if matched == scalars.count, let exit = exitRegion(on: scalar, closer: closer) {
+                return exit
             }
+            if matched < scalars.count, Path.matches(scalar, scalars[matched]) {
+                scan = .rawText(closer: closer, matched: matched + 1)
+                return nil
+            }
+            // A mismatch returns to the text, where the scalar that broke the
+            // match may open the closer itself (`<</title`).
+            scan = .rawText(closer: closer, matched: scalar == "<" ? 1 : 0)
+            return nil
+        }
 
-            let next = matched + 1
-            if next == scalars.count {
-                // `</script` has been consumed: the scanner is now inside that
-                // closing tag, whose `>` returns it to element text.
-                tagName = String(closer.dropFirst(2))
-                isClosingTag = true
-                scan = .tagName
-            } else {
-                scan = .rawText(closer: closer, matched: next)
+        /// Script data, the one text element whose content holds more than an
+        /// end tag: `</script` + a delimiter ends it, and `<!--` enters the
+        /// escaped states, which are not modelled — the path becomes
+        /// `scriptUnmodelled` and never exits. The two matchers share the `<`,
+        /// as the tokenizer's script data less-than sign state does.
+        private mutating func consumeScript(
+            _ scalar: Unicode.Scalar,
+            closerMatched: Int,
+            commentMatched: Int
+        ) -> Path? {
+            let closer = Array(Path.scriptCloser.unicodeScalars)
+            let opener = Array("<!--".unicodeScalars)
+            if closerMatched == closer.count,
+                let exit = exitRegion(on: scalar, closer: Path.scriptCloser)
+            {
+                return exit
             }
+            if closerMatched >= 1, closerMatched < closer.count,
+                Path.matches(scalar, closer[closerMatched])
+            {
+                scan = .script(closerMatched: closerMatched + 1, commentMatched: 0)
+                return nil
+            }
+            if commentMatched >= 1, scalar == opener[commentMatched] {
+                scan =
+                    commentMatched + 1 == opener.count
+                    ? .scriptUnmodelled
+                    : .script(closerMatched: 0, commentMatched: commentMatched + 1)
+                return nil
+            }
+            let restarted = scalar == "<" ? 1 : 0
+            scan = .script(closerMatched: restarted, commentMatched: restarted)
+            return nil
+        }
+
+        private static let scriptCloser = "</script"
+
+        /// The delimiter after a fully matched closer puts the path inside that
+        /// end tag, exactly where a path in data that read the same end tag
+        /// would be, so the two compare equal. The outer optional is `nil` when
+        /// the scalar is not a delimiter; the inner one is the fork, which a
+        /// closing tag never makes.
+        private mutating func exitRegion(on scalar: Unicode.Scalar, closer: String) -> Path?? {
+            let next: Scan
+            if Path.isWhitespace(scalar) {
+                next = .beforeAttributeName
+            } else if scalar == "/" {
+                next = .selfClosingStartTag
+            } else if scalar == ">" {
+                next = .data
+            } else {
+                return nil
+            }
+            tagName = String(closer.dropFirst(2))
+            isClosingTag = true
+            scan = next
+            return .some(scalar == ">" ? closeTag() : nil)
         }
 
         private static func matches(_ scalar: Unicode.Scalar, _ expected: Unicode.Scalar) -> Bool {
@@ -366,15 +748,8 @@ struct MarkupContext: Equatable {
             return Unicode.Scalar(scalar.value + 0x20) ?? scalar
         }
 
-        private static func isASCIILetter(_ scalar: Unicode.Scalar) -> Bool {
+        private static func isASCIIAlpha(_ scalar: Unicode.Scalar) -> Bool {
             (scalar >= "a" && scalar <= "z") || (scalar >= "A" && scalar <= "Z")
-        }
-
-        /// Enough of the HTML name grammar for the two names this scanner
-        /// knows, plus the punctuation frameworks put in custom element names.
-        private static func isTagNameScalar(_ scalar: Unicode.Scalar) -> Bool {
-            isASCIILetter(scalar) || (scalar >= "0" && scalar <= "9")
-                || scalar == "-" || scalar == "_" || scalar == ":" || scalar == "."
         }
 
         private static func isWhitespace(_ scalar: Unicode.Scalar) -> Bool {

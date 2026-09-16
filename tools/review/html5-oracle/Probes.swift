@@ -129,7 +129,7 @@ private func escape(_ s: String) -> String {
 private struct Hit {
     let prefix: String
     let expr: String
-    let state: MarkupContext.State
+    let state: MarkupContext.Verdict
 }
 
 private struct SplitMix: RandomNumberGenerator {
@@ -170,7 +170,7 @@ private func execute(
         case .text(let expr):
             var ctx = MarkupContext()
             ctx.scan(out)
-            hits.append(Hit(prefix: out, expr: expr, state: ctx.state))
+            hits.append(Hit(prefix: out, expr: expr, state: ctx.verdict))
             out += escape(payload(expr, &rng))
         case .branch(let arms, let hasElse):
             let choices = arms.count + (hasElse ? 0 : 1)
@@ -187,14 +187,12 @@ private func execute(
     }
 }
 
-/// The scanner-as-oracle half: a fresh single-path scan of the concrete
-/// output at the moment an interpolation is emitted. **Baseline (e905c0d)
-/// spelling.** Amendment 4 step 34 replaces the body with a `verdict` test
-/// (`.plain` / `.quoted` are safe; everything else is a hit) once `verdict`
-/// exists — `.comment` is not a safe position under Amendment 4.
-private func isSafe(_ state: MarkupContext.State) -> Bool {
-    switch state {
-    case .text, .comment, .rawText, .quotedValue: return true
+/// The scanner-as-oracle half: a fresh scan of the concrete output at the
+/// moment an interpolation is emitted. `.plain` and `.quoted` are the only
+/// safe verdicts — `.comment` is not a safe position under Amendment 4.
+private func isSafe(_ verdict: MarkupContext.Verdict) -> Bool {
+    switch verdict {
+    case .plain, .quoted: return true
     default: return false
     }
 }
@@ -205,6 +203,9 @@ private func refusalKey(_ error: CodegenError) -> String {
     case .partialUnquotedAttributeValue: return "partial"
     case .interpolationInAmbiguousContext: return "ambiguous"
     case .interpolationAsElementName: return "elementName"
+    case .interpolationInComment: return "comment"
+    case .interpolationInScript: return "script"
+    case .interpolationInTextElement: return "textElement"
     default: return "other:\(String(describing: error).prefix(40))"
     }
 }

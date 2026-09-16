@@ -79,6 +79,16 @@ Rules that must hold in every template you write:
 - An element name is never an interpolation. `<{ tag }>` and `<h{ level }>`
   are compile errors — escaping cannot make that position safe — so write the
   tags out and choose between them with `@if` or `@switch`.
+- `{ expr }` is a compile error inside an HTML comment (`<!-- … -->`, and
+  `<!DOCTYPE>`/`<?…>`), inside `<script>` (HTML or inline SVG) and inside
+  `<![CDATA[`: a runtime value could finish the closer together with the text
+  after it. Pass a value to a script through a `data-` attribute the script
+  reads — `<html data-theme-mode={ mode }>` read with
+  `document.documentElement.dataset.themeMode`, or a Stimulus
+  `data-*-value={ … }` — exactly as Prose's controllers do. Inside `<style>`,
+  `<title>` and `<textarea>` it is legal where nothing before it in the
+  element looks like a tag or a quote (`<title>{ title }</title>`); write
+  `src="{ x }"` rather than `src={ x }` inside `<noscript>`.
 - Control flow is literal Swift after `@` (`@if let`, `@for … where`,
   ternaries inside braces). Never invent template-only syntax.
 - `@case` and `@default` live directly inside a `@switch` block — nothing but
