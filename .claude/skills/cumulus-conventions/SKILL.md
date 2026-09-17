@@ -98,9 +98,28 @@ Rules that must hold in every template you write:
 - Literal `{` `}` in text must be written `\{` `\}`.
 - A view's Swift type is its path in UpperCamelCase: `posts/show.html` becomes
   `PostsShow`, constructed with its props and handed to `render`
-  (`render(PostsShow(post: post, currentUser: req.identity))`).
+  (`render(PostsShow(post: post, currentUser: req.identity))`). A leading
+  `components/` is dropped, so a component is named by the rest of its path:
+  `components/card.html` is `Card` (`<Card …>`), `components/comment_row.html`
+  is `CommentRow`, `components/forms/field.html` is `FormsField`. Only the first
+  segment is special (`admin/components/x.html` is `AdminComponentsX`), and
+  `layouts/` is not (yet): `layouts/public.html` is `LayoutsPublic`.
 - Components = other templates, invoked as capitalized tags; props are typed;
-  prefer a component over any repeated markup.
+  prefer a component over any repeated markup. `<Card title="x" limit={ 3 } />`
+  compiles to `Card(title: "x", limit: 3).render(into: &buffer, context: context)`
+  and a body becomes a trailing `children: Slot { … }` argument, so Swift
+  itself reports an unknown component, a wrong or missing prop, and children
+  passed to a slotless component at the tag's line.
+- Write a component's attributes in the order its `@template` header declares
+  them (`limit` before `title` if the header does) — Swift's memberwise init
+  takes labels in declaration order and says `argument 'limit' must precede
+  argument 'title'` otherwise. A literal attribute is a plain `String`, verbatim
+  (`title="A &amp; B"` is six characters of `&amp;`, not `&`); anything dynamic
+  is `title={ "Hi \(name)" }`. `<Card></Card>` is the same as `<Card />`.
+- A component tag sits in element content only — the same places `@children`
+  may (below) — and never inside a comment: delete a tag rather than commenting
+  it out. `children` is not an attribute (`<Card children={ x } />` is an
+  error); put the content between the tags.
 - Forms bind KeyPaths: `<TextField field={ \.title } label="Title" />` inside
   `<Form model={ draft } …>`. Never name fields with strings.
 - A template that wraps content declares `children: Slot` in its header and

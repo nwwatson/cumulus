@@ -27,27 +27,8 @@ enum GoldenRunner {
         let result = GoldenCompiler.compile(fixture, source: source)
         var output = Output()
 
-        var diagnostics = result.diagnostics
+        let diagnostics = result.diagnostics
         output.hasErrors = result.hasErrors
-        // A fixture using a component tag is a stage the compiler cannot run
-        // *yet* — #7 lands it — which is exactly what an unavailable Swift
-        // stage means. The refusal is not a diagnostic to pin, so it is
-        // dropped and everything else is kept. Delete this block with #7's
-        // `notYetSupported` throw; every other codegen error stays a
-        // diagnostic.
-        let rest = result.errors.filter { error in
-            guard case .notYetSupported? = error as? CodegenError else { return true }
-            return false
-        }
-        if rest.count != result.errors.count {
-            diagnostics = Diagnostic.collect(
-                errors: rest,
-                warnings: result.warnings,
-                file: GoldenCompiler.path(of: fixture),
-                source: source
-            )
-            output.hasErrors = !rest.isEmpty
-        }
         output.diagnostics = diagnostics.isEmpty ? nil : Diagnostic.render(diagnostics)
 
         for stage in GoldenStage.allCases {

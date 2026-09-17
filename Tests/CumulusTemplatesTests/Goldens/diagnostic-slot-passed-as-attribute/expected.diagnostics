@@ -1,0 +1,3 @@
+diagnostic-slot-passed-as-attribute.html:2:17: error: 'children' is a component's slot, not an attribute — write the content between <Card> and </Card>
+    2 | <Card title="x" children={ body } />
+      |                 ^

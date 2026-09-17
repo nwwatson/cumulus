@@ -98,7 +98,7 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [x] #5 — Escaping policy / SafeHTML
 - [x] #8 — Diagnostics
 - [x] #6 — Layouts
-- [ ] #7 — Components with typed props
+- [x] #7 — Components with typed props
 - [ ] #10 — Build-tool plugin, incremental
 - [ ] #11 — CumulusFixtures
 - [ ] #26 — Risk: build-plugin cost baseline (draft 03)

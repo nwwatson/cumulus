@@ -34,12 +34,21 @@ enum Status: Sendable {
     case archived
 }
 
+/// Test glue, not a naming decision. Components are decided (#7):
+/// `components/card.html` derives the bare `Card`, which is what the goldens
+/// write — but the harness names each companion from its fixture
+/// (`ComponentChildrenCard`) and never passes a `components/` path, so these
+/// aliases let `<Card>`, `<Panel>` and `<Badge>` compile as written.
+typealias Card = ComponentChildrenCard
+typealias Panel = ComponentNestedPanel
+typealias Badge = ComponentNestedBadge
+
 /// Test glue, not a naming decision: ADR 0004 spells the layout
 /// `Layouts.Public`, while `TemplateTypeName.derive`'s flat rule names the
 /// compiled companion `LayoutBasicLayout`. Which spelling generated code uses
-/// for `layouts/` (and `components/`) is deferred to #7; until then this alias
-/// lets the `@layout(Layouts.Public(…))`, `Layouts.Inner(…)` and
-/// `Layouts.Outer(…)` goldens compile as written.
+/// for `layouts/` is a follow-up to #7; until then this alias lets the
+/// `@layout(Layouts.Public(…))`, `Layouts.Inner(…)` and `Layouts.Outer(…)`
+/// goldens compile as written.
 enum Layouts {
     typealias Public = LayoutBasicLayout
     typealias Inner = LayoutNestedInner

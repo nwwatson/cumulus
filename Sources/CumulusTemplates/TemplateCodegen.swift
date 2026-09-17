@@ -95,6 +95,34 @@
 /// from element text as a bare page's is. A declared slot with no `@children`
 /// anywhere is a warning, not an error — see `warnings()`.
 ///
+/// ### Components
+///
+/// A capitalized tag is a call on the component's generated struct:
+/// `<Card title="Recent" limit={ 3 } />` emits
+/// `Card(title: "Recent", limit: 3).render(into: &buffer, context: context)`
+/// under the tag's pragma. The name is the struct's — `components/card.html`
+/// derives the bare `Card` (`TemplateTypeName`) — and every attribute is an
+/// argument in source order: `{ expr }` verbatim, a literal as a Swift
+/// `String` with no entity decoding. A memberwise init takes its labels in
+/// declaration order, so attributes must follow the callee's `@template`
+/// header; Swift says so at the tag's line. Rails analogue:
+/// `render "card", title: "Recent"` — the divergence is that an unknown
+/// component, a wrong prop type, a missing prop and children passed to a
+/// slotless component are all Swift compile errors on the emitted call.
+///
+/// A non-empty body becomes a trailing `children: Slot { buffer, context in … }`
+/// argument, compiled into the closure rather than rendered to a `String`; an
+/// empty body (`<Card />` or `<Card></Card>`) passes no `children:`, so a
+/// slot-declaring component renders its `.empty` default. The body is walked
+/// from a fresh markup context — it runs at the callee's `@children`, which is
+/// element text — and its exit state is discarded.
+///
+/// A call renders markup, so it takes `@children`'s placement rule exactly —
+/// every path in element text, including inside a loop body that must return
+/// there — and is `CodegenError.componentOutsideContent` elsewhere, a
+/// commented-out component included. `children` is a slot, not an attribute:
+/// `<Card children={ x } />` is `CodegenError.slotPassedAsAttribute`.
+///
 /// ### Errors are collected
 ///
 /// The walk records a refusal and keeps going rather than stopping at the
@@ -148,8 +176,9 @@ public struct TemplateCodegen: Sendable {
 
     /// The complete generated Swift file, ending in exactly one newline.
     ///
-    /// - Throws: `CodegenError.notYetSupported` for component calls, whose
-    ///   codegen lands with #7; `.undeclaredChildren` for a `@children` in a
+    /// - Throws: `CodegenError.componentOutsideContent` for a component call
+    ///   anywhere but element content; `.slotPassedAsAttribute` for a
+    ///   `children=` attribute on one; `.undeclaredChildren` for a `@children` in a
     ///   template that declares no `children: Slot`;
     ///   `.childrenOutsideContent` for one anywhere but element content;
     ///   `.interpolationInsideTag` or `.partialUnquotedAttributeValue` for an
@@ -171,8 +200,8 @@ public struct TemplateCodegen: Sendable {
 
     /// Every refusal `emit()` would throw, in the order the walk reaches them,
     /// or empty when `emit()` succeeds. The walk records a refusal and goes on
-    /// rather than stopping at it, so one build reports every interpolation
-    /// and `@children` to fix.
+    /// rather than stopping at it, so one build reports every interpolation,
+    /// `@children` and component call to fix.
     public func errors() -> [CodegenError] {
         compile().errors
     }
@@ -378,8 +407,29 @@ public struct TemplateCodegen: Sendable {
                 lines.append(pragma(at: node.position))
                 lines.append("\(indentation(indent))children.render(into: &buffer, context: context)")
                 lines.append("#sourceLocation()")
-            case .component(let name, _, _):
-                errors.append(.notYetSupported(construct: .component(name: name), position: node.position))
+            case .component(let name, let attributes, let children):
+                // A component renders markup, so it asks `@children`'s question
+                // — every path in element text — and, like `@children`, is not
+                // scanned: its markup is judged in its own file, and the only
+                // exit consistent with accepting it is element text.
+                guard context.isElementText else {
+                    errors.append(.componentOutsideContent(name: name, position: node.position))
+                    continue
+                }
+                if let slot = attributes.first(where: { $0.name == Self.childrenLabel }) {
+                    errors.append(.slotPassedAsAttribute(component: name, position: slot.position))
+                    continue
+                }
+                flush(&pending, indent: indent, into: &lines)
+                emitCall(
+                    name: name,
+                    attributes: attributes,
+                    children: children,
+                    at: node.position,
+                    indent: indent,
+                    into: &lines,
+                    errors: &errors
+                )
             case .interpolation(let swift):
                 let (quoted, refusal) = needsQuotes(context.verdict, at: node.position)
                 if let refusal {
@@ -441,6 +491,47 @@ public struct TemplateCodegen: Sendable {
         // an arm-less `@switch`, which would leave `switchJoin` nil, is not a
         // tree the parser can produce.
         if let switchJoin { context = switchJoin }
+    }
+
+    /// Emits one component call: an initializer on the component's generated
+    /// struct, one argument per attribute in source order, then
+    /// `.render(into:context:)`. A non-empty body becomes a trailing
+    /// `children: Slot { buffer, context in … }` — the last parameter of every
+    /// slot-declaring struct's memberwise init — whose parameters shadow the
+    /// caller's exactly as `@layout`'s closure does.
+    ///
+    /// The body is walked from a fresh `MarkupContext`: the closure runs at the
+    /// callee's `@children`, which the callee's own compilation has proved is
+    /// element text. Its exit state is discarded, and its refusals are
+    /// recorded beside the caller's.
+    private func emitCall(
+        name: String,
+        attributes: [ComponentAttribute],
+        children: [TemplateNode],
+        at position: SourcePosition,
+        indent: Int,
+        into lines: inout [String],
+        errors: inout [CodegenError]
+    ) {
+        var arguments = attributes.map { attribute in
+            switch attribute.value {
+            case .expression(let swift): return "\(attribute.name): \(swift)"
+            case .literal(let text): return "\(attribute.name): \(Self.literal(text))"
+            }
+        }
+        lines.append(pragma(at: position))
+        guard !children.isEmpty else {
+            let call = "\(name)(\(arguments.joined(separator: ", ")))"
+            lines.append("\(indentation(indent))\(call).render(into: &buffer, context: context)")
+            lines.append("#sourceLocation()")
+            return
+        }
+        arguments.append("\(Self.childrenLabel): Slot { buffer, context in")
+        lines.append("\(indentation(indent))\(name)(\(arguments.joined(separator: ", "))")
+        lines.append("#sourceLocation()")
+        var body = MarkupContext()
+        emit(children, indent: indent + 1, context: &body, into: &lines, errors: &errors)
+        lines.append("\(indentation(indent))}).render(into: &buffer, context: context)")
     }
 
     /// Whether an interpolation in this markup position needs quotes around
@@ -601,6 +692,8 @@ public struct TemplateCodegen: Sendable {
                         errors.append(.interpolationInAmbiguousContext(position: position))
                     case .children(let position):
                         errors.append(.childrenOutsideContent(position: position))
+                    case .component(let name, let position):
+                        errors.append(.componentOutsideContent(name: name, position: position))
                     }
                     // Exactly what the branch below leaves: the states after a
                     // refused loop are no better known than after any other
@@ -643,13 +736,17 @@ public struct TemplateCodegen: Sendable {
         case interpolation(SourcePosition)
         /// `@children` — refused as `childrenOutsideContent`.
         case children(SourcePosition)
+        /// `<Card …>` — refused as `componentOutsideContent`.
+        case component(name: String, position: SourcePosition)
     }
 
-    /// The first interpolation or `@children` in a subtree, in source order,
-    /// recursing through nested directives, their arms and component bodies.
-    /// The loop rule reports there, because that is the node a second
-    /// iteration would place differently. One walker for both kinds, so the
-    /// escaped-value rule and the markup-emitter rule cannot drift apart.
+    /// The first interpolation, `@children` or component call in a subtree, in
+    /// source order, recursing through nested directives and their arms. The
+    /// loop rule reports there, because that is the node a second iteration
+    /// would place differently. One walker for every kind, so the escaped-value
+    /// rule and the markup-emitter rule cannot drift apart. A component's body
+    /// is not searched: it is scanned from a fresh context on every iteration,
+    /// so it is no part of the loop's closure.
     private static func firstHazard(in nodes: [TemplateNode]) -> Hazard? {
         for node in nodes {
             switch node.kind {
@@ -660,8 +757,8 @@ public struct TemplateCodegen: Sendable {
             case .directive(_, _, let children, let elseBranch):
                 if let found = firstHazard(in: children) { return found }
                 if let found = firstHazard(in: elseBranch) { return found }
-            case .component(_, _, let children):
-                if let found = firstHazard(in: children) { return found }
+            case .component(let name, _, _):
+                return .component(name: name, position: node.position)
             case .text, .header, .layout:
                 continue
             }

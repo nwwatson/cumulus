@@ -20,7 +20,7 @@ struct CompiledGoldenParityTests {
     /// The number of mirrored copies, pinned so a discovery that resolves
     /// nothing reports red instead of running zero parameterised cases. Bump it
     /// when a copy is deliberately added or removed.
-    static let expectedMirroredCount = 20
+    static let expectedMirroredCount = 25
 
     static let testsRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // CumulusViewTests
@@ -371,6 +371,63 @@ struct CompiledGoldenRenderTests {
         #expect(bothHTML.contains("<footer><i>body</i></footer>"))
         #expect(bothHTML.components(separatedBy: "<i>body</i>").count - 1 == 2)
         #expect(once.renderedHTML().components(separatedBy: "<i>body</i>").count - 1 == 1)
+    }
+
+    // MARK: Components (#7)
+
+    @Test("children render inside the card, in caller, card head, body, card tail order")
+    func componentChildrenRenderInsideTheCard() {
+        let html = ComponentChildren(posts: [Post(title: "A & <b>"), Post(title: "B")]).renderedHTML()
+
+        let document =
+            "\n"
+            + "\n<section class=\"card\">\n  <h2 class=\"card__title\">Recent</h2>\n  <div class=\"card__body\">"
+            + "\n  "
+            + "\n    <p class=\"card__row\">A &amp; &lt;b&gt;</p>\n  "
+            + "\n    <p class=\"card__row\">B</p>\n  "
+            + "\n"
+            + "</div>\n</section>\n"
+            + "\n"
+            + "\n<section class=\"card\">\n  <h2 class=\"card__title\">Empty</h2>\n  <div class=\"card__body\">"
+            + "</div>\n</section>\n"
+            + "\n"
+        #expect(html == document)
+    }
+
+    @Test("a self-closing call on a slot-declaring component renders an empty slot")
+    func selfClosingOnASlotDeclaringComponentRendersAnEmptySlot() {
+        let html = ComponentChildren(posts: []).renderedHTML()
+
+        #expect(html.contains("<h2 class=\"card__title\">Empty</h2>\n  <div class=\"card__body\"></div>"))
+    }
+
+    @Test("components compose: a component calls components in its arms and renders the caller's children")
+    func nestedComponentsComposeInOrder() {
+        func badge(_ label: String) -> String {
+            "\n<span class=\"badge\">\(label)</span>\n"
+        }
+        func panel(heading: String, badge headingBadge: String, lede: String) -> String {
+            "\n"
+                + "\n<section class=\"panel\">\n  <h1>\(heading)</h1>\n  "
+                + "\n    \(headingBadge)\n  "
+                + "\n  <div class=\"panel__body\">"
+                + "\n  \(badge("new"))\n  <p class=\"panel__lede\">\(lede)</p>\n"
+                + "</div>\n</section>\n"
+                + "\n"
+        }
+
+        let titled = ComponentNested(post: Post(title: "T & <x>", subtitle: "S")).renderedHTML()
+        #expect(titled == panel(heading: "T &amp; &lt;x&gt;", badge: badge("T &amp; &lt;x&gt;"), lede: "S"))
+
+        let untitled = ComponentNested(post: Post(title: "", subtitle: "S")).renderedHTML()
+        #expect(untitled == panel(heading: "", badge: badge("untitled"), lede: "S"))
+    }
+
+    /// A component is an ordinary `Template`: the init a template call uses is
+    /// the one Swift code uses.
+    @Test("a component's props are its memberwise init, callable from Swift")
+    func componentPropsAreTypedAtTheCallSite() {
+        #expect(ComponentNestedBadge(label: "x").renderedHTML() == "\n<span class=\"badge\">x</span>\n")
     }
 
     @Test("the arm codegen filled with a break renders nothing")

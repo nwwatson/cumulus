@@ -26,7 +26,8 @@ struct SourceLocationTests {
     func typeErrorReportsTheTemplateLine() throws {
         try Self.expectTypeError(
             in: "@template(post: Post)\n<h1>{ post.titel }</h1>",
-            reportedAt: "posts/show.html:2:"
+            reportedAt: "posts/show.html:2:",
+            naming: "titel"
         )
     }
 
@@ -40,7 +41,8 @@ struct SourceLocationTests {
     func typeErrorOnALaterLineReportsThatLine() throws {
         try Self.expectTypeError(
             in: "@template(post: Post)\n<h1>{\n  post.titel }</h1>",
-            reportedAt: "posts/show.html:3:"
+            reportedAt: "posts/show.html:3:",
+            naming: "titel"
         )
     }
 
@@ -53,16 +55,99 @@ struct SourceLocationTests {
     func aCarriageReturnLineFeedTemplateReportsTheExpressionLine() throws {
         try Self.expectTypeError(
             in: "@template(post: Post)\r\n<h1>{\r\n  post.titel }</h1>",
-            reportedAt: "posts/show.html:3:"
+            reportedAt: "posts/show.html:3:",
+            naming: "titel"
+        )
+    }
+
+    // MARK: Components (#7)
+    //
+    // Codegen checks no component names, labels or types: each of these
+    // templates compiles, and the Swift it emits fails at the template line.
+
+    @Test(
+        "children passed to a component that declares no slot is an extra argument at the tag's line",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func childrenToASlotlessComponentIsAnExtraArgument() throws {
+        try Self.expectTypeError(
+            in: "@template(post: Post)\n<Divider limit={ 3 } title=\"x\">\n  x\n</Divider>",
+            reportedAt: "posts/show.html:2:",
+            naming: "extra argument 'children'"
+        )
+    }
+
+    @Test(
+        "a wrong prop type is reported at the tag's line",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func wrongPropTypeIsReportedAtTheTemplateLine() throws {
+        try Self.expectTypeError(
+            in: "@template(post: Post)\n<Divider limit=\"three\" title=\"x\" />",
+            reportedAt: "posts/show.html:2:",
+            naming: "cannot convert value of type 'String'"
+        )
+    }
+
+    @Test(
+        "a missing required prop is reported at the tag's line",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func missingRequiredPropIsReportedAtTheTemplateLine() throws {
+        try Self.expectTypeError(
+            in: "@template(post: Post)\n<Divider limit={ 3 } />",
+            reportedAt: "posts/show.html:2:",
+            naming: "missing argument for parameter 'title'"
+        )
+    }
+
+    @Test(
+        "an unknown component is reported at the tag's line",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func unknownComponentIsReportedAtTheTemplateLine() throws {
+        try Self.expectTypeError(
+            in: "@template(post: Post)\n<Nope title=\"x\" />",
+            reportedAt: "posts/show.html:2:",
+            naming: "cannot find 'Nope' in scope"
+        )
+    }
+
+    /// The constraint the conventions skill documents: a memberwise init takes
+    /// its labels in declaration order, and codegen cannot reorder them.
+    @Test(
+        "attributes out of the header's order are reported at the tag's line",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func attributesOutOfHeaderOrderAreReportedAtTheTemplateLine() throws {
+        try Self.expectTypeError(
+            in: "@template(post: Post)\n<Divider title=\"x\" limit={ 3 } />",
+            reportedAt: "posts/show.html:2:",
+            naming: "must precede"
+        )
+    }
+
+    /// A pragma cannot sit inside an argument list, so a tag spanning lines is
+    /// one statement under the open tag's line.
+    @Test(
+        "a multi-line tag reports its attributes at the open tag's line",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func multiLineTagReportsTheOpenTagLine() throws {
+        try Self.expectTypeError(
+            in: "@template(post: Post)\n<Divider\n  limit=\"three\"\n  title=\"x\"\n/>",
+            reportedAt: "posts/show.html:2:",
+            naming: "cannot convert value of type 'String'"
         )
     }
 
     /// Compiles `template` as `posts/show.html`, type-checks the Swift against
     /// the stub runtime, and requires a diagnostic line starting at `prefix`
-    /// that is an error naming `titel`.
+    /// that is an error containing `expected`.
     private static func expectTypeError(
         in template: String,
         reportedAt prefix: String,
+        naming expected: String,
         sourceLocation: SourceLocation = #_sourceLocation
     ) throws {
         let result = TemplateCompiler(source: template, path: "posts/show.html").compile()
@@ -109,18 +194,34 @@ struct SourceLocationTests {
             guard let file = line.range(of: prefix) else { return false }
             let rest = line[file.upperBound...]
             guard let error = rest.range(of: "error:") else { return false }
-            return rest[error.upperBound...].contains("titel")
+            return rest[error.upperBound...].contains(expected)
         }
         #expect(
             reported,
-            "expected a \(prefix) error naming 'titel' in:\n\(typecheck.stderr)",
+            "expected a \(prefix) error naming '\(expected)' in:\n\(typecheck.stderr)",
             sourceLocation: sourceLocation
         )
     }
 
+    /// `Card` declares a slot and `Divider` does not; `Divider` declares
+    /// `limit` before `title`, so its memberwise init takes them in that order.
     private static let models = """
+        import CumulusView
+
         struct Post: Sendable {
             let title: String
+        }
+
+        struct Card: Layout {
+            let title: String
+            var children: Slot = .empty
+            func render(into buffer: inout HTMLBuffer, context: RenderContext) {}
+        }
+
+        struct Divider: Template {
+            let limit: Int
+            let title: String
+            func render(into buffer: inout HTMLBuffer, context: RenderContext) {}
         }
         """
 
@@ -137,6 +238,21 @@ struct SourceLocationTests {
 
         public protocol Template: Sendable {
             func render(into buffer: inout HTMLBuffer, context: RenderContext)
+        }
+
+        public struct Slot: Sendable {
+            private let body: @Sendable (inout HTMLBuffer, RenderContext) -> Void
+            public init(_ body: @escaping @Sendable (inout HTMLBuffer, RenderContext) -> Void) {
+                self.body = body
+            }
+            public static let empty = Slot { _, _ in }
+            public func render(into buffer: inout HTMLBuffer, context: RenderContext) {
+                body(&buffer, context)
+            }
+        }
+
+        public protocol Layout: Template {
+            var children: Slot { get set }
         }
         """
 

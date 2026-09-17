@@ -1,0 +1,19 @@
+1:1 template      1:11 "posts: [Post]"
+1:25 text          "\n"
+2:1 componentOpen Card
+2:7 attribute     title literal "Recent"
+2:21 tagEnd        >
+2:22 text          "\n  "
+3:3 directive     @for "post in posts"
+3:22 blockOpen
+3:23 text          "\n    <p class=\"card__row\">"
+4:26 interpolation "post.title"
+4:40 text          "</p>\n  "
+5:3 blockClose
+5:4 text          "\n"
+6:1 componentClose Card
+6:8 text          "\n"
+7:1 componentOpen Card
+7:7 attribute     title literal "Empty"
+7:21 tagEnd        />
+7:23 text          "\n"

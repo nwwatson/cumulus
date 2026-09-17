@@ -25,16 +25,38 @@ template-compiler plans must build on rather than re-derive:
   explicit init (double diagnostics). Changing visibility is a codegen-only
   change plus a golden refresh.
 - Type names are derived flat from the view path in one seam
-  (`TemplateTypeName.derive`): `layouts/public.html` → `LayoutsPublic`,
-  `components/comment_row.html` → `ComponentsCommentRow`. **ADR 0004 spells
-  `Layouts.Public` and issue #7 spells `CommentRow`** — an unresolved
-  inconsistency #6 and #7 must settle (amend the ADR example, strip
-  directory prefixes, or emit namespaces). Nothing is pinned for either.
-- Harness convention for constructs a stage does not compile yet: codegen
-  throws a typed `notYetSupported` diagnostic and `GoldenCompiler.produce`
-  maps *only that error* to `nil` ("stage unavailable"), so fixtures keep
-  earlier-stage pins without transitional `expected.diagnostics`. #6/#7
-  delete the throw and the catch together.
+  (`TemplateTypeName.derive`). The #7 plan (2026-09-16) resolves half the
+  seam: a leading `components/` segment is stripped (`components/card.html`
+  → `Card`, invoked as `<Card>`; three accepted docs — ADR 0004's generated
+  Swift, PRD §4.3, issue #7 — spell the bare name). **`layouts/` stays flat
+  (`LayoutsPublic`) while ADR 0004 spells `Layouts.Public`** — a named
+  follow-up (`public enum Layouts` in CumulusView + `extension Layouts`
+  emission) that must land before #10/#11; the compiled corpus bridges it
+  with `Models.swift` typealiases (`enum Layouts`, `typealias Card = …`).
+  The harness never passes a directory path, so `derive` changes move no
+  golden. Verify against `TemplateTypeName.swift` — the #7 implementer may
+  have amended it.
+- A Swift memberwise init takes labels in declaration order, and a
+  component call site is compiled in a different file from the callee's
+  header, so **component attributes must be written in header order**
+  (swiftc: "argument 'limit' must precede argument 'title'"). Alphabetising
+  props would change every controller's `PostsShow(post:currentUser:)` —
+  app-facing, rejected in the #7 plan.
+- **Proof that generated Swift does *not* compile (wrong prop type, extra
+  `children:`) lives in `SourceLocationTests` (runs `swiftc -typecheck`
+  against a stub CumulusView; skips without a toolchain), never in a golden
+  directory** — the harness pins what the template compiler emits, which is
+  valid-looking Swift either way, and a non-compiling copy would break the
+  compiled corpus build. Verifying an emitted shape with `swiftc` in the
+  scratchpad while planning took minutes and settled every negative-case
+  message; do it rather than reasoning about swiftc's diagnostics.
+- Harness convention for constructs a stage does not compile yet (used
+  by #4–#6, last user is the component construct #7 deletes): codegen
+  records a typed `notYetSupported` error and `GoldenRunner.compile`
+  filters *only that error* out of the driver's diagnostics, so fixtures
+  keep earlier-stage pins without transitional `expected.diagnostics`.
+  After #7 nothing is "not yet supported"; a future unbuilt construct
+  would need the same pattern re-added, not a `diagnostic-*` fixture.
 - Compile proof for generated Swift before the plugin exists lives in
   `Tests/CumulusViewTests/CompiledGoldens/` (verbatim copies of
   `expected.swift` + stub models + a byte-parity test), because
