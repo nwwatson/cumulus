@@ -1,1 +1,3 @@
-error: 3:6: An interpolation inside a tag must be a whole attribute value — write name={ expr } or name="…{ expr }…"; for a conditional attribute use @if
+diagnostic-interpolation-inside-tag.html:3:6: error: An interpolation inside a tag must be a whole attribute value — write name={ expr } or name="…{ expr }…"; for a conditional attribute use @if
+    3 | <div { attrs }>hello</div>
+      |      ^

@@ -20,7 +20,7 @@ struct CompiledGoldenParityTests {
     /// The number of mirrored copies, pinned so a discovery that resolves
     /// nothing reports red instead of running zero parameterised cases. Bump it
     /// when a copy is deliberately added or removed.
-    static let expectedMirroredCount = 19
+    static let expectedMirroredCount = 20
 
     static let testsRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // CumulusViewTests
@@ -391,6 +391,13 @@ struct CompiledGoldenRenderTests {
 
         #expect(html.contains("<li>Visible</li>"))
         #expect(!html.contains("Hidden"))
+    }
+
+    @Test("an expression on the line after its opening brace renders like any other")
+    func multilineInterpolation() {
+        let html = CodegenMultilineInterpolation(post: Post(title: "Hello")).renderedHTML()
+
+        #expect(html.contains("<h1>Hello</h1>"))
     }
 
     @Test("a literal keeps its quotes, tabs, backslashes and unescaped braces")

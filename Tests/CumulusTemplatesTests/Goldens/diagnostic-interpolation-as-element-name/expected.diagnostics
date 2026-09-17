@@ -1,1 +1,6 @@
-error: 3:2: An element name cannot be an interpolation — write each tag out and choose between them with @if or @switch
+diagnostic-interpolation-as-element-name.html:3:2: error: An element name cannot be an interpolation — write each tag out and choose between them with @if or @switch
+    3 | <{ tag }>hello</{ tag }>
+      |  ^
+diagnostic-interpolation-as-element-name.html:3:17: error: An element name cannot be an interpolation — write each tag out and choose between them with @if or @switch
+    3 | <{ tag }>hello</{ tag }>
+      |                 ^

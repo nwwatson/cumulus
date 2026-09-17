@@ -1,0 +1,3 @@
+diagnostic-prop-default-value.html:1:11: error: Prop 'limit' has a default value — '@template' props take none
+    1 | @template(limit: Int = 10)
+      |           ^

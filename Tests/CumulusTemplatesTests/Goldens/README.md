@@ -11,7 +11,7 @@ stage, all plain text so they read in a PR diff:
 | `expected.ast` | parser — the node tree, indented by nesting | #3 |
 | `expected.swift` | codegen — the generated `Template` struct (a `Layout` when it declares `children: Slot`) | #4 (landed; slots and `@layout` by #6) |
 | `expected.html` | rendered output | #14 |
-| `expected.diagnostics` | the input is expected to be **rejected** | #8 |
+| `expected.diagnostics` | every diagnostic, errors and warnings, rendered as `file:line:col:` blocks | #8 |
 
 A companion template beside `input.html` — `layout-basic/layout.html` — is
 compiled too, as its own test case named `<fixture>/<stem>`
@@ -27,8 +27,36 @@ that *opened* the node, so the two files line up construct for construct.
 
 A fixture pins whichever of these its stage can produce; a fixture pinning
 nothing at all is a failure, and so is one pinning a stage that does not exist
-yet. Diagnostics are the shared failure channel: a fixture either compiles
-cleanly or has `expected.diagnostics`, never both and never neither.
+yet. Diagnostics of every severity share one file, and the contract is: a
+fixture pins `expected.diagnostics` iff the compiler reports anything; it pins
+stage outputs iff the stages produced them. A rejected fixture has diagnostics
+and no later stages; a fixture that compiles with a warning
+(`warning-unused-children`) has both.
+
+## Diagnostics format
+
+`expected.diagnostics` is exactly what `Diagnostic.render` prints — what #10's
+plugin writes to the build log. Each diagnostic is a
+`file:line:col: severity: message` line, then the source line under a
+right-aligned line-number gutter, then a caret under the column; diagnostics
+are sorted by position and follow one another with no blank line:
+
+```
+diagnostic-unclosed-block.html:3:3: error: Unclosed '@for' block — expected '}'
+    3 |   @for post in posts {
+      |   ^
+```
+
+The file is the fixture's name with `.html` appended (`<fixture>.html`), the
+same string codegen writes into `#sourceLocation(file:)`. The lexer and the
+parser report at most one error per file; codegen reports every refusal, and
+warnings are reported beside errors (`diagnostic-collected` pins all three at
+once). Every error case a template can reach has a `diagnostic-*` fixture; the
+parser's `unexpectedBlockOpen`, `unexpectedBlockClose` and
+`componentTagTokenOutsideTag` (unreachable from `Lexer`) and codegen's
+`unnameablePath` (a path, not an input) are unit-tested only. That a Swift type
+error inside a template expression is reported at the `.html` line is proved
+by `SourceLocationTests`, which runs `swiftc` on generated code.
 
 ## Codegen fixtures
 
@@ -46,6 +74,7 @@ module is a compiler warning, and every fixture's input is `input.html`.
 | `codegen-literal-escapes` | quotes, tabs, backslashes, `"#` and unescaped braces in a literal | yes |
 | `codegen-switch` | `@case`/`@default` become case labels; the empty arm gets a `break` | yes |
 | `codegen-multiline-clause` | a clause spanning template lines is emitted verbatim | yes |
+| `codegen-multiline-interpolation` | an interpolation whose expression starts on the line after its `{` keeps that newline, so `buffer.text(` spans two lines and swiftc reports the expression's own line | yes |
 | `codegen-escaping-by-type` | every interpolation is one `buffer.text` — `String`, `SafeHTML` and an optional are indistinguishable in the emitted Swift | yes |
 | `codegen-attribute-interpolation` | an unquoted attribute value gains the quotes codegen inserts; quoted values pass through; a quote opened in an `@if` closes inside the block | yes |
 | `codegen-conditional-attribute-value` | an `@if` supplying one of two whole attribute values: each arm quotes its own, and the join leaves the tag where both arms left it | yes |
@@ -56,11 +85,11 @@ module is a compiler warning, and every fixture's input is `input.html`.
 | `layout-nested` | a page → inner layout → outer layout chain through real `@layout(…)` expressions: `input.html` names `Layouts.Inner`, the companion `inner.html` is a `Layout` that names `Layouts.Outer`, and `outer.html` renders `@children` bare | yes (all three) |
 
 A fixture holding a component tag pins **no** `expected.swift`:
-`TemplateCodegen` throws `CodegenError.notYetSupported` and the harness reads
+`TemplateCodegen` reports `CodegenError.notYetSupported` and the harness reads
 that as "the compiler cannot run this stage yet", the same as any unbuilt
-stage. `component-call` is the fixture in that class; it gains its
-`expected.swift` when #7 lands, and the catch in `GoldenCompiler.produce` goes
-with it. Two other classes of fixture also pin no `expected.swift`, for
+stage, and drops it from the fixture's diagnostics. `component-call` is the
+fixture in that class; it gains its `expected.swift` when #7 lands, and the
+special case in `GoldenRunner.compile` goes with it. Two other classes of fixture also pin no `expected.swift`, for
 different reasons: the `diagnostic-*` fixtures are rejected before or
 during codegen, and the PENDING fixtures below pin no expectation at all.
 
@@ -76,11 +105,11 @@ markup, so it may only sit where every path is in element content; a quoted
 attribute value, where an escaped `{ expr }` is legal, is refused, as are text
 elements such as `<title>`, and not inside, or after, a loop whose body leaves
 the markup somewhere else, which the unit tests cover). A declared slot with no
-`@children` is a *warning*, which `TemplateCodegen.warnings()` returns and no
-fixture pins: `expected.diagnostics` means "rejected", and a fixture that
-compiles and warns needs the warning channel #8 designs. Until then the harness
-fails any fixture whose Swift stage warns, so the corpus cannot start warning
-unnoticed.
+`@children` is a *warning*, which `TemplateCodegen.warnings()` returns and
+`warning-unused-children` pins: it compiles, so it pins every stage, and its
+`expected.diagnostics` holds the one `warning:` block. A fixture that warns
+with no `expected.diagnostics` checked in fails, so the corpus cannot start
+warning unnoticed.
 
 ### Attribute quoting
 
@@ -173,10 +202,12 @@ sets it. Read what it wrote before committing — see `.claude/commands/golden.m
 
 One trap worth knowing: update mode writes `expected.tokens` and
 `expected.ast` even for a fixture that is rejected *during* codegen, because
-the lexer and parser succeeded before the emitter threw. A fixture either
-compiles cleanly or pins `expected.diagnostics`, so delete those two files by
-hand after blessing a `diagnostic-*` fixture; check mode is unaffected either
-way.
+the lexer and parser succeeded before the emitter refused it. A rejected
+fixture pins only `expected.diagnostics`, so delete those two files by hand
+after blessing a `diagnostic-*` fixture; check mode is unaffected either
+way. (#36 tracks the fix. Since #8, a fixture that compiles with a warning pins
+both stages and `expected.diagnostics`, so its option 2 must read "a fixture
+whose `expected.diagnostics` has an `error:` line is diagnostic-only".)
 
 Another trap worth knowing: an HTML comment at the top of `input.html` is lexed
 like any other text, so braces inside it become interpolations and an `@if` or

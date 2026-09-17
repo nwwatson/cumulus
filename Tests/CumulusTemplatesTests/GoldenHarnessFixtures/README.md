@@ -8,7 +8,7 @@ out of `../Goldens/` so the real corpus stays all-passing.
 |---|---|
 | `passing` | a correct fixture reports no failures |
 | `mismatched-tokens` | a changed token stream fails, with a readable diff |
-| `pinned-diagnostics` | the diagnostics fixture kind (#8) passes when pinned |
+| `pinned-diagnostics` | the diagnostics fixture kind passes when pinned, in the rendered `file:line:col:` format (#8) |
 | `unpinned-diagnostics` | input that fails to compile with nothing pinned is a failure |
 | `unexpected-success` | pinned diagnostics that no longer fire is a failure |
 | `unavailable-stage` | pinning a stage the compiler cannot run is a failure |
@@ -16,4 +16,5 @@ out of `../Goldens/` so the real corpus stays all-passing.
 | `pending` | a `PENDING` fixture pinning nothing passes, and update mode leaves it alone |
 | `stale-pending` | a `PENDING` marker alongside a real expectation is a failure |
 | `companion` | a companion template beside `input.html` (`part.html`) is discovered as its own fixture, `companion/part`, and checked against `part.expected.*` |
-| `unexpected-warning` | a fixture that compiles but whose Swift stage warns (`children: Slot` never rendered) is a failure — no golden fixture may warn until #8 gives warnings a channel |
+| `unexpected-warning` | a fixture that compiles but warns (`children: Slot` never rendered) with no `expected.diagnostics` checked in is a failure — a warning is a diagnostic like any other |
+| `pinned-warning` | the same input passes once its `warning:` diagnostic is pinned in `expected.diagnostics` (#8) |

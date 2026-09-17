@@ -1,1 +1,3 @@
-error: 3:21: An interpolation cannot sit inside <script> (in HTML or inline SVG) or anywhere after a <script> whose content contains <!-- — keep the script static (literal braces are written \{ \}), pass the value through a data- attribute the script reads such as data-theme-mode={ mode } or a Stimulus data-*-value, and keep <!-- out of scripts
+diagnostic-interpolation-in-script.html:3:21: error: An interpolation cannot sit inside <script> (in HTML or inline SVG) or anywhere after a <script> whose content contains <!-- — keep the script static (literal braces are written \{ \}), pass the value through a data- attribute the script reads such as data-theme-mode={ mode } or a Stimulus data-*-value, and keep <!-- out of scripts
+    3 | <script>var mode = '{ theme }';</script>
+      |                     ^

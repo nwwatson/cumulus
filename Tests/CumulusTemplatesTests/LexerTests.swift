@@ -283,6 +283,89 @@ struct LexerTests {
         let tokens = try Lexer(source: testCase.source).tokenize()
         #expect(tokens.map { $0.kind.unpinningPayloadPosition } == testCase.expected)
     }
+
+    @Test func aSingleLineInterpolationIsTrimmed() throws {
+        #expect(try Lexer(source: "{ post.title }").tokenize().map(\.kind) == [.interpolation("post.title")])
+    }
+
+    /// The leading run's newlines survive so codegen's `buffer.text(` statement
+    /// spans the same lines and `#sourceLocation` reports the expression's own
+    /// line; its spaces and the whole trailing run do not.
+    @Test func anInterpolationKeepsItsLeadingNewlines() throws {
+        #expect(
+            try Lexer(source: "{\n  post.title }").tokenize().map(\.kind) == [.interpolation("\npost.title")]
+        )
+        #expect(
+            try Lexer(source: "{ \n\n post.title  }").tokenize().map(\.kind) == [
+                .interpolation("\n\npost.title")
+            ]
+        )
+    }
+
+    /// One row per trim call site: a CRLF template, the token stream it must
+    /// lex to, and its LF twin, whose token and payload positions it must match.
+    struct CRLFCase: Sendable, CustomTestStringConvertible {
+        let name: String
+        let source: String
+        let expected: [TokenKind]
+
+        var testDescription: String { name }
+        /// The same template with every CRLF written as LF.
+        var lineFeedTwin: String { source.replacingOccurrences(of: "\r\n", with: "\n") }
+    }
+
+    static let crlfCases: [CRLFCase] = [
+        CRLFCase(
+            name: "interpolation keeps its leading CRLF as-is",
+            source: "{\r\n  post.title\r\n}",
+            expected: [.interpolation("\r\npost.title")]
+        ),
+        CRLFCase(
+            name: "a blank interpolation stays blank",
+            source: "{\r\n}",
+            expected: [.interpolation("")]
+        ),
+        CRLFCase(
+            name: "directive clause",
+            source: "@if x\r\n{\r\n}",
+            expected: [.directive(keyword: .if, control: "x"), .blockOpen, .text("\r\n"), .blockClose]
+        ),
+        CRLFCase(
+            name: "template header argument list",
+            source: "@template(\r\npost: Post\r\n)",
+            expected: [.templateHeader(.unpinned("post: Post"))]
+        ),
+        CRLFCase(
+            name: "component attribute expression",
+            source: "<Card title={ 3\r\n } />",
+            expected: [
+                .componentOpen(name: "Card"),
+                .componentAttribute(name: "title", value: .expression("3")),
+                .componentTagEnd(selfClosing: true),
+            ]
+        ),
+    ]
+
+    /// `"\r\n"` is one `Character`, so trimming by `isNewline` — the rule the
+    /// cursor counts lines by — rather than by `"\n"`/`"\r"` is what strips it.
+    @Test(arguments: crlfCases)
+    func carriageReturnLineFeedIsTrimmedFromPayloads(_ testCase: CRLFCase) throws {
+        let tokens = try Lexer(source: testCase.source).tokenize()
+        let twin = try Lexer(source: testCase.lineFeedTwin).tokenize()
+        #expect(tokens.map { $0.kind.unpinningPayloadPosition } == testCase.expected)
+        #expect(tokens.map(\.position) == twin.map(\.position))
+        #expect(tokens.map(\.kind.payloadPosition) == twin.map(\.kind.payloadPosition))
+    }
+}
+
+extension TokenKind {
+    /// The position a raw-Swift payload carries, or `nil` for every other kind.
+    fileprivate var payloadPosition: SourcePosition? {
+        switch self {
+        case .templateHeader(let raw), .layout(let raw): return raw.position
+        default: return nil
+        }
+    }
 }
 
 @Suite("Lexer positions")

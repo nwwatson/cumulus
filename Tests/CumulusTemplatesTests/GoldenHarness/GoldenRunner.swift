@@ -1,3 +1,4 @@
+import CumulusTemplates
 import Foundation
 
 /// Runs one fixture: compile the input, then either compare every checked-in
@@ -13,36 +14,48 @@ enum GoldenRunner {
     struct Output {
         var stages: [GoldenStage: String] = [:]
         var unavailable: Set<GoldenStage> = []
+        /// Every rendered diagnostic — errors and warnings — or `nil` when the
+        /// compiler reported none.
         var diagnostics: String?
-        /// `warning: line:col: message` lines, filled only when the Swift stage
-        /// produced output. A golden fixture must leave this empty: the harness
-        /// has no warning channel until #8.
-        var warnings: [String] = []
+        /// Whether any of `diagnostics` is an error, so a missing stage can be
+        /// explained by it.
+        var hasErrors = false
     }
 
     static func compile(_ fixture: GoldenFixture) throws -> Output {
         let source = try fixture.source()
+        let result = GoldenCompiler.compile(fixture, source: source)
         var output = Output()
 
-        for stage in GoldenStage.allCases {
-            do {
-                if let produced = try GoldenCompiler.produce(stage, fixture: fixture, source: source) {
-                    output.stages[stage] = produced
-                } else {
-                    output.unavailable.insert(stage)
-                }
-            } catch {
-                // Diagnostics are the shared failure channel: the first stage
-                // to throw ends the run, exactly as the real compiler would.
-                output.diagnostics = GoldenCompiler.describe(error)
-                output.unavailable.formUnion(
-                    GoldenStage.allCases.filter { output.stages[$0] == nil }
-                )
-                break
-            }
+        var diagnostics = result.diagnostics
+        output.hasErrors = result.hasErrors
+        // A fixture using a component tag is a stage the compiler cannot run
+        // *yet* — #7 lands it — which is exactly what an unavailable Swift
+        // stage means. The refusal is not a diagnostic to pin, so it is
+        // dropped and everything else is kept. Delete this block with #7's
+        // `notYetSupported` throw; every other codegen error stays a
+        // diagnostic.
+        let rest = result.errors.filter { error in
+            guard case .notYetSupported? = error as? CodegenError else { return true }
+            return false
         }
-        if output.stages[.swift] != nil {
-            output.warnings = try GoldenCompiler.warnings(fixture: fixture, source: source)
+        if rest.count != result.errors.count {
+            diagnostics = Diagnostic.collect(
+                errors: rest,
+                warnings: result.warnings,
+                file: GoldenCompiler.path(of: fixture),
+                source: source
+            )
+            output.hasErrors = !rest.isEmpty
+        }
+        output.diagnostics = diagnostics.isEmpty ? nil : Diagnostic.render(diagnostics)
+
+        for stage in GoldenStage.allCases {
+            if let produced = GoldenCompiler.produce(stage, source: source, compiled: result) {
+                output.stages[stage] = produced
+            } else {
+                output.unavailable.insert(stage)
+            }
         }
         return output
     }
@@ -69,11 +82,11 @@ enum GoldenRunner {
             pinnedAny = true
 
             guard let actual = output.stages[stage] else {
-                if output.diagnostics != nil {
+                if output.hasErrors {
                     failures.append(
                         """
-                        \(fixture.name)/\(stage.filename): compilation failed, so the stage \
-                        produced nothing.
+                        \(fixture.name)/\(stage.filename): the compiler reported errors, so the \
+                        stage produced nothing.
                         \(output.diagnostics ?? "")
                         """
                     )
@@ -96,16 +109,6 @@ enum GoldenRunner {
                     """
                 )
             }
-        }
-
-        for warning in output.warnings {
-            failures.append(
-                """
-                \(fixture.name): compiled, but warned — the harness has no warning channel to pin \
-                this in until #8 lands, so a golden fixture must not warn.
-                \(warning)
-                """
-            )
         }
 
         if !pinnedAny {
@@ -145,16 +148,16 @@ enum GoldenRunner {
         case (nil, .some(let actual)):
             return [
                 """
-                \(fixture.name): compilation failed, but no \(GoldenStage.diagnosticsFilename) is \
-                checked in.
+                \(fixture.name): the compiler reported diagnostics, but no \
+                \(GoldenStage.diagnosticsFilename) is checked in.
                 \(actual)
                 """
             ]
         case (.some, nil):
             return [
                 """
-                \(fixture.name)/\(GoldenStage.diagnosticsFilename): expected the input to be \
-                rejected, but it compiled cleanly.
+                \(fixture.name)/\(GoldenStage.diagnosticsFilename): expected diagnostics, but the \
+                input compiled cleanly.
                 """
             ]
         case (.some(let expected), .some(let actual)):

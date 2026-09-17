@@ -1,1 +1,3 @@
-error: 1:11: 'layout' is a reserved prop name — the generated template uses it for the value of its @layout(…), so a prop of that name would be shadowed inside the body; rename the prop
+diagnostic-reserved-layout-name.html:1:11: error: 'layout' is a reserved prop name — the generated template uses it for the value of its @layout(…), so a prop of that name would be shadowed inside the body; rename the prop
+    1 | @template(layout: String)
+      |           ^

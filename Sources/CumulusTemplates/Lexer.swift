@@ -12,9 +12,12 @@ public struct Lexer: Sendable {
         self.source = source
     }
 
-    /// Scans the whole template, throwing on the first construct it cannot
-    /// delimit. Collecting several diagnostics is #8's job.
-    public func tokenize() throws -> [Token] {
+    /// Scans the whole template and stops at the first construct it cannot
+    /// delimit. That is by design, not a gap: a lexical error loses the
+    /// structure after it, and any recovery would report cascades about lines
+    /// that are fine — `TemplateCompiler` records the decision and reports this
+    /// one error beside whatever else the run produced.
+    public func tokenize() throws(LexError) -> [Token] {
         var scanner = TemplateScanner(source: source)
         return try scanner.scan()
     }
@@ -35,7 +38,7 @@ private struct TemplateScanner {
         cursor = Cursor(source)
     }
 
-    mutating func scan() throws -> [Token] {
+    mutating func scan() throws(LexError) -> [Token] {
         while let character = cursor.peek() {
             switch character {
             case "\\" where isEscapedBrace:
@@ -94,7 +97,7 @@ private struct TemplateScanner {
 
     // MARK: Interpolation
 
-    private mutating func scanInterpolation() throws {
+    private mutating func scanInterpolation() throws(LexError) {
         let open = cursor.position
         flushText()
         cursor.advance()  // '{'
@@ -102,7 +105,7 @@ private struct TemplateScanner {
             throw LexError.unterminatedInterpolation(position: open)
         }
         cursor.advance()  // '}'
-        emit(.interpolation(Self.trim(expression)), at: open)
+        emit(.interpolation(Self.trimKeepingLeadingNewlines(expression)), at: open)
     }
 
     // MARK: @-constructs
@@ -133,7 +136,7 @@ private struct TemplateScanner {
     /// parser's job (#3), not this stack's.
     private var openBlocks: [(keyword: DirectiveKeyword, position: SourcePosition)] = []
 
-    private mutating func closeBlock() throws {
+    private mutating func closeBlock() throws(LexError) {
         guard openBlocks.popLast() != nil else {
             throw LexError.unmatchedClosingBrace(position: cursor.position)
         }
@@ -143,7 +146,7 @@ private struct TemplateScanner {
         emit(.blockClose, at: position)
     }
 
-    private mutating func scanAtConstruct() throws {
+    private mutating func scanAtConstruct() throws(LexError) {
         guard let word = directiveWord else { return }
         let at = cursor.position
 
@@ -205,7 +208,7 @@ private struct TemplateScanner {
         return character.isUppercase && character.isASCII
     }
 
-    private mutating func scanComponentTag() throws {
+    private mutating func scanComponentTag() throws(LexError) {
         let open = cursor.position
         flushText()
         cursor.advance()  // '<'
@@ -247,7 +250,7 @@ private struct TemplateScanner {
     private mutating func scanComponentAttribute(
         component: String,
         tag: SourcePosition
-    ) throws {
+    ) throws(LexError) {
         let start = cursor.position
         let attribute = takeIdentifier()
         func missingValue() -> LexError {
@@ -316,12 +319,31 @@ private struct TemplateScanner {
 
     private static func trim(_ string: String) -> String {
         var result = Substring(string)
-        while let first = result.first, first == " " || first == "\n" || first == "\t" || first == "\r" {
+        while let first = result.first, first == " " || first == "\t" || first.isNewline {
             result = result.dropFirst()
         }
-        while let last = result.last, last == " " || last == "\n" || last == "\t" || last == "\r" {
+        while let last = result.last, last == " " || last == "\t" || last.isNewline {
             result = result.dropLast()
         }
         return String(result)
+    }
+
+    /// `trim`, except that the leading whitespace run is reduced to its
+    /// newlines rather than removed. An interpolation written `{` at the end of
+    /// one line and its expression on the next keeps that line break, so the
+    /// `buffer.text(` statement codegen emits spans the same lines and
+    /// `#sourceLocation` — which positions the statement at the `{` — reports
+    /// the expression on the line it is written on. Only interpolations use it:
+    /// directive clauses and component attributes keep the full trim.
+    private static func trimKeepingLeadingNewlines(_ string: String) -> String {
+        var rest = Substring(string)
+        var newlines = ""
+        while let first = rest.first, first == " " || first == "\t" || first.isNewline {
+            if first.isNewline { newlines.append(first) }
+            rest = rest.dropFirst()
+        }
+        // A blank interpolation stays blank: there is no expression to place.
+        let expression = trim(String(rest))
+        return expression.isEmpty ? "" : newlines + expression
     }
 }

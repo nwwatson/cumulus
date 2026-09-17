@@ -1,0 +1,3 @@
+diagnostic-unterminated-argument-list.html:1:1: error: Unterminated '@template(…)' — the argument list is never closed
+    1 | @template(post: Post
+      | ^

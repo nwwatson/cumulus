@@ -1,0 +1,3 @@
+diagnostic-case-outside-switch.html:2:1: error: '@case' must be directly inside a '@switch' block
+    2 | @case .draft {
+      | ^

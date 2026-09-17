@@ -1,0 +1,3 @@
+warning-unused-children.html:1:26: warning: This template declares children: Slot but never renders '@children', so the body its caller passes is discarded — add @children where the body belongs, or remove the declaration
+    1 | @template(title: String, children: Slot)
+      |                          ^

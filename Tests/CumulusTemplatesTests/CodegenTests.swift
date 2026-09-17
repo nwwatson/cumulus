@@ -172,6 +172,28 @@ struct CodegenStructureTests {
         #expect(swift.contains(##"#sourceLocation(file: "odd\"dir\\show.html", line: 1)"##))
     }
 
+    /// The lexer keeps an interpolation's leading newlines, so the statement
+    /// spans lines and swiftc counts `post.title` onto the line after the `{`.
+    @Test("a multi-line interpolation spans generated lines under one pragma")
+    func aMultiLineInterpolationSpansGeneratedLines() throws {
+        let node = TemplateNode(
+            kind: .interpolation(swift: "\npost.title"),
+            position: SourcePosition(line: 3, column: 5, offset: 30)
+        )
+        let swift = try emit(TemplateAST(nodes: [node]), typeName: "PostsShow")
+
+        #expect(
+            swift.contains(
+                """
+                #sourceLocation(file: "posts/show.html", line: 3)
+                        buffer.text(
+                post.title)
+                #sourceLocation()
+                """
+            )
+        )
+    }
+
     private func emit(_ ast: TemplateAST, typeName: String) throws -> String {
         try TemplateCodegen(ast: ast, typeName: typeName, sourceFile: "posts/show.html").emit()
     }
@@ -1802,5 +1824,115 @@ struct CodegenAttributeContextTests {
             typeName: "Fixture",
             sourceFile: "fixture.html"
         ).emit()
+    }
+}
+
+/// Codegen records every refusal it reaches and keeps walking (#8); `emit()`
+/// still throws, and throws the first of them.
+@Suite("Codegen collected errors")
+struct CodegenCollectedErrorsTests {
+    private static func position(_ line: Int, _ column: Int) -> SourcePosition {
+        SourcePosition(line: line, column: column, offset: 0)
+    }
+
+    /// `<div { a }>x</div>` then `<{ b }>y`: attribute-name position, then
+    /// element-name position.
+    private let twoRefusals: [TemplateNode] = [
+        TemplateNode(kind: .text("<div "), position: position(1, 1)),
+        TemplateNode(kind: .interpolation(swift: "a"), position: position(1, 6)),
+        TemplateNode(kind: .text(">x</div>\n<"), position: position(1, 11)),
+        TemplateNode(kind: .interpolation(swift: "b"), position: position(2, 2)),
+        TemplateNode(kind: .text(">y"), position: position(2, 7)),
+    ]
+
+    @Test("errors() returns every refusal in source order")
+    func errorsReturnsEveryRefusalInSourceOrder() {
+        #expect(
+            codegen(twoRefusals).errors() == [
+                .interpolationInsideTag(position: Self.position(1, 6)),
+                .interpolationAsElementName(position: Self.position(2, 2)),
+            ]
+        )
+    }
+
+    @Test("emit() still throws the first recorded error")
+    func emitStillThrowsTheFirstRecordedError() {
+        #expect(throws: CodegenError.interpolationInsideTag(position: Self.position(1, 6))) {
+            try codegen(twoRefusals).emit()
+        }
+    }
+
+    /// The one control-flow decision collection adds: a refused loop records
+    /// its hazard and still leaves `MarkupContext.unknown` behind it, so the
+    /// interpolation after it is refused too rather than decided against a
+    /// one-pass exit state.
+    @Test("a non-neutral loop records the hazard and poisons what follows")
+    func aNonNeutralLoopRecordsTheHazardAndPoisonsWhatFollows() {
+        let nodes = [
+            TemplateNode(kind: .text("<b"), position: Self.position(1, 1)),
+            TemplateNode(
+                kind: .directive(
+                    keyword: .for,
+                    condition: "i in xs",
+                    children: [
+                        TemplateNode(kind: .text(" title=\""), position: Self.position(1, 17)),
+                        TemplateNode(kind: .interpolation(swift: "y"), position: Self.position(1, 25)),
+                    ],
+                    elseBranch: nil
+                ),
+                position: Self.position(1, 3)
+            ),
+            TemplateNode(kind: .interpolation(swift: "z"), position: Self.position(2, 1)),
+        ]
+
+        #expect(
+            codegen(nodes).errors() == [
+                .interpolationInAmbiguousContext(position: Self.position(1, 25)),
+                .interpolationInAmbiguousContext(position: Self.position(2, 1)),
+            ]
+        )
+    }
+
+    /// A refused interpolation is never scanned, exactly as before collection:
+    /// `name={ x }` after it on the same tag is still a whole unquoted value.
+    @Test("a refused interpolation does not move the scanner")
+    func aRefusedInterpolationDoesNotMoveTheScanner() {
+        let nodes = [
+            TemplateNode(kind: .text("<div "), position: Self.position(1, 1)),
+            TemplateNode(kind: .interpolation(swift: "a"), position: Self.position(1, 6)),
+            TemplateNode(kind: .text(" name="), position: Self.position(1, 11)),
+            TemplateNode(kind: .interpolation(swift: "x"), position: Self.position(1, 17)),
+            TemplateNode(kind: .text(">"), position: Self.position(1, 22)),
+        ]
+
+        #expect(codegen(nodes).errors() == [.interpolationInsideTag(position: Self.position(1, 6))])
+    }
+
+    /// One pass yields errors, warnings and Swift together, so Swift exists
+    /// exactly when the error list it came with is empty — and `emit()` and
+    /// `errors()` are views of that same pass.
+    @Test("compile() returns Swift only when it returns no errors")
+    func compileReturnsOutputOnlyWithoutErrors() throws {
+        let refused = codegen(twoRefusals).compile()
+        #expect(refused.swift == nil)
+        #expect(refused.errors.count == 2)
+        #expect(refused.errors == codegen(twoRefusals).errors())
+        #expect(throws: refused.errors[0]) { try codegen(twoRefusals).emit() }
+
+        let clean = codegen([
+            TemplateNode(kind: .text("<h1>"), position: Self.position(1, 1)),
+            TemplateNode(kind: .interpolation(swift: "title"), position: Self.position(1, 5)),
+            TemplateNode(kind: .text("</h1>"), position: Self.position(1, 14)),
+        ])
+        let output = clean.compile()
+        #expect(output.errors.isEmpty)
+        #expect(output.warnings.isEmpty)
+        let swift = try #require(output.swift)
+        #expect(try clean.emit() == swift)
+        #expect(clean.errors().isEmpty)
+    }
+
+    private func codegen(_ nodes: [TemplateNode]) -> TemplateCodegen {
+        TemplateCodegen(ast: TemplateAST(nodes: nodes), typeName: "Fixture", sourceFile: "fixture.html")
     }
 }

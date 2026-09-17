@@ -1,8 +1,9 @@
 /// A template the compiler rejected, in the one shape every stage reports.
 ///
-/// `LexError` and `ParseError` both conform, so the golden harness — and #8,
-/// which formats `file:line:col: error: message` and prints a source snippet —
-/// have a single type to talk to rather than a downcast per stage. The Rails
+/// `LexError`, `ParseError` and `CodegenError` all conform, so `Diagnostic` —
+/// which formats `file:line:col: error: message` over a source snippet — and
+/// `TemplateCompiler` have a single type to talk to rather than a downcast per
+/// stage. The Rails
 /// analogue is `ActionView::Template::Error`, which likewise unifies what the
 /// scanner and the compiler raise.
 ///

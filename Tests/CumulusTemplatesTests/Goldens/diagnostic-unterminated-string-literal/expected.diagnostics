@@ -1,0 +1,3 @@
+diagnostic-unterminated-string-literal.html:2:6: error: Unterminated Swift string literal in a template expression
+    2 | <p>{ "oops }</p>
+      |      ^

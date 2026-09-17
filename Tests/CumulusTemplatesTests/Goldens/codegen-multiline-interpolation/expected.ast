@@ -1,0 +1,6 @@
+1:1 text          "<!-- props: post: Post — an expression on the line after its opening brace keeps that line -->\n"
+2:1 template
+2:11   prop          post: Post
+2:22 text          "\n<h1>"
+3:5 interpolation "\npost.title"
+4:15 text          "</h1>\n"

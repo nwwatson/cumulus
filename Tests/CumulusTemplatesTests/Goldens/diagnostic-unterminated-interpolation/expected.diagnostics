@@ -1,1 +1,3 @@
-error: 2:5: Unterminated '{ … }' interpolation
+diagnostic-unterminated-interpolation.html:2:5: error: Unterminated '{ … }' interpolation
+    2 | <h1>{ post.title
+      |     ^

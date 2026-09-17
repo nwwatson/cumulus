@@ -1,0 +1,3 @@
+diagnostic-duplicate-layout.html:2:1: error: A template declares at most one '@layout(…)'
+    2 | @layout(Layouts.Public(title: "Two"))
+      | ^

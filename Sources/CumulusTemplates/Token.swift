@@ -8,7 +8,9 @@
 public enum TokenKind: Equatable, Sendable {
     /// HTML passed through verbatim, with `\{` / `\}` already unescaped.
     case text(String)
-    /// `{ expr }` — the Swift expression source, whitespace-trimmed.
+    /// `{ expr }` — the Swift expression source, whitespace-trimmed except that
+    /// leading newlines are kept, so the expression's line survives codegen:
+    /// `{` then `post.title` on the next line is `"\npost.title"`.
     case interpolation(String)
     /// `@template(post: Post, children: Slot)` — the raw prop list, exactly as
     /// written, plus where that list starts. The ERB analogue is `locals:`

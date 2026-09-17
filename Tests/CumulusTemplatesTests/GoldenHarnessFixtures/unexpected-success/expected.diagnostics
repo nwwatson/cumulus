@@ -1,1 +1,3 @@
-error: 1:5: Unterminated interpolation that never fires
+unexpected-success.html:1:5: error: Unterminated interpolation that never fires
+    1 | <h1>{ post.title
+      |     ^

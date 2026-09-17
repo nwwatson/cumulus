@@ -19,47 +19,48 @@ enum GoldenStage: String, CaseIterable, Sendable {
 
     var filename: String { "expected.\(rawValue)" }
 
-    /// Not a stage: diagnostics are the *failure* channel every stage shares,
-    /// so a fixture pins them in one file regardless of which stage threw.
+    /// Not a stage: diagnostics — errors and warnings alike — are the channel
+    /// every stage shares, so a fixture pins them in one file regardless of
+    /// which stage reported them.
     static let diagnosticsFilename = "expected.diagnostics"
 }
 
 /// The seam between the harness and the compiler.
 ///
-/// `produce` returns `nil` for a stage the compiler cannot run yet. That is
+/// `produce` returns `nil` for a stage the compiler cannot run yet — or did
+/// not reach, because an earlier stage reported an error. That is
 /// deliberately distinct from "produced empty output": a fixture pinning a
 /// stage that does not exist is a harness failure, not a silent skip.
 enum GoldenCompiler {
+    /// The driver run once per fixture: its `swift` is the Swift stage and its
+    /// diagnostics are the fixture's `expected.diagnostics`. The template's
+    /// path is the fixture's own name, not `<name>/input.html`: a
+    /// `#sourceLocation(file:)` whose last path component repeats inside one
+    /// module warns about a clashing `#fileID`, and every fixture's input is
+    /// `input.html`.
+    static func compile(_ fixture: GoldenFixture, source: String) -> TemplateCompiler.Result {
+        TemplateCompiler(source: source, path: path(of: fixture)).compile()
+    }
+
+    /// The file name every diagnostic and pragma carries: `<fixture>.html`.
+    static func path(of fixture: GoldenFixture) -> String {
+        "\(fixture.name).html"
+    }
+
     static func produce(
         _ stage: GoldenStage,
-        fixture: GoldenFixture,
-        source: String
-    ) throws -> String? {
+        source: String,
+        compiled: TemplateCompiler.Result
+    ) -> String? {
         switch stage {
         case .tokens:
-            return describe(try Lexer(source: source).tokenize())
+            // A throw only means the stage is unavailable: the driver has
+            // already reported it as a diagnostic.
+            return (try? Lexer(source: source).tokenize()).map { describe($0) }
         case .ast:
-            return describe(try Parser(tokens: try Lexer(source: source).tokenize()).parse())
+            return (try? Parser(tokens: try Lexer(source: source).tokenize()).parse()).map { describe($0) }
         case .swift:
-            let ast = try Parser(tokens: try Lexer(source: source).tokenize()).parse()
-            do {
-                return try TemplateCodegen(
-                    ast: ast,
-                    typeName: try TemplateTypeName.derive(fromViewPath: fixture.name),
-                    // The fixture's own name, not `<name>/input.html`: a
-                    // `#sourceLocation(file:)` whose last path component
-                    // repeats inside one module warns about a clashing
-                    // `#fileID`, and every fixture's input is `input.html`.
-                    sourceFile: "\(fixture.name).html"
-                ).emit()
-            } catch let error as CodegenError {
-                // A fixture using a component tag is a stage the compiler
-                // cannot run *yet* — #7 lands it — which is exactly what `nil`
-                // means here. Delete this catch when it does; every other
-                // codegen error stays a diagnostic.
-                guard case .notYetSupported = error else { throw error }
-                return nil
-            }
+            return compiled.swift
         case .html:
             // Awaits #10 — rendering a fixture means compiling and running the
             // generated Swift, which needs the build plugin.
@@ -200,37 +201,5 @@ enum GoldenCompiler {
         let padding = kind.count < 13 ? String(repeating: " ", count: 13 - kind.count) : ""
         let body = detail.isEmpty ? kind : "\(kind)\(padding) \(detail)"
         return "\(position.line):\(position.column) \(indent)\(body)"
-    }
-
-    /// The codegen warnings for a fixture whose Swift stage compiled, one
-    /// `warning: line:col: message` per line. Not an expectation stage: the
-    /// harness only checks that it is empty, until #8 gives warnings a
-    /// channel a fixture can pin.
-    static func warnings(fixture: GoldenFixture, source: String) throws -> [String] {
-        let ast = try Parser(tokens: try Lexer(source: source).tokenize()).parse()
-        return TemplateCodegen(
-            ast: ast,
-            typeName: try TemplateTypeName.derive(fromViewPath: fixture.name),
-            sourceFile: "\(fixture.name).html"
-        )
-        .warnings()
-        .map(describe)
-    }
-
-    /// How a codegen warning is written: `describe(_ error:)`'s shape with the
-    /// severity word changed.
-    static func describe(_ warning: CodegenWarning) -> String {
-        "warning: \(warning.position): \(warning.message)"
-    }
-
-    /// How a thrown compiler error is written into `expected.diagnostics`.
-    ///
-    /// #8 prefixes the template path and adds a source snippet; the format
-    /// stays one diagnostic per line so fixtures keep reading well.
-    static func describe(_ error: Error) -> String {
-        guard let diagnostic = error as? TemplateDiagnostic else {
-            return "error: \(error)"
-        }
-        return "error: \(diagnostic.position): \(diagnostic.message)"
     }
 }

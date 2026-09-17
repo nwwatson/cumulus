@@ -1,0 +1,3 @@
+diagnostic-content-outside-switch-case.html:2:17: error: Content directly inside '@switch' — only '@case' and '@default' may appear between 'switch' and its cases
+    2 | @switch status {<p>stray</p>
+      |                 ^
