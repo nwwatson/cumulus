@@ -105,6 +105,16 @@ struct TemplateCompilerTests {
         #expect(result.diagnostics.first?.position.description == "1:26")
     }
 
+    /// Pinned over every rejected, warning-only, clean and PENDING input in the
+    /// corpus, so a stage added later cannot yield `nil` Swift with no error
+    /// (or Swift beside one) without this failing.
+    @Test("Swift is nil exactly when an error was reported", arguments: GoldenFixture.all)
+    func swiftIsNilExactlyWhenAnErrorWasReported(fixture: GoldenFixture) throws {
+        let result = TemplateCompiler(source: try fixture.source(), path: "\(fixture.name).html").compile()
+
+        #expect((result.swift == nil) == result.hasErrors)
+    }
+
     @Test("diagnostics carry the path as their file")
     func diagnosticsCarryThePathAsTheirFile() {
         let result = TemplateCompiler(source: "<h1>{ post.title", path: "posts/show.html").compile()

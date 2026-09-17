@@ -172,6 +172,28 @@ struct CodegenStructureTests {
         #expect(swift.contains(##"#sourceLocation(file: "odd\"dir\\show.html", line: 1)"##))
     }
 
+    /// The lexer keeps an interpolation's leading newlines, so the statement
+    /// spans lines and swiftc counts `post.title` onto the line after the `{`.
+    @Test("a multi-line interpolation spans generated lines under one pragma")
+    func aMultiLineInterpolationSpansGeneratedLines() throws {
+        let node = TemplateNode(
+            kind: .interpolation(swift: "\npost.title"),
+            position: SourcePosition(line: 3, column: 5, offset: 30)
+        )
+        let swift = try emit(TemplateAST(nodes: [node]), typeName: "PostsShow")
+
+        #expect(
+            swift.contains(
+                """
+                #sourceLocation(file: "posts/show.html", line: 3)
+                        buffer.text(
+                post.title)
+                #sourceLocation()
+                """
+            )
+        )
+    }
+
     private func emit(_ ast: TemplateAST, typeName: String) throws -> String {
         try TemplateCodegen(ast: ast, typeName: typeName, sourceFile: "posts/show.html").emit()
     }
@@ -1884,6 +1906,30 @@ struct CodegenCollectedErrorsTests {
         ]
 
         #expect(codegen(nodes).errors() == [.interpolationInsideTag(position: Self.position(1, 6))])
+    }
+
+    /// One pass yields errors, warnings and Swift together, so Swift exists
+    /// exactly when the error list it came with is empty — and `emit()` and
+    /// `errors()` are views of that same pass.
+    @Test("compile() returns Swift only when it returns no errors")
+    func compileReturnsOutputOnlyWithoutErrors() throws {
+        let refused = codegen(twoRefusals).compile()
+        #expect(refused.swift == nil)
+        #expect(refused.errors.count == 2)
+        #expect(refused.errors == codegen(twoRefusals).errors())
+        #expect(throws: refused.errors[0]) { try codegen(twoRefusals).emit() }
+
+        let clean = codegen([
+            TemplateNode(kind: .text("<h1>"), position: Self.position(1, 1)),
+            TemplateNode(kind: .interpolation(swift: "title"), position: Self.position(1, 5)),
+            TemplateNode(kind: .text("</h1>"), position: Self.position(1, 14)),
+        ])
+        let output = clean.compile()
+        #expect(output.errors.isEmpty)
+        #expect(output.warnings.isEmpty)
+        let swift = try #require(output.swift)
+        #expect(try clean.emit() == swift)
+        #expect(clean.errors().isEmpty)
     }
 
     private func codegen(_ nodes: [TemplateNode]) -> TemplateCodegen {

@@ -15,6 +15,8 @@
 /// run therefore reports at most one lexer or parser error, or every codegen
 /// error; and it never yields Swift when it reports any error.
 public struct TemplateCompiler: Sendable {
+    /// The template's full text, exactly as read from the file; diagnostics
+    /// take their source snippets from it.
     public let source: String
     /// The view path relative to the views root (`posts/show.html`): it
     /// names the generated type (`TemplateTypeName.derive`), the
@@ -28,33 +30,31 @@ public struct TemplateCompiler: Sendable {
 
     /// Runs every stage it can and returns what they produced.
     public func compile() -> Result {
+        let tokens: [Token]
+        do {
+            tokens = try Lexer(source: source).tokenize()
+        } catch {
+            return result(swift: nil, errors: [error], warnings: [])
+        }
+
         let ast: TemplateAST
         do {
-            ast = try Parser(tokens: try Lexer(source: source).tokenize()).parse()
-        } catch let error as any TemplateDiagnostic {
-            return result(swift: nil, errors: [error], warnings: [])
+            ast = try Parser(tokens: tokens).parse()
         } catch {
-            // `Lexer` and `Parser` throw only their own `TemplateDiagnostic`
-            // enums; nothing else can reach here.
-            preconditionFailure("unexpected compiler error: \(error)")
+            return result(swift: nil, errors: [error], warnings: [])
         }
 
         let typeName: String
         do {
             typeName = try TemplateTypeName.derive(fromViewPath: path)
-        } catch let error as any TemplateDiagnostic {
+        } catch {
             // No name, no struct: codegen is skipped, and the path is the one
             // thing to fix.
             return result(swift: nil, errors: [error], warnings: [])
-        } catch {
-            preconditionFailure("unexpected compiler error: \(error)")
         }
 
-        let codegen = TemplateCodegen(ast: ast, typeName: typeName, sourceFile: path)
-        let errors = codegen.errors()
-        let warnings = codegen.warnings()
-        let swift = errors.isEmpty ? try? codegen.emit() : nil
-        return result(swift: swift, errors: errors, warnings: warnings)
+        let output = TemplateCodegen(ast: ast, typeName: typeName, sourceFile: path).compile()
+        return result(swift: output.swift, errors: output.errors, warnings: output.warnings)
     }
 
     private func result(
@@ -81,8 +81,9 @@ public struct TemplateCompiler: Sendable {
         /// `Diagnostic.collect` over the two above — rendered-ready, sorted.
         public let diagnostics: [Diagnostic]
 
-        /// Whether any error was reported, which is exactly when `swift` is
-        /// `nil`.
+        /// Whether any error was reported. `swift` is `nil` exactly when this
+        /// is true: both come from one codegen pass, which returns output only
+        /// when its error list is empty.
         public var hasErrors: Bool { !errors.isEmpty }
     }
 }

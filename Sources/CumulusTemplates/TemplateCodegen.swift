@@ -105,8 +105,9 @@
 /// the template gets once it is fixed; a refused loop leaves
 /// `MarkupContext.unknown` behind it like any other non-neutral loop. The
 /// lines of a walk that recorded an error are discarded, so collecting can
-/// never emit unsafe Swift. `TemplateCompiler` asks for `errors()` and
-/// `warnings()` together and calls `emit()` only when there are no errors.
+/// never emit unsafe Swift. `compile()` is that one walk, returning the errors,
+/// the warnings and — only when the errors are empty — the Swift; `emit()` and
+/// `errors()` are views of it, and `TemplateCompiler` calls `compile()`.
 ///
 /// ### What `#sourceLocation` can and cannot do
 ///
@@ -116,6 +117,12 @@
 /// `buffer.text(post.title)`, so a bad member is reported at the column of
 /// `post` inside that call, not at the column of `{` in the template.
 /// Statements are never padded to fake a column.
+///
+/// An interpolation whose expression begins on a later line than its `{` is
+/// still exact, with no position of its own: the lexer keeps the newlines
+/// between the `{` and the expression, so the emitted `buffer.text(` statement
+/// spans lines and the expression's line is the pragma's line plus that many
+/// newlines, by the Swift compiler's own counting.
 ///
 /// One place the line is approximate too: nothing may sit between `switch x {`
 /// and its first `case`, not even a pragma, so a `@switch`'s first arm is
@@ -156,22 +163,46 @@ public struct TemplateCodegen: Sendable {
     ///   `.interpolationInTextElement` for one a text element's two readings
     ///   place differently. When there are several, the first in walk order —
     ///   the first `errors()` returns.
-    public func emit() throws -> String {
-        let (lines, errors) = run()
-        if let first = errors.first { throw first }
-        return lines.joined(separator: "\n") + "\n"
+    public func emit() throws(CodegenError) -> String {
+        let output = compile()
+        guard let swift = output.swift else { throw output.errors[0] }
+        return swift
     }
 
     /// Every refusal `emit()` would throw, in the order the walk reaches them,
     /// or empty when `emit()` succeeds. The walk records a refusal and goes on
     /// rather than stopping at it, so one build reports every interpolation
-    /// and `@children` to fix; `TemplateCompiler` asks for these, and for
-    /// `warnings()`, together.
+    /// and `@children` to fix.
     public func errors() -> [CodegenError] {
-        run().errors
+        compile().errors
     }
 
-    /// The walk behind `emit()` and `errors()`. A refused node is recorded and
+    /// Everything one codegen pass produces: the errors, the warnings, and the
+    /// Swift when there are no errors.
+    public struct Output: Equatable, Sendable {
+        /// The complete generated file, or `nil` exactly when `errors` is not
+        /// empty — set from the same list, so the two cannot disagree.
+        public let swift: String?
+        /// Every refusal, in walk order — what `errors()` returns.
+        public let errors: [CodegenError]
+        /// What `warnings()` returns, reported whether or not there are errors.
+        public let warnings: [CodegenWarning]
+    }
+
+    /// Runs the walk once and returns its errors, its warnings and — only when
+    /// it recorded no error — the generated Swift. This is the call a driver
+    /// makes (`TemplateCompiler` does); `emit()` and `errors()` are views of
+    /// it for callers that want one part.
+    public func compile() -> Output {
+        let (lines, errors) = run()
+        return Output(
+            swift: errors.isEmpty ? lines.joined(separator: "\n") + "\n" : nil,
+            errors: errors,
+            warnings: warnings()
+        )
+    }
+
+    /// The walk behind `compile()`. A refused node is recorded and
     /// emits nothing, and — because an interpolation or a `@children` is never
     /// scanned either way — leaves the markup context exactly where a
     /// successful walk would have, so every later verdict is the one it would
@@ -209,8 +240,8 @@ public struct TemplateCodegen: Sendable {
     }
 
     /// What `emit()` compiles without complaint but is probably a mistake.
-    /// Pure and non-throwing, and not called by `emit()`: a caller that wants
-    /// both asks for both, as `TemplateCompiler` does.
+    /// Pure and non-throwing; `compile()` returns these beside the errors and
+    /// the Swift.
     ///
     /// Today the one warning is ADR 0004's: a header declaring
     /// `children: Slot` with no `@children` anywhere in the template —

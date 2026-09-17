@@ -24,11 +24,40 @@ struct SourceLocationTests {
         .enabled(if: swiftcRuns, "swiftc is not available")
     )
     func typeErrorReportsTheTemplateLine() throws {
-        let result = TemplateCompiler(
-            source: "@template(post: Post)\n<h1>{ post.titel }</h1>",
-            path: "posts/show.html"
-        ).compile()
-        let swift = try #require(result.swift, "the template itself must compile: \(result.diagnostics)")
+        try Self.expectTypeError(
+            in: "@template(post: Post)\n<h1>{ post.titel }</h1>",
+            reportedAt: "posts/show.html:2:"
+        )
+    }
+
+    /// The `{` is on line 2 and the expression on line 3: the lexer keeps the
+    /// newline, so the generated statement spans lines and swiftc counts on
+    /// from the pragma to the expression's own line.
+    @Test(
+        "a type error in an expression on the line after its brace is reported at that line",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func typeErrorOnALaterLineReportsThatLine() throws {
+        try Self.expectTypeError(
+            in: "@template(post: Post)\n<h1>{\n  post.titel }</h1>",
+            reportedAt: "posts/show.html:3:"
+        )
+    }
+
+    /// Compiles `template` as `posts/show.html`, type-checks the Swift against
+    /// the stub runtime, and requires a diagnostic line starting at `prefix`
+    /// that is an error naming `titel`.
+    private static func expectTypeError(
+        in template: String,
+        reportedAt prefix: String,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) throws {
+        let result = TemplateCompiler(source: template, path: "posts/show.html").compile()
+        let swift = try #require(
+            result.swift,
+            "the template itself must compile: \(result.diagnostics)",
+            sourceLocation: sourceLocation
+        )
 
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("cumulus-sourcelocation-\(UUID().uuidString)", isDirectory: true)
@@ -37,35 +66,43 @@ struct SourceLocationTests {
 
         try swift.write(
             to: directory.appendingPathComponent("generated.swift"), atomically: true, encoding: .utf8)
-        try Self.models.write(
+        try models.write(
             to: directory.appendingPathComponent("models.swift"), atomically: true, encoding: .utf8)
-        try Self.stubRuntime.write(
+        try stubRuntime.write(
             to: directory.appendingPathComponent("CumulusView.swift"), atomically: true, encoding: .utf8)
 
-        let module = try Self.swiftc(
+        let module = try swiftc(
             [
                 "-emit-module", "-module-name", "CumulusView", "-parse-as-library",
                 "-emit-module-path", "CumulusView.swiftmodule", "CumulusView.swift",
             ],
             in: directory
         )
-        try #require(module.status == 0, "the stub CumulusView module must build: \(module.stderr)")
+        try #require(
+            module.status == 0,
+            "the stub CumulusView module must build: \(module.stderr)",
+            sourceLocation: sourceLocation
+        )
 
-        let typecheck = try Self.swiftc(
+        let typecheck = try swiftc(
             ["-typecheck", "-I", directory.path, "generated.swift", "models.swift"],
             in: directory
         )
-        #expect(typecheck.status != 0)
+        #expect(typecheck.status != 0, sourceLocation: sourceLocation)
 
         // Only the diagnostic line itself: the snippet swiftc prints below it
         // shows generated source, and its layout varies between toolchains.
         let reported = typecheck.stderr.split(separator: "\n").contains { line in
-            guard let file = line.range(of: "posts/show.html:2:") else { return false }
+            guard let file = line.range(of: prefix) else { return false }
             let rest = line[file.upperBound...]
             guard let error = rest.range(of: "error:") else { return false }
             return rest[error.upperBound...].contains("titel")
         }
-        #expect(reported, "expected a posts/show.html:2: error naming 'titel' in:\n\(typecheck.stderr)")
+        #expect(
+            reported,
+            "expected a \(prefix) error naming 'titel' in:\n\(typecheck.stderr)",
+            sourceLocation: sourceLocation
+        )
     }
 
     private static let models = """

@@ -19,7 +19,8 @@
 /// rather than raised at first render.
 public struct Diagnostic: Equatable, Sendable, CustomStringConvertible {
     /// How serious a diagnostic is. An error means no Swift is produced; a
-    /// warning never stops compilation.
+    /// warning never stops compilation. The raw values are the wire format:
+    /// they are the word `render()` writes after the position.
     public enum Severity: String, Equatable, Sendable {
         case error
         case warning
@@ -31,6 +32,7 @@ public struct Diagnostic: Equatable, Sendable, CustomStringConvertible {
     /// The template's path as the developer sees it — the same string
     /// codegen writes into `#sourceLocation(file:)`.
     public let file: String
+    /// Where the caret points: the line and column `render()` writes.
     public let position: SourcePosition
     /// The source line `position` is on, line terminator stripped, tabs
     /// rendered as one space so the caret lands where the column says;

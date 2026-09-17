@@ -27,7 +27,7 @@ enum SwiftSourceScanner {
     ///
     /// Returns the captured source, or `nil` if the source ended first — the
     /// caller knows which construct was open and reports it.
-    static func scanBalanced(until closer: Character, from cursor: inout Cursor) throws -> String? {
+    static func scanBalanced(until closer: Character, from cursor: inout Cursor) throws(LexError) -> String? {
         let start = cursor.offset
         var depth = 0
 
@@ -75,7 +75,7 @@ enum SwiftSourceScanner {
     /// `hashes` is the count of `#` already consumed before the quote: a raw
     /// string closes on `"` followed by that many `#`, and its escapes are
     /// written `\###`-style with the same count.
-    private static func scanStringLiteral(hashes: Int, from cursor: inout Cursor) throws {
+    private static func scanStringLiteral(hashes: Int, from cursor: inout Cursor) throws(LexError) {
         let start = cursor.position
         cursor.advance()  // opening quote
 
@@ -129,7 +129,7 @@ enum SwiftSourceScanner {
     }
 
     /// Consumes `/* … */`, which nests in Swift.
-    private static func scanBlockComment(from cursor: inout Cursor) throws {
+    private static func scanBlockComment(from cursor: inout Cursor) throws(LexError) {
         let start = cursor.position
         cursor.advance(2)  // opening delimiter
         var depth = 1

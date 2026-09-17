@@ -21,7 +21,7 @@ public enum TemplateTypeName {
     /// gains a leading `_`.
     ///
     /// - Throws: `CodegenError.unnameablePath` when nothing nameable remains.
-    public static func derive(fromViewPath path: String) throws -> String {
+    public static func derive(fromViewPath path: String) throws(CodegenError) -> String {
         var body = Substring(path)
         if body.hasSuffix(".html") { body = body.dropLast(".html".count) }
 

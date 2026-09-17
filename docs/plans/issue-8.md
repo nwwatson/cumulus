@@ -573,11 +573,10 @@ to the compiler.
   escaping messages. The house style (capitalised, one sentence, no
   trailing period, `'…'` around syntax) stays; the issue's lowercase
   example is not a spec.
-- **No payload positions for interpolations or directive clauses.** The
-  `{`-on-one-line/expression-on-the-next off-by-one stays as documented
-  in `TemplateCodegen`'s header. File a follow-up ("Interpolation and
-  clause payloads carry their own position for `#sourceLocation`") noting
-  it moves `expected.tokens`/`expected.ast` corpus-wide.
+- **No payload positions for interpolations or directive clauses.** *(The
+  interpolation half is superseded by Amendment 1 below, which fixes the
+  off-by-one in the lexer without a payload position; the clause half
+  stands.)* File a follow-up only if a clause-level case ever surfaces.
 - **No fix for the update-mode quirk** (`expected.tokens`/`expected.ast`
   written into rejected fixtures) — #36 is open for it; delete by hand as
   every predecessor did, and note the count in the PR body.
@@ -651,3 +650,271 @@ one process-based test, and a corpus of tiny fixtures. It is wide (many
 files) rather than deep. Routing does not change either way:
 `area:templates` + medium already routes to opus per
 `.claude/commands/implement-issue.md`.
+
+*Amendment 1 does not change this verdict.* Its three items are one
+lexer helper, a mechanical typed-throws pass over signatures the compiler
+then checks, and folding three codegen walks into one; no existing golden
+moves and one fixture is added.
+
+## Amendment 1 (PR #45 review)
+
+The build landed as commit `40f926b` on
+`issue-8-diagnostics-that-point-at-template-lines`; the review found no
+blocking items and three should-fixes. This amendment plans those three
+against the code *as built* (read at `40f926b`), not against the original
+steps above, which are done and are not redone.
+
+### A1. Understanding
+
+1. **Multi-line interpolation maps one line short.** `Lexer.scanInterpolation`
+   trims the captured expression on both ends (`Lexer.trim`, used by four
+   call sites), so `{\n  post.titel }` becomes the payload `post.titel`
+   positioned at the `{`. Codegen writes `#sourceLocation(line: <brace
+   line>)` above `buffer.text(post.titel)` and swiftc reports the brace's
+   line. **Decision: fix it in this PR (option b), in the lexer, without a
+   payload position.** The original plan deferred this because the fix it
+   had in mind — a `RawSwift`-style payload position on
+   `TokenKind.interpolation` and `NodeKind.interpolation` — moves
+   `expected.tokens`/`expected.ast` in every fixture with an interpolation.
+   There is a smaller fix that needs no new field: keep the newlines of the
+   expression's *leading* whitespace run. `{\n  post.titel }` then carries
+   `"\npost.titel"`, codegen emits it verbatim, the generated statement
+   spans two lines, and `#sourceLocation(line: 2)` + one newline puts
+   `post.titel` on line 3 by swiftc's own counting. Interior newlines are
+   already kept, so every later line of a multi-line expression was
+   already right; only the leading run lost information. Against AC #4
+   ("a genuine Swift type error in a template expression reports the
+   `.html` file and line"): the criterion has no "single-line" qualifier,
+   and the reviewer's probe is a genuine template expression reported on
+   the wrong line, so leaving it documented is a known hole in the
+   criterion this issue exists to close. Against the churn argument: the
+   corpus was scanned during this amendment — no `input.html` under
+   `Goldens/` has an interpolation whose expression starts on the line
+   after its `{` (the only end-of-line brace is `codegen-multiline-clause`'s
+   directive, which is a *clause*, untouched) and no `LexerTests`/
+   `ParserTests`/`CodegenTests` case pins a newline-led interpolation — so
+   **no existing golden or test moves**. Directive clauses and component
+   attribute expressions keep the full trim: a clause always begins on its
+   `@` line in practice, `@else` detection reads the clause's prefix, and
+   component codegen is #7's, which inherits this note.
+2. **`preconditionFailure` arms in `TemplateCompiler.compile()`.** The
+   arms exist because `tokenize()`, `parse()` and `derive(fromViewPath:)`
+   are untyped `throws`. Every `throw` in `Lexer.swift` and
+   `SwiftSourceScanner.swift` is a `LexError`; every one in `Parser.swift`
+   and `TemplateProp.swift` is a `ParseError` — except that
+   `TemplateProp.scanEntry` calls `SwiftSourceScanner.scanBalanced`, which
+   throws `LexError`. That path is unreachable from the lexer's output
+   (the lexer already scanned the same argument list with `scanBalanced`
+   and would have thrown `unterminatedStringLiteral` first) but *is*
+   reachable through the public `TemplateProp.parseList(_:startingAt:)`
+   with an unbalanced literal, so it needs a real answer, not another
+   precondition: map it to `ParseError.malformedProp` at the entry (an
+   honest message for "this entry is not a `label: Type`"). With that,
+   `throws(LexError)` / `throws(ParseError)` / `throws(CodegenError)` are
+   exact and the compiler deletes the two catch-all arms. Verified during
+   planning (Swift 6.4, `-swift-version 6`): a `do { try typed() } catch`
+   block infers `error`'s concrete type, typed-throwing closures pass
+   through `map`, and `Result { () throws(LexError) in … }` is typed;
+   swift-format parses `throws(LexError)`. CI builds on `swift:6.2-noble`,
+   where SE-0413 is complete; if that toolchain types a `catch`'s `error`
+   as `any Error`, the `Result(catching:)` form is the fallback (same
+   deletion of the arms, explicit closure signature).
+3. **`try? codegen.emit()` can produce `swift == nil` with no error.**
+   `compile()` calls `errors()`, `warnings()` and `emit()` — three walks —
+   and `emit()`'s "throws iff `errors()` is non-empty" is true but unstated.
+   Fix structurally: one public codegen pass returning errors, warnings and
+   the output, where the output is set from the *same* error list it
+   returns, so "`swift` is `nil` exactly when there is an error" holds by
+   construction. That is the reviewer's nit 1 (three walks) as well; it is
+   absorbed because it is the same change, and nothing more is.
+
+### A1. Files to Touch
+
+- `Sources/CumulusTemplates/Lexer.swift` — `scanInterpolation` uses a new
+  `trimKeepingLeadingNewlines` (leading run reduced to its newlines,
+  trailing run removed); the other three `trim` call sites unchanged; all
+  `throws` become `throws(LexError)`.
+- `Sources/CumulusTemplates/Token.swift` — `.interpolation` doc: "leading
+  newlines kept so the expression's line survives codegen".
+- `Sources/CumulusTemplates/SwiftSourceScanner.swift` — three signatures
+  become `throws(LexError)`.
+- `Sources/CumulusTemplates/Parser.swift` — ten signatures become
+  `throws(ParseError)`.
+- `Sources/CumulusTemplates/TemplateProp.swift` — `parseList` and `parse`
+  become `throws(ParseError)`; `scanEntry` becomes `throws(LexError)` and
+  `parseList` maps its failure to `.malformedProp(source:position:)`.
+- `Sources/CumulusTemplates/TemplateTypeName.swift` — `derive` becomes
+  `throws(CodegenError)`.
+- `Sources/CumulusTemplates/TemplateCodegen.swift` — new `public struct
+  Output: Equatable, Sendable { swift: String?; errors: [CodegenError];
+  warnings: [CodegenWarning] }` and `public func compile() -> Output`
+  (the one walk plus `warnings()`); `emit() throws(CodegenError)` and
+  `errors()` become one-line wrappers over `compile()`; header paragraph
+  "What `#sourceLocation` can and cannot do" gains the multi-line rule.
+- `Sources/CumulusTemplates/TemplateCompiler.swift` — three typed
+  `do/catch` blocks, no `preconditionFailure`, no `try?`; `Result.swift`
+  and `hasErrors` come from one `Output`; `///` on `source` (nit 2).
+- `Sources/CumulusTemplates/Diagnostic.swift` — `///` on `position` and the
+  "raw values are the wire format" note on `Severity` (nits 2 and 4; both
+  one line, in files this amendment already opens).
+- `Tests/CumulusTemplatesTests/LexerTests.swift` — two `Lexer` cases.
+- `Tests/CumulusTemplatesTests/TemplatePropTests.swift` — one case.
+- `Tests/CumulusTemplatesTests/CodegenTests.swift` — one `Codegen
+  structure` case, one `Codegen collected errors` case.
+- `Tests/CumulusTemplatesTests/TemplateCompilerTests.swift` — the corpus-
+  wide invariant case.
+- `Tests/CumulusTemplatesTests/SourceLocationTests.swift` — second swiftc
+  case for the multi-line form.
+- `Tests/CumulusTemplatesTests/Goldens/codegen-multiline-interpolation/` —
+  **new** (`input.html`, `expected.tokens`, `expected.ast`,
+  `expected.swift`).
+- `Tests/CumulusTemplatesTests/Goldens/README.md` — codegen table row.
+- `Tests/CumulusViewTests/CompiledGoldens/codegen-multiline-interpolation.swift`
+  — **new** verbatim mirror; `CompiledGoldenTests.expectedMirroredCount`
+  19 → 20 and an inline render assertion.
+- `Tests/CumulusTemplatesTests/GoldenHarness/GoldenRunner.swift` — drop
+  `@testable` (nit 3, one token, file already touched by this PR).
+
+Not touched: any existing `expected.*`, `Parser`/`Lexer` behaviour beyond
+the interpolation trim, `MarkupContext`, `Diagnostic.render`, the corpus
+of `diagnostic-*` fixtures, the conventions skill (no syntax change).
+
+### A1. Order of Operations
+
+1. **Lexer: keep leading newlines of an interpolation.** Add the helper
+   beside `trim`; switch only `scanInterpolation` to it. Unit-pin in
+   `Lexer`: `{ post.title }` still yields `"post.title"`; `{\n  post.title }`
+   yields `"\npost.title"`; `{ \n\n post.title  }` yields `"\n\npost.title"`
+   (spaces in the leading run dropped, both newlines kept, trailing run
+   gone). Update the `Token.swift` doc. `swift test` stays green with no
+   golden change (`git status --porcelain` shows only the two source files
+   and the test) — that is the "no corpus multi-line interpolation" claim,
+   checked mechanically.
+2. **Codegen doc and golden.** Add to the `#sourceLocation` header
+   paragraph: an interpolation whose expression begins on a later line
+   than its `{` keeps that many leading newlines, so the emitted
+   `buffer.text(` statement spans lines and the expression's line is
+   `pragma line + newline count` — exact, with no payload position. New
+   fixture `codegen-multiline-interpolation`:
+   `@template(post: Post)` / `<h1>{` / `  post.title }</h1>` (plus a
+   brace-free leading comment). Bless; read `expected.swift`: the pragma
+   says line 3 (the `{`), `buffer.text(` is on the next generated line and
+   `post.title)` on the one after — template line 4. Mirror it into
+   `CompiledGoldens/` (its free name `post.title` resolves against
+   `Models.swift`, as `codegen-props` does), bump `expectedMirroredCount`,
+   add the render assertion (`<h1>…</h1>` with the title). Add the
+   `Codegen structure` case that pins the same shape from a hand-built
+   node (`.interpolation(swift: "\npost.title")` → two generated lines
+   between the pragma pair).
+3. **Second swiftc case.** In `Source location`:
+   `typeErrorOnALaterLineReportsThatLine` compiles
+   `@template(post: Post)\n<h1>{\n  post.titel }</h1>` and requires a
+   `posts/show.html:3:` … `error:` … `titel` line. Same stub module, same
+   skip rule; factor the process/stub setup out of the existing case
+   rather than copying it.
+4. **One codegen pass.** Introduce `TemplateCodegen.Output` and
+   `compile()`: runs the walk once, computes `warnings()`, and sets
+   `swift = errors.isEmpty ? lines.joined(...) + "\n" : nil`. Rewrite
+   `emit()` as `let output = compile(); if let first = output.errors.first
+   { throw first }; return output.swift!` — the force-unwrap is the one
+   place the invariant is *stated* in code, and it is on the branch where
+   `errors` is empty, so `swift` is non-nil by the line above it; or
+   avoid the unwrap with `guard let swift = output.swift else { throw
+   output.errors[0] }` — pick the second, it reads as the invariant.
+   `errors()` becomes `compile().errors`. All 42 `#expect(throws:
+   CodegenError…)` cases and the three `errors()` calls pass unchanged.
+   Add the `Codegen collected errors` case pinning `Output` directly.
+5. **Typed throws.** Change the signatures listed in Files to Touch, from
+   the leaves up: `SwiftSourceScanner` → `Lexer`; `TemplateProp` (with the
+   `scanEntry` mapping in `parseList`: `do { text = try scanEntry(...) }
+   catch { throw ParseError.malformedProp(source: <rest of the list from
+   entry>, position: absolute(entry, in: start)) }`) → `Parser`;
+   `TemplateTypeName`; `TemplateCodegen.emit()`. Build after each file;
+   an untyped `throw` that the compiler now rejects is a finding, not a
+   nuisance — there should be none. Pin the new `TemplateProp` path:
+   `parseList("title: \"unterminated", …)` throws `.malformedProp` at 1:1
+   of the list.
+6. **Driver.** `compile()` becomes three `do/catch` blocks whose `error`
+   is `LexError`, `ParseError`, `CodegenError` respectively (each returned
+   as `[error]`), then `let output = codegen.compile()` and
+   `result(swift: output.swift, errors: output.errors, warnings:
+   output.warnings)`. Delete both `preconditionFailure` arms and the
+   `try?`. Rewrite `Result.hasErrors`'s doc: "`swift` is `nil` exactly
+   when this is true: both come from one codegen pass, which returns
+   output only when its error list is empty". Add the corpus-wide
+   invariant test (Test Strategy). If the CI toolchain rejects the
+   inferred `catch`, switch to the `Result(catching:)` form noted in
+   A1 Understanding §2 — do not reintroduce a catch-all.
+7. **Nits 2–4** as listed (docs on `Diagnostic.position`,
+   `TemplateCompiler.source`, `Severity`; `@testable` → `import`).
+8. **Preflight and push.** `/preflight`; `git status --porcelain` must
+   show exactly the files in A1 Files to Touch; stage them explicitly.
+   PR body: item 1 resolved by fixing (not filing), why no golden moved,
+   the new fixture and mirror; item 2's one real diagnostic on the
+   `TemplateProp` path; item 3's `Output` and the invariant test.
+
+### A1. Test Strategy
+
+- **`Lexer`** (existing suite): `aSingleLineInterpolationIsTrimmed`,
+  `anInterpolationKeepsItsLeadingNewlines` (the three payload shapes in
+  step 1).
+- **`Codegen structure`**: `aMultiLineInterpolationSpansGeneratedLines` —
+  hand-built `.interpolation(swift: "\npost.title")` at line 3 emits
+  `#sourceLocation(line: 3)`, then `buffer.text(`, then `post.title)`,
+  then `#sourceLocation()`, as four consecutive lines.
+- **`Codegen collected errors`**: `compileReturnsOutputOnlyWithoutErrors` —
+  two-refusal tree → `Output.swift == nil`, two errors; clean tree →
+  non-nil Swift, no errors; and `emit()`/`errors()` agree with `compile()`.
+- **`Template props`**: `anUnbalancedLiteralIsAMalformedProp`.
+- **`Template compiler`**: `swiftIsNilExactlyWhenAnErrorWasReported` —
+  parameterised over `GoldenFixture.all` (the harness is in the same test
+  target; read each fixture's source, run `TemplateCompiler`, assert
+  `(result.swift == nil) == result.hasErrors`). This pins the item-3
+  invariant across every rejected, warning-only, clean and PENDING input
+  in the corpus, so a future stage cannot break it silently.
+- **`Source location`**: `typeErrorOnALaterLineReportsThatLine`.
+- **`Golden files`**: one new fixture, `codegen-multiline-interpolation`,
+  pinning tokens, AST and Swift. **No existing golden changes** — the
+  acceptance check for steps 1–2 is `git status --porcelain` listing no
+  `expected.*` outside the new directory.
+- **`Compiled goldens parity`**: the new mirror; `expectedMirroredCount`
+  20; render asserts `<h1>Hello</h1>`-style output for a stub `Post`.
+- Typed throws has no runtime test: the proof is that the two catch-all
+  arms are gone and the package builds.
+
+### A1. Non-Goals
+
+- **No payload position field** on `TokenKind.interpolation`,
+  `NodeKind.interpolation`, or directive clauses; no change to
+  `expected.tokens`/`expected.ast` formats.
+- **No change to directive-clause or component-attribute trimming.**
+  `@if\n  cond {` keeps mapping to the `@` line; component attribute
+  expressions are #7's to map when component codegen exists.
+- **No lexer/parser error collection** (unchanged decision from the
+  original plan); typed throws does not change what is thrown, only that
+  the compiler knows its type.
+- **No wrapping `LexError` inside `ParseError`** (a `case lexical(LexError)`)
+  to keep the `TemplateProp` path's original error: the path is
+  unreachable from the lexer's output and `malformedProp` is the honest
+  message through the public entry point.
+- **No `Result` init privatisation or `hasErrors` stored property**; the
+  invariant is by construction of `Output` and pinned by the corpus test.
+- **No further nit-driven refactors** (e.g. reshaping `GoldenRunner`
+  beyond the import), and no change to `Diagnostic.render` or any message.
+- **No follow-up issue for the interpolation off-by-one**: it is fixed
+  here. The clause half stays a non-goal with no Prose need behind it.
+
+### A1. Risks
+
+- **Generated statements now span lines.** `buffer.text(` + newline +
+  `post.title)` is valid Swift and the pragma reset follows on its own
+  line, so `#sourceLocation` bookkeeping is unaffected; the mirrored
+  fixture compiles it under strict concurrency in CI, which is the proof.
+- **Typed throws on Swift 6.2 (CI) vs 6.4 (local).** Signature typing is
+  SE-0413 core and stable; only `do/catch` inference is worth a fallback,
+  named in step 6.
+- **`scanEntry`'s mapped error hides a lexer-class message** — only via
+  `TemplateProp.parseList` called directly with an unbalanced literal;
+  through the compiler the lexer reports `unterminatedStringLiteral`
+  first, which the existing `diagnostic-unterminated-string-literal`
+  fixture continues to pin.

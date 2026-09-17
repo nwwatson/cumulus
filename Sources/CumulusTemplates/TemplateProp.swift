@@ -69,10 +69,15 @@ extension TemplateProp {
     /// shows for that prop, in a single-line and a multi-line header alike,
     /// including a header written `@template(  post: Post)` with a gap after
     /// the paren.
+    ///
+    /// An entry whose Swift does not scan — an unterminated string literal —
+    /// is `ParseError.malformedProp` at that entry. Through the compiler the
+    /// lexer has already scanned the same list and reported the literal
+    /// itself, so this is the answer only for a direct call.
     public static func parseList(
         _ source: String,
         startingAt start: SourcePosition
-    ) throws -> [TemplateProp] {
+    ) throws(ParseError) -> [TemplateProp] {
         var cursor = Cursor(source)
         var props: [TemplateProp] = []
 
@@ -81,7 +86,15 @@ extension TemplateProp {
             guard !cursor.isAtEnd else { break }
 
             let entry = cursor.position
-            let text = try scanEntry(from: &cursor)
+            let text: String
+            do {
+                text = try scanEntry(from: &cursor)
+            } catch {
+                throw ParseError.malformedProp(
+                    source: trim(cursor.slice(from: entry.offset, to: cursor.characters.count)),
+                    position: absolute(entry, in: start)
+                )
+            }
             props.append(try parse(trim(text), at: absolute(entry, in: start)))
 
             guard cursor.match(",") else { break }
@@ -96,7 +109,7 @@ extension TemplateProp {
     /// string literals and comments; the only thing it does not track is
     /// generic `<>`, so an entry that ends with unbalanced angle brackets
     /// swallows the comma and keeps scanning.
-    private static func scanEntry(from cursor: inout Cursor) throws -> String {
+    private static func scanEntry(from cursor: inout Cursor) throws(LexError) -> String {
         let start = cursor.offset
         var angleDepth = 0
 
@@ -136,7 +149,8 @@ extension TemplateProp {
     /// `var layout = <expr>` introduces for `@layout(…)`.
     static let reservedLabels: Set<String> = ["layout"]
 
-    private static func parse(_ entry: String, at position: SourcePosition) throws -> TemplateProp {
+    private static func parse(_ entry: String, at position: SourcePosition) throws(ParseError) -> TemplateProp
+    {
         let characters = Array(entry)
         guard let colon = indexOfTopLevel(":", in: characters) else {
             throw ParseError.malformedProp(source: entry, position: position)

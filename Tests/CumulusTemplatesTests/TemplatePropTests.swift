@@ -119,6 +119,16 @@ struct TemplatePropTests {
         )
     }
 
+    /// Unreachable through the lexer, which scans the same list first and
+    /// reports the literal itself, but reachable through this public entry
+    /// point: the entry is not a `label: Type`, whatever the literal did.
+    @Test func anUnbalancedLiteralIsAMalformedProp() throws {
+        #expect(
+            try error(#"title: "unterminated"#)
+                == .malformedProp(source: #"title: "unterminated"#, position: Self.origin)
+        )
+    }
+
     @Test func anEmptyEntryIsADiagnostic() throws {
         #expect(
             try error("post: Post,, user: User")

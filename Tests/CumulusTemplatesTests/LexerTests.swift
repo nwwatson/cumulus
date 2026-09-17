@@ -283,6 +283,24 @@ struct LexerTests {
         let tokens = try Lexer(source: testCase.source).tokenize()
         #expect(tokens.map { $0.kind.unpinningPayloadPosition } == testCase.expected)
     }
+
+    @Test func aSingleLineInterpolationIsTrimmed() throws {
+        #expect(try Lexer(source: "{ post.title }").tokenize().map(\.kind) == [.interpolation("post.title")])
+    }
+
+    /// The leading run's newlines survive so codegen's `buffer.text(` statement
+    /// spans the same lines and `#sourceLocation` reports the expression's own
+    /// line; its spaces and the whole trailing run do not.
+    @Test func anInterpolationKeepsItsLeadingNewlines() throws {
+        #expect(
+            try Lexer(source: "{\n  post.title }").tokenize().map(\.kind) == [.interpolation("\npost.title")]
+        )
+        #expect(
+            try Lexer(source: "{ \n\n post.title  }").tokenize().map(\.kind) == [
+                .interpolation("\n\npost.title")
+            ]
+        )
+    }
 }
 
 @Suite("Lexer positions")

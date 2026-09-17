@@ -74,6 +74,7 @@ module is a compiler warning, and every fixture's input is `input.html`.
 | `codegen-literal-escapes` | quotes, tabs, backslashes, `"#` and unescaped braces in a literal | yes |
 | `codegen-switch` | `@case`/`@default` become case labels; the empty arm gets a `break` | yes |
 | `codegen-multiline-clause` | a clause spanning template lines is emitted verbatim | yes |
+| `codegen-multiline-interpolation` | an interpolation whose expression starts on the line after its `{` keeps that newline, so `buffer.text(` spans two lines and swiftc reports the expression's own line | yes |
 | `codegen-escaping-by-type` | every interpolation is one `buffer.text` — `String`, `SafeHTML` and an optional are indistinguishable in the emitted Swift | yes |
 | `codegen-attribute-interpolation` | an unquoted attribute value gains the quotes codegen inserts; quoted values pass through; a quote opened in an `@if` closes inside the block | yes |
 | `codegen-conditional-attribute-value` | an `@if` supplying one of two whole attribute values: each arm quotes its own, and the join leaves the tag where both arms left it | yes |

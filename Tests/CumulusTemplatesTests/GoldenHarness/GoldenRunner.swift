@@ -1,6 +1,5 @@
+import CumulusTemplates
 import Foundation
-
-@testable import CumulusTemplates
 
 /// Runs one fixture: compile the input, then either compare every checked-in
 /// expectation (check mode) or rewrite them (update mode).

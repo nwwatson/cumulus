@@ -20,7 +20,7 @@ public struct Parser: Sendable {
     /// Parses the whole template, throwing on the first construct that does
     /// not nest. Collecting several diagnostics is #8's job, exactly as it is
     /// for `Lexer.tokenize()`.
-    public func parse() throws -> TemplateAST {
+    public func parse() throws(ParseError) -> TemplateAST {
         var reader = TokenReader(tokens: tokens)
         return TemplateAST(nodes: try reader.parseTopLevel())
     }
@@ -49,7 +49,7 @@ private struct TokenReader {
 
     // MARK: Nodes
 
-    mutating func parseTopLevel() throws -> [TemplateNode] {
+    mutating func parseTopLevel() throws(ParseError) -> [TemplateNode] {
         try parseNodes(in: .topLevel)
     }
 
@@ -74,7 +74,7 @@ private struct TokenReader {
     private var openBlocks: [(keyword: DirectiveKeyword, position: SourcePosition)] = []
     private var openComponents: [(name: String, position: SourcePosition)] = []
 
-    private mutating func parseNodes(in context: Context) throws -> [TemplateNode] {
+    private mutating func parseNodes(in context: Context) throws(ParseError) -> [TemplateNode] {
         var nodes: [TemplateNode] = []
 
         while let token = current {
@@ -166,7 +166,7 @@ private struct TokenReader {
         }
     }
 
-    private func rejectInsideSwitch(_ context: Context, at position: SourcePosition) throws {
+    private func rejectInsideSwitch(_ context: Context, at position: SourcePosition) throws(ParseError) {
         guard context.isSwitchBody else { return }
         throw ParseError.contentOutsideSwitchCase(position: position)
     }
@@ -178,7 +178,7 @@ private struct TokenReader {
         _ control: String,
         at position: SourcePosition,
         in context: Context
-    ) throws -> TemplateNode {
+    ) throws(ParseError) -> TemplateNode {
         switch keyword {
         case .else:
             // A chained `@else` is consumed by the arm that owns it, so one
@@ -211,7 +211,7 @@ private struct TokenReader {
     private mutating func blockBody(
         keyword: DirectiveKeyword,
         at position: SourcePosition
-    ) throws -> [TemplateNode] {
+    ) throws(ParseError) -> [TemplateNode] {
         guard case .blockOpen = current?.kind else {
             throw ParseError.unclosedDirectiveBlock(keyword: keyword, position: position)
         }
@@ -241,7 +241,7 @@ private struct TokenReader {
     /// put a buffer append between `}` and `else` in the generated Swift.
     /// Anything else between them means the `@else` chains onto nothing, and
     /// it is left in the stream to be reported as a dangling `@else`.
-    private mutating func elseChain() throws -> ElseBranch? {
+    private mutating func elseChain() throws(ParseError) -> ElseBranch? {
         var probe = index
         while probe < tokens.count, case .text(let value) = tokens[probe].kind,
             value.allSatisfy(\.isWhitespace)
@@ -291,7 +291,7 @@ private struct TokenReader {
     private mutating func componentNode(
         _ name: String,
         at position: SourcePosition
-    ) throws -> TemplateNode {
+    ) throws(ParseError) -> TemplateNode {
         advance()  // '<Name'
         var attributes: [ComponentAttribute] = []
         var selfClosing = false
@@ -351,7 +351,7 @@ private struct TokenReader {
     private mutating func headerNode(
         _ raw: RawSwift,
         at position: SourcePosition
-    ) throws -> TemplateNode {
+    ) throws(ParseError) -> TemplateNode {
         guard depth == 0 else { throw ParseError.headerNotAtTopLevel(position: position) }
         guard !hasHeader else { throw ParseError.duplicateHeader(position: position) }
         hasHeader = true
@@ -363,7 +363,7 @@ private struct TokenReader {
     private mutating func layoutNode(
         _ swift: String,
         at position: SourcePosition
-    ) throws -> TemplateNode {
+    ) throws(ParseError) -> TemplateNode {
         guard depth == 0 else { throw ParseError.layoutNotAtTopLevel(position: position) }
         guard !hasLayout else { throw ParseError.duplicateLayout(position: position) }
         hasLayout = true
