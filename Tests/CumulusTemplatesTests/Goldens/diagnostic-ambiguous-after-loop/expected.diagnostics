@@ -1,1 +1,3 @@
-error: 3:32: The markup around this interpolation depends on which @if arm ran or on how many loop iterations came before it — make every arm leave the tag in the same place, or put the whole name="…" inside each arm
+diagnostic-ambiguous-after-loop.html:3:32: error: The markup around this interpolation depends on which @if arm ran or on how many loop iterations came before it — make every arm leave the tag in the same place, or put the whole name="…" inside each arm
+    3 | @for i in xs { <!--><p x= }<!--{ y }-->
+      |                                ^

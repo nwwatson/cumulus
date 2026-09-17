@@ -1,0 +1,112 @@
+import CumulusTemplates
+import Foundation
+import Testing
+
+/// `#sourceLocation` end to end (#8): generate Swift from a template with a
+/// genuine type error in an expression, hand it to `swiftc`, and require the
+/// error to name the `.html` file and line — not the generated file.
+///
+/// `CumulusView` is a stub module here on purpose: the property under test is
+/// swiftc's line remap, which does not depend on the real runtime's
+/// definitions. That generated code compiles against the real module is
+/// already proved by `Tests/CumulusViewTests/CompiledGoldens/`.
+@Suite("Source location")
+struct SourceLocationTests {
+    /// Whether a `swiftc` on `PATH` runs at all; the suite skips without one,
+    /// the same courtesy the Mongo suites extend.
+    static let swiftcRuns: Bool = {
+        (try? SourceLocationTests.swiftc(["-version"], in: FileManager.default.temporaryDirectory))?
+            .status == 0
+    }()
+
+    @Test(
+        "a Swift type error in a template expression is reported at the template's file and line",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func typeErrorReportsTheTemplateLine() throws {
+        let result = TemplateCompiler(
+            source: "@template(post: Post)\n<h1>{ post.titel }</h1>",
+            path: "posts/show.html"
+        ).compile()
+        let swift = try #require(result.swift, "the template itself must compile: \(result.diagnostics)")
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cumulus-sourcelocation-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        try swift.write(
+            to: directory.appendingPathComponent("generated.swift"), atomically: true, encoding: .utf8)
+        try Self.models.write(
+            to: directory.appendingPathComponent("models.swift"), atomically: true, encoding: .utf8)
+        try Self.stubRuntime.write(
+            to: directory.appendingPathComponent("CumulusView.swift"), atomically: true, encoding: .utf8)
+
+        let module = try Self.swiftc(
+            [
+                "-emit-module", "-module-name", "CumulusView", "-parse-as-library",
+                "-emit-module-path", "CumulusView.swiftmodule", "CumulusView.swift",
+            ],
+            in: directory
+        )
+        try #require(module.status == 0, "the stub CumulusView module must build: \(module.stderr)")
+
+        let typecheck = try Self.swiftc(
+            ["-typecheck", "-I", directory.path, "generated.swift", "models.swift"],
+            in: directory
+        )
+        #expect(typecheck.status != 0)
+
+        // Only the diagnostic line itself: the snippet swiftc prints below it
+        // shows generated source, and its layout varies between toolchains.
+        let reported = typecheck.stderr.split(separator: "\n").contains { line in
+            guard let file = line.range(of: "posts/show.html:2:") else { return false }
+            let rest = line[file.upperBound...]
+            guard let error = rest.range(of: "error:") else { return false }
+            return rest[error.upperBound...].contains("titel")
+        }
+        #expect(reported, "expected a posts/show.html:2: error naming 'titel' in:\n\(typecheck.stderr)")
+    }
+
+    private static let models = """
+        struct Post: Sendable {
+            let title: String
+        }
+        """
+
+    private static let stubRuntime = """
+        public struct HTMLBuffer {
+            public init() {}
+            public mutating func raw(_ literal: StaticString) {}
+            public mutating func text(_ value: String) {}
+        }
+
+        public struct RenderContext {
+            public init() {}
+        }
+
+        public protocol Template: Sendable {
+            func render(into buffer: inout HTMLBuffer, context: RenderContext)
+        }
+        """
+
+    /// Runs `swiftc` through `/usr/bin/env` in `directory` and returns its exit
+    /// status and standard error.
+    private static func swiftc(_ arguments: [String], in directory: URL) throws -> (
+        status: Int32, stderr: String
+    ) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = ["swiftc"] + arguments
+        process.currentDirectoryURL = directory
+        let errorPipe = Pipe()
+        process.standardError = errorPipe
+        process.standardOutput = FileHandle.nullDevice
+        try process.run()
+        // Drain before waiting, so a chatty compiler cannot fill the pipe and
+        // block on it.
+        let data = errorPipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+    }
+}

@@ -1,0 +1,3 @@
+diagnostic-attribute-missing-value.html:2:7: error: Attribute 'featured' on <Card> has no value — component props are typed, so write featured={ expr } or featured="literal"
+    2 | <Card featured />
+      |       ^

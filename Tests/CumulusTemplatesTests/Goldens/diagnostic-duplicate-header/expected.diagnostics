@@ -1,0 +1,3 @@
+diagnostic-duplicate-header.html:2:1: error: A template declares at most one '@template(…)' header
+    2 | @template(body: String)
+      | ^

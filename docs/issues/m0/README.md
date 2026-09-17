@@ -96,7 +96,7 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [x] #14 — CumulusView render runtime
 - [x] #4 — Codegen: Template struct per .html
 - [x] #5 — Escaping policy / SafeHTML
-- [ ] #8 — Diagnostics
+- [x] #8 — Diagnostics
 - [x] #6 — Layouts
 - [ ] #7 — Components with typed props
 - [ ] #10 — Build-tool plugin, incremental

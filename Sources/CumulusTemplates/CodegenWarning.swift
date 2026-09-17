@@ -3,9 +3,9 @@
 ///
 /// Deliberately not a `TemplateDiagnostic`, and not an `Error`: a warning
 /// never stops compilation, so nothing should be able to `throw` one. It
-/// mirrors `TemplateDiagnostic`'s `position` and `message` so #8, which owns
-/// severity, collection and formatting, can fold it into its diagnostic
-/// output. `TemplateCodegen.warnings()` produces these.
+/// mirrors `TemplateDiagnostic`'s `position` and `message` so `Diagnostic`
+/// can render it with the `warning` severity, and `TemplateCompiler` reports
+/// it beside any errors. `TemplateCodegen.warnings()` produces these.
 ///
 /// Rails analogue: none for ERB, which has no compile step to warn from; the
 /// nearest is a RuboCop offense — reported, never fatal.

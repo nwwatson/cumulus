@@ -1,0 +1,3 @@
+diagnostic-layout-not-top-level.html:3:3: error: '@layout(…)' must be at the top level of the file
+    3 |   @layout(Layouts.Public(title: "Inner"))
+      |   ^

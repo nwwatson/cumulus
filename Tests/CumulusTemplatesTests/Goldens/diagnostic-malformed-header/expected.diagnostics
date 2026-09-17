@@ -1,1 +1,3 @@
-error: 1:11: Malformed '@template' prop 'post' — write 'label: Type'
+diagnostic-malformed-header.html:1:11: error: Malformed '@template' prop 'post' — write 'label: Type'
+    1 | @template(post)
+      |           ^

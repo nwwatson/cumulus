@@ -1,0 +1,3 @@
+diagnostic-prop-missing-type.html:1:11: error: Prop 'post' has no type — write 'post: Type'
+    1 | @template(post:)
+      |           ^

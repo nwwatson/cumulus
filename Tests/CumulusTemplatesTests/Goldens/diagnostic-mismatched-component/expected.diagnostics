@@ -1,1 +1,3 @@
-error: 4:1: Mismatched closing tag '</Card>' — expected '</Row>' to close the <Row> opened at 3:3
+diagnostic-mismatched-component.html:4:1: error: Mismatched closing tag '</Card>' — expected '</Row>' to close the <Row> opened at 3:3
+    4 | </Card>
+      | ^

@@ -1,0 +1,3 @@
+diagnostic-unmatched-closing-brace.html:2:9: error: Unmatched '}' — escape literal braces as \}
+    2 | <p>oops }</p>
+      |         ^

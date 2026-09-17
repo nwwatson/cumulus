@@ -1,0 +1,9 @@
+diagnostic-collected.html:1:11: warning: This template declares children: Slot but never renders '@children', so the body its caller passes is discarded — add @children where the body belongs, or remove the declaration
+    1 | @template(children: Slot, attrs: String, tag: String)
+      |           ^
+diagnostic-collected.html:2:6: error: An interpolation inside a tag must be a whole attribute value — write name={ expr } or name="…{ expr }…"; for a conditional attribute use @if
+    2 | <div { attrs }>x</div>
+      |      ^
+diagnostic-collected.html:3:2: error: An element name cannot be an interpolation — write each tag out and choose between them with @if or @switch
+    3 | <{ tag }>y</p>
+      |  ^

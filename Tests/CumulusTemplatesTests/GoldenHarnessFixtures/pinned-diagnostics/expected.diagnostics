@@ -1,1 +1,3 @@
-error: 1:5: Unterminated '{ … }' interpolation
+pinned-diagnostics.html:1:5: error: Unterminated '{ … }' interpolation
+    1 | <h1>{ post.title
+      |     ^

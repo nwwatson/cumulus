@@ -1,0 +1,3 @@
+diagnostic-unterminated-component-tag.html:2:1: error: Unterminated <Card> tag — expected '>' or '/>'
+    2 | <Card title="Recent"
+      | ^

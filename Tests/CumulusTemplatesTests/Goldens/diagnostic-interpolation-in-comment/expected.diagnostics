@@ -1,1 +1,3 @@
-error: 3:6: An interpolation cannot sit inside a comment, a <!DOCTYPE>, a <![CDATA[ section or the <! that opens one — a runtime value could complete the closer together with the text after it, so move the interpolation outside or delete it
+diagnostic-interpolation-in-comment.html:3:6: error: An interpolation cannot sit inside a comment, a <!DOCTYPE>, a <![CDATA[ section or the <! that opens one — a runtime value could complete the closer together with the text after it, so move the interpolation outside or delete it
+    3 | <!-- { x } --> <a href={ z }>
+      |      ^

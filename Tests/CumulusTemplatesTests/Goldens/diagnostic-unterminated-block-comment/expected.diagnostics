@@ -1,0 +1,3 @@
+diagnostic-unterminated-block-comment.html:2:12: error: Unterminated Swift '/* … */' comment in a template expression
+    2 | <p>{ title /* note }</p>
+      |            ^
