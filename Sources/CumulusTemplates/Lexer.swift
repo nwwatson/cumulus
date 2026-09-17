@@ -265,9 +265,12 @@ private struct TemplateScanner {
         // attribute's `=`, and editors and formatters produce it. `Cursor`
         // keeps line and column honest across the skip.
         guard !attribute.isEmpty else { throw missingValue() }
-        // The name becomes a Swift argument label, which cannot start with a
-        // digit; `takeIdentifier` already restricts every other character.
-        if let first = attribute.first, first.isNumber {
+        // The name becomes a Swift argument label, which cannot start with an
+        // ASCII digit. This is deliberately narrower than `takeIdentifier`'s
+        // `isNumber`: Swift's identifier-head admits every other numeric
+        // character (superscripts, Roman numerals, non-Latin digits), so
+        // refusing them here would reject labels swiftc accepts.
+        if let first = attribute.first, first.isASCII && first.isNumber {
             throw LexError.componentAttributeInvalidName(
                 attribute: attribute,
                 component: component,

@@ -1078,3 +1078,240 @@ stop.** Items 2 and 3 are documentation.
 three prose edits; the only judgement call (which layer) is settled above
 by the existing placement of every other attribute-shape refusal, and no
 existing expectation moves.
+
+## Amendment 2 — isNumber over-reach (PR #46 round-2 review)
+
+Added after the round-2 review of PR #46 (commit `49f1155`, which built
+Amendment 1). Amendment 1's text above is left exactly as written; the
+correction to it is recorded here.
+
+### The finding, verified
+
+Amendment 1 item 1 chose `first.isNumber` as the first-character guard in
+`Lexer.scanComponentAttribute` (`Sources/CumulusTemplates/Lexer.swift:270`)
+and justified it as "the same predicate `takeIdentifier` uses, so non-ASCII
+digits are treated consistently with how they were accepted". That
+justification assumed Swift refuses a non-ASCII digit as the head of an
+argument label. **That assumption was wrong.** Swift's `identifier-head`
+admits essentially every non-ASCII character that `identifier-character`
+does; the *only* identifier characters it excludes as a head are U+0030–
+U+0039 (`0`–`9`) and the combining-mark ranges. Verified while planning
+this amendment with the Swift 6.4 toolchain (`swiftc -typecheck`, exit 0,
+no diagnostics):
+
+```swift
+struct Card {
+    init(²x: Int, Ⅻy: Int, ٣z: Int, ½w: Int, １v: Int, 𝟙u: Int,
+         ①t: Int, ❶s: Int, 〇r: Int, ㊈q: Int, ⑩p: Int) {}
+}
+let _ = Card(²x: 1, Ⅻy: 2, ٣z: 3, ½w: 4, １v: 5, 𝟙u: 6,
+             ①t: 7, ❶s: 8, 〇r: 9, ㊈q: 10, ⑩p: 11)
+```
+
+Every one of those heads has `Character.isNumber == true` (checked in the
+same session by printing the predicates), so since `49f1155`
+`<Card ²x="y" />` — which lexed, parsed, and compiled before Amendment 1 —
+is refused with a message asserting that Swift rejects it. Two of them
+(`Ⅻ`, `〇`) are additionally `isLetter == true`; the guard was refusing
+*letters*, which is a strictly worse claim than the message makes. This is
+a regression of previously-legal templates introduced by a diagnostic; it
+must be corrected in this PR rather than left for a follow-up.
+
+### The predicate: `first.isASCII && first.isNumber`
+
+The reviewer's proposal is the right one, for three reasons checked
+against the code and the toolchain:
+
+1. **It matches Swift exactly for every single-scalar head.** `isASCII &&
+   isNumber` on a `Character` is true for precisely `0`–`9` (verified:
+   `1` → true; `²`, `Ⅻ`, `٣`, `½`, `１`, `𝟙`, `①`, `❶`, `〇` → false), and
+   `0`–`9` are exactly the identifier characters Swift's grammar excludes
+   from `identifier-head`. No false positive among Swift-legal heads; no
+   false negative among ASCII digits.
+2. **It is already the repo's idiom.** `TemplateTypeName.swift:59` spells
+   the ASCII-only identifier test as `character.isASCII && (…)`; the lexer
+   is `Character`-based throughout (`Cursor.characters: [Character]`), so a
+   `Character` predicate keeps the guard in the file's own vocabulary.
+3. **The one residue is Swift-owned and stays a template-line error.**
+   `Character.isASCII` is false for a multi-scalar grapheme, so an ASCII
+   digit followed by a combining scalar — `1️⃣x` (keycap) or `1́x` (U+0301)
+   — passes the new guard and reaches swiftc, which refuses it as
+   `'…' is not a valid digit in integer literal` under the template's
+   `#sourceLocation` (verified: both fail to parse; `٣́x`, whose head is a
+   non-ASCII digit, compiles). That is the pre-Amendment-1 behaviour for a
+   contrived input nobody writes; a scalar-exact predicate
+   (`attribute.unicodeScalars.first` in `"0"..."9"`) would close it at
+   the cost of introducing scalar-level reasoning into a grapheme-level
+   lexer whose `takeIdentifier` would still admit the keycap cluster.
+   Not worth it; stated here so the implementer does not reopen it.
+
+**Other character classes at the guard, considered and settled:**
+
+- *Non-ASCII letters that are also numbers* (`Ⅻ`, `〇`, Roman numerals,
+  ideographic zero): wrongly refused today, accepted after the fix.
+  Correct — Swift accepts them.
+- *Non-ASCII letters that Swift's `identifier-head` does not include*: I
+  looked for `isLetter` characters outside the head ranges and found none
+  (the excluded ranges are combining marks, spaces, arrows/box drawing,
+  private use and noncharacters — none is `isLetter`). Combining marks
+  are neither `isLetter` nor `isNumber`, so `takeIdentifier` already stops
+  before them and the tag falls into `componentAttributeMissingValue`.
+  Nothing to change.
+- *`_`*: unchanged, accepted, correct.
+- *ASCII digits*: unchanged, refused, correct.
+
+**Message wording: unchanged.** "cannot start with a digit … must start
+with a letter or `_`" is now true of every input that triggers it (only
+`0`–`9` do). Tightening it to "an ASCII digit" would be more precise about
+what Swift *allows* but would move `expected.diagnostics` in
+`diagnostic-attribute-invalid-name` and the `message.contains` assertion
+for no developer benefit; the developer who wrote `1x` needs to know to
+write `x1`, not that `²x` would have worked. The `LexError` case's doc
+comment ("because it starts with a digit") is likewise still true.
+
+**Comment that is now false and must change:** `Lexer.swift:268-269`
+("The name becomes a Swift argument label, which cannot start with a
+digit; `takeIdentifier` already restricts every other character") should
+say the label cannot start with an *ASCII* digit and that Swift's
+identifier-head admits other numerics (superscripts, Roman numerals,
+non-Latin digits), so the test is deliberately narrower than
+`takeIdentifier`'s `isNumber`. A reader who sees `isNumber` on line 131
+and `isASCII && isNumber` on line 270 must be told why in place.
+
+### Files to Touch (amendment 2)
+
+- `Sources/CumulusTemplates/Lexer.swift` — `scanComponentAttribute`: the
+  guard becomes `if let first = attribute.first, first.isASCII &&
+  first.isNumber`; rewrite the two-line comment above it as described.
+  Nothing else in the file moves (`isIdentifier`/`takeIdentifier` stay).
+- `Tests/CumulusTemplatesTests/LexerTests.swift` — one new `LexCase` row
+  in `LexerTests.cases` pinning that non-ASCII numeric heads are lexed as
+  ordinary attribute names (below). The existing
+  `LexerErrorTests.componentAttributeNameStartingWithADigit` is kept
+  verbatim.
+
+Not touched: `LexError.swift` (case, position, message all stand),
+`Tests/CumulusTemplatesTests/Goldens/diagnostic-attribute-invalid-name/*`
+(input still `1x`; diagnostic text unchanged), `SourceLocationTests.swift`
+(see Test Strategy), `TemplateProp.swift` (`isIdentifier` uses
+`first.isLetter || first == "_"` — that *also* refuses `²x`/`٣x` in a
+`@template(…)` header, and the same swiftc fact makes it over-strict; but
+it predates #7, is a parser-side rule for a different construct, refuses
+rather than regresses anything the review found, and correcting it would
+touch `ParseError.malformedProp` goldens. Out of scope; the maintainer may
+file it), `TemplateTypeName.swift:47` (the `first.isNumber ? "_" + name`
+prefix for *type names* is a harmless over-prefix, not a refusal — leave
+it), the skill, the ADRs, the Goldens README, `docs/issues/m0/README.md`.
+
+### Order of Operations (amendment 2)
+
+Each step ends with `bin/check` green.
+
+1. **Pin the regression first.** Add the `LexCase` row from Test Strategy
+   to `LexerTests.cases`. Run `swift test --filter LexerTests` and confirm
+   it **fails** with `componentAttributeInvalidName(attribute: "²x", …)`
+   thrown — that is the proof the test observes the defect. (Do not run
+   `bin/check` on this red state; it is a probe, not a step boundary.)
+2. **Correct the guard and its comment** in `Lexer.swift`. `bin/check`.
+   Expected: the new row passes; `componentAttributeNameStartingWithADigit`
+   still passes; `GoldenTests` reports `diagnostic-attribute-invalid-name`
+   byte-identical (no golden moves — verify with `git status` showing only
+   the two files above modified).
+3. Commit as one amendment commit: subject in the imperative (e.g.
+   "Narrow the attribute-name guard to ASCII digits"), body naming M0 and
+   stating that Amendment 1's claim about non-ASCII digits was wrong and
+   is corrected by this commit and by Amendment 2 of the plan. Update the
+   PR #46 body's finding list to include this round-2 item.
+
+### Test Strategy (amendment 2)
+
+- **`LexerTests.cases` (Swift Testing, parameterised `LexCase` table,
+  `Tests/CumulusTemplatesTests/LexerTests.swift`)** — one new row, in the
+  shape of "component, self-closing with typed attributes":
+
+  ```swift
+  LexCase(
+      name: "non-ASCII numeric heads are legal Swift labels, so they are legal attribute names",
+      source: "<Card ²x=\"y\" Ⅻy={ 1 } ٣z='z' />",
+      expected: [
+          .componentOpen(name: "Card"),
+          .componentAttribute(name: "²x", value: .literal("y")),
+          .componentAttribute(name: "Ⅻy", value: .expression("1")),
+          .componentAttribute(name: "٣z", value: .literal("z")),
+          .componentTagEnd(selfClosing: true),
+      ]
+  ),
+  ```
+
+  Three heads on purpose: a superscript (`isNumber` only), a letter-number
+  (`isNumber` *and* `isLetter` — the case the old guard got most wrong),
+  and a non-Latin decimal digit (the class a reader is likeliest to assume
+  Swift rejects). A positive token-stream row, not an error-suite case: the
+  behaviour being pinned is "not refused, and named exactly as written",
+  and the table is where every other accepted attribute shape lives.
+  Column positions are not pinned here (the table suite pins the stream;
+  `Lexer positions` pins positions) — and this amendment changes no
+  position.
+- **`LexerErrorTests.componentAttributeNameStartingWithADigit`** — kept
+  verbatim; it is the ASCII case and still the only refusal.
+- **Golden `diagnostic-attribute-invalid-name`** — unchanged and must
+  remain byte-identical; a diff there means the message was edited, which
+  this amendment forbids.
+- **No `SourceLocationTests` positive compile proof — decided against.**
+  The fact under test would be "swiftc accepts `Card(²x:)`", which is a
+  property of the Swift grammar this plan has already verified with the
+  toolchain and recorded above, not a property of Cumulus: between "the
+  lexer emits `componentAttribute(name: "²x")`" and "swiftc sees the label
+  `²x:`" there is no Cumulus logic that inspects the name (codegen emits it
+  verbatim, as the goldens for ordinary names already pin). Moreover the
+  suite's only helper, `expectTypeError`, asserts `typecheck.status != 0`;
+  a positive case would need a second helper and a `Card` stub with a `²x`
+  prop — a new harness shape for a compile fact no Prose template exercises
+  (CLAUDE.md directive 2). The memory rule for this repo is that
+  *negative* compile proofs live in `SourceLocationTests`; positive compile
+  proof of generated shapes lives in `CumulusViewTests/CompiledGoldens`,
+  and adding a non-ASCII-prop fixture there just to prove a swiftc fact
+  would be speculative. The lexer row is the test that pins the behaviour
+  Cumulus owns.
+- **No existing test or golden changes.**
+
+### Non-Goals (amendment 2)
+
+- **Do not change the diagnostic message, the `LexError` case name or its
+  doc comment**, and do not touch the golden fixture (all argued above).
+- **Do not switch to a scalar-level predicate** (`unicodeScalars.first`)
+  or otherwise start reasoning about grapheme clusters in the lexer; the
+  keycap/combining residue is Swift-owned and reported at the template
+  line already.
+- **Do not "fix" `TemplateProp.isIdentifier`** (`first.isLetter || first
+  == "_"`) to admit non-ASCII numeric heads in `@template(…)` labels,
+  and do not extract a shared "Swift label head" predicate for the lexer
+  and the parser to share. Amendment 1 already declined the shared helper;
+  the header rule is a separate, pre-existing, refuse-only strictness with
+  its own goldens. If the maintainer wants it aligned, file it.
+- **Do not narrow `Lexer.isIdentifier` / `takeIdentifier`** to ASCII.
+  They serve component names and `@`-word detection; narrowing them would
+  change which `@` runs are directives and could move token boundaries in
+  existing goldens.
+- **Do not add an `isASCII` requirement to component *names*.**
+  `isComponentTag` already requires an uppercase ASCII first character and
+  the rest is not in question.
+- **Do not add a positive `SourceLocationTests` case or a
+  `CompiledGoldens` fixture** (Test Strategy).
+- **Do not rewrite Amendment 1's text.** Its wrong sentence stays in the
+  record; this amendment is the correction.
+
+### ADR concern (amendment 2)
+
+None. This narrows an existing compiler refusal back to the set of inputs
+Swift actually rejects — the "compiler refusal of already-expressible
+markup, no new syntax/type/signature" class that Amendment 1 and the #5/#6
+gates already ruled needs no ADR. It adds no case, no token, no API.
+**Confirmed: no ADR, pipeline does not stop.**
+
+### Complexity Assessment (amendment 2)
+
+**low** — a two-token predicate change, a rewritten two-line comment and one
+table row; the only judgement calls (which predicate, whether the message
+or a swiftc proof changes) are settled above with toolchain-verified
+evidence, and no golden or existing test moves.

@@ -185,6 +185,18 @@ struct LexerTests {
             ]
         ),
         LexCase(
+            name:
+                "non-ASCII numeric heads are legal Swift labels, so they are legal attribute names",
+            source: "<Card ²x=\"y\" Ⅻy={ 1 } ٣z='z' />",
+            expected: [
+                .componentOpen(name: "Card"),
+                .componentAttribute(name: "²x", value: .literal("y")),
+                .componentAttribute(name: "Ⅻy", value: .expression("1")),
+                .componentAttribute(name: "٣z", value: .literal("z")),
+                .componentTagEnd(selfClosing: true),
+            ]
+        ),
+        LexCase(
             name: "component with children and a string-literal attribute",
             source: "<Card title=\"Recent\" subtitle='x'><p>body</p></Card>",
             expected: [
