@@ -97,7 +97,10 @@ so the routing decision is visible in the transcript.
 4. When it returns, run the gate yourself and report the results — do not
    delegate verification to the agent that wrote the code: `bin/check`
    (format lint, build with tests, test; note skipped Mongo suites).
-5. Commit and open a draft PR linked to the issue; the body names the
+5. Tick the issue's box in the milestone checklist
+   (`docs/issues/m<n>/README.md`, CLAUDE.md → Workflow) as part of the
+   commit, and add boxes for any follow-up issues filed along the way.
+   Commit and open a draft PR linked to the issue; the body names the
    milestone the work serves (CLAUDE.md):
    `gh pr create --draft --title "<title>" --body "Closes #$0" --fill`
 6. Stop. Report the PR URL and that `/implement-issue $0 review` is next.
