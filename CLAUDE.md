@@ -57,6 +57,11 @@ that violate them, don't relitigate them silently.
 - Porting Prose: use `/port`; when the port reveals a framework gap, stop,
   file the gap as an issue/ADR, fix the framework, then continue the port.
   App code never gets pasted into framework targets.
+- Progress tracking: `docs/issues/m<n>/README.md` has a checklist per
+  milestone. Whenever you complete a task on it (issue closed, draft filed,
+  demo run), tick its box in the same PR/commit that completes it; add a
+  box for any follow-up issue filed against the milestone. Never leave a
+  finished task unticked.
 - Commit messages: imperative subject, body says which milestone it serves.
 
 ## Layout

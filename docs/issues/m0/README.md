@@ -83,11 +83,41 @@ by this run.
 | 03-build-cost-baseline.md | Risk: build-plugin cost — inner-loop rebuild-time baseline | low | ci | risk | | #10, #11 |
 | 04-m0-demo-script.md | M0 demo script | low | docs | chore | | 01, #12, #13 |
 
-## Suggested order of work
+## Progress — suggested order of work
 
-01 (unblocks the merge gate for everything) → 02 via `/design-api` → #9 →
-#2 → #3 → #14 → #4 → #5 → #8 → #6 → #7 → #10 → #11 → 03 → #12 → #13 →
-#15 → 04 → run the demo, tick #17, expand M1.
+Tick a box in the same PR that closes the issue (see CLAUDE.md → Workflow).
+Order is the dependency order; 01 unblocks the merge gate for everything.
+
+- [x] #24 — CI triggers on `main`, default branch is `master` (draft 01)
+- [x] #25 — Design: slot syntax, ADR 0004 (draft 02, via `/design-api`)
+- [x] #9 — Golden-file harness
+- [x] #2 — Lexer: complete token set
+- [x] #3 — Parser and AST
+- [x] #14 — CumulusView render runtime
+- [x] #4 — Codegen: Template struct per .html
+- [x] #5 — Escaping policy / SafeHTML
+- [ ] #8 — Diagnostics
+- [x] #6 — Layouts
+- [ ] #7 — Components with typed props
+- [ ] #10 — Build-tool plugin, incremental
+- [ ] #11 — CumulusFixtures
+- [ ] #26 — Risk: build-plugin cost baseline (draft 03)
+- [ ] #12 — `cumulus new`
+- [ ] #13 — `cumulus dev`
+- [ ] #15 — Chore: toolchain, golden CI, tidy
+- [ ] #27 — M0 demo script (draft 04)
+- [ ] Run the demo end to end
+- [ ] Tick epic #17
+- [ ] Expand M1 (`/expand-milestone M1`)
+
+### Follow-ups filed during M0
+
+- [ ] #35 — Template diagnostics: name the real fault, not a missing brace (from #3 review; pairs with #8)
+- [ ] #36 — Golden harness: what update mode blesses when a later stage fails (from #3)
+- [ ] #38 — Follow-ups from the CumulusView render runtime review (from #14)
+- [ ] #43 — Reserve the prop names generated code uses: `buffer`, `context`, `render`, `self` (from #6; before #7)
+
+#29 (named slots / `yield :head`) is an M1 gap and is tracked there, not here.
 
 ## Filed — 2026-09-08 (`/expand-milestone M0 file`)
 

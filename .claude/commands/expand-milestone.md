@@ -114,6 +114,14 @@ depends_on: [01-earlier-draft-slug]
 <body per the template above>
 ```
 
+Also write (or update) the ledger `docs/issues/m$0/README.md` (no YAML
+header — that marks it as not a draft). It must contain a
+`## Progress — suggested order of work` checklist: one `- [ ]` box per
+issue in dependency order, including already-filed issues (ticked `[x]` if
+closed), then boxes for running the milestone demo, ticking the epic, and
+expanding the next milestone. Drafts appear by slug until filed. This is
+the checklist CLAUDE.md → Workflow says to tick as tasks complete.
+
 Report a table of title / complexity / area / needs-adr / dependencies,
 then stop. Tell the user to edit the drafts and re-run with `file`.
 
@@ -126,6 +134,8 @@ then stop. Tell the user to edit the drafts and re-run with `file`.
    section with the real issue numbers via `gh issue edit`.
 4. Update the M$0 epic: check off or link each filed issue on its
    checklist so the epic remains the index and re-runs stay idempotent.
+   In the ledger's Progress checklist, replace each draft slug with its
+   filed issue number (keep the order; never re-add a box that exists).
 5. Report: filed issues as a table with numbers and URLs, the count per
    complexity, any `needs-adr` issues (those go to `/design-api` first),
    and any seed skipped as already filed.
