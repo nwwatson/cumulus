@@ -116,6 +116,7 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [ ] #36 — Golden harness: what update mode blesses when a later stage fails (from #3)
 - [ ] #38 — Follow-ups from the CumulusView render runtime review (from #14)
 - [ ] #43 — Reserve the prop names generated code uses: `buffer`, `context`, `render`, `self` (from #6; before #7)
+- [ ] #47 — Type-name rule for `layouts/`: emit `Layouts.<Name>` per ADR 0004 (from #7; before #10)
 
 #29 (named slots / `yield :head`) is an M1 gap and is tracked there, not here.
 

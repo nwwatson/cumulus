@@ -32,6 +32,13 @@ public enum LexError: TemplateDiagnostic, Equatable, Sendable {
         component: String,
         position: SourcePosition
     )
+    /// A component attribute whose name cannot be a Swift argument label
+    /// because it starts with a digit. Position: the attribute name.
+    case componentAttributeInvalidName(
+        attribute: String,
+        component: String,
+        position: SourcePosition
+    )
     /// A component attribute whose `={ … }` expression never closes.
     /// Position: the opening `{`, which is where the developer must edit —
     /// the tag's missing `>` is a consequence, not the fault.
@@ -66,6 +73,7 @@ public enum LexError: TemplateDiagnostic, Equatable, Sendable {
             .unterminatedComponentTag(_, let position):
             return position
         case .componentAttributeMissingValue(_, _, let position),
+            .componentAttributeInvalidName(_, _, let position),
             .unterminatedAttributeExpression(_, _, let position):
             return position
         }
@@ -93,6 +101,10 @@ public enum LexError: TemplateDiagnostic, Equatable, Sendable {
             return
                 "Attribute '\(attribute)' on <\(component)> has no value — component props are "
                 + "typed, so write \(attribute)={ expr } or \(attribute)=\"literal\""
+        case .componentAttributeInvalidName(let attribute, let component, _):
+            return
+                "Attribute '\(attribute)' on <\(component)> cannot start with a digit — it becomes "
+                + "a Swift argument label, which must start with a letter or '_'"
         case .unterminatedAttributeExpression(let attribute, let component, _):
             return
                 "Unterminated '={ … }' expression for attribute '\(attribute)' on "

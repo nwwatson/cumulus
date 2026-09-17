@@ -1,6 +1,6 @@
 ---
 name: cumulus-review-workflow
-description: How reviews are requested and delivered in the cumulus repo — worktrees, report location, report-only stage
+description: How reviews are requested and delivered in the cumulus repo — worktrees, report location, report-only stage, the PR-body follow-up check, and agent-memory files inside implementation PRs
 metadata:
   type: project
 ---
@@ -8,7 +8,7 @@ metadata:
 Review requests arrive as: a git worktree under `.claude/worktrees/`, an issue
 number whose acceptance criteria are the contract, and a plan under
 `docs/plans/issue-N.md` that is explicitly context-only. Findings go wherever the request says —
-`docs/reviews/issue-N-pr-M.md` in early reviews, the session scratchpad on PR #39
+`docs/reviews/issue-N-pr-M.md` in early reviews, the session scratchpad on PRs #39 and #46
 — and the working tree must be left clean either way.
 
 **Why:** `/implement-issue` runs plan → build → review as separate stages with
@@ -20,5 +20,21 @@ probing is needed (running the code under test), add a scratch file inside the
 test target, run it, then delete it and confirm `git status` — a scratch test
 in the real target is the only way to exercise `internal` types in this repo,
 since `@testable import` is required. Verified working approach; the parent
-agent asked for exactly this. Related: [[golden-review-verification]],
-[[cumulus-lexer-fragile-areas]].
+agent asked for exactly this.
+
+Two process checks that have produced findings:
+
+- **"Follow-ups to file" in a PR body are usually not filed yet.** PR #46
+  named a `Layouts.<Name>` follow-up that "blocks #10"; `gh issue list`
+  showed nothing and `docs/issues/m0/README.md` had no box. CLAUDE.md wants a
+  box for every follow-up filed against the milestone, so run `gh issue list
+  --state open` against each named follow-up and report the gap as
+  Should Fix.
+- **`.claude/agent-memory/<agent>/*` changes inside an implementation PR are
+  expected**, not a leak: the repo versions agent memory on purpose
+  (`issue-planner/project_agent_memory_versioned.md`), and the planner's
+  notes land in the same commit as `docs/plans/issue-N.md`. Judge them on
+  accuracy against the code, not on presence.
+
+Related: [[golden-review-verification]], [[cumulus-lexer-fragile-areas]],
+[[cumulus-codegen-probes]].

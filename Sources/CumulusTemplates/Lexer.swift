@@ -265,6 +265,15 @@ private struct TemplateScanner {
         // attribute's `=`, and editors and formatters produce it. `Cursor`
         // keeps line and column honest across the skip.
         guard !attribute.isEmpty else { throw missingValue() }
+        // The name becomes a Swift argument label, which cannot start with a
+        // digit; `takeIdentifier` already restricts every other character.
+        if let first = attribute.first, first.isNumber {
+            throw LexError.componentAttributeInvalidName(
+                attribute: attribute,
+                component: component,
+                position: start
+            )
+        }
         skipWhitespace()
         guard cursor.match("=") else { throw missingValue() }
         skipWhitespace()

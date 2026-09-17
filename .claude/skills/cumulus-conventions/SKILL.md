@@ -115,7 +115,12 @@ Rules that must hold in every template you write:
   takes labels in declaration order and says `argument 'limit' must precede
   argument 'title'` otherwise. A literal attribute is a plain `String`, verbatim
   (`title="A &amp; B"` is six characters of `&amp;`, not `&`); anything dynamic
-  is `title={ "Hi \(name)" }`. `<Card></Card>` is the same as `<Card />`.
+  is `title={ "Hi \(name)" }`. `<Card></Card>` is the same as `<Card />`. A tag
+  that spans several lines is one Swift statement under its opening `<`, so
+  Swift's errors about any of its attributes (wrong type, unknown prop, out of
+  order) are reported at that line, not the attribute's own line; the template
+  compiler's own diagnostics (a missing value, a digit-leading name) still point
+  at the attribute itself.
 - A component tag sits in element content only — the same places `@children`
   may (below) — and never inside a comment: delete a tag rather than commenting
   it out. `children` is not an attribute (`<Card children={ x } />` is an

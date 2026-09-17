@@ -792,3 +792,289 @@ node and the loop closure — are the same questions #6 already answered for
 `@children`, reused verbatim. The naming decision is the one place a
 reviewer could push this to high, and the plan keeps it to the minimum the
 criterion needs (components only), with layouts as the named follow-up.
+
+## Amendment 1 — review follow-ups (PR #46)
+
+Added after the review of PR #46 (commit `e6f97cc`), which approved the
+implementation with non-blocking findings. The maintainer chose to fix
+three of them in this PR; this amendment plans exactly those three and
+nothing else. The `Layouts.<Name>` follow-up is filed separately (#47,
+already on the m0 checklist) and is **not** part of this amendment. The
+original plan above is unchanged and still describes what shipped.
+
+### Item 1 — digit-leading component attribute names
+
+**What happens today.** `Lexer.scanComponentAttribute` calls
+`takeIdentifier()`, which accepts any run of `isLetter || isNumber || "_"`
+characters (`Lexer.swift:130-131`, `:304-310`). Nothing checks the *first*
+character, so `<Card 1x="y" />` lexes as
+`componentAttribute(name: "1x", value: .literal("y"))`, parses, and codegen
+emits `Card(1x: "y").render(…)`. Swift then fails to *parse* the generated
+file. Because `#sourceLocation` is statement-level, that parse error does
+land on the template line, but its text is about Swift syntax in a file the
+developer never wrote, not about the attribute.
+
+**The layer: the lexer, in `scanComponentAttribute`.** Justification:
+
+- The lexer is the stage that *defines* the attribute-name grammar
+  (`isIdentifier`) and is the only stage holding the attribute's own
+  position (`start`) — the exact place the criterion asks the caret to
+  land. The token stream carries that position too, so the parser *could*
+  check, but every other malformed-attribute refusal (`missingValue`,
+  `unterminatedAttributeExpression`) already lives in
+  `scanComponentAttribute` and throws `LexError` at `start`; this one is
+  the same class of fault (the attribute's own spelling) and belongs beside
+  them.
+- Codegen is the wrong layer. #8's collected `CodegenError`s are about the
+  *placement* of well-formed nodes (markup context, loop hazards) on a
+  tree the lexer and parser already blessed; if the lexer accepted `1x`,
+  update mode would happily bless an `expected.tokens`/`.ast` pinning an
+  ill-formed name as valid, and the README's "delete the stray files by
+  hand" trap (#36) would apply. Refusing in the lexer means the fixture
+  pins only `expected.diagnostics`, with no stray files.
+- Precedent on the header side: `@template(1x: Int)` is refused by
+  `TemplateProp.isIdentifier` (`TemplateProp.swift:217-220`,
+  `first.isLetter || first == "_"`) as `ParseError.malformedProp` — in the
+  parser only because the lexer captures the header payload raw. Attributes
+  are lexed into named tokens by the lexer itself, so the equivalent check
+  sits where the name is taken. The *rule* is the same rule: a label's
+  first character must be a letter or `_`.
+- Trade-off accepted: lexer errors are single-shot (first error only, per
+  the Goldens README: "The lexer and the parser report at most one error
+  per file"), whereas codegen collects. Every other attribute-shape error
+  already accepts that; this one does not merit an exception.
+
+**Scope — what is refused, and what is deliberately not.**
+
+- **Refused:** a *component* attribute whose first character satisfies
+  `Character.isNumber` (the same predicate `takeIdentifier` uses, so
+  non-ASCII digits are treated consistently with how they were accepted).
+  Because `takeIdentifier` already restricts the remaining characters, the
+  first-character rule is the *only* gap between "what the lexer accepts"
+  and "what Swift accepts as a label" for names made of identifier
+  characters.
+- **Component attributes only.** HTML element attributes (`<div
+  1x="y">`) never become Swift argument labels: the lexer treats
+  non-component tags as text and `HTMLBuffer` emits them verbatim (ADR
+  0002; `html-passthrough`). A rule there would be invented HTML
+  validation with no Swift consequence — excluded.
+- **Hyphenated names (`data-x="y"`) — excluded, already refused.**
+  `takeIdentifier` stops at `-`, so `attribute == "data"`, the `=` guard
+  fails on `-`, and `componentAttributeMissingValue(attribute: "data")` is
+  thrown today. The message is imprecise (it says `data` has no value)
+  but it *is* a template diagnostic at the attribute, and improving it is
+  wording — #8/#35's territory, not this amendment's.
+- **Swift keywords as attribute names (`in="x"`, `default="y"`) —
+  excluded.** Swift permits any keyword as an argument label except
+  `inout`, `var` and `let` (SE-0001), so almost all keywords compile as
+  written, and the three that do not give a clear Swift error at the
+  template line. Modelling a keyword table in CumulusTemplates for three
+  words is speculative (CLAUDE.md directive 2).
+- **A bare `_` or `_`-leading names — excluded.** `_x` is a valid Swift
+  label; a bare `_` attribute (`<Card _="y" />`) is contrived and is left
+  to Swift.
+- **Component *names*** are unaffected: `isComponentTag` already requires
+  an uppercase ASCII first character.
+
+**Diagnostic shape.** New case on `LexError`:
+
+```swift
+/// A component attribute whose name cannot be a Swift argument label
+/// because it starts with a digit. Position: the attribute name.
+case componentAttributeInvalidName(
+    attribute: String,
+    component: String,
+    position: SourcePosition
+)
+```
+
+Message, in the house style (one sentence, no trailing period, names the
+construct and what to write instead):
+`Attribute '1x' on <Card> cannot start with a digit — it becomes a Swift
+argument label, which must start with a letter or '_'`. The case is named
+for the *class* (invalid name) rather than the digit rule so a later
+tightening (if the port ever needs one) extends the message, not the enum.
+The check goes immediately after `takeIdentifier()` and the
+`!attribute.isEmpty` guard in `scanComponentAttribute`, before the `=`
+guard — so `<Card 1x />` reports the name, not the missing value (the name
+is the earlier fault in reading order, and fixing it first is what the
+developer must do anyway).
+
+#### Files to Touch (item 1)
+
+- `Sources/CumulusTemplates/LexError.swift` — add
+  `componentAttributeInvalidName(attribute:component:position:)`, its
+  `position` arm (joins the `componentAttributeMissingValue` /
+  `unterminatedAttributeExpression` pattern group) and its `message`.
+- `Sources/CumulusTemplates/Lexer.swift` — in `scanComponentAttribute`,
+  after the empty guard: `if let first = attribute.first, first.isNumber {
+  throw .componentAttributeInvalidName(attribute:, component:, position:
+  start) }`. `takeIdentifier` and `isIdentifier` are **not** changed (they
+  are shared with component names and `@`-word detection).
+- `Tests/CumulusTemplatesTests/LexerTests.swift` — one case in
+  `LexerErrorTests` (below).
+- `Tests/CumulusTemplatesTests/Goldens/diagnostic-attribute-invalid-name/input.html`
+  and `expected.diagnostics` — new fixture, two files only.
+
+### Item 2 — skill: multi-line tags report at the opening `<` line
+
+The behaviour is Decision 2 / the `multiLineTagReportsTheOpenTagLine`
+swiftc test (`SourceLocationTests.swift:136`): a tag spanning lines is one
+Swift statement under a single `#sourceLocation`, so Swift's diagnostics
+for *any* attribute of that tag carry the line of the opening `<`. The
+skill documents header order and literal semantics but not this, and a
+developer reading `posts/show.html:2:` for an attribute on line 4 will
+think #8's positions are wrong.
+
+- `.claude/skills/cumulus-conventions/SKILL.md` — one sentence appended to
+  the "Write a component's attributes in the order …" bullet (Template
+  language section, after line ~119), to the effect of: *"A tag that spans
+  several lines is one Swift statement under its opening `<`, so Swift's
+  errors about any of its attributes (wrong type, unknown prop, out of
+  order) are reported at that line, not the attribute's own line; the
+  template compiler's own diagnostics (a missing value, a digit-leading
+  name) still point at the attribute itself."* The second clause matters:
+  it is the distinction item 1 relies on, and stating both halves keeps
+  the skill from over-claiming. No new bullet, no new section.
+
+### Item 3 — stale PENDING doc comments
+
+`layout-basic` and `component-children` are full goldens (README:
+"No fixture is pending today; `component-children` was, until #7 landed
+it"), so three doc comments are now false:
+
+- `Tests/CumulusTemplatesTests/LexerTests.swift:604-606` — the
+  `LexerFullSyntaxTests` suite comment.
+- `Tests/CumulusTemplatesTests/ParserTests.swift:759-761` — the
+  `ParserFullSyntaxTests` suite comment.
+- `Tests/CumulusTemplatesTests/ParserTests.swift:10-11` — the
+  `TemplateASTTests.layoutBasic` comment says "It stays a PENDING golden
+  (it waits on #6's codegen)". The task names only the two suites, but
+  this is the same defect in the same file and the same sentence class;
+  leaving it would be a third stale claim a reviewer finds next round.
+  Flagged as in-scope by adjacency.
+
+Rewrite each to say what is now true and *why the tests still exist*:
+both fixtures are pinned end-to-end by the golden harness, and these
+suites additionally assert the ADR 0004 token kinds / trees by hand so
+the shapes are checked independently of the golden files (a golden
+refresh cannot silently move them). Comment-only change; no test body,
+name or expectation moves. `TemplateCompilerTests.swift:108` mentions
+PENDING as a *category* the corpus test covers, which is still accurate —
+leave it.
+
+### Files to Touch (amendment, consolidated)
+
+- `Sources/CumulusTemplates/LexError.swift` — new case + position + message.
+- `Sources/CumulusTemplates/Lexer.swift` — first-character check in
+  `scanComponentAttribute`.
+- `Tests/CumulusTemplatesTests/LexerTests.swift` — new
+  `LexerErrorTests` case; fix `LexerFullSyntaxTests` doc comment.
+- `Tests/CumulusTemplatesTests/ParserTests.swift` — fix
+  `ParserFullSyntaxTests` and `TemplateASTTests.layoutBasic` doc comments.
+- `Tests/CumulusTemplatesTests/Goldens/diagnostic-attribute-invalid-name/{input.html,expected.diagnostics}`
+  — new fixture.
+- `.claude/skills/cumulus-conventions/SKILL.md` — one sentence on
+  multi-line tag reporting.
+
+Not touched: `Parser.swift`, `TemplateCodegen.swift`, `CodegenError.swift`,
+`Token.swift`, `TemplateProp.swift`, the Goldens README (its "every error
+case a template can reach has a `diagnostic-*` fixture" claim is satisfied
+by the new fixture, not contradicted), `docs/adr/*`, `docs/issues/m0/README.md`.
+
+### Order of Operations (amendment)
+
+Each step ends with `bin/check` green.
+
+1. **Item 3 first** (comment-only, zero risk): rewrite the three doc
+   comments. `bin/check` — proves the lint step is happy with the new
+   comment wrapping before any code moves.
+2. **Item 2**: append the sentence to the skill bullet. `bin/check` (the
+   skill is not linted or compiled; the run is the "every step ends green"
+   rule, not a real gate).
+3. **Item 1a — the error case**: add `componentAttributeInvalidName` to
+   `LexError` with its `position` and `message` arms. `bin/check` — the
+   switches are exhaustive, so a missed arm fails the build here rather
+   than in step 4.
+4. **Item 1b — the check**: add the first-character guard in
+   `scanComponentAttribute` and the `LexerErrorTests` case
+   `componentAttributeNameStartingWithADigit` (below). `bin/check`.
+5. **Item 1c — the fixture**: write
+   `diagnostic-attribute-invalid-name/input.html` (a leading HTML comment
+   in the fixture's usual style — no braces, no `@`-words — then
+   `<Card 1x="y" />`), run `CUMULUS_UPDATE_GOLDENS=1 swift test
+   --filter GoldenTests` to bless `expected.diagnostics`, read it, confirm
+   the caret sits under the `1` and that **no** `expected.tokens` /
+   `expected.ast` were written (the lexer refused, so the #36 trap does not
+   apply — if they *were* written, the check is in the wrong place; stop).
+   `bin/check`.
+6. Commit as one amendment commit (or three, one per item — the
+   maintainer's call); the PR body lists the three findings addressed and
+   names #47 as the one deferred.
+
+### Test Strategy (amendment)
+
+- **`LexerErrorTests` (Swift Testing, `Tests/CumulusTemplatesTests/LexerTests.swift`)** —
+  new case `componentAttributeNameStartingWithADigit`, in the exact shape
+  of `componentAttributeWithoutAValue`: `error("<Card 1x=\"y\" />")` equals
+  `.componentAttributeInvalidName(attribute: "1x", component: "Card",
+  position: SourcePosition(line: 1, column: 7, offset: 6))`, and
+  `thrown.message.contains("1x")`. Column 7 is the attribute's own
+  position — the same column the missing-value test pins for the same
+  input shape, which is the point: the caret is where the developer edits.
+  Optionally a second `#expect` that `<Card 1x />` reports the *name*
+  rather than the missing value, pinning the check order.
+- **Golden `diagnostic-attribute-invalid-name`** — `input.html` +
+  `expected.diagnostics` only. Pins the rendered
+  `diagnostic-attribute-invalid-name.html:2:7: error: …` line, snippet and
+  caret through `GoldenTests` (automatic discovery — no harness change).
+  The corpus-wide compile-path test in `TemplateCompilerTests` picks the
+  new fixture up automatically as another rejected input.
+- **No `swiftc` test** — the whole point is that Swift is never reached.
+- **No existing golden or test changes.** Nothing moves any position,
+  token or AST: the only accepted inputs affected are ones that previously
+  produced un-parseable Swift, and no fixture contains one. The three doc
+  comments are prose only.
+- **Item 2 has no test**; it documents behaviour already pinned by
+  `SourceLocationTests.multiLineTagReportsTheOpenTagLine`.
+
+### Non-Goals (amendment)
+
+- **No validation of HTML element attribute names**, hyphenated names,
+  Swift keywords, or a bare `_` (each excluded above with its reason).
+- **No shared "is a Swift label" predicate** extracted from
+  `TemplateProp.isIdentifier` for the lexer to reuse. The lexer needs one
+  first-character test on a string `takeIdentifier` already restricted; a
+  shared helper would be a refactor of the header parser for one call
+  site. If a third label-validity site appears, extract then.
+- **No change to `takeIdentifier` / `isIdentifier`** — they serve
+  component names and `@`-word detection; narrowing them would change
+  which `@` runs are directives.
+- **No rewording of `componentAttributeMissingValue`** for the hyphen
+  case, and no message changes to any existing diagnostic (moves goldens;
+  #8/#35 territory).
+- **No `Layouts.<Name>` work** — #47.
+- **No Goldens README edit, no ADR edit, no new ADR** (see ADR concern
+  below).
+- **No collected (multi-error) lexing.** The lexer stays single-shot.
+- **No new `SourceLocationTests` case** and no change to the skill beyond
+  the one sentence — in particular do not restructure the component
+  bullets.
+
+### ADR concern
+
+Item 1 is a **compiler refusal of already-expressible markup with no new
+syntax, type or signature** — the class ruled "no ADR" at the #5 and #6
+gates and applied above in this plan's ADR Coverage for
+`componentOutsideContent` / `slotPassedAsAttribute`. ADR 0002 grants
+`attr={ expr }` / `attr="literal"` without defining an attribute-name
+grammar; the accepted rule (a Swift argument label) is what ADR 0004's
+generated call already implies. **Confirmed: no ADR, pipeline does not
+stop.** Items 2 and 3 are documentation.
+
+### Complexity Assessment (amendment)
+
+**low** — one enum case, one guard, one unit test, one two-file fixture and
+three prose edits; the only judgement call (which layer) is settled above
+by the existing placement of every other attribute-shape refusal, and no
+existing expectation moves.

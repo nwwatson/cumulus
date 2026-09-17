@@ -1,6 +1,6 @@
 ---
 name: cumulus-codegen-probes
-description: How to verify TemplateCodegen / #sourceLocation / compiled-golden claims on CumulusTemplates codegen PRs — the swiftc scratch loop, why -typecheck hides the #fileID warning, and the literal-escape holes to probe
+description: How to verify TemplateCodegen / #sourceLocation / compiled-golden claims on CumulusTemplates codegen PRs — the swiftc scratch loop, why -typecheck hides the #fileID warning, the literal-escape holes, and the component-call seams (PR #46)
 metadata:
   type: project
 ---
@@ -28,20 +28,34 @@ claims worth probing are about what *swiftc* does with the emitted text, and
   `swiftc -typecheck`. Diagnostics must land on `<fixture>.html:<template
   line>`. Verified: `#sourceLocation` cannot sit between `switch x {` and
   its first `case`, so the first arm is counted, not pragma'd.
-- **Literal escape holes**: `TemplateCodegen.literal` escaped `< 0x20` but
-  not `0x7F` (DEL), which Swift rejects as "unprintable ASCII character".
-  U+2028/2029/0085/00A0/FEFF are legal in a literal. Check any new escape
-  table for DEL and for `sourceFile` being interpolated unescaped into
-  `#sourceLocation(file: "…")`.
+- **Since #7, swiftc negatives live in `SourceLocationTests`** (stub
+  runtime + `expectTypeError(in:reportedAt:naming:)`), not in the golden
+  tree — a non-compiling `expected.swift` would break the compiled corpus.
+  Confirm they *ran* (`swift test --filter SourceLocationTests`, look for
+  "started"/"passed", not "skipped") — they are `.enabled(if: swiftcRuns)`.
+- **Literal escape holes**: `TemplateCodegen.literal` now escapes `< 0x20`
+  and `0x7F` (DEL) — fixed by PR #46's lineage; re-check only if the escape
+  table is touched. U+2028/2029/0085/00A0/FEFF are legal in a literal. Check
+  `sourceFile` is escaped when interpolated into `#sourceLocation(file: "…")`.
+- **Component-call seams (PR #46)**: names and attribute labels are emitted
+  verbatim, and `Lexer.takeIdentifier` accepts anything `isLetter ||
+  isNumber || _`, so `<Card 1x="y" />` emits `Card(1x: "y")` — a Swift
+  *parse* error at the template line rather than a type error. Probe with a
+  scratch test calling `TemplateCompiler(source:path:).compile()` and
+  printing `.swift`; also probe `<Card></Card>` (must emit no `children:`)
+  and `<Card> </Card>` (whitespace is children). Neither has a parser-level
+  test; only codegen unit tests and the README claim them.
 - `// swift-format-ignore-file` in the generated header is load-bearing
   (lint of `Tests/` is recursive); confirm hand-written files in the same
   directory do not carry it.
 
 **Why:** the review's value here is in the seams the plan could not test
 before the code existed; PR #39's code was correct and the findings were
-all at these seams (DEL, unescaped path, risk not filed on #10).
+all at these seams (DEL, unescaped path, risk not filed on #10). PR #46 was
+likewise clean, with the only findings at the identifier-passthrough seam
+and in process (follow-up announced, not filed).
 
-**How to apply:** run the four probes above in the scratchpad on any PR
+**How to apply:** run the probes above in the scratchpad on any PR
 touching `TemplateCodegen`, the `.swift` golden stage, or
 `CompiledGoldens/`. Related: [[cumulus-review-workflow]],
 [[golden-review-verification]], [[cumulus-position-arithmetic]].

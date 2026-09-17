@@ -6,3 +6,4 @@
 - [Path-sensitive analysis in plans](feedback_path_sensitive_analysis.md) — fork/join rule per arm, and loops as a closure over all iteration counts (neutral ⇒ entry, else poison); two #40 review rounds.
 - [Agent memory is versioned](project_agent_memory_versioned.md) — .claude/agent-memory is committed on purpose; plans must not propose gitignoring it, implementers stage explicit paths.
 - [Spec-anchored grammar](feedback_spec_anchored_grammar.md) — per-state spec table, refuse-vs-model ledger, fork where the spec needs state we lack, a per-state "escaped output + surrounding literal" closure test, and a planner-run html5lib oracle with a committed baseline.
+- [Diagnostic layering](project_diagnostic_layering.md) — lexer=spelling (single-shot), parser=header/nesting, codegen=placement (collected); plan amendments are appended, never rewritten.
