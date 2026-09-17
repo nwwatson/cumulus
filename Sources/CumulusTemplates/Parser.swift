@@ -17,9 +17,9 @@ public struct Parser: Sendable {
         self.tokens = tokens
     }
 
-    /// Parses the whole template, throwing on the first construct that does
-    /// not nest. Collecting several diagnostics is #8's job, exactly as it is
-    /// for `Lexer.tokenize()`.
+    /// Parses the whole template and stops at the first construct that does
+    /// not nest, for the reason `Lexer.tokenize()` gives — see
+    /// `TemplateCompiler`, which owns the collect-or-stop decision per stage.
     public func parse() throws(ParseError) -> TemplateAST {
         var reader = TokenReader(tokens: tokens)
         return TemplateAST(nodes: try reader.parseTopLevel())

@@ -656,6 +656,9 @@ lexer helper, a mechanical typed-throws pass over signatures the compiler
 then checks, and folding three codegen walks into one; no existing golden
 moves and one fixture is added.
 
+*Amendment 2 does not change it either.* Two predicate edits in one file,
+two doc sentences, one lexer test and one swiftc case; no golden moves.
+
 ## Amendment 1 (PR #45 review)
 
 The build landed as commit `40f926b` on
@@ -918,3 +921,185 @@ of `diagnostic-*` fixtures, the conventions skill (no syntax change).
   through the compiler the lexer reports `unterminatedStringLiteral`
   first, which the existing `diagnostic-unterminated-string-literal`
   fixture continues to pin.
+
+## Amendment 2 (PR #45 review round 2)
+
+Amendment 1 is built at `836df64`; CI is green on macOS (6.4) and Linux
+(`swift:6.2-noble`), including both swiftc end-to-end cases. Round 2 found
+nothing blocking and two non-blocking items. This amendment plans exactly
+those two, against the code as built (read at `836df64`).
+
+### A2. Understanding
+
+1. **CRLF is one `Character` and neither lexer trim helper matches it.**
+   `Lexer.trim` (`Lexer.swift:319,322`) and `trimKeepingLeadingNewlines`
+   (`:338`) test `first == " " || first == "\n" || first == "\t" ||
+   first == "\r"`. Swift's `"\r\n"` is a single grapheme equal to none of
+   those, so a CRLF stops the loop: `{\r\n}` lexes as `"\r\n"` rather than
+   `""`, `{ post.title\r\n}` keeps a trailing CRLF in the payload (codegen
+   then writes `buffer.text(post.title\r\n)`), and a CRLF-led leading run
+   keeps the spaces after it too. Pre-existing on `origin/master`; the
+   line mapping from Amendment 1 still holds for CRLF sources because the
+   CRLF survives in the payload and swiftc counts it (reviewer's probe:
+   `f(\r\n  post.titel)` under a `line: 3` pragma reports line 4). So this
+   is a payload-hygiene bug for Windows-authored templates, not a
+   correctness bug in mapping — but a token stream with `\r\n` inside
+   Swift payloads is wrong on its face and would surface in
+   `expected.tokens` the first time a CRLF fixture is written.
+
+   **Predicate decided:** `first == " " || first == "\t" || first.isNewline`
+   for both the leading and the trailing loop, in both helpers.
+   `Character.isNewline` is the predicate the rest of the compiler already
+   defines "line break" by — `Cursor.advance` (line counting),
+   `Diagnostic.snippet` (line extraction) and `SwiftSourceScanner` (line
+   comments, single-line string literals) all use it — so the trim agrees
+   with the positions the lexer reports by the same rule. **Not
+   `isWhitespace`**, as the reviewer says: that also matches NBSP,
+   U+2028 and other Unicode spaces and would change token streams for
+   text no one intends as trimming. The set therefore grows from
+   {space, tab, LF, CR} to {space, tab} ∪ `isNewline`, which is exactly
+   LF, CR, CRLF, and the exotic line breaks (VT, FF, NEL, LS, PS) that
+   `Cursor` already counts as lines; a payload edge is the only place they
+   can appear and be trimmed, and being consistent with the cursor there
+   is the point.
+
+   **Kept newlines are kept as-is, not normalised.** In
+   `trimKeepingLeadingNewlines` the leading run's matched newline
+   characters are appended verbatim (`newlines.append(first)` — the
+   existing branch, which the fixed predicate now reaches for CRLF), so a
+   CRLF template yields `"\r\npost.title"`. swiftc counts CRLF as one line
+   (probed by the reviewer and pinned below), text runs already carry the
+   template's own line endings into generated literals
+   (`CodegenTests` CRLF cases at `:1173-1177`, `:1400-1414`), and
+   normalising would be the one place the compiler rewrote a developer's
+   bytes for no rendering reason.
+
+   **Call sites whose behaviour changes** (only for inputs whose leading
+   or trailing whitespace run contains a CRLF or exotic line break):
+   `Lexer.swift:105` (`{ expr }` payload — via `trimKeepingLeadingNewlines`
+   and its inner `trim(String(rest))`), `:171` (`@template(…)`/`@layout(…)`
+   raw argument list — note `RawSwift.position` is computed by the cursor
+   before trimming, so positions do not move), `:188` (directive clause),
+   `:281` (component attribute `={ … }` expression). `TemplateProp.trim`
+   (`TemplateProp.swift:242`) already uses `isWhitespace` and handles CRLF;
+   it is *not* aligned (see Non-Goals). `MarkupContext.swift:768` and
+   `TemplateCodegen.swift:517` compare *unicode scalars*, where CRLF is two
+   scalars and already handled — untouched.
+
+   **Golden impact: none.** No file under `Goldens/` or
+   `GoldenHarnessFixtures/` contains a `\r` (checked with
+   `grep -rl $'\r'`), and the repo has no `.gitattributes`, so a CRLF
+   fixture would be at the mercy of editors and git autocrlf. The proof is
+   therefore a unit test plus one swiftc case, not a golden; no
+   `expected.*` and no `CompiledGoldens/` mirror moves.
+
+2. **Two stale doc sentences.** `Lexer.swift:16` ("Collecting several
+   diagnostics is #8's job") and `Parser.swift:21-22` ("… #8's job, exactly
+   as it is for `Lexer.tokenize()`") describe #8 as future work, while
+   `TemplateCompiler`'s header (`TemplateCompiler.swift:8-16`) records
+   #8's actual decision: these stages stop at their first error on
+   purpose. Point both at that decision. `LexError.swift:4` ("which is what
+   #8 formats") is accurate and stays.
+
+### A2. Files to Touch
+
+- `Sources/CumulusTemplates/Lexer.swift` — the three predicate lines
+  (`:319`, `:322`, `:338`) become `first == " " || first == "\t" ||
+  first.isNewline` (and `last` likewise); one shared `private static func
+  isTrimmable(_:)` is fine if the implementer prefers, but nothing else
+  in the helpers changes; the `tokenize()` doc sentence at `:16`.
+- `Sources/CumulusTemplates/Parser.swift` — the `parse()` doc sentence at
+  `:21-22`.
+- `Tests/CumulusTemplatesTests/LexerTests.swift` — one new `Lexer` case.
+- `Tests/CumulusTemplatesTests/SourceLocationTests.swift` — one new case
+  using the existing `expectTypeError(in:reportedAt:)` helper.
+
+Nothing else: no `Token.swift` wording change is needed ("whitespace-
+trimmed" stays true), no golden, no README, no `TemplateProp`.
+
+### A2. Order of Operations
+
+1. **Predicate.** Edit the three loops in `Lexer.swift`. Build and run the
+   whole test suite: it must stay green with `git status --porcelain`
+   showing only `Lexer.swift` — the mechanical check that no LF-only
+   golden or unit expectation depended on the old set (the corpus has no
+   CRLF, and the only `isNewline`-but-not-LF/CR characters would have to
+   sit at a payload edge to matter).
+2. **Unit test.** `Lexer` suite, `carriageReturnLineFeedIsTrimmedFromPayloads`,
+   parameterised over the four call sites so each is pinned once:
+   - interpolation `"{\r\n  post.title\r\n}"` → `.interpolation("\r\npost.title")`
+     (leading CRLF kept as-is, spaces after it dropped, trailing CRLF gone);
+   - blank interpolation `"{\r\n}"` → `.interpolation("")`;
+   - directive `"@if x\r\n{\r\n}"` → clause `"x"`;
+   - header `"@template(\r\npost: Post\r\n)"` → `RawSwift.source == "post: Post"`
+     with `position` unchanged from what the LF form reports at the same
+     line/column (line 2, column 1);
+   - component attribute `"<Card title={ 3\r\n } />"` → `.expression("3")`.
+   Also assert positions in the interpolation case equal the LF twin's
+   (`carriageReturnLineFeedIsOneLineBreak` already pins line counting; this
+   pins that trimming did not disturb it).
+3. **swiftc case.** `Source location` suite,
+   `aCarriageReturnLineFeedTemplateReportsTheExpressionLine`:
+   `expectTypeError(in: "@template(post: Post)\r\n<h1>{\r\n  post.titel }</h1>",
+   reportedAt: "posts/show.html:3:")`. This is the one automated proof
+   that swiftc counts a kept CRLF as a line, which a golden cannot carry
+   safely. Same skip rule as its siblings.
+4. **Docs.** `Lexer.tokenize()`: "Scans the whole template and stops at
+   the first construct it cannot delimit. That is by design, not a gap: a
+   lexical error loses the structure after it, and any recovery would
+   report cascades about lines that are fine — `TemplateCompiler` records
+   the decision and reports this one error beside whatever else the run
+   produced." `Parser.parse()`: "Parses the whole template and stops at
+   the first construct that does not nest, for the reason
+   `Lexer.tokenize()` gives — see `TemplateCompiler`, which owns the
+   collect-or-stop decision per stage." No other comment changes.
+5. **Preflight and push.** `/preflight`; stage the four files explicitly.
+   PR body: the predicate and why not `isWhitespace`, "kept as-is, not
+   normalised", the four call sites, and "no golden moves — CRLF is proved
+   by unit + swiftc because fixtures cannot carry line endings reliably".
+
+### A2. Test Strategy
+
+- **`Lexer`**: `carriageReturnLineFeedIsTrimmedFromPayloads` (step 2), a
+  single parameterised case covering all four trim call sites and the
+  blank-payload rule; existing `anInterpolationKeepsItsLeadingNewlines`
+  and `carriageReturnLineFeedIsOneLineBreak` unchanged and still passing.
+- **`Source location`**: the CRLF case (step 3); runs on macOS and Linux
+  CI as the two existing cases do.
+- **`Golden files` / `Compiled goldens parity`**: no change; the
+  acceptance check for step 1 is that nothing under `Tests/` moves.
+- No golden is added for CRLF, deliberately: git and editors may
+  normalise line endings in fixture files, so a CRLF golden could pass or
+  fail depending on checkout settings rather than on the compiler.
+
+### A2. Non-Goals
+
+- **No `isWhitespace`** in the lexer helpers and no widening beyond
+  {space, tab} ∪ `isNewline`.
+- **No normalisation of kept line breaks** (CRLF → LF) in payloads or
+  anywhere else; the template's bytes flow through.
+- **No change to `TemplateProp.trim`** — it already accepts CRLF through
+  `isWhitespace`; narrowing it to the lexer's predicate would turn an NBSP
+  in a prop entry from silently trimmed into `malformedProp`, a behaviour
+  change with no need behind it. If the two predicates should ever be
+  unified, that is its own small issue.
+- **No `.gitattributes`** or CRLF fixtures; no change to
+  `MarkupContext`/`TemplateCodegen` scalar comparisons, which are already
+  CRLF-correct.
+- **No other doc rewrites** (`LexError.swift:4` stays; round-2 nits 1 and
+  2 are not in scope of this amendment).
+
+### A2. Risks
+
+- **Exotic line breaks and swiftc.** `isNewline` also matches VT, FF,
+  NEL, U+2028 and U+2029. `Cursor` already counts those as line breaks
+  while swiftc does not, so a template containing one is already
+  mis-mapped by one line regardless of trimming; keeping such a character
+  at the front of a payload would put it into generated Swift source
+  outside a literal. No real template does this and no Prose view can;
+  it is noted, not modelled. If a reviewer wants the kept set narrower
+  than the stripped set, the answer is "keep only `\n`, `\r`, `\r\n`;
+  strip anything `isNewline`" — two lines, no other consequence.
+- **A trailing CRLF that used to survive into `buffer.text(x\r\n)`** is
+  now stripped; that generated form compiled before and compiles after,
+  so no user-visible behaviour changes except cleaner tokens.

@@ -12,8 +12,11 @@ public struct Lexer: Sendable {
         self.source = source
     }
 
-    /// Scans the whole template, throwing on the first construct it cannot
-    /// delimit. Collecting several diagnostics is #8's job.
+    /// Scans the whole template and stops at the first construct it cannot
+    /// delimit. That is by design, not a gap: a lexical error loses the
+    /// structure after it, and any recovery would report cascades about lines
+    /// that are fine — `TemplateCompiler` records the decision and reports this
+    /// one error beside whatever else the run produced.
     public func tokenize() throws(LexError) -> [Token] {
         var scanner = TemplateScanner(source: source)
         return try scanner.scan()
@@ -316,10 +319,10 @@ private struct TemplateScanner {
 
     private static func trim(_ string: String) -> String {
         var result = Substring(string)
-        while let first = result.first, first == " " || first == "\n" || first == "\t" || first == "\r" {
+        while let first = result.first, first == " " || first == "\t" || first.isNewline {
             result = result.dropFirst()
         }
-        while let last = result.last, last == " " || last == "\n" || last == "\t" || last == "\r" {
+        while let last = result.last, last == " " || last == "\t" || last.isNewline {
             result = result.dropLast()
         }
         return String(result)
@@ -335,7 +338,7 @@ private struct TemplateScanner {
     private static func trimKeepingLeadingNewlines(_ string: String) -> String {
         var rest = Substring(string)
         var newlines = ""
-        while let first = rest.first, first == " " || first == "\n" || first == "\t" || first == "\r" {
+        while let first = rest.first, first == " " || first == "\t" || first.isNewline {
             if first.isNewline { newlines.append(first) }
             rest = rest.dropFirst()
         }

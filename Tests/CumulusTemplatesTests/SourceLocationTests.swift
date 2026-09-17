@@ -44,6 +44,19 @@ struct SourceLocationTests {
         )
     }
 
+    /// The same shape written with CRLF line endings: the lexer keeps the CRLF
+    /// verbatim, so this proves swiftc counts a kept CRLF as one line.
+    @Test(
+        "a CRLF template reports a type error at the expression's line",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func aCarriageReturnLineFeedTemplateReportsTheExpressionLine() throws {
+        try Self.expectTypeError(
+            in: "@template(post: Post)\r\n<h1>{\r\n  post.titel }</h1>",
+            reportedAt: "posts/show.html:3:"
+        )
+    }
+
     /// Compiles `template` as `posts/show.html`, type-checks the Swift against
     /// the stub runtime, and requires a diagnostic line starting at `prefix`
     /// that is an error naming `titel`.
