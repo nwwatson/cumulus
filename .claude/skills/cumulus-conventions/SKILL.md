@@ -199,6 +199,27 @@ about a conflicting `#fileID` for every pair of views sharing a file name
 - Anything request-scoped flows through the request context/TaskLocals, not
   globals.
 
+## App layout (`cumulus new`, #12)
+
+- `cumulus new <name>` generates `app/{config,controllers,models,views}`,
+  `Tests/AppTests`, `public/`, `bin/{setup,check}`, a `Dockerfile` and a CI
+  workflow — a real SwiftPM package whose `App` target has `path: "app"`
+  and opts into `CumulusTemplatePlugin`.
+- `config/` sits *inside* `app/` (`app/config/configure.swift`,
+  `app/config/routes.swift`), not at the package root: SwiftPM only
+  compiles files under a target's `path:`, and an executable target's
+  `path:` is a single directory, so a root-level `config/` would need
+  either `sources: ["app", "config"]` (which produces spurious "no rule to
+  process file" warnings for every template under swiftbuild) or a `path:
+  "."` with an `exclude:` list that must be kept in step with every root
+  file. `path: "app"` with `config/` one level down is warning-free.
+- `cumulus new … --path <checkout>` pins Cumulus as a local path
+  dependency (`.package(name: "cumulus", path: …)`, `name:` required so
+  `package: "cumulus"` product references work from a checkout not named
+  `cumulus`, e.g. a worktree) — this is how the Prose port consumes
+  Cumulus while both evolve. Without `--path`, the generated app pins
+  `branch: "master"` on the framework's git URL.
+
 ## Testing rules
 
 - Swift Testing only (`@Test`, `#expect`, `@Suite`).

@@ -46,7 +46,15 @@ that violate them, don't relitigate them silently.
 
 ## Workflow
 
-- Branch + PR even solo; CI (lint, macOS, Linux+Mongo) gates merges to main.
+- Branch + PR even solo; the default branch is `master` (never `main`).
+- GitHub Actions CI is disabled (`gh workflow disable CI`, 2026-09-18). The
+  local gate replaces it: run `bin/check` before opening or pushing to any
+  PR and state the result in the PR body; it gates merges to `master`. When
+  the CLI generator changes, also run
+  `CUMULUS_GENERATOR_BUILD=1 swift test --filter CumulusCLITests`. Linux-only
+  faults (case-sensitive paths, Glibc) are no longer caught for you — probe
+  them in a `swift:6.2-noble` container on its native filesystem. Re-enable
+  with `gh workflow enable CI`.
 - Before any commit: `/preflight` (swift format lint → swift build →
   swift test).
 - Issue flow: `/expand-milestone <n>` turns the CURRENT milestone's epic

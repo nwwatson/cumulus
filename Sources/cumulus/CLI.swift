@@ -10,17 +10,6 @@ struct CumulusCLI: ParsableCommand {
     )
 }
 
-struct New: ParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Create a new Cumulus application.")
-
-    @Argument(help: "Application name (directory to create).")
-    var name: String
-
-    func run() throws {
-        print("`cumulus new \(name)` lands in M0 — see docs/PRD.md §5.")
-    }
-}
-
 struct Generate: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "generate",

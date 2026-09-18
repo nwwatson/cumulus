@@ -1,0 +1,228 @@
+import ArgumentParser
+import Foundation
+import Testing
+
+@testable import cumulus_cli
+
+/// The generated-tree table from `docs/plans/issue-12.md`, kept in step with
+/// `Sources/cumulus/AppTemplate/**` by hand — there is no other single
+/// source of truth for "every file the generator ships".
+private let generatedTree: [String] = [
+    "Package.swift",
+    "README.md",
+    ".gitignore",
+    ".swift-format",
+    ".github/workflows/ci.yml",
+    "Dockerfile",
+    "bin/setup",
+    "bin/check",
+    "app/Entrypoint.swift",
+    "app/Layouts.swift",
+    "app/config/configure.swift",
+    "app/config/routes.swift",
+    "app/controllers/PagesController.swift",
+    "app/models/.keep",
+    "app/views/layouts/application.html",
+    "app/views/components/greeting.html",
+    "app/views/pages/home.html",
+    "app/assets/tailwind/application.css",
+    "public/.keep",
+    "public/robots.txt",
+    "Tests/AppTests/AppTests.swift",
+]
+
+@Suite("cumulus new")
+struct NewCommandTests {
+    @Test("generates the tree")
+    func generatesTheTree() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            let generator = AppGenerator(
+                destination: destination,
+                appName: "hello",
+                cumulusDependency: .path("../cumulus")
+            )
+
+            _ = try generator.generate()
+
+            for path in generatedTree {
+                #expect(
+                    FileManager.default.fileExists(atPath: destination.appendingPathComponent(path).path),
+                    "expected \(path) to exist"
+                )
+            }
+            #expect(
+                FileManager.default.isExecutableFile(
+                    atPath: destination.appendingPathComponent("bin/setup").path))
+            #expect(
+                FileManager.default.isExecutableFile(
+                    atPath: destination.appendingPathComponent("bin/check").path))
+        }
+    }
+
+    @Test("substitutes every placeholder")
+    func substitutesEveryPlaceholder() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            let generator = AppGenerator(
+                destination: destination,
+                appName: "hello",
+                cumulusDependency: .path("../cumulus")
+            )
+
+            let created = try generator.generate()
+
+            for path in created {
+                let url = destination.appendingPathComponent(path)
+                var isDirectory: ObjCBool = false
+                guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+                    !isDirectory.boolValue
+                else { continue }
+                let contents = try String(contentsOf: url, encoding: .utf8)
+                #expect(!contents.contains("__APP_NAME__"), "\(path) still contains __APP_NAME__")
+                #expect(!contents.contains("__CUMULUS_PATH__"), "\(path) still contains __CUMULUS_PATH__")
+            }
+
+            let package = try String(
+                contentsOf: destination.appendingPathComponent("Package.swift"), encoding: .utf8)
+            #expect(package.contains(#"name: "hello""#))
+            #expect(package.contains(#".package(name: "cumulus", path: "../cumulus")"#))
+        }
+    }
+
+    @Test("pins the git branch without --path")
+    func pinsTheGitBranchWithoutPath() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            let generator = AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .gitBranch)
+
+            _ = try generator.generate()
+
+            let package = try String(
+                contentsOf: destination.appendingPathComponent("Package.swift"), encoding: .utf8)
+            #expect(
+                package.contains(
+                    #".package(url: "https://github.com/nwwatson/cumulus.git", branch: "master")"#))
+            #expect(!package.contains(".package(name: \"cumulus\", path:"))
+        }
+    }
+
+    // Note: docs/plans/issue-12.md's third tuple states an expected value of
+    // "../x/cumulus" for (/x/cumulus, /y/hello), annotated "common prefix is
+    // /". That resolves (relative to the app directory /y/hello) to
+    // /y/x/cumulus, not /x/cumulus — verified against POSIX `relpath`
+    // semantics (`python3 -c "import posixpath;
+    // print(posixpath.relpath('/x/cumulus', '/y/hello'))"` prints
+    // `../../x/cumulus`). The other two tuples already match standard
+    // relpath math, so this implements that math throughout and corrects
+    // the third expected value rather than reproducing a broken path.
+    @Test(
+        "relativizes --path against the app directory",
+        arguments: [
+            ("/a/b/cumulus", "/a/b/apps/hello", "../../cumulus"),
+            ("/a/cumulus", "/a/hello", "../cumulus"),
+            ("/x/cumulus", "/y/hello", "../../x/cumulus"),
+        ]
+    )
+    func relativizesPathAgainstTheAppDirectory(cumulus: String, app: String, expected: String) {
+        let relative = AppGenerator.relativePath(
+            from: URL(fileURLWithPath: app), to: URL(fileURLWithPath: cumulus))
+        #expect(relative == expected)
+    }
+
+    @Test(
+        "refuses a bad name",
+        arguments: ["", ".", "..", "my app"]
+    )
+    func refusesABadName(name: String) {
+        #expect(throws: GeneratorError.invalidName(name)) {
+            _ = try AppGenerator.validate(name: name)
+        }
+    }
+
+    @Test("refuses a non-empty destination")
+    func refusesANonEmptyDestination() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+            try "stray".write(
+                to: destination.appendingPathComponent("stray.txt"), atomically: true, encoding: .utf8)
+            let generator = AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus"))
+
+            #expect(throws: GeneratorError.destinationNotEmpty(destination.path)) {
+                _ = try generator.generate()
+            }
+        }
+    }
+
+    @Test("the command parses")
+    func theCommandParses() throws {
+        let command = try New.parseAsRoot(["hello", "--path", "../c"])
+        let new = try #require(command as? New)
+        #expect(new.name == "hello")
+        #expect(new.path == "../c")
+    }
+
+    /// The repo root, three `deletingLastPathComponent()` up from this file
+    /// — `TemplateCompilerToolTests` stops one level higher, at `Tests/`,
+    /// because it only needs a path under `Tests/`; this needs the root
+    /// itself to use as the `--path` dependency.
+    private static let repoRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()  // NewCommandTests.swift -> CumulusCLITests
+        .deletingLastPathComponent()  // CumulusCLITests -> Tests
+        .deletingLastPathComponent()  // Tests -> repo root
+
+    @Test(
+        "generated app builds and serves the page",
+        .enabled(
+            if: ProcessInfo.processInfo.environment["CUMULUS_GENERATOR_BUILD"] == "1",
+            "set CUMULUS_GENERATOR_BUILD=1 to run the nested build (≈3 min)"
+        ),
+        .timeLimit(.minutes(30))
+    )
+    func generatedAppBuildsAndServesThePage() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            let dependency = CumulusDependency.path(
+                AppGenerator.relativePath(from: destination, to: Self.repoRoot))
+            let generator = AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: dependency)
+            _ = try generator.generate()
+
+            let build = try Self.run(
+                ["swift", "build", "--build-tests", "--package-path", destination.path])
+            #expect(build.status == 0, "swift build failed:\n\(build.output)")
+
+            let test = try Self.run(
+                ["swift", "test", "--skip-build", "--package-path", destination.path])
+            #expect(test.status == 0, "swift test failed:\n\(test.output)")
+        }
+    }
+
+    // MARK: Helpers
+
+    /// Runs `arguments` via `/usr/bin/env`, inheriting the environment, and
+    /// captures combined stdout/stderr for a legible failure message.
+    private static func run(_ arguments: [String]) throws -> (status: Int32, output: String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = arguments
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        try process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+    }
+
+    private static func withTemporaryDirectory(_ body: (URL) throws -> Void) throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cumulus-new-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try body(directory)
+    }
+}

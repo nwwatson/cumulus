@@ -75,7 +75,8 @@ let package = Package(
             dependencies: [
                 .product(name: "ArgumentParser", package: "swift-argument-parser")
             ],
-            path: "Sources/cumulus"
+            path: "Sources/cumulus",
+            resources: [.copy("AppTemplate")]
         ),
 
         // MARK: Tests
@@ -107,5 +108,6 @@ let package = Package(
             name: "CumulusTemplateCompilerTests",
             dependencies: ["cumulus-template-compiler", "CumulusTemplates"]
         ),
+        .testTarget(name: "CumulusCLITests", dependencies: ["cumulus-cli"]),
     ]
 )

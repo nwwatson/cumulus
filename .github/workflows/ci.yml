@@ -63,3 +63,43 @@ jobs:
         run: swift build --build-tests
       - name: Run tests (unit only — no MongoDB service on macOS runners)
         run: swift test --skip-build
+
+  # `cumulus new` (#12) generates an app that depends on this checkout and
+  # builds/tests it with a nested swift build/test — a ~10-minute step, so it
+  # runs as its own job in parallel with the matrix above rather than
+  # doubling it. Linux and macOS are separate jobs for the same reason
+  # test-linux/test-macos are.
+  generator-linux:
+    name: Generated app builds & tests (Linux)
+    runs-on: ubuntu-24.04
+    container: swift:6.2-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache SwiftPM
+        uses: actions/cache@v4
+        with:
+          path: .build
+          key: spm-linux-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          restore-keys: spm-linux-
+      - name: Build (tests included)
+        run: swift build --build-tests
+      - name: Run the generator's nested-build test
+        run: CUMULUS_GENERATOR_BUILD=1 swift test --skip-build --filter CumulusCLITests
+
+  generator-macos:
+    name: Generated app builds & tests (macOS)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.app || sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+      - name: Cache SwiftPM
+        uses: actions/cache@v4
+        with:
+          path: .build
+          key: spm-macos-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          restore-keys: spm-macos-
+      - name: Build (tests included)
+        run: swift build --build-tests
+      - name: Run the generator's nested-build test
+        run: CUMULUS_GENERATOR_BUILD=1 swift test --skip-build --filter CumulusCLITests
