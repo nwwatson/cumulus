@@ -27,6 +27,7 @@ private let generatedTree: [String] = [
     "app/views/pages/home.html",
     "app/assets/tailwind/application.css",
     "public/.keep",
+    "public/robots.txt",
     "Tests/AppTests/AppTests.swift",
 ]
 
