@@ -1157,6 +1157,16 @@ against the code and the toolchain:
   are neither `isLetter` nor `isNumber`, so `takeIdentifier` already stops
   before them and the tag falls into `componentAttributeMissingValue`.
   Nothing to change.
+  - **Correction (PR #46 round-3 review):** the claim above is false.
+    Swift's `Character.isLetter` is Unicode *Alphabetic*, not "letter", so
+    some `isLetter` characters are outside `identifier-head` and swiftc
+    refuses them: 48 `Other_Alphabetic` combining marks, U+2E2F, and Apple
+    private-use U+F882–F8D6 (found by exhaustive `swiftc -typecheck` over
+    every head `takeIdentifier` admits). The conclusion still holds and
+    nothing changes. The combining marks fuse into the preceding
+    whitespace grapheme and never reach the guard. The rest pass the guard
+    and swiftc reports them at the template line, the same class as the
+    `1️⃣x` residue in Non-Goals, and they predate this amendment.
 - *`_`*: unchanged, accepted, correct.
 - *ASCII digits*: unchanged, refused, correct.
 
