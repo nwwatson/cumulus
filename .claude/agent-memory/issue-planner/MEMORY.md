@@ -8,3 +8,4 @@
 - [Spec-anchored grammar](feedback_spec_anchored_grammar.md) — per-state spec table, refuse-vs-model ledger, fork where the spec needs state we lack, a per-state "escaped output + surrounding literal" closure test, and a planner-run html5lib oracle with a committed baseline.
 - [Diagnostic layering](project_diagnostic_layering.md) — lexer=spelling (single-shot), parser=header/nesting, codegen=placement (collected); plan amendments are appended, never rewritten.
 - [Probe language claims](feedback_probe_language_claims.md) — never write "Swift rejects X" unprobed; verified identifier-head facts (non-ASCII numerics are legal heads); narrowing a refusal keeps message+golden.
+- [Build-plugin facts](project_build_plugin_facts.md) — verified: #fileID warning is unconditional/per-pragma/ungroupable under -c; plugins cannot import package targets; incremental/add/delete/failure behaviour observed.

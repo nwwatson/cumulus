@@ -141,6 +141,82 @@ struct SourceLocationTests {
         )
     }
 
+    // MARK: Pragma file names (#10)
+    //
+    // swiftc warns once per pragma when two `#sourceLocation(file:)` names in
+    // one module share a last path component, and only under `-c` —
+    // `-typecheck` is silent — so these compile to objects.
+
+    @Test(
+        "two views with one basename produce no #fileID warning",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func twoViewsWithOneBasenameProduceNoFileIDWarning() throws {
+        let compile = try Self.compileToObjects(
+            views: ["posts/show.html", "users/show.html"],
+            pragmaFile: PragmaFileName.derive(fromViewPath:)
+        )
+        #expect(compile.status == 0, "\(compile.stderr)")
+        #expect(!compile.stderr.contains("conflicts with '#fileID'"), "\(compile.stderr)")
+    }
+
+    /// The inverse, so the pin is honest: raw view paths as pragma names do
+    /// warn, which proves the case above would catch a regression.
+    @Test(
+        "two views with one basename warn when the pragma carries the raw view path",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func rawViewPathsProduceTheFileIDWarning() throws {
+        let compile = try Self.compileToObjects(
+            views: ["posts/show.html", "users/show.html"],
+            pragmaFile: { $0 }
+        )
+        #expect(compile.status == 0, "\(compile.stderr)")
+        #expect(compile.stderr.contains("conflicts with '#fileID'"), "\(compile.stderr)")
+    }
+
+    /// Compiles one valid view per path — named the way the build tool names
+    /// it, with `pragmaFile` deciding the pragma — and runs
+    /// `swiftc -c` over all of them against the stub runtime.
+    private static func compileToObjects(
+        views: [String],
+        pragmaFile: (String) -> String
+    ) throws -> (status: Int32, stderr: String) {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cumulus-fileid-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        var files: [String] = []
+        for (index, view) in views.enumerated() {
+            let result = TemplateCompiler(
+                source: "@template(title: String)\n<h1>{ title }</h1>\n<p>{ title }</p>",
+                path: view,
+                pragmaFile: pragmaFile(view)
+            ).compile()
+            let swift = try #require(result.swift, "\(result.diagnostics)")
+            let file = "view\(index).swift"
+            try swift.write(to: directory.appendingPathComponent(file), atomically: true, encoding: .utf8)
+            files.append(file)
+        }
+        try stubRuntime.write(
+            to: directory.appendingPathComponent("CumulusView.swift"), atomically: true, encoding: .utf8)
+
+        let module = try swiftc(
+            [
+                "-emit-module", "-module-name", "CumulusView", "-parse-as-library",
+                "-emit-module-path", "CumulusView.swiftmodule", "CumulusView.swift",
+            ],
+            in: directory
+        )
+        try #require(module.status == 0, "the stub CumulusView module must build: \(module.stderr)")
+
+        return try swiftc(
+            ["-c", "-parse-as-library", "-module-name", "App", "-I", directory.path] + files,
+            in: directory
+        )
+    }
+
     /// Compiles `template` as `posts/show.html`, type-checks the Swift against
     /// the stub runtime, and requires a diagnostic line starting at `prefix`
     /// that is an error containing `expected`.

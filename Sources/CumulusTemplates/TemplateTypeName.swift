@@ -15,6 +15,11 @@
 /// PRD §4.3 (`CommentRow(...)`) use (#7). `layouts/` keeps the flat rule
 /// (`layouts/public.html` → `LayoutsPublic`) until the follow-up that settles
 /// ADR 0004's `Layouts.Public` spelling.
+///
+/// The views root is the first `views` directory beneath the target's
+/// directory, and a view path is everything after it
+/// (`app/views/posts/show.html` → `posts/show.html`); `CumulusTemplatePlugin`
+/// restates this one sentence because plugins cannot import this module.
 public enum TemplateTypeName {
     /// Derives the type name for a view path *relative to the views root*.
     ///

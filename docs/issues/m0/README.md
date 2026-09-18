@@ -99,8 +99,9 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [x] #8 — Diagnostics
 - [x] #6 — Layouts
 - [x] #7 — Components with typed props
-- [ ] #10 — Build-tool plugin, incremental
-- [ ] #11 — CumulusFixtures
+- [x] #10 — Build-tool plugin, incremental
+- [ ] #11 — CumulusFixtures (the target exists since #10, seeded with one page
+  and one component; #47 gates its layout criterion)
 - [ ] #26 — Risk: build-plugin cost baseline (draft 03)
 - [ ] #12 — `cumulus new`
 - [ ] #13 — `cumulus dev`

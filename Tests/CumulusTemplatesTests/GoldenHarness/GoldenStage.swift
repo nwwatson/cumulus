@@ -14,7 +14,10 @@ enum GoldenStage: String, CaseIterable, Sendable {
     case ast
     /// Codegen output — the generated Swift `Template` struct.
     case swift
-    /// Render output — the HTML the generated template produces. Awaits #10.
+    /// Render output — the HTML the generated template produces. Never
+    /// produced: rendering needs the generated Swift compiled and run, which
+    /// this target cannot do. Rendered proof lives in
+    /// `CumulusViewTests/CompiledGoldens` and `CumulusFixturesTests`.
     case html
 
     var filename: String { "expected.\(rawValue)" }
@@ -62,8 +65,9 @@ enum GoldenCompiler {
         case .swift:
             return compiled.swift
         case .html:
-            // Awaits #10 — rendering a fixture means compiling and running the
-            // generated Swift, which needs the build plugin.
+            // Rendering a fixture means compiling and running the generated
+            // Swift, which this target cannot do; `CompiledGoldens` and
+            // `CumulusFixturesTests` render instead.
             return nil
         }
     }

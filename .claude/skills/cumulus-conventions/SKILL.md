@@ -140,6 +140,22 @@ Rules that must hold in every template you write:
   `@layout(…)` — including markup written above the `@layout` line — renders
   inside the layout's `@children`, as ERB's `yield` does.
 
+### How templates get compiled
+
+A target opts in with one line in `Package.swift` —
+`plugins: [.plugin(name: "CumulusTemplatePlugin", package: "cumulus")]` — and
+never registers a view by hand. The plugin runs `cumulus-template-compiler`
+once per `.html` in the target; editing one template re-runs only its command.
+The views root is the first `views` directory under the target's directory, and
+the view path after it names the type (`app/views/posts/show.html` →
+`posts/show.html` → `PostsShow`), so an app target's `path:` must contain
+`views/`; an `.html` outside any `views/` fails the build. A template is
+reported under two names on purpose: the compiler's own errors carry the real
+absolute path (clickable), while swiftc's errors inside a `{ expr }` carry the
+dotted view path (`posts.show.html:2:`), because a real path makes swiftc warn
+about a conflicting `#fileID` for every pair of views sharing a file name
+(`PragmaFileName`).
+
 ## ODM idioms (CumulusData, see ADR 0001)
 
 - Models are structs with `@Model("collection")`; embedded documents via
