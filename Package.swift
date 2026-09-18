@@ -53,11 +53,17 @@ let package = Package(
             dependencies: ["cumulus-template-compiler"]
         ),
 
-        // MARK: Dummy app (PRD §3) — its views/ compile through the plugin on
-        // every build, so CI exercises the plugin on both platforms.
+        // MARK: Fixture app (PRD §3) — the miniature integration app; see
+        // Sources/CumulusFixtures/README.md for its inventory and growth rule.
+        // Its views/ compile through the plugin on every build, so CI
+        // exercises the plugin on both platforms.
         .target(
             name: "CumulusFixtures",
-            dependencies: ["CumulusView"],
+            dependencies: [
+                "CumulusView", "CumulusData",
+                .product(name: "Vapor", package: "vapor"),
+            ],
+            exclude: ["README.md"],
             plugins: ["CumulusTemplatePlugin"]
         ),
 
@@ -81,7 +87,14 @@ let package = Package(
             exclude: ["Goldens", "GoldenHarnessFixtures"]
         ),
         .testTarget(name: "CumulusDataTests", dependencies: ["CumulusData"]),
-        .testTarget(name: "CumulusFixturesTests", dependencies: ["CumulusFixtures", "CumulusView"]),
+        .testTarget(
+            name: "CumulusFixturesTests",
+            dependencies: [
+                "CumulusFixtures", "CumulusView", "CumulusData",
+                .product(name: "VaporTesting", package: "vapor"),
+                .product(name: "MongoKitten", package: "MongoKitten"),
+            ]
+        ),
         .testTarget(
             name: "CumulusTemplateCompilerTests",
             dependencies: ["cumulus-template-compiler", "CumulusTemplates"]

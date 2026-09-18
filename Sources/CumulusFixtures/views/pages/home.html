@@ -1,5 +1,5 @@
-@template(name: String)
-<main class="home">
-  <h1>Welcome</h1>
-  <Greeting name={ name } />
-</main>
+@template(note: Note)
+@layout(Layouts.Public(title: note.title))
+<h1>Welcome</h1>
+<Greeting name={ note.title } />
+<p>{ note.body }</p>

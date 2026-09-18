@@ -100,8 +100,11 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [x] #6 — Layouts
 - [x] #7 — Components with typed props
 - [x] #10 — Build-tool plugin, incremental
-- [ ] #11 — CumulusFixtures (the target exists since #10, seeded with one page
-  and one component; #47 gates its layout criterion)
+- [x] #11 — CumulusFixtures (grown in place from #10's seed: a model, a
+  controller, a layout, a page and component, a README growth rule, and a
+  boot test; the layout uses a `Layouts.swift` glue file bridging
+  `LayoutsPublic` to `Layouts.Public` until #47 lands, per the #11 plan's
+  interpretation (b))
 - [ ] #26 — Risk: build-plugin cost baseline (draft 03)
 - [ ] #12 — `cumulus new`
 - [ ] #13 — `cumulus dev`
@@ -118,6 +121,7 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [ ] #38 — Follow-ups from the CumulusView render runtime review (from #14)
 - [ ] #43 — Reserve the prop names generated code uses: `buffer`, `context`, `render`, `self` (from #6; before #7)
 - [ ] #47 — Type-name rule for `layouts/`: emit `Layouts.<Name>` per ADR 0004 (from #7; before #10)
+- [ ] #50 — Controllers and the render bridge (needs-adr; from #11; before #12)
 
 #29 (named slots / `yield :head`) is an M1 gap and is tracked there, not here.
 
