@@ -7,3 +7,4 @@
 - [Codegen probes](cumulus-codegen-probes.md) — swiftc scratch loop for #sourceLocation mapping; negatives live in SourceLocationTests; component-call identifier passthrough and empty-pair probes.
 - [MarkupContext probes](cumulus-markup-context-probes.md) — the per-state soundness rule (string + *following literal*), fork/join pitfalls, and the html5lib harness with its remaining blind spots.
 - [Build-plugin probes](cumulus-build-plugin-probes.md) — edit/add/delete/compiler-change loop for plugin PRs; Docker Linux timing recipe; Mongo skip probe both directions; PR #48/#49 clean, render-bridge follow-up unfiled.
+- [Controller bridge review](cumulus-controller-bridge-review.md) — PR #51 clean; AC-vs-ADR "returns a Response" reading; ByteBuffer follow-up unfiled; PRD §4.3 drift; what to re-check on #12.
