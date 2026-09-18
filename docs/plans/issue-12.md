@@ -478,3 +478,137 @@ fixture and this repo's scripts, a test target with one slow gated case,
 and two CI jobs. The count of files is what the ledger called "many files,
 clear shape"; nothing in it is algorithmically or concurrency-hard, and
 nothing touches the compiler, the runtime or the plugin.
+
+## Amendment 1 — static files 404 on Linux (PR #53 review) — 2026-09-18
+
+Review comment:
+https://github.com/nwwatson/cumulus/pull/53#issuecomment-5734243157
+(Blocking). Implementation under review is commit `c0182cb` on
+`issue-12-cumulus-new-generate-runnable-app`. The original sections above
+stand; this section is the whole delta for the build re-run.
+
+**The bug.** `Sources/cumulus/AppTemplate/app/config/configure.swift:5`
+uses `FileMiddleware(publicDirectory: app.directory.publicDirectory)`.
+Vapor's `DirectoryConfiguration` (`Utilities/DirectoryConfiguration.swift`,
+line 33 in the resolved 4.122.1 checkout) hard-codes that as
+`workingDirectory + "Public/"` — capital P. Everything else the generator
+ships — `public/.keep`, `.gitignore`'s `public/tailwind.css`, the layout's
+`<link href="/tailwind.css">`, the Dockerfile's `COPY … ./public`, the
+README and the #13 hand-off — spells it lowercase `public/`.
+Case-insensitive APFS hides the mismatch on macOS; on Linux (CI's
+`generator-linux`, the Dockerfile's `ubuntu:noble` runtime) every static
+file is a 404. The plan above never asked for a static-file assertion, so
+the gated nested build could not catch it — that is the second half of
+this fix.
+
+**Scope (user-approved, nothing else):** (1) the one-line middleware fix;
+(2) a `public/robots.txt` in the template tree plus a `GET /robots.txt`
+case in the generated app's `AppTests`, so the nested build proves static
+serving on both platforms; (3) the generator's expected-tree list gains
+the new file. The review's non-blocking items (the `--path` existence
+check, the `CocoaError` case, the Dockerfile notes) are **not** in scope
+here.
+
+### Files to Touch (delta)
+
+- `Sources/cumulus/AppTemplate/app/config/configure.swift` — line 5
+  becomes
+  `app.middleware.use(FileMiddleware(publicDirectory: app.directory.workingDirectory + "public/"))`.
+  `workingDirectory` is always slash-terminated (Vapor's init applies
+  `finished(with: "/")`, line 30), so the concatenation is a clean path.
+  Add one doc line above it: lowercase `public/` is the app's convention
+  (Rails' `public/`); Vapor's `publicDirectory` would default to
+  `Public/`, which only works on case-insensitive filesystems. No other
+  line in the file changes.
+- `Sources/cumulus/AppTemplate/public/robots.txt` (new resource) — the
+  two-line Rails default:
+  ```
+  # See https://www.robotstxt.org/robotstxt.html for documentation on how to use the robots.txt file
+  User-agent: *
+  ```
+  (Rails ships it with the allow-all comment; keep it to those lines so
+  the test's body assertion is short and exact.) `public/.keep` stays —
+  it is what keeps the directory once a real app deletes the placeholder
+  file.
+- `Sources/cumulus/AppTemplate/Tests/AppTests/AppTests.swift` — new case
+  `@Test("GET /robots.txt is served from public/")`: inside
+  `withApp(configure: configure)`, `app.testing().test(.GET,
+  "/robots.txt")` asserting `response.status == .ok` and
+  `response.body.string == "<exact robots.txt contents>"` (byte-for-byte
+  against a string literal duplicated in the test — the generated app has
+  no `#filePath`-relative reader and should not grow one for this). Suite
+  doc comment gains a clause: "…and that `public/` is served on a
+  case-sensitive filesystem".
+- `Tests/CumulusCLITests/NewCommandTests.swift` — `generatedTree` gains
+  `"public/robots.txt"` (keep it adjacent to `"public/.keep"`; the list is
+  the plan's tree table in code and is checked by `generatesTheTree`).
+- `docs/plans/issue-12.md` — this amendment; the generated-tree table in
+  Files to Touch is left as written (the amendment is the record of the
+  change, per repo convention).
+
+Not touched: `Package.swift` (the resource directory is copied whole, a
+new file inside it needs no declaration), `AppGenerator.swift`,
+`New.swift`, `.github/workflows/ci.yml`, the Dockerfile (its lowercase
+`./public` is now correct as-is), `.gitignore`, the layout, `bin/*`,
+the README, the conventions skill.
+
+### Order of Operations (delta)
+
+1. **Fix `configure.swift`** (one line + one doc line). Run `swift format
+   lint --strict --recursive Sources` in the framework repo — the template
+   Swift is linted by the `lint` job (Understanding point 1).
+2. **Add `public/robots.txt`** to the template tree and
+   `"public/robots.txt"` to `generatedTree`. `swift test --filter
+   CumulusCLITests` (fast cases only): `generatesTheTree` must see the new
+   file come through `Bundle.module` — this is the quick proof the resource
+   copy picked it up.
+3. **Add the `GET /robots.txt` case** to the template `AppTests.swift`.
+4. **Prove it on a case-sensitive filesystem before pushing.** macOS cannot
+   catch this bug; the Linux CI job is the gate, but a local check is
+   cheap: `swift run cumulus new /tmp/x/hello --path .` and then, in the
+   `swift:6.2-noble` image already pulled on the dev machine, mount both
+   the checkout and the app (`docker run --rm -v <checkout>:/cumulus -v
+   /tmp/x/hello:/app -w /app swift:6.2-noble swift test`), with the app's
+   `Package.swift` pointing at `/cumulus` (regenerate with `--path
+   /cumulus` from inside the container, or edit the path in the scratch
+   copy — the scratch app is throwaway). The new case must pass there;
+   then run the gated case locally too
+   (`CUMULUS_GENERATOR_BUILD=1 swift test --filter CumulusCLITests`).
+5. **Preflight and push.** `bin/check`; stage the four touched files
+   explicitly (never `git add -A`); commit body names M0 and the review
+   comment; confirm `generator-linux` and `generator-macos` are green on
+   the PR — `generator-linux` is now the job that would have failed
+   before this amendment, and its passing is the acceptance for it.
+
+### Test Strategy (delta)
+
+- **`NewCommandTests.generatesTheTree`** (fast, always runs) — the
+  extended `generatedTree` list proves `public/robots.txt` ships in the
+  resources and is emitted.
+- **Generated `AppTests` — `GET /robots.txt is served from public/`** —
+  runs inside the gated nested build (`CUMULUS_GENERATOR_BUILD=1`, the
+  `generator-*` CI jobs) on both platforms. Under `swift test`, Vapor's
+  `DirectoryConfiguration.detect()` resolves `workingDirectory` to the
+  package root (it walks up to `Package.swift`), so `workingDirectory +
+  "public/"` is `<app>/public/`; the assertion is `200` plus the exact
+  file body. On macOS this case passes with or without the fix (APFS is
+  case-insensitive); **on `generator-linux` it fails without the fix and
+  passes with it** — that job is the regression test this bug lacked.
+- **Existing tests:** `GET /` and `unknown route is 404` in the generated
+  `AppTests` are unchanged; no framework test, golden or fixture moves.
+  The `generatedTree` list gaining one entry is the only edit to an
+  existing test, and it is an addition, not a changed expectation.
+
+### Non-Goals (delta)
+
+- No `--path` existence check, no `CocoaError` handling, no Dockerfile
+  edits — the review's non-blocking list is a separate round.
+- No renaming `public/` to `Public/` to match Vapor's default: the app
+  convention is Rails' lowercase `public/` (README, Dockerfile, #13
+  hand-off all assume it), and the framework never depends on Vapor's
+  `publicDirectory` value.
+- No `DirectoryConfiguration` override on `app.directory`
+  (`app.directory.publicDirectory = …`) — equivalent, but a mutation of a
+  Vapor config struct is more surface than one middleware argument.
+- No Cumulus-side helper (`app.cumulus.publicDirectory` or similar) — that
+  is CumulusAssets' M1 territory and would need an ADR.

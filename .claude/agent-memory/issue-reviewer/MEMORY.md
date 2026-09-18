@@ -8,3 +8,4 @@
 - [MarkupContext probes](cumulus-markup-context-probes.md) — the per-state soundness rule (string + *following literal*), fork/join pitfalls, and the html5lib harness with its remaining blind spots.
 - [Build-plugin probes](cumulus-build-plugin-probes.md) — edit/add/delete/compiler-change loop for plugin PRs; Docker Linux timing recipe; Mongo skip probe both directions; PR #48/#49 clean, render-bridge follow-up unfiled.
 - [Controller bridge review](cumulus-controller-bridge-review.md) — PR #51 clean; AC-vs-ADR "returns a Response" reading; ByteBuffer follow-up unfiled; PRD §4.3 drift; what to re-check on #12.
+- [Generator probes](cumulus-generator-probes.md) — cumulus new / generate PRs: Linux Docker CLI-suite recipe, APFS hides Public/ vs public/, CLI-built copy for warnings, Dockerfile items still owed.

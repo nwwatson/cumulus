@@ -29,9 +29,9 @@ AsyncResponseEncodable, Sendable`, which renders inside
   `render`. Expect #12's generated controller to be judged against the ADR,
   not the PRD sketch.
 
-**How to apply:** on #12's review, check the generated controller matches
-`Controller.swift`'s doc example *plus* `import Vapor` (the doc example
-elides it; CumulusCore does not re-export Vapor). On the routes ADR,
+**How to apply:** #12's review (PR #53) confirmed the generated controller
+matches the ADR shape *plus* `import Vapor`; that check is done, the
+remaining generator lessons live in [[cumulus-generator-probes]]. On the routes ADR,
 `Controller` gaining any requirement needs its own ADR line (ADR 0006
 "Decided edges"). Related: [[cumulus-review-workflow]],
 [[cumulus-build-plugin-probes]].

@@ -58,6 +58,16 @@ Docker for Linux). Re-verify on a new toolchain before citing as current.
   `.product(name: "Vapor", package: "vapor")` with the same `from:` string
   as cumulus's own `Package.swift` resolves cleanly.
 
+**Vapor's `app.directory.publicDirectory` is `<workingDirectory>/Public/`
+— capital P** (`DirectoryConfiguration.swift`, hard-coded). The generated
+app's convention is Rails' lowercase `public/`; the two only agree on
+case-insensitive APFS. Anything serving static files from a generated app
+must spell `app.directory.workingDirectory + "public/"` (always
+slash-terminated), and any plan touching static files must include a
+Linux-run assertion (a `GET /robots.txt` case in the generated `AppTests`
+is the #12 precedent) — macOS cannot catch this class of bug. Found by the
+PR #53 review, 2026-09-18.
+
 **Nested builds from tests:** a Swift Testing case spawning
 `/usr/bin/env swift build --package-path <dir>` via `Process` with the
 inherited environment succeeds under `swift test` on macOS. Linux not
