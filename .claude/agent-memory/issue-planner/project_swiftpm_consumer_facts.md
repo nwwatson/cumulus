@@ -1,0 +1,73 @@
+---
+name: cumulus-swiftpm-consumer-facts
+description: Verified SwiftPM facts for anything that ships resources in the CLI, generates an app Package.swift, consumes cumulus as a path dependency, or spawns a nested swift build from a test — Bundle.module on executables (both platforms), dotfile survival, sources:/path: limits, the name: requirement on path deps, swiftbuild html warnings, cold consumer-build timing
+metadata:
+  type: project
+---
+
+Verified 2026-09-18 (Swift 6.4 / Xcode 26 on macOS; `swift:6.2-noble` in
+Docker for Linux). Re-verify on a new toolchain before citing as current.
+
+**Resources on an `executableTarget` (`resources: [.copy("Dir")]`):**
+- `Bundle.module` resolves from `swift run`, from a test target that
+  `@testable import`s the executable module, and from the built binary
+  copied elsewhere *on the same machine* (accessor falls back to the
+  build-dir path compiled in) — macOS and Linux alike. A binary moved to a
+  machine without that `.build` would `fatalError`; wrap the lookup in a
+  typed error.
+- Dotfiles (`.gitignore`), dot-dirs (`.github/`), `.keep` files and
+  **empty directories** all survive the copy. No `_gitignore` rename
+  scheme needed.
+- `.swift` (and a file literally named `Package.swift`) inside the copied
+  directory are resources — not compiled, no "unhandled" warning — but
+  `swift format lint --recursive Sources` **does** lint them. Template
+  Swift must be lint-clean; keep placeholders inside string literals so
+  the file stays parseable.
+- A nested `.gitignore` under `Sources/` is a live ignore file for that
+  subtree in the framework repo — keep its patterns inert.
+
+**Generated-app / consumer package shape:**
+- `.package(name: "cumulus", path: …)` — the `name:` is required whenever
+  the checkout directory is not literally `cumulus` (worktrees are named
+  `issue-N-xxxx`); without it `package: "cumulus"` product references fail
+  with an unhelpful SwiftPM error.
+- `sources:` entries cannot leave the target `path:` — `"../config"` is
+  **silently ignored** (symbols just go missing). A root-level Swift dir
+  outside the target directory is impossible without a second target.
+- `path: "."` + `exclude:` list builds clean but SwiftPM warns "found N
+  file(s) which are unhandled" for **every** root file not listed (any
+  extension, `.md` included; dotfiles are ignored). Chronic for an app that
+  adds root files.
+- `path: "."` + explicit `sources: ["app", "config"]` makes macOS
+  swiftbuild print `no rule to process file '….html'` per template per
+  build (native/Linux not checked) and still warns about `Tests/*.swift`.
+  Default discovery (`path: "app"`, no `sources:`) with the plugin attached
+  is warning-free; `.css`/other non-template files under the target need
+  `exclude:`.
+- Plugin discovery found `app/views/**` under `path: "app"` exactly as
+  `Plugins/CumulusTemplatePlugin` documents (first `views` dir under the
+  target dir).
+- Cold `swift build --build-tests` of a one-page consumer app against a
+  local cumulus path (Vapor + MongoKitten + cumulus + plugin): **2 min 38 s
+  wall on an M-series Mac**; expect ~3–5× on GitHub runners. Size CI jobs
+  for it separately.
+- The repo has **no git tags**; a non-path dependency must pin
+  `branch: "master"` (`https://github.com/nwwatson/cumulus.git`).
+- Codegen'd templates `import CumulusView`; controllers need `CumulusCore`
+  + `Vapor` explicitly (no re-export). The `Cumulus` umbrella product plus
+  `.product(name: "Vapor", package: "vapor")` with the same `from:` string
+  as cumulus's own `Package.swift` resolves cleanly.
+
+**Nested builds from tests:** a Swift Testing case spawning
+`/usr/bin/env swift build --package-path <dir>` via `Process` with the
+inherited environment succeeds under `swift test` on macOS. Linux not
+probed as of this writing (#12's CI job is the first check).
+
+**Why:** #12 planning burned ~40 minutes establishing these by scratch
+packages; #13 (`cumulus dev`), #26 (rebuild baseline), the M1/M2
+generators and the Prose port's `Package.swift` all sit on the same facts.
+
+**How to apply:** Cite when planning any `area:cli` generator, any test
+that builds a generated package, any change to what `cumulus new` emits,
+or a `Package.swift` for a consumer app. Related:
+[[cumulus-build-plugin-facts]], [[cumulus-fixture-and-test-facts]].
