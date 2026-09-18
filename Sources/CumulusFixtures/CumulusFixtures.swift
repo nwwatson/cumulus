@@ -10,8 +10,9 @@ import Vapor
 /// alike; `CumulusFixturesTests` renders the result and boots the app.
 public enum CumulusFixtures {
     /// Wires the fixture's routes into `app`. Rails analogue: a dummy app's
-    /// `config/application.rb` plus `routes.rb`.
+    /// `config/application.rb` plus `routes.rb` — ADR 0006's "routes
+    /// function", plain Vapor routing until the M1 routes ADR lands.
     public static func configure(_ app: Application) throws {
-        try app.register(collection: PagesController())
+        app.get(use: PagesController().home)
     }
 }

@@ -6,7 +6,8 @@ import VaporTesting
 
 /// Boots the fixture app the way a real Vapor app boots (PRD §3), and
 /// asserts on the response `GET /` sends back — the first test in the repo
-/// to prove a route reaches a compiled template, not just render it directly.
+/// to prove a route reaches a compiled template through the `Controller` /
+/// `render(_:)` bridge (ADR 0006), not just render it directly.
 @Suite("Fixture app")
 struct FixtureAppTests {
     @Test("GET / renders the home page")
@@ -17,6 +18,7 @@ struct FixtureAppTests {
                 afterResponse: { response in
                     #expect(response.status == .ok)
                     #expect(response.headers.contentType == .html)
+                    #expect(response.headers.first(name: .contentType) == "text/html; charset=utf-8")
                     #expect(response.body.string.contains("<!DOCTYPE html>"))
                     #expect(
                         response.body.string == PagesHome(note: PagesController.note).renderedHTML()
