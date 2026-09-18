@@ -174,8 +174,26 @@ about a conflicting `#fileID` for every pair of views sharing a file name
 
 ## Controllers and routing (CumulusCore)
 
-- RESTful resources via the routes result builder; custom actions are a smell
-  — prefer a new resource (Rails doctrine holds here).
+- A controller is a `Sendable` struct conforming to the requirement-free
+  `Controller` protocol (ADR 0006). An action is a method
+  `func show(_ req: Request) async throws -> some AsyncResponseEncodable`
+  that loads what it needs and returns `render(PostsShow(post: post))`
+  (`render(_:status:)`, default `.ok`) — the Rails implicit render, made
+  explicit and typed. `render` takes no request; `Rendered<Page>` renders
+  when Vapor encodes the response, with `Content-Type: text/html;
+  charset=utf-8`, and builds the `RenderContext` there — the request never
+  reaches a template.
+- Until the routes builder lands (M1 sibling ADR), routes are registered
+  with plain Vapor in the app's routes function by method reference:
+  `app.get(use: PagesController().home)`. No `@Sendable` annotation — a
+  method of a `Sendable` struct is inferred `@Sendable` (SE-0418).
+  Import `CumulusCore` and `Vapor` explicitly; `CumulusCore` does not
+  re-export Vapor.
+- An action returns one kind of thing. Branching render-vs-redirect is an
+  M2 gap, not something to hack with `Response`.
+- RESTful resources via the routes result builder (M1 sibling ADR, not yet
+  available); custom actions are a smell — prefer a new resource (Rails
+  doctrine holds here).
 - Mass assignment is impossible: forms decode into generated `Draft` structs,
   never into models directly.
 - Anything request-scoped flows through the request context/TaskLocals, not

@@ -1,6 +1,6 @@
 ---
 name: cumulus-fixture-and-test-facts
-description: Verified facts for planning anything that touches CumulusFixtures, boots a Vapor app in tests, or needs a real-Mongo skip — README-in-target warning, VaporTesting/Swift Testing spellings, MongoKitten connect failure shape, and the unspecified controller/render bridge that gates #12/M1
+description: Verified facts for planning anything that touches CumulusFixtures, boots a Vapor app in tests, needs a real-Mongo skip, or registers a Controller action — README-in-target warning, VaporTesting/Swift Testing spellings, MongoKitten connect failure shape, ADR 0006 bridge + SE-0418/Sendable probe results
 metadata:
   type: project
 ---
@@ -19,13 +19,22 @@ resolved). Re-check versions in `Package.resolved` before citing.
   file(s) which are unhandled; explicitly declare them as resources or
   exclude") — probed with a scratch package. Any plan putting a README
   under `Sources/<Target>/` must add `exclude: ["README.md"]`.
-- **No controller layer, no `Template → Response` bridge exists and no ADR
-  covers one.** `CumulusCore` is `Cumulus.version` + `Inflector`; PRD §4.3's
-  `Controller`, routes builder and `render(_:)` are M1 per PRD §5. Until an
-  ADR lands, app-shaped code in the repo (fixtures, `cumulus new` output)
-  must use plain Vapor (`RouteCollection`, hand-built `Response` with
-  `headers.contentType = .html`). #12 (`cumulus new`) is the first issue
-  that cannot dodge this — its plan should stop at ADR Coverage.
+- **Controller/render bridge is ADR 0006 (accepted 2026-09-17), lives in
+  `CumulusCore`.** `Controller: Sendable {}` (requirement-free),
+  `render(_:status:) -> Rendered<Page>` (renders inside
+  `encodeResponse(for:)`, `Content-Type: text/html; charset=utf-8`), and the
+  package edge is CumulusCore → CumulusView (CumulusView depends on
+  nothing). Routes builder deferred to an M1 sibling ADR; until then
+  registration is `app.get(use: PagesController().home)`. Probed (Swift
+  6.4, vapor 4.122.1, language mode 6): a method reference on a `Sendable`
+  struct registers with **no `@Sendable`** (SE-0418 holds), for async and
+  sync actions and inside `app.group`. `AsyncResponseEncodable` refines
+  `VaporSendableMetatype` (= `SendableMetatype` under compiler ≥ 6.2; CI is
+  `swift:6.2-noble` + Xcode 26). A *public* struct gets no implicit
+  `Sendable` — declare it. Vapor's `HTTPMediaType.html` serialises as
+  `text/html; charset=utf-8`. `Request(application:on:)` is the convenience
+  init for unit-testing an `encodeResponse(for:)` outside a route. ADR
+  samples elide `import Vapor`; `CumulusCore` does not re-export it.
 - **Booting an app in Swift Testing:** vapor ships the `VaporTesting`
   product (`.product(name: "VaporTesting", package: "vapor")`) with
   `withApp(configure:) { app in try await app.testing().test(.GET, "/") {

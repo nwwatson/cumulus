@@ -9,8 +9,10 @@ engine ships so its own test suite has something real to boot.
 - **One model** — `Note` (`Sources/CumulusFixtures/Models/Note.swift`), a bare
   `Model` conformance.
 - **One controller** — `PagesController`
-  (`Sources/CumulusFixtures/Controllers/PagesController.swift`), a Vapor
-  `RouteCollection` registering `GET /`.
+  (`Sources/CumulusFixtures/Controllers/PagesController.swift`), a
+  `Controller` (ADR 0006) whose `home` action renders `PagesHome` with
+  `render(_:)`; registered in `configure(_:)` with plain Vapor routing
+  until the M1 routes ADR.
 - **One layout** — `views/layouts/public.html`, compiled to `LayoutsPublic`.
 - **One component** — `views/components/greeting.html`, compiled to
   `Greeting`.
@@ -36,7 +38,7 @@ against a real Mongo). When you add to it:
   message.
 - Keep it Prose-agnostic — nothing here should read like the port app;
   it demonstrates the framework, not a product.
-- If what you're adding is really a workaround for a framework gap (a
-  hand-rolled `Response` because `render(_:)` doesn't exist yet, for
-  example), that gap is a framework issue to file, not a pattern to bless by
-  repetition in this fixture.
+- If what you're adding is really a workaround for a framework gap, that gap
+  is a framework issue to file, not a pattern to bless by repetition in this
+  fixture — `PagesController` itself hand-rolled a `Response` because
+  `render(_:)` didn't exist yet, until #50 (ADR 0006) built the bridge.

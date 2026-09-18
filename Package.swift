@@ -25,7 +25,7 @@ let package = Package(
         // MARK: Framework
         .target(
             name: "CumulusCore",
-            dependencies: [.product(name: "Vapor", package: "vapor")]
+            dependencies: ["CumulusView", .product(name: "Vapor", package: "vapor")]
         ),
         .target(
             name: "CumulusData",
@@ -34,7 +34,9 @@ let package = Package(
                 .product(name: "MongoKitten", package: "MongoKitten"),
             ]
         ),
-        .target(name: "CumulusView", dependencies: ["CumulusCore"]),
+        // Depends on nothing, per ADR 0006 and RenderContext's fence: the
+        // template runtime must stay reachable without Vapor or CumulusCore.
+        .target(name: "CumulusView"),
         // The template compiler is dependency-free on purpose: it must stay
         // fast to build and usable from both the build plugin and the CLI.
         .target(name: "CumulusTemplates"),
@@ -60,7 +62,7 @@ let package = Package(
         .target(
             name: "CumulusFixtures",
             dependencies: [
-                "CumulusView", "CumulusData",
+                "CumulusCore", "CumulusView", "CumulusData",
                 .product(name: "Vapor", package: "vapor"),
             ],
             exclude: ["README.md"],
@@ -77,7 +79,13 @@ let package = Package(
         ),
 
         // MARK: Tests
-        .testTarget(name: "CumulusCoreTests", dependencies: ["CumulusCore"]),
+        .testTarget(
+            name: "CumulusCoreTests",
+            dependencies: [
+                "CumulusCore", "CumulusView",
+                .product(name: "VaporTesting", package: "vapor"),
+            ]
+        ),
         .testTarget(name: "CumulusViewTests", dependencies: ["CumulusView"]),
         .testTarget(
             name: "CumulusTemplatesTests",
