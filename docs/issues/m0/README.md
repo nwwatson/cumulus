@@ -123,6 +123,7 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [ ] #47 — Type-name rule for `layouts/`: emit `Layouts.<Name>` per ADR 0004 (from #7; before #10)
 - [x] #50 — Controllers and the render bridge (needs-adr; from #11; before #12)
 - [ ] #52 — Rendered: render straight into the response ByteBuffer (from #50; deferred until a measurement pulls it)
+- [ ] #54 — cumulus new: typed errors for bad --path and file destinations, two-way tree test (from #12 review)
 
 #29 (named slots / `yield :head`) is an M1 gap and is tracked there, not here.
 

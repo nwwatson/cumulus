@@ -5,7 +5,7 @@ metadata:
   type: project
 ---
 
-PR #53 (issue #12, `cumulus new`) was clean except for one bug the local
+PR #53 (issue #12, `cumulus new`) was clean (merged-ready after round 2, 29522ab) except for one bug, since fixed, the local
 macOS gate structurally cannot see: the generated `configure.swift` used
 `app.directory.publicDirectory` (Vapor hard-codes `<cwd>/Public/`) while
 the tree ships lowercase `public/`. Case-insensitive APFS made it pass;
@@ -27,6 +27,18 @@ read of the Vapor default it relies on.
   whole CLI suite including the nested Vapor build (259 s for the gated
   case). `#filePath` becomes `/src/Tests/…` so the `--path` climb from
   `/tmp/cumulus-new-<uuid>/hello` is `../../../src` and works.
+- **Docker Desktop bind mounts from macOS are case-insensitive**, so a
+  generated app mounted with `-v` proves nothing about `Public/` vs
+  `public/`. Native-fs recipe (used on #53 round 2, 4 min): bind-mount
+  only the Cumulus checkout at `/src` plus the cached `/scratch`, then
+  `swift build --scratch-path /scratch --product cumulus &&
+  /scratch/debug/cumulus new /tmp/hello --path /src` — `/tmp/hello` is
+  on the container overlay fs. Prove it with `touch public/Probe; ls
+  public/probe` (must fail). Run `swift test`, then `sed` the line under
+  test back to the buggy form and re-run with `--skip-build` after an
+  incremental build (~10 s) to get the negative. The gated CLI test's
+  `/tmp/cumulus-new-<uuid>` is native too, so the `generator-linux` CI
+  job covers the same path.
 - `CChar` is `Int8` on Linux arm64 and x86_64 (probed on 6.2-noble), so a
   `[Int8]` `realpath` buffer under `#if canImport(Glibc)` is fine.
 - Also generate through the real CLI (`swift run cumulus new
