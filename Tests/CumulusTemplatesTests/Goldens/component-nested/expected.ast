@@ -1,0 +1,12 @@
+1:1 template
+1:11   prop          post: Post
+1:22 text          "\n"
+2:1 component     Panel
+2:8   attribute     heading expression "post.title"
+2:31   text          "\n  "
+3:3   component     Badge
+3:10     attribute     label literal "new"
+3:24   text          "\n  <p class=\"panel__lede\">"
+4:26   interpolation "post.subtitle"
+4:43   text          "</p>\n"
+5:9 text          "\n"

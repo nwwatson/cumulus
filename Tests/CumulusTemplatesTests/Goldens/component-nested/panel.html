@@ -1,0 +1,10 @@
+@template(heading: String, children: Slot)
+<section class="panel">
+  <h1>{ heading }</h1>
+  @if heading.isEmpty {
+    <Badge label="untitled" />
+  } @else {
+    <Badge label={ heading } />
+  }
+  <div class="panel__body">@children</div>
+</section>

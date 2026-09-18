@@ -1,0 +1,4 @@
+1:1 template      1:11 "label: String"
+1:25 text          "\n<span class=\"badge\">"
+2:21 interpolation "label"
+2:30 text          "</span>\n"

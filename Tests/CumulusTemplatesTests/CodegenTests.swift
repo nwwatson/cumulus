@@ -10,7 +10,7 @@ struct TemplateTypeNameTests {
         arguments: [
             ("posts/show.html", "PostsShow"),
             ("admin/posts/index.html", "AdminPostsIndex"),
-            ("components/comment_row.html", "ComponentsCommentRow"),
+            ("components/comment_row.html", "CommentRow"),
             ("layouts/public.html", "LayoutsPublic"),
             ("posts/show", "PostsShow"),
             ("directive-for", "DirectiveFor"),
@@ -24,6 +24,22 @@ struct TemplateTypeNameTests {
         #expect(try TemplateTypeName.derive(fromViewPath: path) == expected)
     }
 
+    /// A component is invoked by its bare name (`<Card …>`), so only a leading
+    /// `components/` segment is dropped — nowhere else, and not a file that
+    /// merely starts with the word.
+    @Test(
+        "a leading components/ directory names the bare type",
+        arguments: [
+            ("components/card.html", "Card"),
+            ("components/forms/field.html", "FormsField"),
+            ("admin/components/x.html", "AdminComponentsX"),
+            ("components.html", "Components"),
+        ]
+    )
+    func componentDirectoryIsStripped(path: String, expected: String) throws {
+        #expect(try TemplateTypeName.derive(fromViewPath: path) == expected)
+    }
+
     @Test("a path with nothing nameable in it is rejected")
     func rejectsUnnameablePath() {
         #expect(throws: CodegenError.unnameablePath(path: "///.html")) {
@@ -34,13 +50,13 @@ struct TemplateTypeNameTests {
     @Test("codegen errors are diagnostics like every other stage's")
     func errorsAreDiagnostics() {
         let position = Self.position
-        let error: any TemplateDiagnostic = CodegenError.notYetSupported(
-            construct: .component(name: "Card"),
+        let error: any TemplateDiagnostic = CodegenError.componentOutsideContent(
+            name: "Card",
             position: position
         )
         #expect(error.position == position)
-        #expect(error.message.contains("<Card>"))
-        #expect(error.message.contains("#7"))
+        #expect(error.message.hasPrefix("'<Card>'"))
+        #expect(error.message.contains("element content"))
     }
 
     @Test(
@@ -55,6 +71,8 @@ struct TemplateTypeNameTests {
             CodegenError.interpolationInTextElement(position: Self.position),
             CodegenError.undeclaredChildren(position: Self.position),
             CodegenError.childrenOutsideContent(position: Self.position),
+            CodegenError.componentOutsideContent(name: "Card", position: Self.position),
+            CodegenError.slotPassedAsAttribute(component: "Card", position: Self.position),
         ]
     )
     func attributeErrorsAreDiagnostics(error: CodegenError) {
@@ -998,55 +1016,340 @@ struct CodegenDirectiveTests {
     }
 }
 
-@Suite("Codegen unsupported constructs")
-struct CodegenUnsupportedTests {
-    private static let position = SourcePosition(line: 5, column: 2, offset: 40)
+/// A capitalized tag is a call on the component's generated struct, its body a
+/// `Slot` closure (#7, ADR 0004). Codegen checks placement and the one reserved
+/// attribute; names, labels and types are Swift's to check.
+@Suite("Codegen components")
+struct CodegenComponentTests {
+    private static let position = SourcePosition(line: 5, column: 1, offset: 40)
+    private static let attributePosition = SourcePosition(line: 5, column: 7, offset: 46)
 
-    @Test(
-        "a construct whose codegen has not landed is refused at its own position",
-        arguments: [
-            (
-                NodeKind.component(name: "Card", attributes: [], children: []),
-                CodegenError.Construct.component(name: "Card"), "'<Card>'"
-            )
-        ]
-    )
-    func refusesConstruct(kind: NodeKind, construct: CodegenError.Construct, named: String) {
-        let expected = CodegenError.notYetSupported(construct: construct, position: Self.position)
-
-        #expect(throws: expected) { try emit([node(kind)]) }
-        #expect(expected.message.hasPrefix(named))
-    }
-
-    @Test("the walk reaches a component nested inside a directive")
-    func refusesNestedComponent() {
-        let nested = node(
-            .directive(
-                keyword: .if,
-                condition: "a",
-                children: [node(.component(name: "CommentRow", attributes: [], children: []))],
-                elseBranch: nil
-            )
-        )
+    @Test("a childless call is one statement under a pragma pair")
+    func childlessCallIsOneStatement() throws {
+        let swift = try emit([card([literal("title", "x"), expression("limit", "3")])])
 
         #expect(
-            throws: CodegenError.notYetSupported(
-                construct: .component(name: "CommentRow"),
-                position: Self.position
+            swift.contains(
+                """
+                #sourceLocation(file: "fixture.html", line: 5)
+                        Card(title: "x", limit: 3).render(into: &buffer, context: context)
+                #sourceLocation()
+                """
             )
-        ) { try emit([nested]) }
+        )
+    }
+
+    @Test("a call with no attributes emits empty parentheses")
+    func noAttributesEmitsEmptyParens() throws {
+        let swift = try emit([.component(name: "Divider", attributes: [], children: [])])
+
+        #expect(swift.contains("\n        Divider().render(into: &buffer, context: context)\n"))
+    }
+
+    @Test(
+        "a literal attribute is encoded as a Swift string literal, entities untouched",
+        arguments: [
+            (#"He said "hi" \ done"#, #""He said \"hi\" \\ done""#),
+            ("a\nb", #""a\nb""#),
+            ("A &amp; B", #""A &amp; B""#),
+        ]
+    )
+    func literalIsEncoded(text: String, encoded: String) throws {
+        let swift = try emit([card([literal("title", text)])])
+
+        #expect(swift.contains("Card(title: \(encoded)).render(into: &buffer, context: context)"))
+    }
+
+    @Test("children become a trailing Slot argument whose closure holds the body")
+    func childrenBecomeATrailingSlotArgument() throws {
+        let swift = try emit([card([literal("title", "x")], [.text("<p>x</p>")])])
+
+        #expect(
+            swift.contains(
+                """
+                #sourceLocation(file: "fixture.html", line: 5)
+                        Card(title: "x", children: Slot { buffer, context in
+                #sourceLocation()
+                            buffer.raw("<p>x</p>")
+                        }).render(into: &buffer, context: context)
+                """
+            )
+        )
+        #expect(
+            try emit([card([], [.text("<p>x</p>")])]).contains(
+                "        Card(children: Slot { buffer, context in\n"))
+    }
+
+    /// `<Divider>\n</Divider>` must reach swiftc as a `children:` argument, so a
+    /// slotless component's "extra argument" error fires.
+    @Test("a whitespace-only body is still children")
+    func whitespaceOnlyBodyIsStillChildren() throws {
+        let swift = try emit([card([], [.text("\n")])])
+
+        #expect(swift.contains("Card(children: Slot { buffer, context in"))
+        #expect(swift.contains(#"            buffer.raw("\n")"#))
+    }
+
+    @Test("the body is walked one indent deeper, and a nested call's body one more")
+    func bodyIsWalkedAtOneMoreIndent() throws {
+        let badge = NodeKind.component(name: "Badge", attributes: [], children: [node(.text("<b>"))])
+        let swift = try emit([card([], [.interpolation(swift: "x"), badge])])
+
+        #expect(
+            swift.contains(
+                """
+                        Card(children: Slot { buffer, context in
+                #sourceLocation()
+                #sourceLocation(file: "fixture.html", line: 5)
+                            buffer.text(x)
+                #sourceLocation()
+                #sourceLocation(file: "fixture.html", line: 5)
+                            Badge(children: Slot { buffer, context in
+                #sourceLocation()
+                                buffer.raw("<b>")
+                            }).render(into: &buffer, context: context)
+                        }).render(into: &buffer, context: context)
+                """
+            )
+        )
+    }
+
+    @Test("text around a call is two runs with the call between them")
+    func textAroundACallIsTwoRuns() throws {
+        let swift = try emit([.text("<a>"), card([]), .text("</a>")])
+
+        #expect(
+            swift.contains(
+                """
+                        buffer.raw("<a>")
+                #sourceLocation(file: "fixture.html", line: 5)
+                        Card().render(into: &buffer, context: context)
+                #sourceLocation()
+                        buffer.raw("</a>")
+                """
+            )
+        )
+    }
+
+    @Test("children passed as an attribute is refused at the attribute")
+    func childrenAttributeIsRefused() {
+        let attribute = ComponentAttribute(
+            name: "children",
+            value: .expression("body"),
+            position: Self.attributePosition
+        )
+        let expected = CodegenError.slotPassedAsAttribute(component: "Card", position: Self.attributePosition)
+
+        #expect(codegen([card([literal("title", "x"), attribute])]).errors() == [expected])
+        #expect(codegen([card([attribute], [.text("<p>x</p>")])]).errors() == [expected])
+    }
+
+    @Test(
+        "a component anywhere but element content is refused",
+        arguments: [
+            "<a title=\"",
+            "<a title=x",
+            "<a href=",
+            "<div ",
+            "<",
+            "<!-- ",
+            "<!DOCTYPE ",
+            "<script>",
+            "<script><!-- x --></script><p>",
+            "<title>",
+            "<textarea>",
+            "<style>",
+            "<noscript>",
+            "<title>x</tit",
+        ]
+    )
+    func refusedOutsideElementContent(preceding: String) {
+        #expect(codegen([.text(preceding), card([])]).errors() == [refusal])
+    }
+
+    @Test("a component after an @if with no @else that opens a quote is refused")
+    func refusedAfterAnIfThatOpensAQuote() {
+        #expect(codegen([directive(.if, "x", [.text("<a title=\"")]), card([])]).errors() == [refusal])
+    }
+
+    @Test("a component after arms that leave the markup in different places is refused")
+    func refusedAfterDisagreeingArms() {
+        let chain = NodeKind.directive(
+            keyword: .if,
+            condition: "x",
+            children: [node(.text("<a>"))],
+            elseBranch: .elseBlock(children: [node(.text("<a title=\""))], position: Self.position)
+        )
+        #expect(codegen([chain, card([])]).errors() == [refusal])
+    }
+
+    @Test("a component inside an @if arm opened in a quoted value is refused")
+    func refusedInsideAnArmInAQuotedValue() {
+        let nodes: [NodeKind] = [.text("<a title=\""), directive(.if, "x", [card([])]), .text("\">")]
+        #expect(codegen(nodes).errors() == [refusal])
+    }
+
+    @Test(
+        "a component where every path is in element text compiles",
+        arguments: ["<p>", "<!-- x -->", "<script>x</script>", "<svg><title>x</title></svg>"]
+    )
+    func acceptedWhereEveryPathIsText(preceding: String) throws {
+        #expect(try emit([.text(preceding), card([])]).contains("Card().render("))
+    }
+
+    @Test("a component after agreeing arms or a neutral loop compiles")
+    func acceptedAfterAgreeingArmsAndNeutralLoops() throws {
+        #expect(try emit([directive(.if, "x", [.text("<p>a</p>")]), card([])]).contains("Card().render("))
+        #expect(
+            try emit([directive(.for, "i in xs", [.text("<li>x</li>")]), card([])]).contains("Card().render(")
+        )
+    }
+
+    @Test("markup after a component is judged from the state before it")
+    func contextIsCarriedAcrossTheNode() throws {
+        let swift = try emit([
+            .text("<p>"), card([]), .text("<a href="), .interpolation(swift: "x"), .text(">"),
+        ])
+
+        #expect(swift.contains(#"buffer.raw("<a href=\"")"#))
+        #expect(swift.contains(#"buffer.raw("\">")"#))
+    }
+
+    @Test("the body is scanned from element text, and its refusals are reported")
+    func bodyIsScannedFromElementText() throws {
+        let swift = try emit([
+            .text("<p>"), card([], [.text("<a href="), .interpolation(swift: "x"), .text(">")]),
+        ])
+        #expect(swift.contains(#"            buffer.raw("<a href=\"")"#))
+
+        #expect(
+            codegen([card([], [.text("<!-- "), .interpolation(swift: "x")])]).errors() == [
+                .interpolationInComment(position: Self.position)
+            ]
+        )
+    }
+
+    @Test("the body's exit state does not leak to the caller")
+    func bodyExitDoesNotLeakToTheCaller() throws {
+        let swift = try emit([
+            .text("<p>"), card([], [.text("<a title=\"")]),
+            .text("<b href="), .interpolation(swift: "y"), .text(">"),
+        ])
+
+        #expect(swift.contains(#"buffer.raw("<b href=\"")"#))
+        #expect(swift.contains("buffer.text(y)"))
+    }
+
+    @Test("@children inside a component body renders the enclosing template's slot")
+    func childrenInsideAComponentBodyRendersTheEnclosingSlot() throws {
+        let codegen = codegen([card([], [.children])], declaringChildren: true)
+        let swift = try codegen.emit()
+
+        #expect(
+            swift.contains(
+                """
+                        Card(children: Slot { buffer, context in
+                #sourceLocation()
+                #sourceLocation(file: "fixture.html", line: 5)
+                            children.render(into: &buffer, context: context)
+                #sourceLocation()
+                        }).render(into: &buffer, context: context)
+                """
+            )
+        )
+        #expect(codegen.warnings().isEmpty)
+    }
+
+    // MARK: Loops
+
+    @Test(
+        "a component inside a loop body that is not state-neutral is refused",
+        arguments: [(DirectiveKeyword.for, "x in xs"), (.while, "more")]
+    )
+    func refusedInsideANonNeutralLoopBody(keyword: DirectiveKeyword, condition: String) {
+        let nodes = [directive(keyword, condition, [card([]), .text("<a title=\"")])]
+        #expect(codegen(nodes).errors() == [refusal])
+    }
+
+    /// The body is scanned from a fresh context on every iteration, so an
+    /// interpolation inside it is not part of the outer loop's closure.
+    @Test("a hazard inside a component body is not the enclosing loop's hazard")
+    func hazardInsideTheComponentBodyIsNotTheLoopsHazard() {
+        let nodes = [
+            directive(.for, "x in xs", [card([], [.interpolation(swift: "x")]), .text("<a title=\"")])
+        ]
+        #expect(codegen(nodes).errors() == [refusal])
+    }
+
+    /// The component after the open quote is refused by its own placement
+    /// check while the body is walked; the loop rule then reports the first
+    /// hazard in source order, the interpolation, not the component.
+    @Test("in a non-neutral loop body the first hazard in source order is reported")
+    func firstHazardInSourceOrderWins() {
+        let nodes = [
+            directive(.for, "x in xs", [.interpolation(swift: "x"), .text("<a title=\""), card([])])
+        ]
+        #expect(
+            codegen(nodes).errors() == [
+                refusal, .interpolationInAmbiguousContext(position: Self.position),
+            ]
+        )
+    }
+
+    @Test("a component inside a state-neutral loop body compiles at the loop's indent")
+    func acceptedInsideANeutralLoopBody() throws {
+        let swift = try emit([directive(.for, "x in xs", [.text("<li>"), card([]), .text("</li>")])])
+        #expect(swift.contains("\n            Card().render(into: &buffer, context: context)\n"))
+    }
+
+    // MARK: Helpers
+
+    private var refusal: CodegenError {
+        .componentOutsideContent(name: "Card", position: Self.position)
+    }
+
+    private func card(_ attributes: [ComponentAttribute], _ children: [NodeKind] = []) -> NodeKind {
+        .component(name: "Card", attributes: attributes, children: children.map { node($0) })
+    }
+
+    private func literal(_ name: String, _ value: String) -> ComponentAttribute {
+        ComponentAttribute(name: name, value: .literal(value), position: Self.attributePosition)
+    }
+
+    private func expression(_ name: String, _ swift: String) -> ComponentAttribute {
+        ComponentAttribute(name: name, value: .expression(swift), position: Self.attributePosition)
+    }
+
+    private func directive(_ keyword: DirectiveKeyword, _ condition: String, _ children: [NodeKind])
+        -> NodeKind
+    {
+        .directive(
+            keyword: keyword,
+            condition: condition,
+            children: children.map { node($0) },
+            elseBranch: nil
+        )
     }
 
     private func node(_ kind: NodeKind) -> TemplateNode {
         TemplateNode(kind: kind, position: Self.position)
     }
 
-    private func emit(_ nodes: [TemplateNode]) throws -> String {
-        try TemplateCodegen(
-            ast: TemplateAST(nodes: nodes),
+    private func codegen(_ kinds: [NodeKind], declaringChildren: Bool = false) -> TemplateCodegen {
+        let header = node(
+            .header(props: [
+                TemplateProp(label: "children", type: "Slot", isOptional: false, position: Self.position)
+            ])
+        )
+        return TemplateCodegen(
+            ast: TemplateAST(nodes: (declaringChildren ? [header] : []) + kinds.map { node($0) }),
             typeName: "Fixture",
             sourceFile: "fixture.html"
-        ).emit()
+        )
+    }
+
+    private func emit(_ kinds: [NodeKind]) throws -> String {
+        try codegen(kinds).emit()
     }
 }
 

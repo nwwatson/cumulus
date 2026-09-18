@@ -9,7 +9,7 @@ stage, all plain text so they read in a PR diff:
 |---|---|---|
 | `expected.tokens` | lexer | #9 (extended by #2) |
 | `expected.ast` | parser — the node tree, indented by nesting | #3 |
-| `expected.swift` | codegen — the generated `Template` struct (a `Layout` when it declares `children: Slot`) | #4 (landed; slots and `@layout` by #6) |
+| `expected.swift` | codegen — the generated `Template` struct (a `Layout` when it declares `children: Slot`) | #4 (landed; slots and `@layout` by #6, components by #7) |
 | `expected.html` | rendered output | #14 |
 | `expected.diagnostics` | every diagnostic, errors and warnings, rendered as `file:line:col:` blocks | #8 |
 
@@ -83,15 +83,13 @@ module is a compiler warning, and every fixture's input is `input.html`.
 | `template-header` | pins the shape of a layout that declares its own `@layout`; `layout-nested` pins the chain; `children` is emitted last | yes |
 | `layout-children-twice` | `@children` twice, once inside an `@if`, is two `children.render` statements | yes |
 | `layout-nested` | a page → inner layout → outer layout chain through real `@layout(…)` expressions: `input.html` names `Layouts.Inner`, the companion `inner.html` is a `Layout` that names `Layouts.Outer`, and `outer.html` renders `@children` bare | yes (all three) |
+| `component-call` | a component tag is an init call plus `.render(into:context:)`: expression and literal attributes in source order, a body as a trailing `children: Slot { buffer, context in … }`, a self-closing call with no arguments, and a multi-line tag as one statement under the open tag's line | no — headerless, and `comment` is free |
+| `component-children` | ADR 0004's pinned input: a `@for` compiled inside the card's slot closure, and `<Card title="Empty" />` passing no `children:` so the companion `card.html` (a `Layout`) renders its `.empty` default | yes (both) |
+| `component-nested` | components compose: `panel.html` calls `badge.html` in each arm of an `@if` and renders the caller's children with `@children`; the page passes a body holding another component call | yes (all three) |
 
-A fixture holding a component tag pins **no** `expected.swift`:
-`TemplateCodegen` reports `CodegenError.notYetSupported` and the harness reads
-that as "the compiler cannot run this stage yet", the same as any unbuilt
-stage, and drops it from the fixture's diagnostics. `component-call` is the
-fixture in that class; it gains its `expected.swift` when #7 lands, and the
-special case in `GoldenRunner.compile` goes with it. Two other classes of fixture also pin no `expected.swift`, for
-different reasons: the `diagnostic-*` fixtures are rejected before or
-during codegen, and the PENDING fixtures below pin no expectation at all.
+Two classes of fixture pin no `expected.swift`: the `diagnostic-*` fixtures
+are rejected before or during codegen, and a PENDING fixture (below) pins no
+expectation at all.
 
 ### Slots
 
@@ -110,6 +108,38 @@ the markup somewhere else, which the unit tests cover). A declared slot with no
 `expected.diagnostics` holds the one `warning:` block. A fixture that warns
 with no `expected.diagnostics` checked in fails, so the corpus cannot start
 warning unnoticed.
+
+### Components
+
+A capitalized tag compiles to a call on the component's struct. The emitted
+Swift is the whole contract — codegen never checks a component's name, its
+labels or its types — so an unknown component, a wrong prop type, a missing
+prop and children passed to a slotless component are Swift errors reported at
+the tag's line; `SourceLocationTests` proves each with `swiftc`, because a
+golden that does not compile cannot live in the compiled corpus. Three rules
+follow from that shape:
+
+- Attributes must be written in the order the callee's `@template` header
+  declares its props: a memberwise init takes labels in declaration order, and
+  the callee is compiled in another file. Swift reports
+  `argument 'limit' must precede argument 'title'` with a fix-it.
+- A literal attribute is a Swift `String`, verbatim: `title="A &amp; B"` passes
+  the six characters `&amp;`, and `{ }` inside the quotes is literal text.
+- An empty pair (`<Card></Card>`) is the self-closing form; any node between
+  the tags, whitespace included, is children.
+
+Codegen refuses two things. A component renders markup, so it takes
+`@children`'s placement rule — every path in element text, a commented-out
+component included — and is refused elsewhere
+(`diagnostic-component-outside-content`: a component inside a quoted attribute
+value). `children` is the slot, not an attribute
+(`diagnostic-slot-passed-as-attribute`). The body is walked from element text
+and its exit state discarded; the region, path-set and loop variants are
+unit-tested.
+
+The companion types are named from their fixture (`ComponentChildrenCard`), so
+`CompiledGoldens/Models.swift` aliases `Card`, `Panel` and `Badge` to them —
+the bare name a real `components/card.html` derives.
 
 ### Attribute quoting
 
@@ -191,9 +221,7 @@ drift from it. Such a fixture must hold no expectations; the harness fails it
 if it does, which is how the marker gets noticed and deleted once the stage
 lands.
 
-| Fixture | Input files | Pinned by | Implemented by |
-|---|---|---|---|
-| `component-children` | `card.html`, `input.html` | ADR 0004 | #7 |
+No fixture is pending today; `component-children` was, until #7 landed it.
 
 ## Working on these
 

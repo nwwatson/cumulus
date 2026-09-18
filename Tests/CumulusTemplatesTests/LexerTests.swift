@@ -185,6 +185,18 @@ struct LexerTests {
             ]
         ),
         LexCase(
+            name:
+                "non-ASCII numeric heads are legal Swift labels, so they are legal attribute names",
+            source: "<Card ²x=\"y\" Ⅻy={ 1 } ٣z='z' />",
+            expected: [
+                .componentOpen(name: "Card"),
+                .componentAttribute(name: "²x", value: .literal("y")),
+                .componentAttribute(name: "Ⅻy", value: .expression("1")),
+                .componentAttribute(name: "٣z", value: .literal("z")),
+                .componentTagEnd(selfClosing: true),
+            ]
+        ),
+        LexCase(
             name: "component with children and a string-literal attribute",
             source: "<Card title=\"Recent\" subtitle='x'><p>body</p></Card>",
             expected: [
@@ -555,6 +567,29 @@ struct LexerErrorTests {
         #expect(thrown.message.contains("featured"))
     }
 
+    @Test func componentAttributeNameStartingWithADigit() throws {
+        let thrown = try error("<Card 1x=\"y\" />")
+        #expect(
+            thrown
+                == .componentAttributeInvalidName(
+                    attribute: "1x",
+                    component: "Card",
+                    position: SourcePosition(line: 1, column: 7, offset: 6)
+                )
+        )
+        #expect(thrown.message.contains("1x"))
+        // The name is the earlier fault in reading order, so it wins over the
+        // missing value.
+        #expect(
+            try error("<Card 1x />")
+                == .componentAttributeInvalidName(
+                    attribute: "1x",
+                    component: "Card",
+                    position: SourcePosition(line: 1, column: 7, offset: 6)
+                )
+        )
+    }
+
     @Test func unterminatedComponentTag() throws {
         #expect(
             try error("<Card title=\"x\"")
@@ -601,9 +636,11 @@ struct LexerErrorTests {
 
 /// The acceptance check: whole templates, not single constructs.
 ///
-/// `layout-basic` and `component-children` stay PENDING goldens — they wait on
-/// #6/#7 codegen and the harness fails a PENDING fixture that pins anything —
-/// so their inputs get their lexer coverage here instead.
+/// `layout-basic` and `component-children` are full goldens, pinned end to
+/// end by the golden harness. These tests additionally assert the ADR 0004
+/// token kinds their inputs produce by hand, so the shapes are checked
+/// independently of the golden files — a golden refresh cannot silently move
+/// them.
 @Suite("Lexer full syntax")
 struct LexerFullSyntaxTests {
     private func kinds(ofGolden path: String) throws -> [TokenKind] {

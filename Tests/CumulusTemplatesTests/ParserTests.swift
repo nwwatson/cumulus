@@ -7,9 +7,9 @@ import Testing
 /// compare, and carry positions.
 @Suite("Template AST")
 struct TemplateASTTests {
-    /// `Goldens/layout-basic/input.html`, hand-built. It stays a PENDING
-    /// golden (it waits on #6's codegen), so the tree it must produce is
-    /// asserted here instead.
+    /// `Goldens/layout-basic/input.html`, hand-built. The fixture is a full
+    /// golden; this tree asserts what it must parse to independently of the
+    /// golden files, so a golden refresh cannot silently move it.
     static let layoutBasic = TemplateAST(nodes: [
         TemplateNode(
             kind: .header(props: [
@@ -756,9 +756,11 @@ struct ParserErrorTests {
 
 /// The acceptance check: whole templates, not single constructs.
 ///
-/// `layout-basic` and `component-children` stay PENDING goldens — they wait on
-/// #6/#7 codegen and the harness fails a PENDING fixture that pins anything —
-/// so the ADR 0004 trees their inputs must produce are asserted here instead.
+/// `layout-basic` and `component-children` are full goldens, pinned end to
+/// end by the golden harness. These tests additionally assert the ADR 0004
+/// trees their inputs must produce by hand, so the shapes are checked
+/// independently of the golden files — a golden refresh cannot silently move
+/// them.
 @Suite("Parser full syntax")
 struct ParserFullSyntaxTests {
     private func parse(golden path: String) throws -> TemplateAST {

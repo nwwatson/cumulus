@@ -1,0 +1,24 @@
+1:1 template      1:11 "heading: String, children: Slot"
+1:43 text          "\n<section class=\"panel\">\n  <h1>"
+3:7 interpolation "heading"
+3:18 text          "</h1>\n  "
+4:3 directive     @if "heading.isEmpty"
+4:23 blockOpen
+4:24 text          "\n    "
+5:5 componentOpen Badge
+5:12 attribute     label literal "untitled"
+5:29 tagEnd        />
+5:31 text          "\n  "
+6:3 blockClose
+6:4 text          " "
+6:5 directive     @else ""
+6:11 blockOpen
+6:12 text          "\n    "
+7:5 componentOpen Badge
+7:12 attribute     label expression "heading"
+7:30 tagEnd        />
+7:32 text          "\n  "
+8:3 blockClose
+8:4 text          "\n  <div class=\"panel__body\">"
+9:28 children
+9:37 text          "</div>\n</section>\n"

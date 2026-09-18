@@ -2,22 +2,19 @@
 ///
 /// The third sibling of `LexError` and `ParseError`: those name lexical and
 /// structural failures, this one names the ways an otherwise well-formed tree
-/// cannot become a `Template` struct — a construct whose codegen has not
-/// landed, a view path with no type name in it, an interpolation sitting
+/// cannot become a `Template` struct — a view path with no type name in it,
+/// an interpolation sitting
 /// somewhere inside a tag, or standing in for its name, or inside a comment, a
 /// script, or an element whose content a browser might read as markup, that
 /// escaping alone cannot make safe (ADR 0002), and a `@children` with no
-/// `children: Slot` declaration behind it or outside element content
-/// (ADR 0004).
+/// `children: Slot` declaration behind it or outside element content, and a
+/// component call outside element content or passed `children` as an
+/// attribute (ADR 0004).
 ///
 /// Nothing here is a *type* error. Wrong prop types, unknown members and
 /// mistyped conditions are the Swift compiler's job downstream, reached at the
 /// template's own line through `#sourceLocation` (ADR 0002).
 public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
-    /// A construct the emitter deliberately refuses until its issue lands.
-    /// Position: the node's own position, so the message points at the
-    /// template line that has to change or wait.
-    case notYetSupported(construct: Construct, position: SourcePosition)
     /// A view path that yields no legal Swift identifier (`///.html`).
     /// Position: 1:1 — the fault is the file's name, not anything inside it.
     case unnameablePath(path: String)
@@ -82,26 +79,35 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
     /// paths leave it somewhere else, or inside a loop body that does not
     /// return the markup to element content. Position: the `@children`.
     case childrenOutsideContent(position: SourcePosition)
-
-    /// A construct `TemplateCodegen` does not emit yet, named as a value
-    /// rather than a string so the harness can match on exactly one case.
-    public enum Construct: Equatable, Sendable {
-        /// `<Card …>` — awaits #7.
-        case component(name: String)
-    }
+    /// `<a title="<Card />">`, `<!-- <Card /> -->` — a component call anywhere
+    /// but element content on every path. A component renders markup, so it
+    /// takes `@children`'s placement rule exactly: refused in an attribute
+    /// value (quoted too), a tag, a comment of any spelling, `<script>`, a text
+    /// element such as `<title>`, after an `@if` or loop whose paths leave the
+    /// markup somewhere else, and inside a loop body that does not return the
+    /// markup to element content. A commented-out component would still
+    /// render, so it is refused too. Rails analogue: none — ERB's
+    /// `<%= render … %>` is placed wherever it is written. Position: the
+    /// component tag's `<`.
+    case componentOutsideContent(name: String, position: SourcePosition)
+    /// `<Card children={ body } />` — a component's slot passed as an
+    /// attribute. The slot is the content between the tags (ADR 0004); slots
+    /// as values are not designed yet, so the label is refused rather than
+    /// passed through. Rails analogue: none — a partial's block is not a
+    /// local either. Position: the attribute's name.
+    case slotPassedAsAttribute(component: String, position: SourcePosition)
 
     /// Where to point the caret.
     public var position: SourcePosition {
         switch self {
-        case .notYetSupported(_, let position):
-            return position
         case .unnameablePath:
             return SourcePosition(line: 1, column: 1, offset: 0)
         case .interpolationInsideTag(let position), .partialUnquotedAttributeValue(let position),
             .interpolationInAmbiguousContext(let position),
             .interpolationAsElementName(let position), .interpolationInComment(let position),
             .interpolationInScript(let position), .interpolationInTextElement(let position),
-            .undeclaredChildren(let position), .childrenOutsideContent(let position):
+            .undeclaredChildren(let position), .childrenOutsideContent(let position),
+            .componentOutsideContent(_, let position), .slotPassedAsAttribute(_, let position):
             return position
         }
     }
@@ -110,11 +116,6 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
     /// follow `file:line:col: error: `.
     public var message: String {
         switch self {
-        case .notYetSupported(let construct, _):
-            switch construct {
-            case .component(let name):
-                return "'<\(name)>' is not compiled yet — #7 lands components"
-            }
         case .unnameablePath(let path):
             return "'\(path)' yields no type name — a view path needs at least one letter or digit"
         case .interpolationInsideTag:
@@ -170,6 +171,19 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
                 this attribute value, tag, comment, <script> or text element such as <title>, \
                 <textarea> or <style>, and make every @if arm and loop body before it leave the \
                 markup in element content
+                """
+        case .componentOutsideContent(let name, _):
+            return """
+                '<\(name)>' renders markup, so it can only sit in element content — move it out of \
+                this attribute value, tag, comment, <script> or text element such as <title>, \
+                <textarea> or <style>, and make every @if arm and loop body before it leave the \
+                markup in element content; to leave a component out, delete the tag rather than \
+                commenting it out
+                """
+        case .slotPassedAsAttribute(let component, _):
+            return """
+                'children' is a component's slot, not an attribute — write the content between \
+                <\(component)> and </\(component)>
                 """
         }
     }
