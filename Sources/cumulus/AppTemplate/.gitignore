@@ -1,0 +1,6 @@
+.build/
+.swiftpm/
+.DS_Store
+public/tailwind.css
+.env
+.env.*

@@ -1,0 +1,15 @@
+# syntax=docker/dockerfile:1
+FROM swift:6.2-noble AS build
+WORKDIR /build
+
+COPY . .
+RUN swift build -c release --static-swift-stdlib --product App
+
+FROM ubuntu:noble
+WORKDIR /app
+
+COPY --from=build /build/.build/release/App ./App
+COPY --from=build /build/public ./public
+
+EXPOSE 8080
+CMD ["./App", "serve", "--env", "production", "--hostname", "0.0.0.0", "--port", "8080"]

@@ -106,7 +106,7 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
   `LayoutsPublic` to `Layouts.Public` until #47 lands, per the #11 plan's
   interpretation (b))
 - [ ] #26 — Risk: build-plugin cost baseline (draft 03)
-- [ ] #12 — `cumulus new`
+- [x] #12 — `cumulus new`
 - [ ] #13 — `cumulus dev`
 - [ ] #15 — Chore: toolchain, golden CI, tidy
 - [ ] #27 — M0 demo script (draft 04)

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# The verification gate — single source of truth for "is this commit-worthy".
+# CI (.github/workflows/ci.yml) runs the same three steps as separate jobs
+# for log granularity — keep them in sync with this file.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+echo "== swift format lint =="
+swift format lint --strict --recursive app Tests || {
+  echo "hint: swift format --in-place --recursive app Tests" >&2
+  exit 1
+}
+
+echo "== build (with tests) =="
+swift build --build-tests
+
+echo "== test =="
+swift test --skip-build
+
+echo "Gate passed."

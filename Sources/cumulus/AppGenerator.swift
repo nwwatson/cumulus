@@ -1,0 +1,221 @@
+import Foundation
+
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#endif
+
+/// How the generated app's `Package.swift` depends on Cumulus. Rails
+/// analogue: `rails new`'s `--dev`/`--edge` gemfile flags, which pin
+/// `rails` to a local checkout or a git ref instead of a released gem.
+enum CumulusDependency: Equatable, Sendable {
+    /// A local path dependency, `.package(name: "cumulus", path: value)`.
+    /// `value` is written verbatim into the generated `Package.swift`, so
+    /// callers pass the already-relativized path.
+    case path(String)
+    /// `.package(url: "https://github.com/nwwatson/cumulus.git", branch: "master")`
+    /// — the default, until a released tag exists.
+    case gitBranch
+}
+
+/// Everything that can go wrong generating an app, named the way the CLI
+/// reports it. Rails analogue: `rails new`'s own name-validation errors.
+enum GeneratorError: Error, CustomStringConvertible, Equatable {
+    /// The destination directory exists and is not empty.
+    case destinationNotEmpty(String)
+    /// The last path component of `name` is empty, `.`, `..`, or contains a
+    /// character outside `[A-Za-z0-9_-]`.
+    case invalidName(String)
+    /// `Bundle.module` could not locate the `AppTemplate` resource — the
+    /// binary was relocated away from its build directory (Risks).
+    case templatesMissing(String)
+
+    var description: String {
+        switch self {
+        case .destinationNotEmpty(let path):
+            return "\(path) already exists and is not empty"
+        case .invalidName(let name):
+            return "'\(name)' is not a valid application name (use letters, digits, '_' or '-')"
+        case .templatesMissing(let path):
+            return "could not find the application template at \(path)"
+        }
+    }
+}
+
+/// Generates a new Cumulus application from the `AppTemplate` resource tree.
+/// Rails analogue: `Rails::Generators::AppGenerator` (`rails new`), with a
+/// checked-in file tree instead of ERB templates run through a runtime
+/// generator DSL — Swift has no runtime metaprogramming to drive one.
+struct AppGenerator {
+    let destination: URL
+    let appName: String
+    let cumulusDependency: CumulusDependency
+
+    /// Locates the `AppTemplate` resource bundled with the CLI executable.
+    static func templateRoot() throws -> URL {
+        guard let url = Bundle.module.url(forResource: "AppTemplate", withExtension: nil) else {
+            throw GeneratorError.templatesMissing(Bundle.module.bundleURL.path)
+        }
+        return url
+    }
+
+    /// Computes a relative path from `base` to `target` (both directories),
+    /// standardized first: one `..` per named directory in `base` beyond
+    /// their common ancestor, then the rest of `target`'s named directories
+    /// — the same algorithm as POSIX `relpath`. Falls back to `target`'s
+    /// absolute path when the two share no common ancestor at all (e.g.
+    /// different volumes; never happens for two POSIX absolute paths, which
+    /// always share at least `/`).
+    ///
+    /// `base` need not exist yet (the destination directory is usually
+    /// created after this is called): symlinks are resolved on the nearest
+    /// existing ancestor of each path, not the leaf, so a `/tmp`-style
+    /// symlinked parent (`/tmp` → `/private/tmp` on macOS) doesn't make the
+    /// count of `..` mismatch what SwiftPM sees once the directory exists
+    /// and it resolves the manifest's own path.
+    static func relativePath(from base: URL, to target: URL) -> String {
+        let fullBase = Self.resolvingExistingAncestor(base).pathComponents
+        let fullTarget = Self.resolvingExistingAncestor(target).pathComponents
+
+        guard fullBase.first == fullTarget.first else {
+            // Different volumes/roots: no relative path exists.
+            return target.standardizedFileURL.path
+        }
+
+        // Drop the shared leading root component: it does not itself cost a
+        // `..` to pass through.
+        let baseComponents = Array(fullBase.dropFirst())
+        let targetComponents = Array(fullTarget.dropFirst())
+
+        var commonPrefix = 0
+        while commonPrefix < baseComponents.count, commonPrefix < targetComponents.count,
+            baseComponents[commonPrefix] == targetComponents[commonPrefix]
+        {
+            commonPrefix += 1
+        }
+
+        let ups = Array(repeating: "..", count: baseComponents.count - commonPrefix)
+        let downs = targetComponents[commonPrefix...]
+        let path = (ups + downs).joined(separator: "/")
+        return path.isEmpty ? "." : path
+    }
+
+    /// Standardizes `url`, canonicalizes the nearest ancestor that actually
+    /// exists on disk with the real `realpath(3)`, then reappends the
+    /// (possibly nonexistent) remainder unresolved. `realpath` is used
+    /// instead of `URL.resolvingSymlinksInPath()`, which deliberately does
+    /// not resolve `/tmp`, `/var` or `/etc` on Darwin (Apple special-cases
+    /// them so paths look stable to users) — but SwiftPM's own
+    /// canonicalization of `--package-path` does resolve them, so computing
+    /// `..` counts against the unresolved form under-counts by exactly the
+    /// `/private` segment and points the generated dependency at the wrong
+    /// directory.
+    private static func resolvingExistingAncestor(_ url: URL) -> URL {
+        let standardized = url.standardizedFileURL
+        var existing = standardized
+        var suffix: [String] = []
+        while !FileManager.default.fileExists(atPath: existing.path) {
+            let parent = existing.deletingLastPathComponent()
+            guard parent.path != existing.path else { break }
+            suffix.insert(existing.lastPathComponent, at: 0)
+            existing = parent
+        }
+        let resolved = Self.canonicalPath(existing.path)
+        return suffix.reduce(URL(fileURLWithPath: resolved)) { $0.appendingPathComponent($1) }
+    }
+
+    /// The real, symlink-resolved form of an existing path, via POSIX
+    /// `realpath(3)`. Falls back to the input path if `realpath` fails.
+    private static func canonicalPath(_ path: String) -> String {
+        var buffer = [Int8](repeating: 0, count: Int(PATH_MAX))
+        guard let result = realpath(path, &buffer) else { return path }
+        return String(cString: result)
+    }
+
+    /// Validates `name` and returns its last path component, the app name.
+    /// Works on the string directly rather than `URL`/`FileManager`, whose
+    /// `lastPathComponent` resolves `.`/`..` against the current directory
+    /// instead of rejecting them.
+    static func validate(name: String) throws -> String {
+        let last = name.split(separator: "/", omittingEmptySubsequences: true).last.map(String.init) ?? ""
+        guard !last.isEmpty, last != ".", last != ".." else {
+            throw GeneratorError.invalidName(name)
+        }
+        let allowed = CharacterSet(
+            charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
+        guard last.unicodeScalars.allSatisfy(allowed.contains) else {
+            throw GeneratorError.invalidName(name)
+        }
+        return last
+    }
+
+    /// Walks the template tree, applies substitutions, and writes the result
+    /// under `destination`. Returns every path written, relative to
+    /// `destination`, in the order created — the CLI prints these Rails
+    /// `create`-style.
+    func generate() throws -> [String] {
+        let fileManager = FileManager.default
+
+        var isDirectory: ObjCBool = false
+        if fileManager.fileExists(atPath: destination.path, isDirectory: &isDirectory) {
+            let contents = try fileManager.contentsOfDirectory(atPath: destination.path)
+            guard isDirectory.boolValue, contents.isEmpty else {
+                throw GeneratorError.destinationNotEmpty(destination.path)
+            }
+        } else {
+            try fileManager.createDirectory(at: destination, withIntermediateDirectories: true)
+        }
+
+        let root = try Self.templateRoot()
+        guard
+            let enumerator = fileManager.enumerator(
+                at: root,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: []
+            )
+        else {
+            throw GeneratorError.templatesMissing(root.path)
+        }
+
+        var created: [String] = []
+        for case let source as URL in enumerator {
+            let relative =
+                source.path.hasPrefix(root.path + "/")
+                ? String(source.path.dropFirst(root.path.count + 1)) : source.lastPathComponent
+            let target = destination.appendingPathComponent(relative)
+            let resourceValues = try source.resourceValues(forKeys: [.isDirectoryKey])
+
+            if resourceValues.isDirectory == true {
+                try fileManager.createDirectory(at: target, withIntermediateDirectories: true)
+            } else {
+                let data = try Data(contentsOf: source)
+                let text = String(decoding: data, as: UTF8.self)
+                let substituted = substitute(text)
+                try substituted.write(to: target, atomically: true, encoding: .utf8)
+                if relative.hasPrefix("bin/") {
+                    try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: target.path)
+                }
+            }
+            created.append(relative)
+        }
+        return created.sorted()
+    }
+
+    /// Applies the two template placeholders (Files to Touch, `New.swift`
+    /// doc): `__APP_NAME__`, and the exact dependency expression written for
+    /// `--path` or the git-branch form.
+    private func substitute(_ text: String) -> String {
+        var result = text.replacingOccurrences(of: "__APP_NAME__", with: appName)
+        switch cumulusDependency {
+        case .path(let path):
+            result = result.replacingOccurrences(of: "__CUMULUS_PATH__", with: path)
+        case .gitBranch:
+            result = result.replacingOccurrences(
+                of: ".package(name: \"cumulus\", path: \"__CUMULUS_PATH__\")",
+                with: ".package(url: \"https://github.com/nwwatson/cumulus.git\", branch: \"master\")"
+            )
+        }
+        return result
+    }
+}

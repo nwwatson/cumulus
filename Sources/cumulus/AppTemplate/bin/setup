@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# __APP_NAME__ bootstrap — the bin/setup convention: run once after clone.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+echo "== Checking Swift toolchain =="
+if ! command -v swift >/dev/null; then
+  echo "error: swift not found. Install Swift 6.2+ (Xcode 26+ or swift.org toolchain)." >&2
+  exit 1
+fi
+swift --version
+
+echo "== Checking MongoDB =="
+if command -v mongosh >/dev/null && mongosh --quiet --eval 'db.runCommand({ping:1}).ok' >/dev/null 2>&1; then
+  echo "MongoDB reachable on localhost."
+else
+  echo "warning: no local MongoDB. Unit tests still run; database-backed tests will be skipped."
+fi
+
+echo "== Running the verification gate =="
+bin/check
+
+echo "Setup complete."

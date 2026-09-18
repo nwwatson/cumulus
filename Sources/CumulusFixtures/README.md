@@ -26,8 +26,8 @@ the way a dummy app's `config/application.rb` and `routes.rb` would.
 
 This target stays miniature on purpose: every template, controller and model
 here doubles as a live example in `docs/` and as the corpus `cumulus new`
-(#12) may crib from, so anything that is not load-bearing for a real
-integration test is noise in both places.
+(#12) cribs from — keep the two in step — so anything that is not
+load-bearing for a real integration test is noise in both places.
 
 It grows only when a subsystem has nowhere else to be integration-tested —
 no unit-level test elsewhere in the repo can prove it end to end (booting an
