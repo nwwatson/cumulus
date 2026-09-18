@@ -3,23 +3,29 @@ import Testing
 
 @testable import CumulusFixtures
 
-/// The end-to-end proof of the build plugin (#10): the templates under
-/// `Sources/CumulusFixtures/views/` were discovered, compiled by
-/// `cumulus-template-compiler`, linked into the module and render here — on
-/// macOS and Linux CI every run.
+/// The end-to-end proof of the build plugin (#10) grown into the full
+/// fixture (#11): the templates under `Sources/CumulusFixtures/views/` were
+/// discovered, compiled by `cumulus-template-compiler`, linked into the
+/// module and render here — on macOS and Linux CI every run.
 @Suite("Fixture templates")
 struct FixtureTemplateTests {
-    @Test("home page renders through its component")
-    func homePageRendersThroughItsComponent() {
+    @Test("home page renders through its layout and component")
+    func homePageRendersThroughItsLayoutAndComponent() {
+        let html = PagesHome(note: Note(title: "Ada", body: "Loves lace.")).renderedHTML()
         #expect(
-            PagesHome(name: "Ada").renderedHTML()
-                == "\n<main class=\"home\">\n  <h1>Welcome</h1>\n  \n<p>Hello, Ada!</p>\n\n</main>\n"
+            html
+                == "\n<!DOCTYPE html>\n<html>\n  <head><title>Ada</title></head>\n  <body><main>\n\n"
+                + "<h1>Welcome</h1>\n\n<p>Hello, Ada!</p>\n\n<p>Loves lace.</p>\n</main></body>\n</html>\n"
         )
+        #expect(html.contains("<title>Ada</title>"))
+        #expect(html.contains("<p>Hello, Ada!</p>"))
     }
 
     @Test("interpolation is escaped by the runtime")
     func interpolationIsEscapedByTheRuntime() {
-        #expect(PagesHome(name: "A<b").renderedHTML().contains("<p>Hello, A&lt;b!</p>"))
+        let html = PagesHome(note: Note(title: "A<b", body: "x")).renderedHTML()
+        #expect(html.contains("<title>A&lt;b</title>"))
+        #expect(html.contains("<p>Hello, A&lt;b!</p>"))
     }
 
     /// The golden harness never passes a directory path, so this is the first

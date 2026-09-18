@@ -1,0 +1,40 @@
+import Testing
+import Vapor
+import VaporTesting
+
+@testable import CumulusFixtures
+
+/// Boots the fixture app the way a real Vapor app boots (PRD §3), and
+/// asserts on the response `GET /` sends back — the first test in the repo
+/// to prove a route reaches a compiled template, not just render it directly.
+@Suite("Fixture app")
+struct FixtureAppTests {
+    @Test("GET / renders the home page")
+    func getRootRendersTheHomePage() async throws {
+        try await withApp(configure: CumulusFixtures.configure) { app in
+            try await app.testing().test(
+                .GET, "/",
+                afterResponse: { response in
+                    #expect(response.status == .ok)
+                    #expect(response.headers.contentType == .html)
+                    #expect(response.body.string.contains("<!DOCTYPE html>"))
+                    #expect(
+                        response.body.string == PagesHome(note: PagesController.note).renderedHTML()
+                    )
+                }
+            )
+        }
+    }
+
+    @Test("unknown route is 404")
+    func unknownRouteIs404() async throws {
+        try await withApp(configure: CumulusFixtures.configure) { app in
+            try await app.testing().test(
+                .GET, "/nope",
+                afterResponse: { response in
+                    #expect(response.status == .notFound)
+                }
+            )
+        }
+    }
+}

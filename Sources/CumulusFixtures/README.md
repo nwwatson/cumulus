@@ -1,0 +1,42 @@
+# CumulusFixtures
+
+The miniature integration app the framework's own tests build against
+(PRD §3) — the Rails analogue is `test/dummy`, the throwaway Rails app every
+engine ships so its own test suite has something real to boot.
+
+## Inventory
+
+- **One model** — `Note` (`Sources/CumulusFixtures/Models/Note.swift`), a bare
+  `Model` conformance.
+- **One controller** — `PagesController`
+  (`Sources/CumulusFixtures/Controllers/PagesController.swift`), a Vapor
+  `RouteCollection` registering `GET /`.
+- **One layout** — `views/layouts/public.html`, compiled to `LayoutsPublic`.
+- **One component** — `views/components/greeting.html`, compiled to
+  `Greeting`.
+- **One page** — `views/pages/home.html`, compiled to `PagesHome`, which uses
+  both the layout and the component.
+
+`CumulusFixtures.configure(_:)` wires the controller into an `Application`,
+the way a dummy app's `config/application.rb` and `routes.rb` would.
+
+## Growth rule
+
+This target stays miniature on purpose: every template, controller and model
+here doubles as a live example in `docs/` and as the corpus `cumulus new`
+(#12) may crib from, so anything that is not load-bearing for a real
+integration test is noise in both places.
+
+It grows only when a subsystem has nowhere else to be integration-tested —
+no unit-level test elsewhere in the repo can prove it end to end (booting an
+app, running a template through the real plugin, round-tripping a model
+against a real Mongo). When you add to it:
+
+- Name the subsystem and the issue in the addition's doc comment or commit
+  message.
+- Keep it Prose-agnostic — nothing here should read like the port app;
+  it demonstrates the framework, not a product.
+- If what you're adding is really a workaround for a framework gap (a
+  hand-rolled `Response` because `render(_:)` doesn't exist yet, for
+  example), that gap is a framework issue to file, not a pattern to bless by
+  repetition in this fixture.
