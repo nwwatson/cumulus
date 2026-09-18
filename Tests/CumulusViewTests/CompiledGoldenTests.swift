@@ -9,7 +9,8 @@ import Testing
 /// writes is Swift the compiler accepts — under Swift 6 strict concurrency,
 /// with `Template: Sendable` — and that it renders what the template says.
 /// The compiler's own test target cannot do this: it must not link
-/// `CumulusView`, and running a template is #10's build plugin.
+/// `CumulusView`; templates compiled by the build plugin itself are rendered
+/// by `CumulusFixturesTests`.
 @Suite("Compiled goldens parity")
 struct CompiledGoldenParityTests {
     /// The copies that mirror no golden: `Models.swift` supplies the free names

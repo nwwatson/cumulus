@@ -29,8 +29,10 @@ public struct Diagnostic: Equatable, Sendable, CustomStringConvertible {
     public let severity: Severity
     /// One sentence, no trailing period — what follows `severity: `.
     public let message: String
-    /// The template's path as the developer sees it — the same string
-    /// codegen writes into `#sourceLocation(file:)`.
+    /// The template's path as the developer sees it — by default the same
+    /// string codegen writes into `#sourceLocation(file:)`; the build tool
+    /// passes the template's real path here and a unique name to the pragma
+    /// — see `PragmaFileName`.
     public let file: String
     /// Where the caret points: the line and column `render()` writes.
     public let position: SourcePosition

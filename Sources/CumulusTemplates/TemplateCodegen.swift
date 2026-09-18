@@ -7,7 +7,7 @@
 /// ruby method at first render. The divergences are the point of the whole
 /// design: the output is a *type*, so props are type-checked and renaming
 /// `Post.title` breaks the view at build time; and it is emitted ahead of
-/// time by the build plugin (#10) rather than at first request.
+/// time by `CumulusTemplatePlugin` rather than at first request.
 ///
 /// Codegen never interprets the Swift a developer wrote. Every payload —
 /// prop types, `{ expr }`, directive clauses — is emitted verbatim, and

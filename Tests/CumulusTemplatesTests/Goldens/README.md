@@ -10,7 +10,7 @@ stage, all plain text so they read in a PR diff:
 | `expected.tokens` | lexer | #9 (extended by #2) |
 | `expected.ast` | parser — the node tree, indented by nesting | #3 |
 | `expected.swift` | codegen — the generated `Template` struct (a `Layout` when it declares `children: Slot`) | #4 (landed; slots and `@layout` by #6, components by #7) |
-| `expected.html` | rendered output | #14 |
+| `expected.html` | rendered output — never produced; rendering is proved by `CumulusViewTests/CompiledGoldens` and `CumulusFixturesTests` | — |
 | `expected.diagnostics` | every diagnostic, errors and warnings, rendered as `file:line:col:` blocks | #8 |
 
 A companion template beside `input.html` — `layout-basic/layout.html` — is
@@ -35,11 +35,11 @@ and no later stages; a fixture that compiles with a warning
 
 ## Diagnostics format
 
-`expected.diagnostics` is exactly what `Diagnostic.render` prints — what #10's
-plugin writes to the build log. Each diagnostic is a
-`file:line:col: severity: message` line, then the source line under a
-right-aligned line-number gutter, then a caret under the column; diagnostics
-are sorted by position and follow one another with no blank line:
+`expected.diagnostics` is exactly what `Diagnostic.render` prints — what the
+build plugin's `cumulus-template-compiler` writes to the build log. Each
+diagnostic is a `file:line:col: severity: message` line, then the source line
+under a right-aligned line-number gutter, then a caret under the column;
+diagnostics are sorted by position and follow one another with no blank line:
 
 ```
 diagnostic-unclosed-block.html:3:3: error: Unclosed '@for' block — expected '}'
@@ -48,10 +48,12 @@ diagnostic-unclosed-block.html:3:3: error: Unclosed '@for' block — expected '}
 ```
 
 The file is the fixture's name with `.html` appended (`<fixture>.html`), the
-same string codegen writes into `#sourceLocation(file:)`. The lexer and the
-parser report at most one error per file; codegen reports every refusal, and
-warnings are reported beside errors (`diagnostic-collected` pins all three at
-once). Every error case a template can reach has a `diagnostic-*` fixture; the
+same string codegen writes into `#sourceLocation(file:)`. The real plugin
+passes two different strings — the template's absolute path to diagnostics and
+`PragmaFileName`'s dotted view path (`posts.show.html`) to the pragma. The
+lexer and the parser report at most one error per file; codegen reports every
+refusal, and warnings are reported beside errors (`diagnostic-collected` pins
+all three at once). Every error case a template can reach has a `diagnostic-*` fixture; the
 parser's `unexpectedBlockOpen`, `unexpectedBlockClose` and
 `componentTagTokenOutsideTag` (unreachable from `Lexer`) and codegen's
 `unnameablePath` (a path, not an input) are unit-tested only. That a Swift type

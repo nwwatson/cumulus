@@ -128,4 +128,60 @@ struct TemplateCompilerTests {
                 """
         )
     }
+
+    @Test("pragmaFile reaches the pragmas and the header")
+    func pragmaFileReachesThePragmasAndTheHeader() throws {
+        let result = TemplateCompiler(
+            source: "@template(title: String)\n<h1>{ title }</h1>",
+            path: "posts/show.html",
+            pragmaFile: "posts.show.html"
+        ).compile()
+
+        let swift = try #require(result.swift)
+        let pragmas = swift.split(separator: "\n").filter { $0.contains("#sourceLocation(file:") }
+        #expect(!pragmas.isEmpty)
+        #expect(pragmas.allSatisfy { $0.contains(#""posts.show.html""#) })
+        #expect(!swift.contains("posts/show.html"))
+        let header = try #require(swift.split(separator: "\n").first)
+        #expect(header.contains("posts.show.html"))
+        #expect(swift.contains("struct PostsShow: Template {"))
+    }
+
+    @Test("diagnosticsFile reaches the diagnostics while path names the type")
+    func diagnosticsFileReachesTheDiagnostics() throws {
+        let failing = TemplateCompiler(
+            source: "<h1>{ post.title",
+            path: "posts/show.html",
+            pragmaFile: "posts.show.html",
+            diagnosticsFile: "/abs/app/views/posts/show.html"
+        ).compile()
+
+        #expect(failing.diagnostics.map(\.file) == ["/abs/app/views/posts/show.html"])
+        #expect(
+            Diagnostic.render(failing.diagnostics).hasPrefix(
+                "/abs/app/views/posts/show.html:1:5: error: ")
+        )
+
+        let clean = TemplateCompiler(
+            source: "@template(title: String)\n<h1>{ title }</h1>",
+            path: "posts/show.html",
+            pragmaFile: "posts.show.html",
+            diagnosticsFile: "/abs/app/views/posts/show.html"
+        ).compile()
+        let swift = try #require(clean.swift)
+        #expect(swift.contains("struct PostsShow: Template {"))
+    }
+
+    @Test("omitting pragmaFile and diagnosticsFile is the same as passing path", arguments: GoldenFixture.all)
+    func defaultsAreThePath(fixture: GoldenFixture) throws {
+        let source = try fixture.source()
+        let path = "\(fixture.name).html"
+        let implicit = TemplateCompiler(source: source, path: path).compile()
+        let explicit = TemplateCompiler(
+            source: source, path: path, pragmaFile: path, diagnosticsFile: path
+        ).compile()
+
+        #expect(implicit.swift == explicit.swift)
+        #expect(Diagnostic.render(implicit.diagnostics) == Diagnostic.render(explicit.diagnostics))
+    }
 }

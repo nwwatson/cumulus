@@ -38,13 +38,28 @@ let package = Package(
         // The template compiler is dependency-free on purpose: it must stay
         // fast to build and usable from both the build plugin and the CLI.
         .target(name: "CumulusTemplates"),
+        // The build plugin's only way to reach the compiler: plugins cannot
+        // link package targets. Foundation-only, so every app's clean build
+        // pays for nothing beyond CumulusTemplates.
+        .executableTarget(name: "cumulus-template-compiler", dependencies: ["CumulusTemplates"]),
         .target(name: "CumulusQueue", dependencies: ["CumulusCore", "CumulusData"]),
         .target(name: "CumulusMail", dependencies: ["CumulusCore", "CumulusView"]),
         .target(name: "CumulusAssets", dependencies: ["CumulusCore"]),
 
-        // MARK: Build plugin (not yet attached to any target; wired up in M0
-        // once the compiler emits real code)
-        .plugin(name: "CumulusTemplatePlugin", capability: .buildTool()),
+        // MARK: Build plugin
+        .plugin(
+            name: "CumulusTemplatePlugin",
+            capability: .buildTool(),
+            dependencies: ["cumulus-template-compiler"]
+        ),
+
+        // MARK: Dummy app (PRD §3) — its views/ compile through the plugin on
+        // every build, so CI exercises the plugin on both platforms.
+        .target(
+            name: "CumulusFixtures",
+            dependencies: ["CumulusView"],
+            plugins: ["CumulusTemplatePlugin"]
+        ),
 
         // MARK: CLI
         .executableTarget(
@@ -66,5 +81,10 @@ let package = Package(
             exclude: ["Goldens", "GoldenHarnessFixtures"]
         ),
         .testTarget(name: "CumulusDataTests", dependencies: ["CumulusData"]),
+        .testTarget(name: "CumulusFixturesTests", dependencies: ["CumulusFixtures", "CumulusView"]),
+        .testTarget(
+            name: "CumulusTemplateCompilerTests",
+            dependencies: ["cumulus-template-compiler", "CumulusTemplates"]
+        ),
     ]
 )

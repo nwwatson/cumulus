@@ -19,13 +19,35 @@ public struct TemplateCompiler: Sendable {
     /// take their source snippets from it.
     public let source: String
     /// The view path relative to the views root (`posts/show.html`): it
-    /// names the generated type (`TemplateTypeName.derive`), the
-    /// `#sourceLocation(file:)` and every diagnostic's `file`.
+    /// names the generated type (`TemplateTypeName.derive`), and by default
+    /// also the `#sourceLocation(file:)` and every diagnostic's `file`.
     public let path: String
+    /// What the generated `#sourceLocation(file:)` pragmas and the header
+    /// comment carry. Defaults to `path`; the build tool passes
+    /// `PragmaFileName.derive(fromViewPath: path)`, a unique virtual name,
+    /// because a real path's repeated basename makes swiftc warn about a
+    /// conflicting `#fileID` (see `PragmaFileName`).
+    public let pragmaFile: String
+    /// What every diagnostic's `file` carries. Defaults to `path`; the build
+    /// tool passes the template's real absolute path so the build log's
+    /// `file:line:col:` lines stay editor-clickable.
+    public let diagnosticsFile: String
 
-    public init(source: String, path: String) {
+    /// - Parameters:
+    ///   - source: The template's full text.
+    ///   - path: The view path relative to the views root; names the type.
+    ///   - pragmaFile: The `#sourceLocation(file:)` name; `nil` means `path`.
+    ///   - diagnosticsFile: The diagnostics' `file`; `nil` means `path`.
+    public init(
+        source: String,
+        path: String,
+        pragmaFile: String? = nil,
+        diagnosticsFile: String? = nil
+    ) {
         self.source = source
         self.path = path
+        self.pragmaFile = pragmaFile ?? path
+        self.diagnosticsFile = diagnosticsFile ?? path
     }
 
     /// Runs every stage it can and returns what they produced.
@@ -53,7 +75,7 @@ public struct TemplateCompiler: Sendable {
             return result(swift: nil, errors: [error], warnings: [])
         }
 
-        let output = TemplateCodegen(ast: ast, typeName: typeName, sourceFile: path).compile()
+        let output = TemplateCodegen(ast: ast, typeName: typeName, sourceFile: pragmaFile).compile()
         return result(swift: output.swift, errors: output.errors, warnings: output.warnings)
     }
 
@@ -66,7 +88,8 @@ public struct TemplateCompiler: Sendable {
             swift: swift,
             errors: errors,
             warnings: warnings,
-            diagnostics: Diagnostic.collect(errors: errors, warnings: warnings, file: path, source: source)
+            diagnostics: Diagnostic.collect(
+                errors: errors, warnings: warnings, file: diagnosticsFile, source: source)
         )
     }
 
