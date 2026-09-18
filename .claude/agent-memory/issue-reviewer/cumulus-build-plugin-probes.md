@@ -55,3 +55,19 @@ were both non-issues once probed.
 PR; check the issue's Tests section for a required timing note and supply
 the Docker number if the author has not. Related:
 [[cumulus-codegen-probes]], [[cumulus-review-workflow]].
+
+**Mongo skip probe (added after PR #49, the #11 fixture app).** For any
+test gated on `TestDatabase.isReachable()` / `CUMULUS_TEST_MONGO_URL`, run
+both directions and read the Swift Testing markers, not the exit code:
+`CUMULUS_TEST_MONGO_URL=mongodb://127.0.0.1:1/cumulus_test swift test
+--skip-build --filter <Suite>` must print `➜ Test "…" skipped: "MongoDB
+unreachable…"`; the default URL with local Mongo must print `✔` for the same
+test. Piping through `grep -E "skipped|passed"` on the `--filter "Fixture
+model"` display name returned nothing once — filter by the *type* name
+(`FixtureModelTests`) and `tail` the output instead. Cross-check CI: the
+Linux job log should show the test `passed`, the macOS log `skipped`
+(`gh run view <run> --log --job <id> | grep round-trips`). PR #49 was clean
+on all of this; the only gap was the unfiled "Controllers and the render
+bridge" `needs-adr` issue that the plan's Non-Goals and the fixture README
+both point at — check `gh issue list` for it on #12's review if it is still
+missing.

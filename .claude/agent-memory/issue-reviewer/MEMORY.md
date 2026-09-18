@@ -6,4 +6,4 @@
 - [View runtime probes](cumulus-view-runtime-probes.md) — HTMLBuffer PRs: replica-probe CoW/allocation comments, non-ASCII rows for bridged tests, scratch compile-negatives.
 - [Codegen probes](cumulus-codegen-probes.md) — swiftc scratch loop for #sourceLocation mapping; negatives live in SourceLocationTests; component-call identifier passthrough and empty-pair probes.
 - [MarkupContext probes](cumulus-markup-context-probes.md) — the per-state soundness rule (string + *following literal*), fork/join pitfalls, and the html5lib harness with its remaining blind spots.
-- [Build-plugin probes](cumulus-build-plugin-probes.md) — edit/add/delete/compiler-change loop for plugin PRs; Docker Linux timing recipe; PR #48 deviations were non-issues.
+- [Build-plugin probes](cumulus-build-plugin-probes.md) — edit/add/delete/compiler-change loop for plugin PRs; Docker Linux timing recipe; Mongo skip probe both directions; PR #48/#49 clean, render-bridge follow-up unfiled.
