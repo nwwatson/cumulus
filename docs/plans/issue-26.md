@@ -390,3 +390,85 @@ low — one bash script with well-understood portable primitives (verified
 on bash 3.2: `TIMEFORMAT`, `time`, `trap`, `mktemp`), one document, a
 four-line CI step, and two issue edits; the only real work is running the
 benchmark twice and writing the budget paragraph honestly.
+
+---
+
+## Amendment 1 — review findings 1 and 2 (2026-09-21)
+
+The review of PR #58 (no blocking findings) raised four non-blocking items.
+The user approved acting on **1** and **2** only. Findings 3
+(`CUMULUS_BENCH_SCRATCH` under `runner.temp` in CI), 4 (`RUNS >= 1`
+validation) and the footer nit are **deliberately not in scope here** —
+leave them alone; they can be a separate chore issue if wanted.
+
+### Finding 1 — the no-change row contradicts the document's own rule
+
+`docs/perf/inner-loop.md` § Budget states "The no-change rebuild is the
+floor", but the measured Linux row has no-change at 5.205 s against a
+template edit of 1.340 s — four times the "floor". This is not a
+measurement error and not a plugin fault: `bin/bench-rebuild` samples the
+no-change case exactly once, immediately after the clean build, which the
+document's own Method notes identify as the anomalously slow first warm
+rebuild.
+
+Fix, in two parts:
+
+1. **Script.** In `bin/bench-rebuild`, run the no-change rebuild **twice**
+   and report the second as the headline `no-change rebuild` figure. Print
+   the first as a distinct, clearly-labelled warm-up line (e.g.
+   `no-change rebuild (first, warm-up)`) so it stays visible rather than
+   being silently discarded — its gap from the steady-state figure is
+   itself information. Do not change the sampling of the two edit cases.
+2. **Document.** Add one sentence to § Budget defining the plugin's
+   marginal cost as **(template-edit median − steady-state no-change)**,
+   and make the "floor" sentence refer to the steady-state figure
+   explicitly. The existing rationale attributes the warm-rebuild time to
+   "swiftc recompiling the regenerated template"; on the measured macOS
+   numbers every warm case sits at roughly the same ~5 s, so that
+   attribution is not supported by the data — correct it to say plainly
+   that most of the measured time is fixed SwiftPM per-invocation
+   overhead, and that this is precisely why the marginal figure, not the
+   absolute one, is what the M1 `@Model` revisit must compare.
+
+This matters beyond tidiness: the document mandates re-running this bench
+before and after `@Model` lands in M1, and that comparison is only
+meaningful from a sound reference point.
+
+### Finding 2 — the canonical numbers were measured under contention
+
+The recorded macOS row (147.265 s clean, 5.599 s template median) was
+taken at load average ~12–15. An earlier run of an almost-identical script
+gave ~67 s clean / ~3.4 s template median. Those quieter numbers currently
+exist only in the PR #58 description, not in the canonical document. A
+baseline inflated ~1.6× on the budgeted case would mask a real regression.
+
+Fix: **re-measure both platforms with the amended script on an idle
+machine** and record those as the canonical rows. The script is changing
+under finding 1 anyway, so both platform rows must be re-measured
+regardless — the two findings collapse into one measurement pass. Record
+the load average at the time of each run alongside the row, so the
+condition is part of the data rather than a caveat in prose. If the
+machine cannot be made reasonably idle, record what was achieved and say
+so plainly rather than presenting a contended run as a clean baseline.
+
+### Order of operations
+
+1. Amend `bin/bench-rebuild` (finding 1, part 1).
+2. Re-run on macOS at low load; capture raw output and `uptime`.
+3. Re-run in the `swift:6.2-noble` container per the existing
+   "How to reproduce" recipe; capture raw output.
+4. Rewrite the § Baseline table, both raw-output blocks, and the
+   load-average note in `docs/perf/inner-loop.md` with the new numbers.
+5. Amend § Budget per finding 1, part 2.
+6. Re-check the ≤ 10 s budget verdict against the new numbers. If either
+   platform now exceeds it, **stop and report** rather than quietly
+   adjusting the budget to fit — that is a finding for the user, and per
+   the issue's Out of scope it is a follow-up issue, not an optimisation
+   to perform here.
+
+### Not in scope for this amendment
+
+Everything already accepted in PR #58 that these two findings do not
+touch: the CI wiring, `bin/check`'s comment, the M0 checklist tick, issue
+#17's Exit ritual line, the #57 comment, the History section, and the
+`≤ 10 s` budget value itself.

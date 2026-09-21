@@ -5,8 +5,10 @@
 # Builds CumulusFixtures in a scratch directory (never the developer's own
 # .build/) and reports wall time for:
 #   1. a clean build (resolve is untimed, done first)
-#   2. a no-change rebuild (the floor; detects a plugin that re-runs when it
-#      should not)
+#   2. a no-change rebuild, run twice — the first warm rebuild after a clean
+#      build is anomalously slow (fixed SwiftPM per-invocation overhead),
+#      so the second run is reported as the steady-state floor that detects
+#      a plugin re-running when it should not
 #   3. a rebuild after a one-character edit to
 #      Sources/CumulusFixtures/views/components/greeting.html
 #   4. a rebuild after a one-character edit to
@@ -106,6 +108,7 @@ echo "== clean build =="
 timed "clean build (CumulusFixtures)" swift build --scratch-path "$SCRATCH" --target "$TARGET"
 
 echo "== no-op rebuild =="
+timed "no-change rebuild (first, warm-up)" swift build --scratch-path "$SCRATCH" --target "$TARGET"
 timed "no-change rebuild" swift build --scratch-path "$SCRATCH" --target "$TARGET"
 
 echo "== template edit =="
