@@ -219,6 +219,15 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   `cumulus`, e.g. a worktree) — this is how the Prose port consumes
   Cumulus while both evolve. Without `--path`, the generated app pins
   `branch: "master"` on the framework's git URL.
+- `cumulus dev [dir]` (#13) builds `App` (`swift build --product App`),
+  serves `<swift build --show-bin-path>/App serve`, polls `app/**` (minus
+  `app/assets`) plus `Package.swift`/`Package.resolved` every 500 ms, and
+  rebuilds after one quiet poll; a failed build keeps the old server. When
+  `app/assets/tailwind/application.css` exists it runs
+  `tailwindcss --watch=always` (`bin/tailwindcss`, else `PATH`) into
+  `public/tailwind.css`. It is Foundation-only and polls on purpose: there
+  is no `DispatchSource` vnode source on Linux. Prints `built in N.Ns` /
+  `rebuilt in N.Ns` / `still serving the previous build` — scripts grep them.
 
 ## Testing rules
 

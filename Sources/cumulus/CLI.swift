@@ -28,15 +28,6 @@ struct Generate: ParsableCommand {
     }
 }
 
-struct Dev: ParsableCommand {
-    static let configuration = CommandConfiguration(
-        abstract: "Run the dev server, Tailwind watcher, and job worker.")
-
-    func run() throws {
-        print("`cumulus dev` lands in M0/M1 — see docs/PRD.md §4.6.")
-    }
-}
-
 struct Routes: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Print the application's route table.")
 
