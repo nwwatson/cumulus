@@ -124,6 +124,8 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [x] #50 — Controllers and the render bridge (needs-adr; from #11; before #12)
 - [ ] #52 — Rendered: render straight into the response ByteBuffer (from #50; deferred until a measurement pulls it)
 - [ ] #54 — cumulus new: typed errors for bad --path and file destinations, two-way tree test (from #12 review)
+- [ ] #56 — Centralise the safe subprocess wait: `waitUntilExit()` hangs on Linux (from #13)
+- [ ] #57 — Hand `cumulus dev`'s output contract and first build numbers to #27 / #26 (from #13; before #27)
 
 #29 (named slots / `yield :head`) is an M1 gap and is tracked there, not here.
 
