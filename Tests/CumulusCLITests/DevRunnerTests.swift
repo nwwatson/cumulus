@@ -1,0 +1,227 @@
+import Foundation
+import Synchronization
+import Testing
+
+@testable import cumulus_cli
+
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#endif
+
+@Suite("cumulus dev runner", .timeLimit(.minutes(1)))
+struct DevRunnerTests {
+    @Test("Package.resolved changed by the build is absorbed")
+    func packageResolvedChangedByTheBuildIsAbsorbed() {
+        let before = Self.snapshot(["Package.resolved": 1, "app/a.swift": 1])
+        let resolvedOnly = Self.snapshot(["Package.resolved": 2, "app/a.swift": 1])
+        let both = Self.snapshot(["Package.resolved": 2, "app/a.swift": 2])
+
+        #expect(DevRunner.changesDuringBuild(before: before, after: resolvedOnly) == [])
+        #expect(DevRunner.changesDuringBuild(before: before, after: both) == ["app/a.swift"])
+
+        // The filter is post-build only: between polls, the same edit is a
+        // user's and still rebuilds.
+        #expect(FileSnapshot.changes(from: before, to: resolvedOnly) == ["Package.resolved"])
+        #expect(FileSnapshot.changes(from: before, to: both) == ["Package.resolved", "app/a.swift"])
+    }
+
+    @Test("shutdown during the build ends the loop without launching")
+    func shutdownDuringTheBuildEndsTheLoop() throws {
+        let app = try Self.temporaryApp()
+        defer { try? FileManager.default.removeItem(at: app) }
+        let inbox = DevRunner.Inbox()
+        let builder = ScriptedBuilder(
+            build: {
+                inbox.push(.shutdown); return (true, .seconds(1))
+            },
+            binaryPath: { URL(fileURLWithPath: "/x/App") })
+
+        try Self.runner(app: app, builder: builder).loop(inbox)
+
+        #expect(builder.buildCount == 1)
+        #expect(builder.binaryPathCount == 0)
+    }
+
+    @Test("shutdown during --show-bin-path is quiet")
+    func shutdownDuringShowBinPathIsQuiet() throws {
+        let app = try Self.temporaryApp()
+        defer { try? FileManager.default.removeItem(at: app) }
+        let inbox = DevRunner.Inbox()
+        let builder = ScriptedBuilder(
+            build: { (true, .seconds(1)) },
+            binaryPath: {
+                // Ctrl-C reached `swift build --show-bin-path` through the
+                // process group; its failure is the shutdown, not an error.
+                inbox.push(.shutdown)
+                throw DevError.binaryNotFound("/x/App")
+            })
+
+        try Self.runner(app: app, builder: builder).loop(inbox)
+
+        #expect(builder.binaryPathCount == 1)
+    }
+
+    @Test("a missing binary without shutdown is still an error")
+    func missingBinaryWithoutShutdownStillThrows() throws {
+        let app = try Self.temporaryApp()
+        defer { try? FileManager.default.removeItem(at: app) }
+        let inbox = DevRunner.Inbox()
+        let builder = ScriptedBuilder(
+            build: { (true, .seconds(1)) },
+            binaryPath: { throw DevError.binaryNotFound("/x/App") })
+        let runner = Self.runner(app: app, builder: builder)
+
+        #expect(throws: DevError.binaryNotFound("/x/App")) { try runner.loop(inbox) }
+    }
+
+    @Test("a source saved during the build queues exactly one more build")
+    func sourceSavedDuringTheBuildQueuesOneMoreBuild() throws {
+        let app = try Self.temporaryApp()
+        defer { try? FileManager.default.removeItem(at: app) }
+        let inbox = DevRunner.Inbox()
+        let builder = ScriptedBuilder(
+            build: { count in
+                if count == 1 {
+                    try? "let x = 1\n".write(
+                        to: app.appendingPathComponent("app/a.swift"), atomically: true, encoding: .utf8)
+                } else {
+                    inbox.push(.shutdown)
+                }
+                // Deliberately failed, so nothing is ever launched.
+                return (false, .seconds(1))
+            },
+            binaryPath: { URL(fileURLWithPath: "/x/App") })
+
+        try Self.runner(app: app, builder: builder).loop(inbox)
+
+        #expect(builder.buildCount == 2)
+        #expect(builder.binaryPathCount == 0)
+    }
+
+    @Test("only Package.resolved written during the build does not rebuild")
+    func packageResolvedWrittenDuringTheBuildDoesNotRebuild() throws {
+        let app = try Self.temporaryApp()
+        defer { try? FileManager.default.removeItem(at: app) }
+        let inbox = DevRunner.Inbox()
+        let builder = ScriptedBuilder(
+            build: { _ in
+                try? "{}\n".write(
+                    to: app.appendingPathComponent("Package.resolved"), atomically: true, encoding: .utf8)
+                return (false, .seconds(1))
+            },
+            binaryPath: { URL(fileURLWithPath: "/x/App") })
+        // At a 20 ms poll a spurious rebuild would have started by ~40 ms.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { inbox.push(.shutdown) }
+
+        try Self.runner(app: app, builder: builder).loop(inbox)
+
+        #expect(builder.buildCount == 1)
+    }
+
+    @Test("children spawned after the signal handlers are installed still honour SIGTERM")
+    func childrenSpawnedAfterInstallHonourSIGTERM() throws {
+        // The one and only test in this process that calls
+        // `installSignalHandlers`: libdispatch on Linux installs its
+        // `sigaction` handler once per signal per process, so a second
+        // install would leave `SIG_IGN` in place permanently — for this test
+        // and every later one. Do not add another.
+        let signalled = DispatchSemaphore(value: 0)
+        let sources = DevRunner.installSignalHandlers { signalled.signal() }
+        defer {
+            sources.forEach { $0.cancel() }
+            signal(SIGINT, SIG_DFL)
+            signal(SIGTERM, SIG_DFL)
+        }
+
+        // No sleep: `installSignalHandlers` returns only once the sources are
+        // registered, so this child cannot inherit `SIG_IGN`.
+        let statuses = Mutex<[Int32]>([])
+        let cooperative = ChildProcessTests.shell(#"trap "exit 3" TERM; while true; do sleep 0.1; done"#)
+        try cooperative.start { status in statuses.withLock { $0.append(status) } }
+        // Let the shell install its trap before the SIGTERM arrives.
+        Thread.sleep(forTimeInterval: 0.3)
+        cooperative.stop(gracePeriod: .seconds(5))
+        #expect(statuses.withLock { $0 } == [3])
+
+        // The `sleep` lets the spawn settle: on Linux a self-directed signal
+        // issued in the first instant after `posix_spawn` is unreliably
+        // delivered (probed: the same script with no sleep survives, with
+        // one it is killed), which is a property of corelibs' spawn path,
+        // not of the disposition. A leaked `SIG_IGN` is not time-dependent,
+        // so the delay costs this assertion nothing.
+        let exited = DispatchSemaphore(value: 0)
+        let selfSignalling = ChildProcessTests.shell("sleep 0.1; kill -TERM $$; echo survived; exit 9")
+        try selfSignalling.start { _ in exited.signal() }
+        #expect(exited.wait(timeout: .now() + .seconds(5)) == .success)
+        #expect(selfSignalling.terminationReason == .uncaughtSignal)
+
+        // The registration wait is what makes an immediate self-signal safe.
+        kill(getpid(), SIGTERM)
+        #expect(signalled.wait(timeout: .now() + .seconds(1)) == .success)
+    }
+
+    private static func runner(app: URL, builder: any AppBuilding) -> DevRunner {
+        var runner = DevRunner(app: app, builder: builder)
+        runner.pollInterval = .milliseconds(20)
+        runner.gracePeriod = .seconds(1)
+        return runner
+    }
+
+    private static func temporaryApp() throws -> URL {
+        let app = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cumulus-dev-runner-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(
+            at: app.appendingPathComponent("app"), withIntermediateDirectories: true)
+        try "// package\n".write(
+            to: app.appendingPathComponent("Package.swift"), atomically: true, encoding: .utf8)
+        return app
+    }
+
+    private static func snapshot(_ sizes: [String: Int]) -> FileSnapshot {
+        let epoch = Date(timeIntervalSince1970: 0)
+        return FileSnapshot(entries: sizes.mapValues { FileSnapshot.Entry(modified: epoch, size: $0) })
+    }
+}
+
+/// A build scripted by the test: no SwiftPM, no app, just the two answers
+/// `DevRunner` asks for, with call counts.
+private final class ScriptedBuilder: AppBuilding, Sendable {
+    private let buildScript: @Sendable (Int) throws -> (succeeded: Bool, duration: Duration)
+    private let binaryPathScript: @Sendable () throws -> URL
+    private let builds = Mutex<Int>(0)
+    private let binaryPaths = Mutex<Int>(0)
+
+    init(
+        build: @escaping @Sendable () throws -> (succeeded: Bool, duration: Duration),
+        binaryPath: @escaping @Sendable () throws -> URL
+    ) {
+        self.buildScript = { _ in try build() }
+        self.binaryPathScript = binaryPath
+    }
+
+    init(
+        build: @escaping @Sendable (Int) throws -> (succeeded: Bool, duration: Duration),
+        binaryPath: @escaping @Sendable () throws -> URL
+    ) {
+        self.buildScript = build
+        self.binaryPathScript = binaryPath
+    }
+
+    var buildCount: Int { builds.withLock { $0 } }
+    var binaryPathCount: Int { binaryPaths.withLock { $0 } }
+
+    func build() throws -> (succeeded: Bool, duration: Duration) {
+        let count = builds.withLock { count -> Int in
+            count += 1
+            return count
+        }
+        return try buildScript(count)
+    }
+
+    func binaryPath() throws -> URL {
+        binaryPaths.withLock { $0 += 1 }
+        return try binaryPathScript()
+    }
+}

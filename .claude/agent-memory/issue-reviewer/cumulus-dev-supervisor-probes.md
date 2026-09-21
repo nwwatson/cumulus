@@ -1,0 +1,69 @@
+---
+name: cumulus-dev-supervisor-probes
+description: How to verify `cumulus dev` / child-process / signal-handling PRs (#13, PR #55, and the M3 worker host, `cumulus test`, #27 demo script) — the scripted e2e loop, the Linux signal-disposition trap that only holds because of a libdispatch detail, the reproduced waitUntilExit hang, and what PR #55 left open
+metadata:
+  type: project
+---
+
+PR #55 (issue #13, `cumulus dev`) was clean: all six criteria verified by
+running the loop on a generated app, not by reading. What is worth keeping:
+
+**Signal dispositions are the trap on Linux.** swift-corelibs-foundation
+does *not* reset signal dispositions in spawned children (no
+`POSIX_SPAWN_SETSIGDEF`; Darwin Foundation does). `SIG_IGN` survives
+`execve`, so a parent that does `signal(SIGTERM, SIG_IGN)` and then spawns
+gets children that ignore SIGTERM and whose `sh` cannot even `trap` it —
+every `stop()` escalates to SIGKILL. The `SIG_IGN` + `DispatchSource
+.makeSignalSource(...).resume()` pattern in `DevRunner.installSignalHandlers`
+only works because, once the source is *resumed*, libdispatch on Linux
+installs its own `sigaction` handler over the ignore, and handlers reset to
+default on exec. Probed with a scratch binary in `swift:6.2-noble`: plain
+SIG_IGN → children survived their own `kill -TERM`; SIG_IGN + resumed source
+→ children died / trap honoured, identical to macOS.
+
+**Why:** the invariant "no `Process.run()` between `signal(SIG_IGN)` and
+`resume()`" is undocumented in the code and untested (the ChildProcess
+tests never install the handlers). Any refactor that spawns earlier, makes
+the source lazy, or adds a child before `run()` breaks clean shutdown on
+Linux only, where nothing local catches it.
+
+**How to apply:** on any PR that spawns children in a process that also
+handles signals, replay the exact handler-install sequence in a scratch
+Swift file on both platforms, spawn `sh -c 'kill -TERM $$; echo survived;
+exit 9'` and `sh -c "trap 'exit 3' TERM; kill -TERM \$\$; sleep 1; exit 9"`,
+and assert uncaughtSignal / status 3. Docker recipe: `docker run --rm
+--platform linux/arm64 -v "$S":/s -w /s swift:6.2-noble bash -c 'swiftc -o
+/tmp/x probe.swift && /tmp/x'` (~40 s). Compare `@convention(c)` handlers
+by behaviour, not `==` (not Equatable).
+
+**`Process.waitUntilExit()` straight after `run()` hangs on Linux** —
+reproduced with a 5 s watchdog on `sh -c 'exit 5'`. Any first wait must go
+through a termination-handler semaphore (`runToCompletion` in
+`ChildProcess.swift`); draining a pipe first (the pre-existing
+`NewCommandTests.run`) also avoids it. Grep `waitUntilExit` in `Sources/`
+on every CLI PR and check each site is not a first wait.
+
+**Scripted e2e loop (≈4 min cold, ≈40 s warm).** Generate into the
+scratchpad with the worktree's built CLI (`.build/out/Products/Debug/
+cumulus new $S/hello --path $W`), run `cumulus dev $S/hello > log &`,
+`grep` the log for `built in ` / `rebuilt in ` / `build failed after`,
+`curl` `<h1>` text between stages, append `{ @if broken` to
+`app/views/pages/home.html` for the failure path, then `kill -INT` the
+parent *only* and check `pgrep -lf "hello/.build|swift-build"` is empty and
+`lsof -iTCP:8080` is free. The generated `home.html` has no "Welcome" —
+the greeting comes from the controller — so edit `<h1>{ greeting }</h1>`;
+a `sed` that matches nothing still rewrites mtime and triggers a rebuild,
+which proves the watcher but not the served content. A fake
+`bin/tailwindcss` (`trap 'echo got-TERM; exit 0' TERM; loop`) proves
+Tailwind supervision without the real binary; the rbenv shim on this
+machine's PATH exits 9 and exercises the "continuing without it" line.
+
+**Left open on #55 (Should Fix, not filed as issues):** Ctrl-C during
+`swift build --show-bin-path` throws `binaryNotFound` instead of a quiet
+exit; `installSignalHandlers` needs the disposition comment/test above;
+`DevRunner` glue (generation filter, `Package.resolved` absorption,
+shutdown-during-build skip) has no unit seam. Re-check these on the next
+`cumulus dev` change.
+
+Related: [[cumulus-generator-probes]], [[cumulus-build-plugin-probes]],
+[[cumulus-review-workflow]].
