@@ -106,7 +106,7 @@ struct ChildProcessTests {
         return process
     }
 
-    private static func shell(_ script: String) -> ChildProcess {
+    static func shell(_ script: String) -> ChildProcess {
         ChildProcess(
             label: "sh",
             executable: URL(fileURLWithPath: "/bin/sh"),

@@ -517,3 +517,339 @@ end-to-end proof is manual on both platforms. Roughly ~400 lines of
 implementation across six small files plus five test suites; the reducer
 design confines the tricky logic to pure, fully testable code, which is
 what keeps this from being higher.
+
+## Amendment — review findings (PR #55) — 2026-09-21
+
+Review: the PR #55 review of commit `f8d09c4` on
+`issue-13-cumulus-dev-build-serve-watch-restart` (verdict mergeable; three
+Should Fix items the maintainer accepted to fold into the PR). Every
+section above stands as the record of what shipped; this section is the
+whole delta. The review's Nits (the `ChildProcess` class-doc wording, the
+pid-reuse narrowing in `stop`, the late `tailwind exited` line, the
+empty-`PATH`-component split) are **not** in scope — file them if they
+ever bite.
+
+### What the amendment plans
+
+1. **Ctrl-C during `swift build --show-bin-path` must shut down quietly**
+   (review Should Fix 1, `Builder.swift:29-46`, `DevRunner.swift:96-98`).
+2. **The signal-disposition invariant gets a comment, an enforced sync
+   point, and a test** (Should Fix 2, `DevRunner.swift:172-185`).
+3. **`DevRunner` glue gets a unit seam** (Should Fix 3): the generation
+   filter moves into `DevLoop`; the post-build `Package.resolved`
+   absorption becomes a pure static; the shutdown-during-effect skip is
+   delegated to `DevLoop.isFinished` and driven from a runner entry point
+   that takes the inbox and the builder, so it is testable without
+   signals or a real build.
+
+### Probe evidence this amendment rests on (planner-run, 2026-09-21)
+
+Scratch programs replaying the exact `installSignalHandlers` sequence,
+macOS (Xcode 26) and `swift:6.2-noble` arm64 in Docker. These change the
+picture from the review in three ways:
+
+- **`resume()` does not replace `SIG_IGN` synchronously on Linux.** Read
+  with `sigaction(sig, nil, &cur)` immediately after `resume()` the
+  disposition is still `SIG_IGN`; libdispatch's handler appears ~1 ms
+  later. The invariant is therefore *not* "no child between
+  `signal(SIG_IGN)` and `resume()`" but "no child before the source is
+  **registered**". Today `startTailwind` runs straight after
+  `installSignalHandlers` returns — `Process.run()` takes longer than
+  1 ms so it has never lost, but it is a race, not an ordering.
+- **`setRegistrationHandler` is a reliable, platform-neutral sync point.**
+  On both platforms it fires once the source is registered (≈20–300 µs);
+  on Linux the disposition is the libdispatch handler by then and a
+  `kill(getpid(), sig)` issued immediately afterwards is delivered (five
+  of five trials on the first install of each signal). This is the seam
+  that turns the invariant into code.
+- **libdispatch on Linux installs its `sigaction` handler once per signal
+  per process.** A second `signal(sig, SIG_IGN)` + new source on the same
+  signal in the same process leaves `SIG_IGN` in place permanently: the
+  self-signal is lost and children inherit the ignore (`trap 'exit 3'
+  TERM` child exits 9 instead of 3). Restoring `SIG_DFL` in between does
+  not help. Consequence: **at most one `installSignalHandlers` per test
+  process, and it must be the only thing that ever ignores those
+  signals.** This rules out the review's implied design of several tests
+  that each install the handlers, and it is why the runner-loop tests
+  below never touch signals.
+- `cancel()` leaves the libdispatch handler in place on Linux and
+  `SIG_IGN` on macOS (kqueue never changes the disposition; without
+  `SIG_IGN` on macOS the probe was killed by its own SIGINT, exit 130 —
+  so `SIG_IGN` stays required and cannot be made Linux-only).
+- Darwin Foundation resets dispositions in children (`SIG_IGN`-only
+  parent's `trap` child still exited 3 on macOS); corelibs does not
+  (exited 9). Confirms the review.
+
+### Files to Touch (delta)
+
+- `Sources/cumulus/Dev/Builder.swift` — add
+  `protocol AppBuilding { func build() throws -> (succeeded: Bool, duration: Duration); func binaryPath() throws -> URL }`
+  with a `///` doc ("what `DevRunner` needs from a build; `Builder` is the
+  only production conformer, tests script it") and `extension Builder:
+  AppBuilding {}` (or conform inline). No behaviour change in `Builder`.
+- `Sources/cumulus/Dev/DevLoop.swift` — the generation moves here.
+  `private(set) var generation = 0` ("incremented per launch; a server
+  exit tagged with an older value is one the runner itself replaced").
+  `Effect.restartServer` becomes `restartServer(generation: Int)`;
+  `Event.serverExited(status:)` becomes `serverExited(generation: Int,
+  status: Int32)`. In `.buildFinished(succeeded: true)`: `generation += 1`
+  before returning `[.print(…), .restartServer(generation: generation)]`.
+  In `.serverExited(let exited, let status)`: `guard serverRunning,
+  exited == generation else { return [] }`. Doc on the event: "carries
+  the generation the runner launched with; mismatches are ignored".
+  Nothing else in the reducer changes.
+- `Sources/cumulus/Dev/DevRunner.swift` — the seam and the two fixes:
+  - `Message` and `Inbox` lose `private` (internal, still nested; tests
+    construct an `Inbox` and push to it). `Inbox.shutdownPending` is
+    deleted (nothing uses it after the restructure below).
+  - Stored `let builder: any AppBuilding`; explicit
+    `init(app: URL, builder: (any AppBuilding)? = nil)` defaulting to
+    `Builder(app: app)`. `pollInterval`/`gracePeriod` stay `var` with
+    their defaults. `Dev.swift`'s `DevRunner(app: app).run()` is
+    unchanged.
+  - `run()` shrinks to: create the `Inbox`, `installSignalHandlers
+    { inbox.push(.shutdown) }`, `defer` cancel, `try loop(inbox)`.
+  - New `func loop(_ inbox: Inbox) throws` — the current body of `run()`
+    from `let builder …` onward, with these changes:
+    - the runner's own `generation` variable is deleted; `.restartServer
+      (let launched)` uses the effect's value for the `serverExited` tag;
+    - a local `func dispatch(_ messages: [Message]) -> [DevLoop.Effect]`
+      replaces lines 117–131: `.shutdown` → `loop.handle
+      (.shutdownRequested)`; `.serverExited(g, s)` →
+      `loop.handle(.serverExited(generation: g, status: s))` (no `where`
+      filter — `DevLoop` owns it now); `.tailwindExited(s)` → `say(…)`
+      and `[]`. The per-poll section becomes `pending +=
+      dispatch(inbox.drain())` followed by the snapshot tick as today;
+    - `.startBuild`: after `builder.build()` returns, `pending +=
+      dispatch(inbox.drain())` **before** re-snapshotting and feeding
+      `.buildFinished`. A shutdown that arrived during the build thus
+      finishes the loop first and `DevLoop` drops `buildFinished`
+      (already pinned by `shutdownStopsChildrenAndEnds`); this also
+      removes the ≤ 500 ms wait before Ctrl-C-during-build was acted on,
+      and a server that crashed during a build is now reported before
+      the build result rather than one poll after (resolves the review
+      nit about the stale "still serving" line as a side effect — note
+      it in the PR body, do not otherwise chase it);
+    - `changedDuringBuild` uses the new static (next bullet);
+    - `.restartServer(let launched)`: `server?.stop(…)`, then
+      `let binary: URL; do { binary = try builder.binaryPath() } catch {
+      pending += dispatch(inbox.drain()); if loop.isFinished { continue };
+      throw error }`. Comment: "Ctrl-C reaches `swift build
+      --show-bin-path` through the process group too; a failure while
+      shutdown is pending is not news." This is **Should Fix 1**. The
+      review's literal suggestion (`if inbox.shutdownPending { continue }`
+      after `binaryPath()`) cannot work as written because `binaryPath()`
+      throws before any check can run; the `catch` is the seam. The
+      residual race — the child dies from SIGINT before the parent's
+      signal source has pushed `.shutdown` — is the same one
+      `.startBuild` has always had (child exit + reap + handler dispatch
+      is milliseconds, signal delivery is microseconds); accept it.
+  - `static func changesDuringBuild(before: FileSnapshot, after:
+    FileSnapshot) -> [String]` — `FileSnapshot.changes(from:to:)
+    .filter { $0 != "Package.resolved" }`, with the existing comment
+    (lines 82–85) moved onto it: `swift build` rewrites `Package.resolved`
+    on first resolve, so a change to it *during a build* is the build's
+    own; a change to it between polls is still a user edit and still
+    rebuilds. Internal, pure, tested directly.
+  - `installSignalHandlers` becomes internal
+    `static func installSignalHandlers(onSignal: @escaping @Sendable () -> Void) -> [any DispatchSourceSignal]`
+    (the `Inbox` coupling goes; `run()` passes `{ inbox.push(.shutdown) }`).
+    After `resume()` on each source, wait for its registration:
+    `let registered = DispatchSemaphore(value: 0);
+    source.setRegistrationHandler { registered.signal() }` (set before
+    `resume()`), then `_ = registered.wait(timeout: .now() + .seconds(1))`
+    — bounded so a libdispatch that never calls it cannot hang startup;
+    on timeout proceed (today's behaviour). **Should Fix 2's enforced
+    half.** Replace the doc comment with the invariant, stated exactly:
+
+    > SIGINT (Ctrl-C) and SIGTERM (a script) request shutdown. `SIG_IGN`
+    > is set first so a signal arriving before the source is registered
+    > does not kill the process (on macOS the kqueue source never changes
+    > the disposition, so the ignore is what keeps us alive). On Linux
+    > swift-corelibs-foundation does not reset dispositions in children,
+    > so a child spawned while `SIGTERM` is ignored ignores it too and
+    > every `stop()` would escalate to SIGKILL. What saves us is that
+    > libdispatch on Linux installs its own `sigaction` handler when the
+    > source is *registered* (asynchronously, ~1 ms after `resume()`),
+    > and handlers reset to default on exec. Hence the two rules this
+    > function enforces and `DevRunnerTests` pins: (1) it returns only
+    > after every source is registered, so nothing spawned afterwards
+    > inherits `SIG_IGN`; (2) it must be the first thing `run()` does —
+    > no child before it. Also: never block signals with
+    > `pthread_sigmask` (children inherit the mask), and never install
+    > these twice in one process (libdispatch registers its handler once
+    > per signal; a second `SIG_IGN` sticks).
+- `Tests/CumulusCLITests/DevLoopTests.swift` — mechanical signature
+  updates plus one new case (Test Strategy).
+- `Tests/CumulusCLITests/DevRunnerTests.swift` (new) — Test Strategy.
+- `Tests/CumulusCLITests/ChildProcessTests.swift` — drop `private` from
+  `static func shell(_:)` so `DevRunnerTests` reuses it (no other change).
+- `docs/plans/issue-13.md` — this amendment.
+
+Not touched: `Sources/cumulus/Dev.swift`, `ChildProcess.swift`,
+`FileSnapshot.swift`, `Tailwind.swift`, `CLI.swift`, `Package.swift`,
+`docs/issues/m0/README.md` (no new issue; #13 stays ticked), the
+conventions skill, `AppTemplate/**`, every golden.
+
+### Order of Operations (delta)
+
+1. **`DevLoop` generation.** Make the enum changes, update the eight
+   existing `DevLoopTests` references (`.restartServer` →
+   `.restartServer(generation: N)` with N = 1 for the first success, 2/3
+   for later ones; `.serverExited(status:)` → `.serverExited(generation:
+   1, status:)`; `failedBuildKeepsThePreviousServer`'s
+   `!effects.contains(.restartServer)` is already implied by the exact
+   `effects == [.print(…)]` assertion above it — delete the line rather
+   than writing a pattern-match `contains`), add
+   `replacedServerExitIsIgnored`. `swift test --filter
+   DevLoopTests` green.
+2. **`AppBuilding` + the runner seam.** Protocol in `Builder.swift`;
+   `DevRunner` init/`builder`/`loop(_:)`/`dispatch`/`changesDuringBuild`;
+   `run()` reduced to install + `loop`. Behaviour-preserving except for
+   the two intended changes (immediate shutdown handling after a build,
+   the `.restartServer` catch). Build clean under strict concurrency —
+   `Inbox` is `Sendable`, the `dispatch` local function captures `loop`
+   non-escapingly; if the compiler objects to a nested func mutating the
+   captured `var loop`, inline the three call sites instead of adding a
+   type.
+3. **`DevRunnerTests` loop cases** (Test Strategy, cases 1–5). All pure
+   or scripted; no signals; `pollInterval: .milliseconds(20)`.
+4. **`installSignalHandlers`**: `onSignal:` closure, registration wait,
+   the doc comment above, and the single signal test (case 6). Run
+   `swift test --filter CumulusCLITests` three times on macOS for
+   stability.
+5. `swift format` on the touched files; `bin/check`; then the Linux run
+   and PR body update (Test Strategy, last paragraph).
+
+### Test Strategy (delta)
+
+**`DevLoopTests` (existing suite; updated, not regressed):** the
+signature changes make the existing cases pin the generation count as
+well — `changesDuringABuildQueueOneMoreBuild` asserts
+`finished.contains(.restartServer(generation: 2))`,
+`durationIsPrintedEveryCycle` sees generations 1, 2, 3. New case
+`@Test("an exit of a replaced server is ignored")
+replacedServerExitIsIgnored`: from `serving()` (generation 1) a change,
+a quiet tick, `buildFinished(true)` → `[.print("rebuilt in …"),
+.restartServer(generation: 2)]`; then `.serverExited(generation: 1,
+status: 15)` → `[]` and `phase == .serving`; then `.serverExited
+(generation: 2, status: 1)` → the "server exited (status 1)…" print.
+This is the generation filter, now in the pure seam.
+
+**`@Suite("cumulus dev runner", .timeLimit(.minutes(1)))` —
+`DevRunnerTests` (new).** A `ScriptedBuilder: AppBuilding` in the test
+file holding two closures (`build`, `binaryPath`) and `Mutex<Int>` call
+counters; a temp app dir with `Package.swift` and `app/` per case; the
+`Inbox` created by the test and passed to `runner.loop(inbox)`.
+
+1. `Package.resolved changed by the build is absorbed` — pure: two
+   literal snapshots where only `Package.resolved` differs →
+   `changesDuringBuild == []`; where `Package.resolved` and
+   `app/a.swift` differ → `["app/a.swift"]`; and the same two snapshots
+   through `FileSnapshot.changes` still list `Package.resolved`
+   (proving the filter is post-build only).
+2. `shutdown during the build ends the loop without launching` —
+   `build` pushes `.shutdown` into the inbox and returns
+   `(succeeded: true, duration: .seconds(1))`; `loop` returns without
+   throwing; `binaryPath` call count is 0. (Was hand-tested only.)
+3. `shutdown during --show-bin-path is quiet` — `build` succeeds;
+   `binaryPath` pushes `.shutdown` then throws
+   `DevError.binaryNotFound("/x/App")`; `loop` returns normally.
+   **Pins Should Fix 1.**
+4. `a missing binary without shutdown is still an error` — as 3 but no
+   push; `#expect(throws: DevError.binaryNotFound("/x/App"))`. The
+   negative control that the swallow is conditional.
+5. `a source saved during the build queues exactly one more build` —
+   first `build` writes `app/a.swift` into the temp app and returns
+   `(succeeded: false, …)` (deliberately failed so nothing launches);
+   the second `build` pushes `.shutdown`; `loop` returns with build count
+   2. Companion `only Package.resolved written during the build does not
+   rebuild`: first build writes only `Package.resolved`, the test pushes
+   `.shutdown` from `DispatchQueue.global().asyncAfter(300 ms)`; build
+   count is 1 (at a 20 ms poll a spurious rebuild would have started by
+   ~40 ms). These two are the `changedDuringBuild` wiring end to end.
+6. `children spawned after the signal handlers are installed still
+   honour SIGTERM` — **the one and only test in the process that calls
+   `installSignalHandlers`**; comment says so and why (Linux registers
+   once). Install with an `onSignal` that signals a semaphore; without
+   any sleep spawn `ChildProcessTests.shell(#"trap "exit 3" TERM; while
+   true; do sleep 0.1; done"#)`, pause 0.3 s for the trap, `stop` →
+   `onExit` saw `[3]`; spawn `shell("kill -TERM $$; echo survived; exit
+   9")`, wait for exit → `terminationReason == .uncaughtSignal`; then
+   `kill(getpid(), SIGTERM)` → the semaphore fires within 1 s (the
+   registration wait is what makes this immediate self-signal safe —
+   without it the memory's "lost signal" race applies). `defer`: cancel
+   both sources and `signal(SIGINT, SIG_DFL); signal(SIGTERM, SIG_DFL)`
+   so the test process is left as found. On Linux this test fails
+   with status 9 / `.exit` if `SIG_IGN` ever leaks into children; on
+   macOS it passes regardless (Darwin resets dispositions) — which is
+   exactly why the Linux run below is mandatory. **Pins Should Fix 2.**
+   Do not add a "second install" case; it would break itself and every
+   later signal test on Linux.
+
+**Existing tests and goldens:** `ChildProcessTests`, `FileSnapshotTests`,
+`TailwindTests`, `DevCommandTests`, `NewCommandTests` unchanged (the
+`shell` visibility change is not behavioural). No goldens, no Mongo, no
+nested `swift build` in the new cases (case 6 spawns `/bin/sh` only).
+
+**Linux, with CI disabled:** mount the checkout into `swift:6.2-noble`
+(arm64, container-native filesystem) and run `swift test --filter
+CumulusCLITests` — case 6 is the Linux-sensitive one; cases 2–5 must
+pass identically. Then one scripted e2e (the reviewer's recipe in the
+issue-reviewer memory): `cumulus dev` on a generated app, `kill -INT`
+the parent during `swift build` → exit 0, no orphans; a Ctrl-C landing
+inside the sub-second `--show-bin-path` window is not scriptable
+reliably — case 3 is its proof. Record both runs in the PR body next to
+the existing verification block, and re-run `bin/check` (it is the
+merge gate).
+
+### Non-Goals (delta)
+
+- **No launcher injection** (no protocol over `ChildProcess`, no
+  `serverCommand` parameter). The loop tests stop short of a launch by
+  design (cases 2–5); a real launch is `ChildProcessTests`' job and the
+  manual e2e's. If a future change needs it, it is one more protocol —
+  not now.
+- **No output capture seam.** The loop tests print `building App…` etc.
+  to the test log via `say`; that is fine. Do not thread an output sink
+  through `DevRunner`.
+- **No `.buildFinished(changes:)`** — `DevLoop`'s event stays as is; the
+  runner still feeds a `.tick` for changes seen during the build.
+- **No restoring `SIG_DFL` in production `run()`** — the process exits
+  right after; and a restore would not make a second install work on
+  Linux anyway.
+- **No Linux-only `sigaction` polling** in `installSignalHandlers`; the
+  registration handler is the platform-neutral sync point.
+- **Not the review Nits** listed at the top of this amendment.
+- **No auto-relaunch, no `--port`** etc. — the original Non-Goals stand.
+
+### Risks (delta)
+
+- **Case 6 on Linux depends on the test host not having its own signal
+  source on SIGINT/SIGTERM.** If the Linux `swift test` runner had
+  already registered one, our install would be the "second" and case 6
+  would fail on Linux only with status 9. Neither Swift Testing nor
+  corelibs XCTest is known to do this, but it is unprobed; if the Linux
+  run shows exactly that failure (and `stopTerminatesACooperativeChild`
+  still passes), the fallback is to drop the self-signal assertion and
+  keep the two child assertions — and if those fail too, report it and
+  keep only the comment (Should Fix 2's documentation half) rather than
+  shipping a red test.
+- **Swift Testing parallelism.** Case 6 mutates process-global
+  dispositions while other suites spawn children in parallel. On macOS
+  that is invisible; on Linux the only exposure is the sub-millisecond
+  `SIG_IGN` → registered window, identical to production's. Acceptable;
+  do not add `.serialized` (it would not help across suites).
+- **Timing in case 5's companion** (300 ms shutdown vs a 20 ms poll) is
+  generous but wall-clock based; if it ever flakes, raise the delay
+  rather than shrinking the poll.
+- **Strict concurrency on the seam:** `any AppBuilding` need not be
+  `Sendable` (`DevRunner` is used from one thread); `ScriptedBuilder`'s
+  closures capture the `Sendable` `Inbox` and `Mutex` counters only.
+
+### Complexity Assessment (delta)
+
+**medium** — three contained changes to shipped code (~60 lines of
+source, ~150 of tests), but the signal test's design is constrained by a
+once-per-process libdispatch rule that only shows on Linux where nothing
+automated runs, so the Docker run is part of the definition of done.

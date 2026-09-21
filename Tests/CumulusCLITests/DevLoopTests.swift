@@ -43,7 +43,7 @@ struct DevLoopTests {
         #expect(loop.handle(.tick(changes: [])) == [])
 
         let finished = loop.handle(.buildFinished(succeeded: true, duration: .seconds(2)))
-        #expect(finished.contains(.restartServer))
+        #expect(finished.contains(.restartServer(generation: 2)))
 
         #expect(loop.handle(.tick(changes: [])) == [.startBuild])
         #expect(loop.handle(.tick(changes: [])) == [])
@@ -58,7 +58,6 @@ struct DevLoopTests {
         let effects = loop.handle(.buildFinished(succeeded: false, duration: .milliseconds(1_500)))
 
         #expect(effects == [.print("build failed after 1.5s — still serving the previous build")])
-        #expect(!effects.contains(.restartServer))
         #expect(loop.phase == .serving)
     }
 
@@ -78,7 +77,7 @@ struct DevLoopTests {
         #expect(loop.handle(.tick(changes: [])) == [.startBuild])
         #expect(
             loop.handle(.buildFinished(succeeded: true, duration: .milliseconds(4_000)))
-                == [.print("built in 4.0s"), .restartServer])
+                == [.print("built in 4.0s"), .restartServer(generation: 1)])
     }
 
     @Test("the duration is printed every cycle")
@@ -87,19 +86,19 @@ struct DevLoopTests {
         _ = loop.start()
         #expect(
             loop.handle(.buildFinished(succeeded: true, duration: .seconds(84.2)))
-                == [.print("built in 84.2s"), .restartServer])
+                == [.print("built in 84.2s"), .restartServer(generation: 1)])
 
         _ = loop.handle(.tick(changes: ["app/views/pages/home.html"]))
         _ = loop.handle(.tick(changes: []))
         #expect(
             loop.handle(.buildFinished(succeeded: true, duration: .milliseconds(2_900)))
-                == [.print("rebuilt in 2.9s"), .restartServer])
+                == [.print("rebuilt in 2.9s"), .restartServer(generation: 2)])
 
         _ = loop.handle(.tick(changes: ["app/views/pages/home.html"]))
         _ = loop.handle(.tick(changes: []))
         #expect(
             loop.handle(.buildFinished(succeeded: true, duration: .milliseconds(349)))
-                == [.print("rebuilt in 0.3s"), .restartServer])
+                == [.print("rebuilt in 0.3s"), .restartServer(generation: 3)])
     }
 
     @Test("a server exit is reported and waits for a change")
@@ -107,7 +106,7 @@ struct DevLoopTests {
         var loop = Self.serving()
 
         #expect(
-            loop.handle(.serverExited(status: 1))
+            loop.handle(.serverExited(generation: 1, status: 1))
                 == [.print("server exited (status 1); waiting for a change to rebuild")])
         #expect(loop.handle(.tick(changes: [])) == [])
         #expect(loop.handle(.tick(changes: ["app/a.swift"])) == [])
@@ -129,8 +128,27 @@ struct DevLoopTests {
         #expect(loop.handle(.tick(changes: ["app/a.swift"])) == [])
         #expect(loop.handle(.tick(changes: [])) == [])
         #expect(loop.handle(.buildFinished(succeeded: true, duration: .seconds(1))) == [])
-        #expect(loop.handle(.serverExited(status: 0)) == [])
+        #expect(loop.handle(.serverExited(generation: 1, status: 0)) == [])
         #expect(loop.handle(.shutdownRequested) == [])
+    }
+
+    @Test("an exit of a replaced server is ignored")
+    func replacedServerExitIsIgnored() {
+        var loop = Self.serving()
+        _ = loop.handle(.tick(changes: ["app/a.swift"]))
+        _ = loop.handle(.tick(changes: []))
+
+        #expect(
+            loop.handle(.buildFinished(succeeded: true, duration: .seconds(2)))
+                == [.print("rebuilt in 2.0s"), .restartServer(generation: 2)])
+
+        // The generation-1 server is the one the runner just replaced.
+        #expect(loop.handle(.serverExited(generation: 1, status: 15)) == [])
+        #expect(loop.phase == .serving)
+
+        #expect(
+            loop.handle(.serverExited(generation: 2, status: 1))
+                == [.print("server exited (status 1); waiting for a change to rebuild")])
     }
 
     /// A loop whose first build succeeded and whose server is up.

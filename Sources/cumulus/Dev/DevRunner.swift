@@ -15,21 +15,29 @@ import Synchronization
 /// change saved during a build is simply seen by the next poll.
 struct DevRunner {
     let app: URL
+    /// How the app is built. `Builder` in production; `DevRunnerTests`
+    /// scripts it so the loop runs without SwiftPM.
+    let builder: any AppBuilding
     /// The poll period, and so the debounce: a build starts on the first
     /// poll that sees no change after one that did. Shortening it splits
     /// editors' write-then-rename saves into two builds.
     var pollInterval: Duration = .milliseconds(500)
     var gracePeriod: Duration = .seconds(5)
 
+    init(app: URL, builder: (any AppBuilding)? = nil) {
+        self.app = app
+        self.builder = builder ?? Builder(app: app)
+    }
+
     /// What other threads (signal handlers, termination handlers) report to
     /// the loop. They only ever push here.
-    private enum Message: Equatable, Sendable {
+    enum Message: Equatable, Sendable {
         case shutdown
         case serverExited(generation: Int, status: Int32)
         case tailwindExited(status: Int32)
     }
 
-    private final class Inbox: Sendable {
+    final class Inbox: Sendable {
         private let messages = Mutex<[Message]>([])
 
         func push(_ message: Message) {
@@ -43,23 +51,22 @@ struct DevRunner {
                 return drained
             }
         }
-
-        var shutdownPending: Bool {
-            messages.withLock { $0.contains(.shutdown) }
-        }
     }
 
     func run() throws {
         let inbox = Inbox()
-        let signalSources = Self.installSignalHandlers(inbox)
+        // Must be the first thing that happens: nothing may be spawned before
+        // the sources are registered (see `installSignalHandlers`).
+        let signalSources = Self.installSignalHandlers { inbox.push(.shutdown) }
         defer { signalSources.forEach { $0.cancel() } }
+        try loop(inbox)
+    }
 
-        let builder = Builder(app: app)
+    /// The loop proper, with the inbox injected so tests can drive it without
+    /// signals: they push messages a handler would have pushed.
+    func loop(_ inbox: Inbox) throws {
         var loop = DevLoop()
         var server: ChildProcess?
-        // Each launch gets a generation, so the exit of a server the runner
-        // itself replaced is not mistaken for a crash of the current one.
-        var generation = 0
         let tailwind = startTailwind(inbox)
         defer {
             server?.stop(gracePeriod: gracePeriod)
@@ -69,6 +76,22 @@ struct DevRunner {
         var snapshot = takeSnapshot()
         var pending = loop.start()
 
+        /// Turns what other threads reported into loop events. The
+        /// generation filter lives in `DevLoop`, not here.
+        func dispatch(_ messages: [Message]) -> [DevLoop.Effect] {
+            messages.flatMap { message -> [DevLoop.Effect] in
+                switch message {
+                case .shutdown:
+                    return loop.handle(.shutdownRequested)
+                case .serverExited(let generation, let status):
+                    return loop.handle(.serverExited(generation: generation, status: status))
+                case .tailwindExited(let status):
+                    Self.say("tailwind exited (status \(status)); continuing without it")
+                    return []
+                }
+            }
+        }
+
         while true {
             while !pending.isEmpty {
                 switch pending.removeFirst() {
@@ -77,15 +100,16 @@ struct DevRunner {
 
                 case .startBuild:
                     let result = try builder.build()
-                    // Ctrl-C reaches `swift build` too; its failure is not news.
-                    if inbox.shutdownPending { continue }
+                    // Anything reported during the build is acted on before
+                    // its result: a Ctrl-C ends the loop here (and `DevLoop`
+                    // then drops the `buildFinished` below) rather than one
+                    // poll later, and a server that died is reported first.
+                    pending += dispatch(inbox.drain())
                     // Re-snapshot so the build's own writes to watched files
-                    // (`swift build` rewrites Package.resolved on first
-                    // resolve) are absorbed; anything else that changed was
-                    // saved during the build and still needs one.
+                    // are absorbed; anything else that changed was saved
+                    // during the build and still needs a rebuild.
                     let after = takeSnapshot()
-                    let changedDuringBuild = FileSnapshot.changes(from: snapshot, to: after)
-                        .filter { $0 != "Package.resolved" }
+                    let changedDuringBuild = Self.changesDuringBuild(before: snapshot, after: after)
                     snapshot = after
                     pending += loop.handle(
                         .buildFinished(succeeded: result.succeeded, duration: result.duration))
@@ -93,11 +117,19 @@ struct DevRunner {
                         pending += loop.handle(.tick(changes: changedDuringBuild))
                     }
 
-                case .restartServer:
+                case .restartServer(let launched):
                     server?.stop(gracePeriod: gracePeriod)
-                    let binary = try builder.binaryPath()
-                    generation += 1
-                    let launched = generation
+                    let binary: URL
+                    do {
+                        binary = try builder.binaryPath()
+                    } catch {
+                        // Ctrl-C reaches `swift build --show-bin-path` through
+                        // the process group too; a failure while shutdown is
+                        // pending is not news.
+                        pending += dispatch(inbox.drain())
+                        if loop.isFinished { continue }
+                        throw error
+                    }
                     let child = ChildProcess(
                         label: "App", executable: binary, arguments: ["serve"], currentDirectory: app)
                     try child.start { status in
@@ -114,26 +146,20 @@ struct DevRunner {
 
             Thread.sleep(forTimeInterval: Self.seconds(pollInterval))
 
-            let messages = inbox.drain()
-            if messages.contains(.shutdown) {
-                pending = loop.handle(.shutdownRequested)
-                continue
-            }
-            for message in messages {
-                switch message {
-                case .serverExited(let exited, let status) where exited == generation:
-                    pending += loop.handle(.serverExited(status: status))
-                case .tailwindExited(let status):
-                    Self.say("tailwind exited (status \(status)); continuing without it")
-                case .serverExited, .shutdown:
-                    break
-                }
-            }
+            pending += dispatch(inbox.drain())
 
             let current = takeSnapshot()
             pending += loop.handle(.tick(changes: FileSnapshot.changes(from: snapshot, to: current)))
             snapshot = current
         }
+    }
+
+    /// What a build left behind that still needs another build. `swift build`
+    /// rewrites `Package.resolved` on first resolve, so a change to it
+    /// *during a build* is the build's own; a change to it between polls is
+    /// still a user edit and still rebuilds.
+    static func changesDuringBuild(before: FileSnapshot, after: FileSnapshot) -> [String] {
+        FileSnapshot.changes(from: before, to: after).filter { $0 != "Package.resolved" }
     }
 
     private func takeSnapshot() -> FileSnapshot {
@@ -169,17 +195,36 @@ struct DevRunner {
         return child
     }
 
-    /// SIGINT (Ctrl-C) and SIGTERM (a script) request shutdown. The default
-    /// action is ignored first so the dispatch source is the only handler —
-    /// the same pattern Vapor's `serve` uses. Signals are not blocked with
-    /// `pthread_sigmask`: children inherit the mask.
-    private static func installSignalHandlers(_ inbox: Inbox) -> [any DispatchSourceSignal] {
+    /// SIGINT (Ctrl-C) and SIGTERM (a script) request shutdown. `SIG_IGN`
+    /// is set first so a signal arriving before the source is registered
+    /// does not kill the process (on macOS the kqueue source never changes
+    /// the disposition, so the ignore is what keeps us alive). On Linux
+    /// swift-corelibs-foundation does not reset dispositions in children,
+    /// so a child spawned while `SIGTERM` is ignored ignores it too and
+    /// every `stop()` would escalate to SIGKILL. What saves us is that
+    /// libdispatch on Linux installs its own `sigaction` handler when the
+    /// source is *registered* (asynchronously, ~1 ms after `resume()`),
+    /// and handlers reset to default on exec. Hence the two rules this
+    /// function enforces and `DevRunnerTests` pins: (1) it returns only
+    /// after every source is registered, so nothing spawned afterwards
+    /// inherits `SIG_IGN`; (2) it must be the first thing `run()` does —
+    /// no child before it. Also: never block signals with
+    /// `pthread_sigmask` (children inherit the mask), and never install
+    /// these twice in one process (libdispatch registers its handler once
+    /// per signal; a second `SIG_IGN` sticks).
+    static func installSignalHandlers(onSignal: @escaping @Sendable () -> Void) -> [any DispatchSourceSignal]
+    {
         let queue = DispatchQueue(label: "cumulus.dev.signals")
         return [SIGINT, SIGTERM].map { signalNumber in
             signal(signalNumber, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: signalNumber, queue: queue)
-            source.setEventHandler { inbox.push(.shutdown) }
+            source.setEventHandler { onSignal() }
+            let registered = DispatchSemaphore(value: 0)
+            source.setRegistrationHandler { registered.signal() }
             source.resume()
+            // Bounded, so a libdispatch that never calls back cannot hang
+            // startup; on timeout we are no worse off than before the wait.
+            _ = registered.wait(timeout: .now() + .seconds(1))
             return source
         }
     }

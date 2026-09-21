@@ -5,7 +5,7 @@ metadata:
   type: project
 ---
 
-Verified 2026-09-18 (Swift 6.4 / Xcode 26 on macOS; `swift:6.2-noble`
+Verified 2026-09-18, signal-disposition rows 2026-09-21 (Swift 6.4 / Xcode 26 on macOS; `swift:6.2-noble`
 arm64 in Docker for Linux; scratch program, not the repo). Re-verify on a
 new toolchain before citing as current.
 
@@ -28,6 +28,23 @@ new toolchain before citing as current.
   (default action killed the process). Tests must pause after `resume()`.
 - **Never block signals with `pthread_sigmask` in a parent** — children
   inherit the mask and a later `waitUntilExit` hung on Linux.
+- **Dispositions and children (probed 2026-09-21, both platforms):**
+  swift-corelibs-foundation does not reset dispositions in children, so
+  `SIG_IGN` set in the parent is inherited on Linux (`trap 'exit 3' TERM`
+  child exits 9); Darwin Foundation resets them. On Linux libdispatch
+  replaces `SIG_IGN` with its own `sigaction` handler only when the
+  source is *registered* — **asynchronously, ~1 ms after `resume()`**;
+  `setRegistrationHandler` fires exactly then on both platforms and is
+  the platform-neutral "safe to spawn / safe to self-signal" sync point.
+  On macOS (kqueue) the disposition stays `SIG_IGN` forever and is
+  *required* (without it the process dies of its own SIGINT).
+- **libdispatch on Linux registers its handler once per signal per
+  process.** A second `signal(sig, SIG_IGN)` + new source on the same
+  signal leaves `SIG_IGN` permanently (signals lost, children inherit
+  the ignore); restoring `SIG_DFL` in between does not help. `cancel()`
+  leaves the handler (Linux) / `SIG_IGN` (macOS). ⇒ **at most one
+  handler install per test process**; tests of the runner must be driven
+  through an inbox seam, not by repeated installs or self-signals.
 - `Process.terminate()` sends SIGTERM; `terminationHandler` runs;
   `kill(pid, SIGKILL)` + `waitUntilExit` completes. Assert on
   `terminationReason == .uncaughtSignal`, not the status number (it was

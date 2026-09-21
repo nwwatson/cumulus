@@ -1,5 +1,12 @@
 import Foundation
 
+/// What `DevRunner` needs from a build. `Builder` is the only production
+/// conformer; tests script it so the loop can be exercised without SwiftPM.
+protocol AppBuilding {
+    func build() throws -> (succeeded: Bool, duration: Duration)
+    func binaryPath() throws -> URL
+}
+
 /// Runs `swift build` for the app's `App` product. Rails analogue: none —
 /// Rails reloads code in-process; a compiled app pays a real build per save,
 /// which is why every build is timed and the time printed.
@@ -59,3 +66,5 @@ struct Builder {
         }
     }
 }
+
+extension Builder: AppBuilding {}

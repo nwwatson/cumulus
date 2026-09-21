@@ -24,14 +24,17 @@ struct DevLoop {
         case tick(changes: [String])
         case buildFinished(succeeded: Bool, duration: Duration)
         /// The server exited on its own (not because the runner stopped it).
-        case serverExited(status: Int32)
+        /// Carries the generation the runner launched it with; a mismatch is
+        /// a server this loop already asked to be replaced, and is ignored.
+        case serverExited(generation: Int, status: Int32)
         case shutdownRequested
     }
 
     enum Effect: Equatable {
         case startBuild
-        /// Stop the current server, if any, and launch the fresh binary.
-        case restartServer
+        /// Stop the current server, if any, and launch the fresh binary,
+        /// tagging its exit with this generation.
+        case restartServer(generation: Int)
         case print(String)
         case stopChildren
     }
@@ -41,6 +44,9 @@ struct DevLoop {
     private(set) var dirty = false
     /// Shutdown was requested; every later event is ignored.
     private(set) var isFinished = false
+    /// Incremented per launch; a server exit tagged with an older value is
+    /// one the runner itself replaced, not a crash of the current server.
+    private(set) var generation = 0
     private var serverRunning = false
     private var hasBuilt = false
 
@@ -75,7 +81,8 @@ struct DevLoop {
                 hasBuilt = true
                 serverRunning = true
                 phase = .serving
-                return [.print("\(verb) in \(elapsed)"), .restartServer]
+                generation += 1
+                return [.print("\(verb) in \(elapsed)"), .restartServer(generation: generation)]
             }
             if serverRunning {
                 phase = .serving
@@ -84,8 +91,8 @@ struct DevLoop {
             phase = .failed
             return [.print("build failed after \(elapsed) — nothing to serve yet; save a change to rebuild")]
 
-        case .serverExited(let status):
-            guard serverRunning else { return [] }
+        case .serverExited(let exited, let status):
+            guard serverRunning, exited == generation else { return [] }
             serverRunning = false
             if phase == .serving { phase = .idle }
             // No automatic relaunch: a crash-looping server would spam.
