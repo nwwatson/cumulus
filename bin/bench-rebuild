@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# Inner-loop rebuild-time baseline (#26). Portable to macOS's bash 3.2 and
+# Ubuntu's bash 5 — no `date +%N`, no `gdate`/`perl`/`python`, no `sed -i`.
+#
+# Builds CumulusFixtures in a scratch directory (never the developer's own
+# .build/) and reports wall time for:
+#   1. a clean build (resolve is untimed, done first)
+#   2. a no-change rebuild (the floor; detects a plugin that re-runs when it
+#      should not)
+#   3. a rebuild after a one-character edit to
+#      Sources/CumulusFixtures/views/components/greeting.html
+#   4. a rebuild after a one-character edit to
+#      Sources/CumulusFixtures/Controllers/PagesController.swift
+#
+# Knobs (env vars, all optional):
+#   CUMULUS_BENCH_SCRATCH        scratch path (default .build/bench)
+#   CUMULUS_BENCH_RUNS           iterations per edit case (default 3 ->
+#                                 6 samples each: append + restore)
+#   CUMULUS_BENCH_KEEP=1         do not delete the scratch path at exit
+#                                 (default deletes it — ~3 GB otherwise)
+#   CUMULUS_BENCH_ALLOW_DIRTY=1  proceed even if the template/controller
+#                                 files already have uncommitted changes
+#
+# The two edited files are restored from a backup via an EXIT trap, so the
+# script is safe to interrupt (Ctrl-C) mid-run. If it is SIGKILLed (trap
+# cannot run), restore manually with:
+#   git checkout -- Sources/CumulusFixtures/views/components/greeting.html \
+#     Sources/CumulusFixtures/Controllers/PagesController.swift
+#
+# Note: the restore step is itself a one-character edit that gets undone by
+# copying the backup back in, which bumps the files' mtimes — the
+# developer's next normal `swift build` will recompile greeting.swift and
+# PagesController.swift once as a result.
+
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+SCRATCH="${CUMULUS_BENCH_SCRATCH:-.build/bench}"
+RUNS="${CUMULUS_BENCH_RUNS:-3}"
+KEEP="${CUMULUS_BENCH_KEEP:-0}"
+ALLOW_DIRTY="${CUMULUS_BENCH_ALLOW_DIRTY:-0}"
+
+TEMPLATE=Sources/CumulusFixtures/views/components/greeting.html
+SWIFT_FILE=Sources/CumulusFixtures/Controllers/PagesController.swift
+TARGET=CumulusFixtures
+
+LOG=$(mktemp)
+
+command -v swift >/dev/null 2>&1 || {
+  echo "error: swift not found on PATH" >&2
+  exit 1
+}
+
+if [ "$ALLOW_DIRTY" != "1" ]; then
+  if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    if ! git diff --quiet -- "$TEMPLATE" "$SWIFT_FILE"; then
+      echo "error: $TEMPLATE or $SWIFT_FILE has uncommitted changes." >&2
+      echo "This script edits and restores them; run with CUMULUS_BENCH_ALLOW_DIRTY=1 to proceed anyway." >&2
+      exit 1
+    fi
+  fi
+fi
+
+timed() { # timed <label> <cmd...> ; prints "<label>: N.NNNs", fails if cmd fails
+  local label=$1
+  shift
+  local t
+  t=$(mktemp)
+  local status=0
+  TIMEFORMAT=%R
+  { time "$@" >"$LOG" 2>&1; } 2>"$t" || status=$?
+  if [ "$status" -ne 0 ]; then
+    echo "error: build failed during '$label' (exit $status); log: $LOG" >&2
+    tail -n 40 "$LOG" >&2
+    rm -f "$t"
+    return "$status"
+  fi
+  printf '%-40s %8ss\n' "$label" "$(cat "$t")"
+  SAMPLE=$(cat "$t")
+  rm -f "$t"
+}
+
+rm -rf "$SCRATCH"
+
+BACKUP=$(mktemp -d)
+cp "$TEMPLATE" "$SWIFT_FILE" "$BACKUP"/
+
+restore() {
+  cp "$BACKUP/$(basename "$TEMPLATE")" "$TEMPLATE" 2>/dev/null || true
+  cp "$BACKUP/$(basename "$SWIFT_FILE")" "$SWIFT_FILE" 2>/dev/null || true
+  rm -rf "$BACKUP"
+  if [ "$KEEP" != "1" ]; then
+    rm -rf "$SCRATCH"
+  fi
+}
+trap restore EXIT
+trap 'exit 130' INT TERM
+
+TEMPLATE_SAMPLES=()
+SWIFT_SAMPLES=()
+
+echo "== resolve (untimed) =="
+swift package --scratch-path "$SCRATCH" resolve >"$LOG" 2>&1
+
+echo "== clean build =="
+timed "clean build (CumulusFixtures)" swift build --scratch-path "$SCRATCH" --target "$TARGET"
+
+echo "== no-op rebuild =="
+timed "no-change rebuild" swift build --scratch-path "$SCRATCH" --target "$TARGET"
+
+echo "== template edit =="
+for i in $(seq 1 "$RUNS"); do
+  printf ' ' >>"$TEMPLATE"
+  timed "one-char template edit -> rebuilt [$i]" swift build --scratch-path "$SCRATCH" --target "$TARGET"
+  TEMPLATE_SAMPLES+=("$SAMPLE")
+  cp "$BACKUP/$(basename "$TEMPLATE")" "$TEMPLATE"
+  timed "template restored -> rebuilt [$i]" swift build --scratch-path "$SCRATCH" --target "$TARGET"
+  TEMPLATE_SAMPLES+=("$SAMPLE")
+done
+
+echo "== swift edit =="
+for i in $(seq 1 "$RUNS"); do
+  printf ' ' >>"$SWIFT_FILE"
+  timed "one-char swift edit -> rebuilt [$i]" swift build --scratch-path "$SCRATCH" --target "$TARGET"
+  SWIFT_SAMPLES+=("$SAMPLE")
+  cp "$BACKUP/$(basename "$SWIFT_FILE")" "$SWIFT_FILE"
+  timed "swift restored -> rebuilt [$i]" swift build --scratch-path "$SCRATCH" --target "$TARGET"
+  SWIFT_SAMPLES+=("$SAMPLE")
+done
+
+summarize() {
+  local label=$1
+  shift
+  local sorted
+  sorted=$(printf '%s\n' "$@" | sort -n)
+  local min
+  min=$(echo "$sorted" | head -n1)
+  local median
+  median=$(echo "$sorted" | awk '{a[NR]=$1} END {n=NR; if (n%2==1) print a[(n+1)/2]; else print (a[n/2]+a[n/2+1])/2}')
+  printf '%-30s median %8ss  min %8ss\n' "$label" "$median" "$min"
+}
+
+echo "== summary =="
+summarize "template edit" "${TEMPLATE_SAMPLES[@]}"
+summarize "swift edit" "${SWIFT_SAMPLES[@]}"
+
+echo "== footer =="
+echo "toolchain: $(swift --version 2>&1 | head -n1)"
+BUILD_SYSTEM=$(swift build --help 2>&1 | grep -A1 -- '--build-system' | tail -n1 | xargs || true)
+echo "build system: ${BUILD_SYSTEM:-default}"
+OS_LINE="$(uname -s) $(sw_vers -productVersion 2>/dev/null || (. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME") || echo unknown)"
+echo "os: $OS_LINE"
+CORES="$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo unknown)"
+CHIP="$(sysctl -n machdep.cpu.brand_string 2>/dev/null)" || true
+if [ -z "$CHIP" ]; then
+  CHIP="$( (grep -m1 'model name' /proc/cpuinfo 2>/dev/null || true) | cut -d: -f2 | xargs 2>/dev/null)" || true
+fi
+CHIP="${CHIP:-unknown}"
+echo "hardware: $(uname -m), $CORES cores, $CHIP"
+
+rm -f "$LOG"
+echo "Bench complete."

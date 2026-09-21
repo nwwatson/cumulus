@@ -105,7 +105,7 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
   boot test; the layout uses a `Layouts.swift` glue file bridging
   `LayoutsPublic` to `Layouts.Public` until #47 lands, per the #11 plan's
   interpretation (b))
-- [ ] #26 — Risk: build-plugin cost baseline (draft 03)
+- [x] #26 — Risk: build-plugin cost baseline (draft 03)
 - [x] #12 — `cumulus new`
 - [x] #13 — `cumulus dev`
 - [ ] #15 — Chore: toolchain, golden CI, tidy

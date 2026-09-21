@@ -4,6 +4,9 @@
 # and bin/setup. CI (.github/workflows/ci.yml) runs the same three steps as
 # separate jobs for log granularity — keep them in sync with this file.
 #
+# bin/bench-rebuild is measurement (#26), not part of this gate — it is
+# never run here.
+#
 # `cumulus new` (#12) also generates the tests in
 # Tests/CumulusCLITests/NewCommandTests.swift; one of them nests a full
 # `swift build`/`swift test` of a generated app and only runs when
