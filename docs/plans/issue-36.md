@@ -605,3 +605,190 @@ follow-up issue filed against the milestone"), not this build pass's.
 **Unchanged: low.** Three prose edits in two files, no code, no tests, no
 goldens; the only judgement call (whether the lexer-suite nit earns a
 clause) is settled above.
+
+---
+
+## Amendment 2 (2026-09-22) — doc-comment precision
+
+**Status:** PR #67 carries two commits — `2f8f0f4` (the `if !output.hasErrors`
+guard, original plan) and `c0a7b5a` (the prose corrections, Amendment 1).
+Re-review of `c0a7b5a` accepted the README wording and found one
+imprecision in the `GoldenRunner.update` doc comment. This is the third build
+pass: **one doc comment, no code, no tests, no README.** Amendment 1's text
+above is left as written; where this section disagrees with it, this section
+wins.
+
+### What review found, and what I verified
+
+`Tests/CumulusTemplatesTests/GoldenHarness/GoldenRunner.swift:170-172`
+currently says:
+
+```swift
+    /// rejected fixture is the human's to remove — check mode flags
+    /// `expected.swift` but silently compares `expected.tokens`/`.ast`
+    /// (Goldens/README.md, "Working on these").
+```
+
+That states the *codegen*-rejected case as if it were the general one. The
+reviewer probed a scratch copy of the parser-rejected
+`Goldens/diagnostic-unclosed-component` and found a stale `expected.ast`
+beside it **is** flagged — only `expected.tokens` is silently compared there.
+
+I confirmed this by reading the code rather than taking the probe on trust:
+
+- `GoldenStage.swift:58-72` (`GoldenCompiler.produce`): `.tokens` re-runs
+  `Lexer(...).tokenize()` alone; `.ast` re-runs the lexer *and*
+  `Parser(...).parse()`; `.swift` returns the driver's `compiled.swift`,
+  which is `nil` whenever the driver reported an error. Each `try?` turns a
+  throw into `nil`.
+- `GoldenRunner.swift:68-95` (`check`): a pinned stage with
+  `output.stages[stage] == nil` and `output.hasErrors` gets "the compiler
+  reported errors, so the stage produced nothing"; a pinned stage with a
+  non-nil value goes to the compare branch and fails only on "output
+  changed".
+
+So per rejecting stage:
+
+| Rejected by | `expected.tokens` | `expected.ast` | `expected.swift` |
+|---|---|---|---|
+| lexer | flagged | flagged | flagged |
+| parser | **compared** | flagged | flagged |
+| codegen | **compared** | **compared** | flagged |
+
+**The true rule: check mode flags the rejecting stage and every stage after
+it, and silently compares the stages before it.** My reading of `check`
+confirms the reviewer's "flagged iff at or after the rejecting stage"
+exactly; there is no fourth case (a warning-only fixture has
+`hasErrors == false` and every stage non-nil, so it never reaches either
+error branch).
+
+The current wording errs in the safe direction — a reader assumes *less*
+protection than exists and deletes by hand, which is right in every row of
+the table — so this is precision, not a correctness fix.
+
+**The README needs no change.** I re-read
+`Tests/CumulusTemplatesTests/Goldens/README.md:245-251` ("Working on
+these"). Its sentence is conditional: a stale `expected.tokens` or
+`expected.ast` "is *not* flagged while it still matches what the lexer and
+parser make of the input (check mode compares it like any pinned stage)".
+Beside a parser-rejected fixture the parser makes nothing of the input, so
+an `expected.ast` cannot match and the condition is simply never met — the
+sentence stays true in all three rows. It is the durable explanation the
+doc comment points at, and it is already correct. Plan no edit to it.
+
+### The one edit
+
+**B1. `Tests/CumulusTemplatesTests/GoldenHarness/GoldenRunner.swift`, doc
+comment on `update`.** Replace the block at lines 164-172 with exactly:
+
+```swift
+    /// Rewrites expectations in place. Returns the paths touched.
+    ///
+    /// A stage the compiler cannot run is left alone rather than deleted — a
+    /// lexer-only build must not wipe goldens a later stage owns. And a
+    /// rejected fixture gets `expected.diagnostics` only: no stage file is
+    /// created or rewritten here, and none is deleted. A stale one beside a
+    /// rejected fixture is the human's to remove — check mode flags the
+    /// rejecting stage and every stage after it, but silently compares the
+    /// stages before it (Goldens/README.md, "Working on these").
+```
+
+Only the last three lines differ from what is checked in; the first six are
+byte-identical and are shown so the block can be pasted whole. The wrap
+stays at the file's existing ~80-column doc-comment width (well inside the
+`.swift-format` `lineLength` of 110), and the formatter does not reflow
+comments, so `swift format lint` has nothing to say.
+
+This also resolves the review nit: the half-abbreviation
+`` `expected.tokens`/`.ast` `` is gone rather than expanded — naming stages
+by position ("the rejecting stage and every stage after it") is what makes
+the sentence true for all three rows, so no file name belongs in it. The
+README, which the comment cites, carries the file names.
+
+**B2. Gate.** `swift format lint --recursive Tests`, then `bin/check` with
+`CUMULUS_UPDATE_GOLDENS` unset. Stage `GoldenRunner.swift` explicitly (and
+this plan, if it is committed in the same pass). Commit body names M0 and
+says the change is a doc comment only. `docs/issues/m0/README.md` is not
+touched — the #36 box stays ticked.
+
+### No code change
+
+The `if !output.hasErrors` guard at `GoldenRunner.swift:187` and the inline
+comment above it (lines 182-186) are untouched. The inline comment states
+the guard's *reason* and makes no claim about check mode, so it is not
+affected by this finding. `GoldenRunner.check` is still out of scope for
+#36.
+
+### No test change
+
+No test is added or modified. The one-line reason, carried over from
+Amendment 1: the contractual half — update mode never creates or rewrites a
+stage file beside a rejected fixture — is already pinned by the on-disk
+listing assertion (`["expected.diagnostics", "input.html"]`) in
+`updateModeIsDiagnosticOnlyWhenRejected`, and pinning check mode's
+silent-compare behaviour would enshrine a gap that the follow-up below
+exists to close and would then have to un-pin. A doc comment cannot be
+tested; `bin/check` passing after B1 is the whole proof.
+
+### Complexity Assessment
+
+Unchanged: **low**. Three doc-comment lines in a test helper; the only work
+is confirming the rule, which the table above does.
+
+### Follow-up sketch, revised
+
+The follow-up is **not** filed in this pass (no `gh issue create`); the
+orchestrator asks the user first. Amendment 1's sketch described the hole as
+"a stale `expected.tokens` or `expected.ast` beside a rejected fixture is
+silently compared … only `expected.swift` gets the failure", which is the
+codegen row generalised. Now that the rule is known, the sketch should name
+the hole precisely so the filer scopes the test correctly. Revised body,
+replacing Amendment 1's sketch in full:
+
+> **Golden harness: check mode should refuse a stage file beside a rejected
+> fixture** (`area:templates`, `kind:gap`; from #36 review)
+>
+> Since #67, update mode writes only `expected.diagnostics` for a fixture
+> whose compile reports an `error:`. Check mode has no mirror rule. Because
+> `GoldenCompiler.produce` re-runs the lexer and parser independently of the
+> driver, check mode flags a stale stage file only for the rejecting stage
+> and every stage after it ("the compiler reported errors, so the stage
+> produced nothing") and silently *compares* the stages before it — passes
+> while it matches, "output changed" once it drifts, and update mode will
+> not rewrite it, so the only remedy is `rm`. Concretely, the hole is:
+> `expected.tokens` beside a parser- or codegen-rejected fixture, and
+> `expected.ast` beside a codegen-rejected fixture. Everything beside a
+> lexer-rejected fixture, `expected.ast` beside a parser-rejected fixture,
+> and `expected.swift` beside any rejected fixture are already flagged.
+>
+> Acceptance: in `GoldenRunner.check`, when `output.hasErrors` and any stage
+> file exists, fail with a message that names the file and says a rejected
+> fixture pins only `expected.diagnostics` (delete the file or fix the
+> input) — this subsumes the existing "produced nothing" branch for rejected
+> fixtures, so the two messages should be reconciled rather than stacked. A
+> `GoldenHarnessTests` case proves it on a scratch copy of
+> `rejected-at-codegen` with a stale `expected.tokens` *and* `expected.ast`
+> added (the two files the codegen row lets through); a second scratch copy
+> of a parser-rejected input with a stale `expected.tokens` covers the
+> parser row. The 44 `diagnostic-*` fixtures and `warning-unused-children`
+> are unaffected (warnings are not rejection). `Goldens/README.md` "Working
+> on these" and the `GoldenRunner.update` doc comment drop the "delete it
+> by hand" caveat in favour of "check mode refuses it". Check-mode semantics
+> were out of scope for #36, which is why this is separate.
+
+Everything else in Amendment 1's "Recommendation" — M0, the `docs/issues/m0/
+README.md` box being the filer's job, the box format — stands.
+
+### Non-Goals for this pass
+
+- Do not edit `Tests/CumulusTemplatesTests/Goldens/README.md`; verified
+  correct above.
+- Do not edit the inline comment inside `update`, the guard, or
+  `GoldenRunner.check`.
+- Do not add a test pinning the per-stage flag/compare table; it is the
+  follow-up's gap, not #36's contract.
+- Do not add a `case .html` note to the doc comment — `expected.html` is
+  never produced and never pinned (README table), so its row in the
+  flag/compare table is moot.
+- Do not reword Amendment 1 or the original plan; this section is the
+  correction of record.

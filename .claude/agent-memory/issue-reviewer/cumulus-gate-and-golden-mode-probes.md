@@ -32,10 +32,16 @@ Recipe for any PR touching `bin/check`, `ci.yml`, or golden-mode plumbing
   Consequence (probed on #67 with a scratch test): a *matching* stale
   `expected.tokens` beside a rejected fixture passes check silently; once
   it drifts, check fails with `output changed.` and update mode will not
-  rewrite it — `rm` is the only exit. Only `expected.swift` triggers "the
-  compiler reported errors". Docs that say "check mode flags it" are
-  overstated; check-mode change was out of scope for #36 and a follow-up
-  was suggested but (as of review) not filed.
+  rewrite it — `rm` is the only exit (probed: after `rm`, check and
+  update are both clean). Precise rule: check flags a stage iff `produce`
+  returned nil for it — the rejecting stage and everything after — and
+  silently compares the stages before it. So beside a *parser*-rejected
+  fixture a stale `expected.ast` IS flagged and only `expected.tokens` is
+  silent; beside a codegen-rejected one both are silent. Docs that state
+  the codegen case as the general rule are over-general in the safe
+  direction. Check-mode change was out of scope for #36; follow-up
+  recommended in the plan amendment, with the user, not filed as of
+  2026-09-22.
 - Scratch-test probe shape that works: a `ZZScratchProbe.swift` in
   `Tests/CumulusTemplatesTests/` using `GoldenCorpus.harnessFixtures`,
   `GoldenRunner.compile/check/update` on a temp copy, `print("PROBE …")`,
@@ -55,8 +61,10 @@ Recipe for any PR touching `bin/check`, `ci.yml`, or golden-mode plumbing
   419 tests / 7 binaries / **2** skips (the commit body says 6 — count `➜`
   lines yourself). Empty-but-exported `CUMULUS_UPDATE_GOLDENS=` passes
   the guard (`-n`), which is fine because the harness ignores it too.
-- #67 (issue #36, `2f8f0f4`): clean on all four criteria; one Should Fix
-  (the doc overstatement above). `ParserFullSyntaxTests` and the
+- #67 (issue #36): `2f8f0f4` clean on all four criteria with one Should
+  Fix (the doc overstatement above); `c0a7b5a` discharged it with prose
+  only — pass 2 mergeable, no test added by agreement (pinning the gap
+  would enshrine it). `ParserFullSyntaxTests` and the
   `Lexer full syntax` suite in `LexerTests.swift` both hand-pin
   `layout-basic`/`component-children` beside their goldens on purpose —
   duplication, not contradiction.
