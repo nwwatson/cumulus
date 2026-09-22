@@ -6,9 +6,11 @@
 # .build/) and reports wall time for:
 #   1. a clean build (resolve is untimed, done first)
 #   2. a no-change rebuild, run twice — the first warm rebuild after a clean
-#      build is anomalously slow (fixed SwiftPM per-invocation overhead),
-#      so the second run is reported as the steady-state floor that detects
-#      a plugin re-running when it should not
+#      build measures slower than the second on both platforms (macOS
+#      3.330s -> 3.070s, Linux 6.045s -> 1.011s); the cause has not been
+#      investigated, so the second run alone is reported as the
+#      steady-state floor that detects a plugin re-running when it should
+#      not
 #   3. a rebuild after a one-character edit to
 #      Sources/CumulusFixtures/views/components/greeting.html
 #   4. a rebuild after a one-character edit to

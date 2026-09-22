@@ -583,3 +583,83 @@ reject cases and the accept case were confirmed.
 The `|| ''` branch of the `case` statement stays as written even though
 `$RUNS` can no longer be empty at that point — it costs nothing and keeps
 the validation correct if the default handling is ever changed.
+
+---
+
+## Amendment 3 — second-pass review findings 1 and 2 (2026-09-21)
+
+The second review pass of PR #58 found no blocking issues and confirmed
+all four earlier fixes. Of its three non-blocking findings, the user
+approved **1** and **2**. Finding 3 (§ How to reproduce not mentioning the
+CI scratch override) and all three nits — the >2^63−1 validation hole, the
+stale emphasis in the "Median of six" bullet, the `("#17")` typo — are
+**out of scope**. Both approved items are prose only: **take no new
+measurements**, and leave every number in § Baseline, the raw-output
+blocks and § History exactly as committed.
+
+### Finding 1 — the script header contradicts the document it feeds
+
+`bin/bench-rebuild:8-10` currently reads:
+
+```
+#   2. a no-change rebuild, run twice — the first warm rebuild after a clean
+#      build is anomalously slow (fixed SwiftPM per-invocation overhead),
+#      so the second run is reported as the steady-state floor that detects
+#      a plugin re-running when it should not
+```
+
+The parenthetical is wrong, and it contradicts `docs/perf/inner-loop.md`
+§ Budget, which was corrected in `fe42295`. Fixed per-invocation overhead
+explains why all the *warm* numbers cluster together; it does not explain
+why the *first* warm rebuild is slower than the rest — a constant cost is
+by definition paid equally by every invocation.
+
+Fix: replace the parenthetical with an honest empirical statement. We have
+not established the mechanism, so do not assert one. Say that the first
+warm rebuild after a clean build measures slower on both platforms (cite
+the observed figures: macOS 3.330 s → 3.070 s, Linux 6.045 s → 1.011 s)
+and that the cause has not been investigated, which is why it is reported
+separately rather than folded into the floor. Per CLAUDE.md prime
+directive 3, an acknowledged gap beats an invented explanation. Keep the
+comment to roughly its present length; this is a header, not an essay.
+
+While in that comment, make sure nothing else in it still describes
+pre-`fe42295` behaviour.
+
+### Finding 2 — the superseded Linux pass vanished without a note
+
+§ Baseline's closing paragraph records the superseded macOS numbers
+("147.265 s clean / 5.599 s template-edit median") but silently drops the
+superseded Linux row. That matters more than symmetry: the replacement
+Linux clean build is **209.911 s against the earlier 167.540 s** — 25%
+*slower*, in the pass that was supposed to be the less contended one. The
+macOS row moved the other way (147.265 s → 76.535 s). A reader comparing
+against this baseline during the M0 exit ritual should not have to
+discover that from the PR history.
+
+Fix: extend that closing paragraph to give the superseded Linux figures
+alongside the macOS ones (167.540 s clean, 1.340 s template-edit median,
+5.205 s single-sample no-change), and add a sentence stating plainly that
+the new Linux clean build came in slower than the pass it replaces, that
+the two container runs are not controlled against each other (the host was
+doing different things, and the Linux run followed immediately after the
+macOS one both times), and that the Linux clean-build figure should
+therefore be treated as indicative rather than a tight baseline. Do not
+speculate beyond that about the cause, and do not re-run anything to
+resolve it.
+
+If this reads as though it wants its own follow-up issue, say so in your
+report — do not file one.
+
+### Verification
+
+No benchmark run, no `swift` invocation needed. Verify with:
+
+1. `bash -n bin/bench-rebuild`.
+2. `git diff` proving that § Baseline's table, both raw-output blocks and
+   § History are byte-identical, and that the only changes to
+   `docs/perf/inner-loop.md` are within that one closing paragraph.
+3. `git diff` proving `bin/bench-rebuild`'s only change is inside the
+   header comment block — no executable line altered.
+4. Re-read § Budget and confirm the corrected header comment agrees with
+   it rather than contradicting it a second time.

@@ -64,8 +64,17 @@ reflects the host's load while running the containerized build; Docker
 Desktop's VM shares the host's CPUs, so this is host load during the
 container run, not a separate machine. This table supersedes an earlier
 pass measured at load average ~12–15 (147.265 s clean / 5.599 s
-template-edit median on macOS); that pass predates the steady-state
-no-change fix (§ Budget) and is not retained here.
+template-edit median on macOS; 167.540 s clean / 1.340 s template-edit
+median / 5.205 s single-sample no-change on Linux); that pass predates the
+steady-state no-change fix (§ Budget) and is not retained here. The two
+platforms did not move the same direction: the macOS clean build got
+faster (147.265 s → 76.535 s) while the Linux clean build got slower
+(167.540 s → 209.911 s, +25%) in the pass that was supposed to be the less
+contended one. The two container runs are not controlled against each
+other — the host was doing different things each time, and in both passes
+the Linux run followed immediately after the macOS run — so the Linux
+clean-build figure above should be treated as indicative rather than a
+tight baseline.
 
 <details>
 <summary>Raw script output — macOS</summary>
