@@ -6,9 +6,9 @@ import Foundation
 enum GoldenRunner {
     /// Set `CUMULUS_UPDATE_GOLDENS=1` to bless the current output. `bin/check`
     /// — the gate — refuses to run with it set. `.github/workflows/ci.yml`
-    /// carries a mirror of that step for the twin rule only: on GitHub the
-    /// variable can reach a job solely through the workflow file itself, so
-    /// the mirror documents the policy rather than enforcing it.
+    /// mirrors that step for the twin rule: GitHub gives a job no ambient
+    /// environment for the variable to arrive through, so the mirror guards
+    /// against exactly one thing — a future `env:` edit to the workflow itself.
     static var isUpdating: Bool {
         ProcessInfo.processInfo.environment["CUMULUS_UPDATE_GOLDENS"] == "1"
     }

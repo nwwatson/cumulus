@@ -65,3 +65,14 @@ test helpers across suites.
 issue, or any test that boots Vapor or touches Mongo. Related:
 [[cumulus-build-plugin-facts]], [[cumulus-codegen-contract]],
 [[cumulus-issue-overlap]].
+
+**`docker-compose.yml`'s `mongodb/mongodb-atlas-local:8.0` and `./init`
+(verified 2026-09-22 by running the image):** the entrypoint is
+`/usr/local/bin/runner server` (Go), not the stock `docker-entrypoint.sh`,
+and grepping the binary shows nothing useful — but a mounted
+`/docker-entrypoint-initdb.d` **does** run both `.js` (via bundled
+`mongosh`) and `.sh` scripts on first start (~15 s after boot) and
+re-runs neither on `docker restart`. Probe shape: `docker run -d` the
+image with a scratch init dir and a second `/out` bind mount, poll
+`mongosh --eval countDocuments()`. Any plan touching `init/` or the
+compose comment should cite this rather than the binary grep.

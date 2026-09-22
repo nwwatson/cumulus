@@ -368,3 +368,114 @@ once `gh issue create` returns the number:
   `mongodb-atlas-local` runs `.sh` as well as `.js` from
   `/docker-entrypoint-initdb.d` is pre-existing wording carried from
   `docker-compose.yml`'s comment, not introduced by this PR.
+
+## Addendum — review round 2 (PR #61)
+
+Round 1's fixes landed as `ccb0408`. Round 2 was a fresh reviewer: no
+blocking findings, all four criteria re-verified independently
+(including its own perturbed golden). It endorsed two of round 1's three
+declines and overturned the third. Three items; nothing above this line
+changes except where an item says so.
+
+### B1. `init/README.md` (and `docker-compose.yml:26`): the `.js`/`.sh` claim was asserted, not verified
+
+Round 1 declined hedging this as "pre-existing wording carried from
+`docker-compose.yml`". That reasoning was wrong: this PR *created*
+`init/README.md`, so copying the claim into it is making the claim, and
+this branch's thesis is that comments assert no more than is verified.
+Round 2 established the compose image `mongodb/mongodb-atlas-local:8.0`
+boots via `/usr/local/bin/runner server` (a Go binary), not the stock
+`docker-entrypoint.sh`, and that a grep of the binary supports `.js` at
+best and `.sh` not at all.
+
+**Planner verification (2026-09-22, image present locally).** Rather
+than trade one unverified enumeration for another, the behaviour was
+probed directly: a scratch directory holding `a.js` (inserts one
+document into `probe.markers`) and `b.sh` (writes `/out/sh-marker` to a
+second bind mount) was mounted at `/docker-entrypoint-initdb.d` on
+`mongodb/mongodb-atlas-local:8.0`, run with `docker run -d` and the same
+`runner server` entrypoint the compose file uses.
+- First start: `markers.countDocuments()` → `1` (~15 s after boot) and
+  `sh-marker` exists. **Both `.js` and `.sh` run.**
+- `docker restart` of the same container (marker file removed first):
+  count still `1`, no new `sh-marker`. **Neither re-runs.**
+So the enumeration and the "once" are true for this image tag. The
+defect is provenance, not content; the fix states what was verified and
+against what, so the next reader does not have to redo the probe or
+distrust it.
+
+Replace the whole of `init/README.md` (one line) with:
+
+```
+Scripts dropped here (`.js` or `.sh`) run once, on the `mongodb` container's first start, via its `/docker-entrypoint-initdb.d` mount — verified 2026-09-22 on `mongodb/mongodb-atlas-local:8.0` (both extensions run; neither re-runs on restart). Empty on purpose; see `docker-compose.yml`.
+```
+
+Replace `docker-compose.yml:26-27` (the two comment lines above the
+`./init` mount) with:
+
+```
+      # Optional: .js/.sh scripts in ./init run once on first start (e.g. seed
+      # data or index bootstrap). Verified on this image tag — see init/README.md.
+```
+
+Keep the two in sync: the README carries the date and the probe result,
+the compose comment points at it. If the image tag ever moves, the
+README's "verified on" line is the thing to re-run and re-date.
+
+### B2. `GoldenRunner.swift:9-11` now understates in the other direction
+
+Round 1's replacement says the `ci.yml` mirror "documents the policy
+rather than enforcing it". Round 2 re-checked every route by which a
+bare `CUMULUS_UPDATE_GOLDENS` could reach a step (`env:` at
+workflow/job/step level, `$GITHUB_ENV` from a prior step, `vars.*` and
+secrets, container `ENV`, self-hosted runner environment) and confirmed
+there is no ambient route on this repo's hosted runners — but the mirror
+*does* enforce one thing: a future `env: CUMULUS_UPDATE_GOLDENS` added to
+`ci.yml` fails the job unless the guard is deleted in the same edit.
+"Rather than enforcing it" is therefore inaccurate in the inverted
+direction. Replace lines 7–11 with:
+
+```swift
+    /// Set `CUMULUS_UPDATE_GOLDENS=1` to bless the current output. `bin/check`
+    /// — the gate — refuses to run with it set. `.github/workflows/ci.yml`
+    /// mirrors that step for the twin rule: GitHub gives a job no ambient
+    /// environment for the variable to arrive through, so the mirror guards
+    /// against exactly one thing — a future `env:` edit to the workflow itself.
+```
+
+Doc comment only; `isUpdating`'s body is unchanged. No other file
+repeats the "documents rather than enforces" phrasing (round 1 confined
+it to this comment), so nothing else moves.
+
+### B3. Guard ordering in `ci.yml`: move it first, in both jobs
+
+`bin/check` runs the guard as its first step; `ci.yml` runs it after
+"Build (tests included)" in `test-linux` (lines 47–52) and `test-macos`
+(lines 78–83). The twin rule is the mirror's only reason to exist, so the
+mirror runs at the same point. There is no argument for the current
+placement: the guard is a shell `if` costing nothing, and failing before
+a multi-minute build is strictly better than after it. Move the
+`Golden files are checked, never blessed` step, unchanged, to directly
+after `actions/checkout@v4` in both jobs (before "Cache SwiftPM" —
+`bin/check` has no cache step, and "first" means first). The step text
+itself does not change. No other job gets the step: `lint`,
+`generator-linux` and `generator-macos` do not run the golden corpus.
+
+Verifiable by reading: in each of the two jobs the step order is
+checkout → guard → cache → build → test → bench.
+
+### Not acted on this round (recorded so they are not raised again)
+
+- **`ccb0408`'s commit message says "6 skips"; the gate reports 2.** The
+  6 came from `grep -c "skipped"` matching substrings in test names such
+  as "codegen is skipped". The commit is pushed; rewriting its message
+  needs a force-push and is not worth it. The round-2 commit message
+  carries the correction explicitly: the true figure is **2 skips** —
+  MongoDB unreachable, and the gated generator build.
+- **Both commits are authored `nwwatson@hey.co`, not `hey.com`,** from
+  this worktree's git config. Pre-existing; `master` already mixes both;
+  fixing it would rewrite both commits. Not this PR's to fix.
+- **Round-1 declines a fresh reviewer independently endorsed are
+  settled:** `init/.gitkeep` is not restored (README-only), and the
+  guard's `-n "${CUMULUS_UPDATE_GOLDENS:-}"` predicate is not narrowed to
+  `== "1"` (the wider refusal is the safer side).

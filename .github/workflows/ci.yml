@@ -36,6 +36,12 @@ jobs:
       CUMULUS_TEST_MONGO_URL: mongodb://mongo:27017/cumulus_test
     steps:
       - uses: actions/checkout@v4
+      - name: Golden files are checked, never blessed
+        run: |
+          if [ -n "${CUMULUS_UPDATE_GOLDENS:-}" ]; then
+            echo "error: CUMULUS_UPDATE_GOLDENS is set; the gate checks goldens, it never blesses them." >&2
+            exit 1
+          fi
       - name: Cache SwiftPM
         uses: actions/cache@v4
         with:
@@ -44,12 +50,6 @@ jobs:
           restore-keys: spm-linux-
       - name: Build (tests included)
         run: swift build --build-tests
-      - name: Golden files are checked, never blessed
-        run: |
-          if [ -n "${CUMULUS_UPDATE_GOLDENS:-}" ]; then
-            echo "error: CUMULUS_UPDATE_GOLDENS is set; the gate checks goldens, it never blesses them." >&2
-            exit 1
-          fi
       - name: Run tests
         run: swift test --skip-build
       - name: bin/bench-rebuild (non-gating)
@@ -65,6 +65,12 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Golden files are checked, never blessed
+        run: |
+          if [ -n "${CUMULUS_UPDATE_GOLDENS:-}" ]; then
+            echo "error: CUMULUS_UPDATE_GOLDENS is set; the gate checks goldens, it never blesses them." >&2
+            exit 1
+          fi
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.app || sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
       - name: Cache SwiftPM
@@ -75,12 +81,6 @@ jobs:
           restore-keys: spm-macos-
       - name: Build (tests included)
         run: swift build --build-tests
-      - name: Golden files are checked, never blessed
-        run: |
-          if [ -n "${CUMULUS_UPDATE_GOLDENS:-}" ]; then
-            echo "error: CUMULUS_UPDATE_GOLDENS is set; the gate checks goldens, it never blesses them." >&2
-            exit 1
-          fi
       - name: Run tests (unit only — no MongoDB service on macOS runners)
         run: swift test --skip-build
       - name: bin/bench-rebuild (non-gating)
