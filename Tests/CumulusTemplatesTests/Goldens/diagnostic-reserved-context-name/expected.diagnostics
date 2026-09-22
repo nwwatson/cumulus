@@ -1,0 +1,3 @@
+diagnostic-reserved-context-name.html:1:11: error: 'context' is a reserved prop name — the generated template uses it for the RenderContext its render(into:context:) receives, so a prop of that name would be shadowed inside the body; rename the prop
+    1 | @template(context: String)
+      |           ^

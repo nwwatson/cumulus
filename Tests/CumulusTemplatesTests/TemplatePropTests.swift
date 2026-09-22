@@ -30,6 +30,9 @@ struct TemplatePropTests {
         #expect(try props("   ").isEmpty)
     }
 
+    /// This also doubles as the standing proof that `render` stays a legal
+    /// prop label: the generated method's full name is
+    /// `render(into:context:)`, which does not collide with it.
     @Test func splitsTheIssueExample() throws {
         let parsed = try props(
             "post: Post, currentUser: User?, tags: [String], "
@@ -171,5 +174,35 @@ struct TemplatePropTests {
             try error("layout: Slot")
                 == .reservedPropName(label: "layout", position: Self.origin)
         )
+    }
+
+    /// `render(into buffer: inout HTMLBuffer, context: RenderContext)`
+    /// declares both names as its own parameters in every generated
+    /// template, whatever the prop's type — including the parameter's own
+    /// type.
+    @Test func bufferAndContextAreReservedForRendersParameters() throws {
+        #expect(
+            try error("buffer: String")
+                == .reservedPropName(label: "buffer", position: Self.origin)
+        )
+        #expect(
+            try error("buffer: HTMLBuffer")
+                == .reservedPropName(label: "buffer", position: Self.origin)
+        )
+        #expect(
+            try error("context: String")
+                == .reservedPropName(label: "context", position: Self.origin)
+        )
+        #expect(
+            try error("context: RenderContext")
+                == .reservedPropName(label: "context", position: Self.origin)
+        )
+    }
+
+    /// A label that merely contains the reserved word is unaffected — the
+    /// reservation is on the whole label, not a substring.
+    @Test func aLabelContainingAReservedWordStillParses() throws {
+        #expect(try props("bufferSize: Int").map(\.label) == ["bufferSize"])
+        #expect(try props("contextName: String").map(\.label) == ["contextName"])
     }
 }

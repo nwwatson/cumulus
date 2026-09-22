@@ -897,6 +897,24 @@ struct ParserErrorTests {
         #expect(thrown.message.contains("rename"))
     }
 
+    @Test(
+        "a prop named buffer or context is refused with a message naming the parameter and the remedy",
+        arguments: ["buffer", "context"]
+    )
+    func aRendersParameterNameIsReserved(_ label: String) throws {
+        let thrown = try error("@template(\(label): String)\n<p>{ \(label) }</p>")
+        #expect(
+            thrown
+                == .reservedPropName(
+                    label: label,
+                    position: SourcePosition(line: 1, column: 11, offset: 10)
+                )
+        )
+        #expect(thrown.message.contains("'\(label)'"))
+        #expect(thrown.message.contains("render(into:context:)"))
+        #expect(thrown.message.contains("rename"))
+    }
+
     @Test("a malformed prop in a multi-line header points at its own line")
     func aMalformedPropInAMultiLineHeaderPointsAtItsOwnLine() throws {
         #expect(

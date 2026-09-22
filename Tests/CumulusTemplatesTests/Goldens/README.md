@@ -101,6 +101,9 @@ expectation at all.
 `diagnostic-reserved-children-name` (a `children` prop of any other type),
 `diagnostic-reserved-layout-name` (a `layout` prop of any type, which the
 generated `var layout` for `@layout(…)` would shadow),
+`diagnostic-reserved-buffer-name` and `diagnostic-reserved-context-name` (a
+`buffer` or `context` prop of any type, which `render(into:context:)`'s own
+parameters, declared in every generated template, would shadow),
 `diagnostic-undeclared-children` (`@children` with no declaration), and
 `diagnostic-children-outside-content` (`<a title="@children">` — a slot emits
 markup, so it may only sit where every path is in element content; a quoted

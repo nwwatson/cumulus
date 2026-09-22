@@ -128,8 +128,16 @@ Rules that must hold in every template you write:
 - Forms bind KeyPaths: `<TextField field={ \.title } label="Title" />` inside
   `<Form model={ draft } …>`. Never name fields with strings.
 - A template that wraps content declares `children: Slot` in its header and
-  renders it with `@children` — same rule in layouts and components. `children`
-  and `layout` are reserved prop names. Named slots do not exist yet; file a gap.
+  renders it with `@children` — same rule in layouts and components. Reserved
+  prop names (no `@template(…)` prop may take one, whatever its type):
+  `children` (must be typed `Slot`), `layout` (the generated `render` uses it
+  for `@layout(…)`'s value), and `buffer` and `context` (`render(into buffer:
+  inout HTMLBuffer, context: RenderContext)`'s own parameters, declared in
+  every generated template). `render` is *not* reserved — the generated
+  method's full name, `render(into:context:)`, does not collide with a prop
+  named `render`. Every other Swift keyword (`self`, `Self`, `init`, …) is
+  refused by `swiftc` itself, on the template's header line, not by the
+  template compiler. Named slots do not exist yet; file a gap.
 - `@children` sits in element content only — not in an attribute value (even
   a quoted one, where `{ expr }` is fine), a tag, a comment, `<script>`, or a
   text element such as `<title>`, `<textarea>`, `<style>` or `<noscript>`, and

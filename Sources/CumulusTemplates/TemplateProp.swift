@@ -5,11 +5,16 @@
 /// that the type is real Swift the compiler checks, so the header is the
 /// template's complete typed contract (ADR 0002).
 ///
-/// Two labels are reserved: `children`, which must be typed `Slot` because it
-/// names the slot a wrapping template renders, and `layout`, which is refused
-/// whatever its type because the generated `render` uses it for the value of
-/// `@layout(…)` (ADR 0004). Rails analogue: none — ERB locals shadow nothing,
-/// because `yield` is not a local.
+/// Four labels are reserved, whatever their type: `children`, which must be
+/// typed `Slot` because it names the slot a wrapping template renders;
+/// `layout`, because the generated `render` uses it for the value of
+/// `@layout(…)` (ADR 0004); and `buffer` and `context`, because they are
+/// `render(into:context:)`'s own parameters — declared in every generated
+/// template, not only ones that use `@layout(…)`. `render` is deliberately
+/// *not* reserved: the generated method's full name is `render(into:context:)`,
+/// which does not collide with a stored property named `render`. Rails
+/// analogue: none — ERB locals shadow nothing, because `yield` is not a
+/// local.
 ///
 /// `type` is the raw source the developer wrote, captured verbatim like every
 /// other Swift payload in this compiler — `"User?"`, `"[Post]"`,
@@ -152,10 +157,13 @@ extension TemplateProp {
         return delta
     }
 
-    /// Labels no prop may take, of any type: names the generated `render`
-    /// body declares itself. `layout` is the local ADR 0004's
-    /// `var layout = <expr>` introduces for `@layout(…)`.
-    static let reservedLabels: Set<String> = ["layout"]
+    /// Labels no prop may take, of any type: names the generated struct or
+    /// its `render` declares itself. `layout` is the local ADR 0004's
+    /// `var layout = <expr>` introduces for `@layout(…)`; `buffer` and
+    /// `context` are `render(into buffer: inout HTMLBuffer, context:
+    /// RenderContext)`'s own parameters, declared whether or not the
+    /// template uses `@layout(…)`.
+    static let reservedLabels: Set<String> = ["layout", "buffer", "context"]
 
     private static func parse(_ entry: String, at position: SourcePosition) throws(ParseError) -> TemplateProp
     {
