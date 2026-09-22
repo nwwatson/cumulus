@@ -18,10 +18,15 @@ new message that is wrong in a subtler way as Blocking.
 
 **How to apply — inputs to always feed a parser-diagnostic PR:**
 
-- `@if a {x} @else {y} @else {z}` (chain already terminal). PR #63 reports
-  "separated from its '@if' by content … only whitespace may sit between"
-  with no content there — blocking finding, fix expected in a follow-up
-  round; re-check it and the `<p>` variant.
+- `@if a {x} @else {y} @else {z}` (chain already terminal). Round 1 of
+  PR #63 reported "separated by content" with nothing between — blocking;
+  round 2 (`a90f770`) added `elseAfterTerminalElse` naming the `@if` and
+  the terminal `@else` and it is closed. Still feed it, plus the `<p>`
+  variant, the `@else foo`-after-terminal variant, and a nested-chain
+  input (the sibling walk must name the *outer* `@if`).
+- A stray `@else` carrying a clause is judged before its clause is read,
+  so "has nothing to attach to" wins over `malformedElseClause` — true and
+  not misleading, but confirm the sentence never mentions the clause.
 - `<Card>@if a {</Row>}</Card>` — still says `Unclosed <Card> — expected
   '</Card>'` with `</Card>` on the line (pre-existing; the `component.name
   == name` guard's comment claims truth "either way"). Raised Should Fix.
