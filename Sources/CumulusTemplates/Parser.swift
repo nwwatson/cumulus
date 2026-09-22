@@ -240,14 +240,20 @@ private struct TokenReader {
     /// Which refusal a stray `@else` earns, decided by what precedes it.
     ///
     /// `elseChain()` consumes a chained `@else` across whitespace only, so an
-    /// `@else` that reaches the node loop is either separated from its `@if`
-    /// by content or has no `@if` at all. Content nodes — text,
-    /// interpolations, component calls, `@children` — are skipped, because
-    /// they are exactly what such a separation is made of; the first node
-    /// that is not content decides. An `@if` there means the arms were pulled
-    /// apart, and the message names its line, however far above it sits.
+    /// `@else` that reaches the node loop attaches to nothing as written.
+    /// Content nodes — text, interpolations, component calls, `@children` —
+    /// are skipped, because they are exactly what a separation is made of;
+    /// the first node that is not content decides.
+    ///
+    /// An `@if` there forks on its chain. A chain with a free slot — no arm,
+    /// or a tail of `@else if` — means the arms were pulled apart, and the
+    /// message names the `@if`'s line however far above it sits
+    /// (`elseSeparatedFromIf`). A chain already ending in a bare `@else`
+    /// means this `@else` has no slot whatever lies between, so the content,
+    /// if any, is not the fault (`elseAfterTerminalElse`).
+    ///
     /// Anything else — no node at all, a `@for`, a `@switch`, a header —
-    /// means there is nothing to attach to whatever lies between, which is
+    /// means there is no `@if` to attach to whatever lies between, which is
     /// the dangling `@else` the message has always described.
     private func strayElseError(
         at position: SourcePosition,
@@ -257,13 +263,33 @@ private struct TokenReader {
             switch node.kind {
             case .text, .interpolation, .component, .children:
                 continue
-            case .directive(.if, _, _, _):
-                return .elseSeparatedFromIf(ifPosition: node.position, position: position)
+            case .directive(.if, _, _, let elseBranch):
+                guard let terminal = Self.terminalElsePosition(elseBranch) else {
+                    return .elseSeparatedFromIf(ifPosition: node.position, position: position)
+                }
+                return .elseAfterTerminalElse(
+                    ifPosition: node.position,
+                    terminalElsePosition: terminal,
+                    position: position
+                )
             default:
                 return .danglingElse(position: position)
             }
         }
         return .danglingElse(position: position)
+    }
+
+    /// Where a chain's terminal `@else` sits, or `nil` when the chain has a
+    /// free slot — no arm at all, or a tail of `@else if`. The shape mirrors
+    /// codegen's own `hasTerminalElse`, which asks the same question of the
+    /// same chain for its own reason; each stage keeps its own copy of three
+    /// lines rather than sharing one across the layering.
+    private static func terminalElsePosition(_ branch: ElseBranch?) -> SourcePosition? {
+        switch branch {
+        case nil: return nil
+        case .elseBlock(_, let position): return position
+        case .elseIf(_, _, let next, _): return terminalElsePosition(next)
+        }
     }
 
     /// Consumes `{ … }` and returns the body. The cursor is on the block's

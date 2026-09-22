@@ -649,12 +649,105 @@ struct ParserErrorTests {
     }
 
     @Test func contentBetweenAnIfAndItsElseBreaksTheChain() throws {
+        let thrown = try error("@if a {x} <p>y</p> @else {z}")
         #expect(
-            try error("@if a {x} <p>y</p> @else {z}")
+            thrown
                 == .elseSeparatedFromIf(
                     ifPosition: SourcePosition(line: 1, column: 1, offset: 0),
                     position: SourcePosition(line: 1, column: 20, offset: 19)
                 )
+        )
+        #expect(
+            thrown.message == "'@else' is separated from its '@if' by content — the '@if' at 1:1 "
+                + "is closed; only whitespace may sit between the '}' that closes its last arm "
+                + "and '@else'"
+        )
+    }
+
+    /// A chain that already ends in a bare `@else` has no slot for another
+    /// arm, whatever sits between — so the fault is the full chain, not the
+    /// separation, and not a missing `@if`.
+    @Test func anElseAfterATerminalElseSaysTheChainIsFull() throws {
+        let thrown = try error("@if a {x} @else {y} @else {z}")
+        #expect(
+            thrown
+                == .elseAfterTerminalElse(
+                    ifPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    terminalElsePosition: SourcePosition(line: 1, column: 11, offset: 10),
+                    position: SourcePosition(line: 1, column: 21, offset: 20)
+                )
+        )
+        #expect(
+            thrown.message == "'@else' has nothing to attach to — the '@if' at 1:1 already ends "
+                + "with the '@else' at 1:11"
+        )
+        // Nothing at all between the arms, where "separated by content" was
+        // most obviously false.
+        #expect(
+            try error("@if a {x}@else {y}@else {z}")
+                == .elseAfterTerminalElse(
+                    ifPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    terminalElsePosition: SourcePosition(line: 1, column: 10, offset: 9),
+                    position: SourcePosition(line: 1, column: 19, offset: 18)
+                )
+        )
+        // The terminal arm is the tail of the chain, not its first arm.
+        #expect(
+            try error("@if a {x} @else if b {y} @else {z} @else {w}")
+                == .elseAfterTerminalElse(
+                    ifPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    terminalElsePosition: SourcePosition(line: 1, column: 26, offset: 25),
+                    position: SourcePosition(line: 1, column: 36, offset: 35)
+                )
+        )
+    }
+
+    /// Content between a full chain and a further `@else` does not make the
+    /// content the fault: removing it would not give the arm a slot.
+    @Test func contentAfterATerminalElseIsStillAFullChain() throws {
+        #expect(
+            try error("@if a {x} @else {y} <p>q</p> @else {z}")
+                == .elseAfterTerminalElse(
+                    ifPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    terminalElsePosition: SourcePosition(line: 1, column: 11, offset: 10),
+                    position: SourcePosition(line: 1, column: 30, offset: 29)
+                )
+        )
+    }
+
+    /// An `@else if` after a terminal `@else` is the same missing slot, and
+    /// gets the same sentence — the clause is never the earlier fault.
+    @Test func anElseIfAfterATerminalElseIsTheSameFault() throws {
+        let thrown = try error("@if a {x} @else {y} @else if c {z}")
+        #expect(
+            thrown
+                == .elseAfterTerminalElse(
+                    ifPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    terminalElsePosition: SourcePosition(line: 1, column: 11, offset: 10),
+                    position: SourcePosition(line: 1, column: 21, offset: 20)
+                )
+        )
+        #expect(
+            thrown.message == "'@else' has nothing to attach to — the '@if' at 1:1 already ends "
+                + "with the '@else' at 1:11"
+        )
+    }
+
+    /// The other side of the fork: a chain ending in `@else if` still has a
+    /// free slot, so content between it and an `@else` really is the fault.
+    @Test func aChainEndingInElseIfIsStillSeparation() throws {
+        let thrown = try error("@if a {x} @else if b {y} <p>q</p> @else {z}")
+        #expect(
+            thrown
+                == .elseSeparatedFromIf(
+                    ifPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    position: SourcePosition(line: 1, column: 35, offset: 34)
+                )
+        )
+        #expect(
+            thrown.message == "'@else' is separated from its '@if' by content — the '@if' at 1:1 "
+                + "is closed; only whitespace may sit between the '}' that closes its last arm "
+                + "and '@else'"
         )
     }
 
@@ -669,7 +762,8 @@ struct ParserErrorTests {
         )
         #expect(
             thrown.message == "'@else' is separated from its '@if' by content — the '@if' at 1:1 "
-                + "is closed; only whitespace may sit between its '}' and '@else'"
+                + "is closed; only whitespace may sit between the '}' that closes its last arm "
+                + "and '@else'"
         )
         #expect(thrown.position.description == "3:1")
     }

@@ -14,14 +14,30 @@ public enum ParseError: TemplateDiagnostic, Equatable, Sendable {
     /// nearest preceding construct is another directive an `@else` cannot
     /// attach to (`@for`, `@switch`). Position: the `@else`.
     ///
-    /// An `@else` that *does* follow an `@if`, with content between them, is
-    /// `elseSeparatedFromIf`: there is a matching `@if`, so saying there is
-    /// none would be wrong about the source.
+    /// This case is only for an `@else` no `@if` precedes at all. An `@else`
+    /// that *does* follow one, with content between them, is
+    /// `elseSeparatedFromIf`, and one whose `@if` is already full is
+    /// `elseAfterTerminalElse`: in both there is a matching `@if`, so saying
+    /// there is none would be wrong about the source.
     case danglingElse(position: SourcePosition)
     /// An `@else` whose `@if` is closed and separated from it by something
     /// other than whitespace. Position: the `@else`; `ifPosition`: the `@if`,
     /// so the message names the line the arms must be brought together on.
+    ///
+    /// The precondition is that the `@if`'s chain still has a free slot —
+    /// no arm, or a tail of `@else if`. A chain already ending in a bare
+    /// `@else` is `elseAfterTerminalElse`, because there the content between
+    /// is not the fault and removing it would not help.
     case elseSeparatedFromIf(ifPosition: SourcePosition, position: SourcePosition)
+    /// A second terminal `@else` on a chain that already ends in one (or an
+    /// `@else if` after that terminal arm). Position: the offending `@else`;
+    /// `ifPosition`: the `@if` that owns the chain; `terminalElsePosition`:
+    /// the `@else` already holding the slot.
+    case elseAfterTerminalElse(
+        ifPosition: SourcePosition,
+        terminalElsePosition: SourcePosition,
+        position: SourcePosition
+    )
     /// An `@else` followed by a clause that is not an `if`, which would
     /// otherwise become the condition of an `else if` the source never wrote.
     /// Position: the `@else`; `clause`: the clause as written.
@@ -135,6 +151,8 @@ public enum ParseError: TemplateDiagnostic, Equatable, Sendable {
             return position
         case .elseSeparatedFromIf(_, let position):
             return position
+        case .elseAfterTerminalElse(_, _, let position):
+            return position
         case .componentCrossesBlockClose(_, _, _, let position):
             return position
         case .componentCloseCrossesBlockOpen(_, _, _, _, let position):
@@ -161,7 +179,12 @@ public enum ParseError: TemplateDiagnostic, Equatable, Sendable {
         case .elseSeparatedFromIf(let ifPosition, _):
             return
                 "'@else' is separated from its '@if' by content — the '@if' at \(ifPosition) is "
-                + "closed; only whitespace may sit between its '}' and '@else'"
+                + "closed; only whitespace may sit between the '}' that closes its last arm and "
+                + "'@else'"
+        case .elseAfterTerminalElse(let ifPosition, let terminalElsePosition, _):
+            return
+                "'@else' has nothing to attach to — the '@if' at \(ifPosition) already ends with "
+                + "the '@else' at \(terminalElsePosition)"
         case .malformedElseClause(let clause, _):
             return "Malformed '@else' clause '\(clause)' — write '@else' or '@else if …'"
         case .mismatchedComponentClose(let expected, let expectedPosition, let found, _):

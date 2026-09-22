@@ -163,6 +163,13 @@ posts/show.html:3:1: error: '@else' is separated from its '@if' by content — t
 `danglingElse` keeps its current text, `'@else' has no matching '@if'`, for the
 cases where that is true (`@else {y}` alone, `@for a in b {x}\n@else {y}`).
 
+> **Superseded in part by "Amendment: review round 1" below.** The sentence
+> above is false for an `@else` that follows a chain which already ends in a
+> bare `@else`, and its `— the '@if' … is closed; only whitespace may sit
+> between its '}' and '@else'` clause points one arm too early when the chain
+> ends in `@else if`. The amendment splits the first input out into a new case
+> and pins a narrowed string for this one. Read the amendment for both.
+
 ### 2. Component crossing out of a block (direction A)
 
 ```swift
@@ -479,3 +486,242 @@ emitter moves. `SourceLocationTests` (swiftc over generated code) is unaffected
 right at once, two of them require new payload the parser has but never passed
 along, one changes what the compiler accepts, and the change ripples into a
 renamed fixture, three new fixtures, two rewritten tests and the Goldens README.
+
+
+## Amendment: review round 1 (PR #63)
+
+Filed against `issue-35-diagnostics-name-the-real-fault` @ `e6d3314`; the
+review is `docs/reviews/issue-35-pr-63.md`. This amendment covers **only** the
+blocking finding — the review's two Should-Fix items and its nits are out of
+scope here. The seven sections above stand as written except where this
+amendment says otherwise.
+
+### The finding
+
+`strayElseError` (`Parser.swift:251-266`) walks back past content nodes, stops
+at the first `.directive(.if, …)`, and returns `elseSeparatedFromIf` without
+asking whether that `@if`'s chain already ends in a bare `@else`. Four shapes
+therefore get a sentence that is false about the source (reviewer's probe at
+`e6d3314`, reproduced here as the acceptance table for the fix):
+
+| Input | `e6d3314` says | Why it is false |
+|---|---|---|
+| `@if a {x} @else {y} @else {z}` | `1:21 … separated … by content …` | only whitespace is between them |
+| `@if a {x}@else {y}@else {z}` | same, `1:19` | *nothing* is between them |
+| `@if a {x} @else if b {y} @else {z} @else {w}` | same, `1:36` | same |
+| `@if a {x} @else {y} <p>q</p> @else {z}` | same, `1:30` | content is there, but the prescribed remedy (remove it) lands on row 1 — it cannot fix the template |
+
+This is the defect class the issue exists to remove, so the plan, not just the
+code, was wrong: §1 above never considered a chain that is already terminal.
+
+### 1. New case, not `danglingElse` — and why
+
+Reuse of `danglingElse` is rejected. Its text is
+`'@else' has no matching '@if'`, and for `@if a {x} @else {y} @else {z}` there
+**is** a matching `@if` at 1:1 — it is matched, closed, and out of arms.
+Falling back to it would trade a specific falsehood for a vague one, which is
+the same trade `master` made and the same one this issue was opened to undo.
+The parser already holds everything an honest sentence needs — the `@if` node's
+position and, through `ElseBranch.position`, the terminal arm's — so the honest
+case costs one enum case and one message, no new plumbing.
+
+```swift
+/// A second terminal `@else` on a chain that already ends in one (or an
+/// `@else if` after that terminal arm). Position: the offending `@else`;
+/// `ifPosition`: the `@if` that owns the chain; `terminalElsePosition`: the
+/// `@else` already holding the slot.
+case elseAfterTerminalElse(
+    ifPosition: SourcePosition,
+    terminalElsePosition: SourcePosition,
+    position: SourcePosition
+)
+```
+
+Message, pinned:
+
+```
+'@else' has nothing to attach to — the '@if' at 1:1 already ends with the '@else' at 1:11
+```
+
+i.e. `"'@else' has nothing to attach to — the '@if' at \(ifPosition) already ends with the '@else' at \(terminalElsePosition)"`.
+
+Rendered, for `@if a {x} @else {y} @else {z}`:
+
+```
+posts/show.html:1:21: error: '@else' has nothing to attach to — the '@if' at 1:1 already ends with the '@else' at 1:11
+    1 | @if a {x} @else {y} @else {z}
+      |                     ^
+```
+
+Every clause is checkable against the source: the `@if` exists (named), it ends
+with an `@else` (named, with its line), and this one therefore has no arm. It
+prescribes no remedy, because there are two (delete this arm, or merge it into
+the existing one) and the parser cannot know which was meant.
+
+**Where the check goes.** In `strayElseError`'s `.directive(.if, _, _, let
+elseBranch)` arm: walk `elseBranch` to its tail; a tail of `.elseBlock(_, let
+p)` yields `.elseAfterTerminalElse(ifPosition: node.position,
+terminalElsePosition: p, position:)`; `nil` or a `.elseIf` tail keeps
+`.elseSeparatedFromIf`. Mirror codegen's private `hasTerminalElse` shape or
+walk the chain inline — do not make `hasTerminalElse` non-private or shared
+across stages for this.
+
+### 2. §1's string, narrowed
+
+With the terminal-chain inputs split off, everything still reaching
+`elseSeparatedFromIf` is an `@if` whose chain has a free slot, separated by
+content. The remaining looseness is `its '}'`: when the chain ends in
+`@else if`, the brace the developer must close up to belongs to that arm, not
+to the `@if`. Revised string, replacing §1's:
+
+```
+'@else' is separated from its '@if' by content — the '@if' at 1:1 is closed; only whitespace may sit between the '}' that closes its last arm and '@else'
+```
+
+i.e. `"'@else' is separated from its '@if' by content — the '@if' at \(ifPosition) is closed; only whitespace may sit between the '}' that closes its last arm and '@else'"`.
+
+(If a reviewer prefers the shorter original, the only input it is loose for is
+an `@else if` tail — `@if a {x} @else if b {y} <p>q</p> @else {z}` — where
+"its '}'" names a brace one arm too early. It is loose, not false; the longer
+string is chosen because this issue is about exactness.)
+
+Consequence: `Goldens/diagnostic-else-separated/expected.diagnostics` and the
+two unit tests that pin this text
+(`anElseAfterACommentNamesTheIfItIsSeparatedFrom`,
+`contentBetweenAnIfAndItsElseBreaksTheChain`) are re-blessed in this
+amendment's commit. That is not a regression: the verdict on both inputs is
+unchanged, only the clause naming which brace.
+
+### 3. The two doc comments that repeat the false claim
+
+Both are prose, so pin the claims rather than the characters:
+
+- **`ParseError.elseSeparatedFromIf`** (`ParseError.swift:18-23`) currently
+  says "An `@else` whose `@if` is closed and separated from it by something
+  other than whitespace." It must add the precondition it silently assumes:
+  *the `@if`'s chain still has a free slot — a chain already ending in a bare
+  `@else` is `elseAfterTerminalElse`, because there the content between is not
+  the fault and removing it would not help.*
+- **`ParseError.danglingElse`** must keep its current framing ("follows no
+  `@if` at all") and gain the second sibling: *an `@else` whose `@if` is full
+  is `elseAfterTerminalElse`; this case is only for an `@else` no `@if`
+  precedes at all.*
+- **`Parser.strayElseError`** (`Parser.swift:251-266`) says "An `@if` there
+  means the arms were pulled apart", which is exactly the false claim. It must
+  say: *an `@if` there forks on its chain — a chain with a free slot means the
+  arms were pulled apart (`elseSeparatedFromIf`); a chain already ending in a
+  bare `@else` means this `@else` has no slot whatever lies between, so the
+  content, if any, is not the fault (`elseAfterTerminalElse`).*
+
+### 4. Tests and fixture
+
+`@Suite("Parser errors")`, full message text plus whole-value enum equality
+(line, column and offset), per the issue's Tests section. Offsets given here
+are hand-counted from the source strings; the implementer takes the authority
+from the failing assertion.
+
+Added:
+
+- `anElseAfterATerminalElseSaysTheChainIsFull` — three spellings in one test:
+  `"@if a {x} @else {y} @else {z}"` ⇒ `.elseAfterTerminalElse(ifPosition: 1:1
+  offset 0, terminalElsePosition: 1:11 offset 10, position: 1:21 offset 20)`
+  plus the full message; `"@if a {x}@else {y}@else {z}"` ⇒ terminal 1:10
+  offset 9, position 1:19 offset 18 (the no-whitespace-at-all row, which is
+  where "separated by content" was most obviously false);
+  `"@if a {x} @else if b {y} @else {z} @else {w}"` ⇒ terminal 1:26 offset 25,
+  position 1:36 offset 35.
+- `contentAfterATerminalElseIsStillAFullChain` —
+  `"@if a {x} @else {y} <p>q</p> @else {z}"` ⇒ `.elseAfterTerminalElse`
+  (terminal 1:11, position 1:30). This is the row that proves the new case
+  wins over `elseSeparatedFromIf` even when content *is* present, which is the
+  reviewer's fourth row and the one a naive "only when nothing is between"
+  guard would get wrong.
+- `anElseIfAfterATerminalElseIsTheSameFault` —
+  `"@if a {x} @else {y} @else if c {z}"` ⇒ `.elseAfterTerminalElse`, same
+  message. See §5 for why the sentence still leads with `'@else'`.
+- `aChainEndingInElseIfIsStillSeparation` (the negative that pins the fork) —
+  `"@if a {x} @else if b {y} <p>q</p> @else {z}"` ⇒ `.elseSeparatedFromIf`
+  with the narrowed string of §2.
+
+Changed: `anElseAfterACommentNamesTheIfItIsSeparatedFrom` and
+`contentBetweenAnIfAndItsElseBreaksTheChain` take §2's narrowed text; their
+enum payloads and positions do not move.
+
+**Golden fixture: yes, one.** The Goldens README's rule is one `diagnostic-*`
+fixture per error case a template can reach, and `elseAfterTerminalElse` is
+reachable from ordinary source. Add `diagnostic-else-after-else/` with
+`input.html`:
+
+```
+<!-- props: a: Bool — deliberately broken: a second else on a chain that already ends in one -->
+@if a {
+  <p>yes</p>
+} @else {
+  <p>no</p>
+} @else {
+  <p>never</p>
+}
+```
+
+⇒ `expected.diagnostics` only:
+
+```
+diagnostic-else-after-else.html:6:3: error: '@else' has nothing to attach to — the '@if' at 2:1 already ends with the '@else' at 4:3
+    6 | } @else {
+      |   ^
+```
+
+No second fixture for the `@else if`-after-terminal spelling: same case, same
+sentence, and the corpus pins cases, not spellings — the unit test covers it.
+Delete any `expected.tokens`/`expected.ast` update mode writes into the new
+fixture (the #36 trap).
+
+### 5. Every other shape reaching `strayElseError`
+
+Enumerated, not assumed. An `@else` reaches `strayElseError` only when
+`elseChain()` did not consume it, and the classification depends solely on the
+preceding siblings *in the same node list*. The shapes:
+
+| Shape | Verdict after the fix | True? |
+|---|---|---|
+| No preceding nodes, or only content nodes | `danglingElse` | yes — no `@if` precedes it at all |
+| Nearest non-content node is `@for` / `@while` / `@switch` / `@case` / `@default` | `danglingElse` | yes for the input the issue probes (`@for a in b {x}\n@else {y}`). For `@if a {x} @for b in c {d} @else {e}` there *is* an `@if` in the file that no longer matches; the sentence "no matching `@if`" is still true of this `@else`, and this was `danglingElse` on `master` too — considered, left alone, not a regression of this PR |
+| Nearest non-content node is `.header` / `.layout` | `danglingElse` | yes |
+| `.directive(.if)` with `elseBranch == nil` | `elseSeparatedFromIf` | yes — `elseChain` skips whitespace only, so content is necessarily between |
+| `.directive(.if)` whose chain tail is `.elseIf` | `elseSeparatedFromIf` | yes, and the remedy works (§2's narrowed clause names the right brace) |
+| `.directive(.if)` whose chain tail is `.elseBlock` | `elseAfterTerminalElse` | yes — the new case |
+| `@else if <cond>` after a terminal `@else` | `elseAfterTerminalElse` | yes. The sentence leads with `'@else'` while the source reads `@else if c`; accepted deliberately — the fault is identical (no slot), and branching the message on the clause buys a word and costs a case. Flagged here so a reviewer sees it was chosen, not missed |
+| `@else foo` after a terminal `@else` | `elseAfterTerminalElse`, *not* `malformedElseClause` | yes — the clause is never inspected on the stray path, matching the already-pinned `aDanglingElseWithAClauseIsStillDangling`; there is no chain to attach the clause to, so the missing slot is the earlier fault |
+| `@else` inside a component's children (`<Card>@if a {x} @else {y} @else {z}</Card>`) | same fork, against the children's own node list | yes |
+| `@else` in a component's children whose `@if` is outside (`@if a {x}<Card>@else {y}</Card>`) | `danglingElse` — the outer `@if` is not in that list | yes; an `@else` cannot cross a component boundary, and the message claims nothing about the outer `@if` |
+| `@else` inside a block, against that block's node list (`@if a { @if b {x} @else {y} @else {z} }`) | `elseAfterTerminalElse` naming the *inner* `@if` | yes |
+| `@else` directly inside a `@switch` body (`@switch v { @else {x} }`) | `danglingElse`, because `directiveNode`'s `.else` arm throws before the switch-body check | yes of the `@else`; that it is not `caseOutsideSwitch` is pre-existing behaviour, unchanged here, and named only so it is on the record |
+
+No shape in that list is mis-described after the fix. The list is the set of
+`TemplateNode.NodeKind` cases that can precede an `@else` in a node list, taken
+case by case from the enum, plus the three node-list contexts (`topLevel`,
+`block`/`switchBody`, `componentChildren`) — not a sample.
+
+### Amendment: files to touch
+
+- `Sources/CumulusTemplates/ParseError.swift` — the new case, its `position`
+  and `message` arms, §2's narrowed `elseSeparatedFromIf` string, and the two
+  doc comments in §3.
+- `Sources/CumulusTemplates/Parser.swift` — the chain-tail fork inside
+  `strayElseError`, and its doc comment.
+- `Tests/CumulusTemplatesTests/ParserTests.swift` — four tests added, two
+  re-texted.
+- `Tests/CumulusTemplatesTests/Goldens/diagnostic-else-after-else/` — new.
+- `Tests/CumulusTemplatesTests/Goldens/diagnostic-else-separated/expected.diagnostics`
+  — re-blessed for §2's string.
+
+Nothing else moves: no lexer, codegen, AST-shape, `CompiledGoldens` or
+`expected.tokens`/`expected.ast` change, and the Goldens README needs no edit
+(its unreachable-case list is unaffected — the new case is reachable and has
+its fixture).
+
+### Amendment: complexity
+
+**low** — one enum case, one chain walk in a function that already exists, one
+narrowed string, three doc comments, four tests, one fixture, and one golden
+re-blessed. The thinking was the expensive part and it is above.

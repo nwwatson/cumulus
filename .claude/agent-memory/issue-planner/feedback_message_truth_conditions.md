@@ -1,0 +1,29 @@
+---
+name: message-truth-conditions
+description: A diagnostic that names another construct must have its truth conditions enumerated in the plan — a specific-but-false sentence is a blocking review finding, worse than the vague-but-true one it replaced
+metadata:
+  type: feedback
+---
+
+When a plan pins a diagnostic string that *names a second construct* ("the
+'@if' at 1:1 is closed", "opened at 2:3"), it must enumerate the inputs that
+reach that message and state, per input, whether every clause is true and
+whether the remedy it prescribes would actually fix the template. Where a
+clause is false for some shape, fork into a case that says what is true rather
+than falling back to the vague wording.
+
+**Why:** Issue #35 / PR #63 round 1. The plan's `elseSeparatedFromIf` sentence
+was false for `@if a {x} @else {y} @else {z}` (nothing is between them; the
+chain is simply full), so the PR replaced a vague-but-true message with a
+specific-and-false one — "the exact defect class this issue exists to remove",
+and blocking. Neither falling back to the old vague case nor the new specific
+case is automatically right: the old text ("no matching '@if'") was *also*
+false there.
+
+**How to apply:** For any `area:templates` (or any diagnostics) plan, add a
+truth table — shape → verdict → "true?" — derived case-by-case from the enum
+of things that can precede/enclose the construct and from every node-list
+context, and say in the plan that it was derived, not sampled. Ask of each
+message: is every clause checkable against the source, and does the remedy it
+names work? Prefer a message that names no remedy over one that names a wrong
+one. Related: [[cumulus-diagnostic-layering]], [[probe-language-claims]].

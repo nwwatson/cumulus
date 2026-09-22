@@ -1,0 +1,3 @@
+diagnostic-else-after-else.html:6:3: error: '@else' has nothing to attach to — the '@if' at 2:1 already ends with the '@else' at 4:3
+    6 | } @else {
+      |   ^

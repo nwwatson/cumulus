@@ -2,7 +2,7 @@
 - [Golden review verification](golden-review-verification.md) — mechanical prefix-strip diff to prove golden regeneration is honest; PENDING fixture contract.
 - [Lexer fragile areas](cumulus-lexer-fragile-areas.md) — SwiftSourceScanner brace-hiders to probe; silent truncation is the failure mode; isNumber over-reaches Swift identifier-head; exhaustive scalar head-probe recipe.
 - [Position arithmetic](cumulus-position-arithmetic.md) — the recurring defect: positions recomposed by character count after an earlier stage trimmed the payload.
-- [Parser diagnostic wording](cumulus-parser-diagnostic-wording.md) — crossed-nesting and dangling-@else messages name a remedy that is already in the source.
+- [Parser diagnostic wording](cumulus-parser-diagnostic-wording.md) — "wrong about the world" checks: double-@else and other-name-closer inputs to feed every parser PR; scratch-package probe recipe (.v15, rm -rf .build).
 - [View runtime probes](cumulus-view-runtime-probes.md) — HTMLBuffer PRs: replica-probe CoW/allocation comments, non-ASCII rows for bridged tests, scratch compile-negatives.
 - [Codegen probes](cumulus-codegen-probes.md) — swiftc scratch loop for #sourceLocation mapping; negatives live in SourceLocationTests; component-call identifier passthrough and empty-pair probes.
 - [MarkupContext probes](cumulus-markup-context-probes.md) — the per-state soundness rule (string + *following literal*), fork/join pitfalls, and the html5lib harness with its remaining blind spots.
