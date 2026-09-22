@@ -51,6 +51,7 @@ jobs:
         timeout-minutes: 30
         env:
           CUMULUS_BENCH_RUNS: "1"
+          CUMULUS_BENCH_SCRATCH: ${{ runner.temp }}/bench
         run: bin/bench-rebuild
 
   test-macos:
@@ -75,6 +76,7 @@ jobs:
         timeout-minutes: 30
         env:
           CUMULUS_BENCH_RUNS: "1"
+          CUMULUS_BENCH_SCRATCH: ${{ runner.temp }}/bench
         run: bin/bench-rebuild
 
   # `cumulus new` (#12) generates an app that depends on this checkout and

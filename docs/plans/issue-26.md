@@ -472,3 +472,114 @@ Everything already accepted in PR #58 that these two findings do not
 touch: the CI wiring, `bin/check`'s comment, the M0 checklist tick, issue
 #17's Exit ritual line, the #57 comment, the History section, and the
 `≤ 10 s` budget value itself.
+
+---
+
+## Amendment 2 — review findings 3 and 4 (2026-09-21)
+
+The remaining two non-blocking findings from the PR #58 review, now
+approved. The footer `build system:` nit is still **not** in scope — leave
+it. Neither of these findings changes what is measured, so **no
+re-benchmark is required** and the § Baseline numbers in
+`docs/perf/inner-loop.md` must not be touched.
+
+### Finding 3 — the CI scratch path sits inside the cached `.build`
+
+`bin/bench-rebuild` defaults `CUMULUS_BENCH_SCRATCH` to `.build/bench`, and
+the CI steps added in `.github/workflows/ci.yml` do not override it. The
+script deletes the scratch path in its EXIT trap, but a step timeout that
+escalates to SIGKILL, or a cancelled workflow run, skips the trap — and
+the leftover ~3 GB then falls inside whatever `.build` caching the runner
+does, poisoning the SwiftPM cache for subsequent runs.
+
+Fix: in both the `test-linux` and `test-macos` bench steps in
+`.github/workflows/ci.yml`, set `CUMULUS_BENCH_SCRATCH` alongside the
+existing `CUMULUS_BENCH_RUNS` env entry, pointing at the runner's temp
+directory (`${{ runner.temp }}/bench`) so the scratch path is outside the
+workspace entirely and is reclaimed with the runner. Do not change the
+script's own default — `.build/bench` is the right default for a
+developer, where the EXIT trap is reliable and keeping it under `.build`
+means one gitignore entry covers it.
+
+The local default stays documented as-is; add the CI override to the
+`docs/perf/inner-loop.md` § How to reproduce "CI logs" sentence only if it
+reads naturally in one clause, otherwise leave that section alone.
+
+### Finding 4 — `CUMULUS_BENCH_RUNS=0` diverges silently by platform
+
+`for i in $(seq 1 "$RUNS")` with `RUNS=0` behaves differently on the two
+platforms the script explicitly claims to support: BSD `seq 1 0` prints
+`1 0`, so macOS runs **two** iterations, while GNU `seq 1 0` prints
+nothing, so Linux runs none — and on Linux the resulting empty
+`TEMPLATE_SAMPLES` array is then expanded as `"${TEMPLATE_SAMPLES[@]}"`
+under `set -u`. The reviewer found bash 5 tolerates that expansion, so it
+does not error today, but the platform divergence is real and silent.
+
+Fix: validate `CUMULUS_BENCH_RUNS` immediately after reading it, next to
+the existing `swift` / dirty-tree pre-flight checks. It must be a positive
+integer (`[0-9]+`, `>= 1`); anything else — empty, `0`, negative,
+non-numeric — exits non-zero with a message naming the variable and the
+value received. A non-integer today would produce a `seq: invalid
+argument` failure mid-run after the backup is taken; catching it up front
+with the other pre-flight checks is both clearer and cheaper. Apply the
+same treatment to nothing else — `CUMULUS_BENCH_KEEP`,
+`CUMULUS_BENCH_ALLOW_DIRTY` and `CUMULUS_BENCH_SCRATCH` are compared
+literally or used as paths and need no validation.
+
+### Verification for this amendment
+
+No benchmark run. Verify with:
+
+1. `bash -n bin/bench-rebuild`.
+2. `shellcheck bin/bench-rebuild` if it is installed (report the output;
+   do not act on pre-existing warnings unrelated to these two findings).
+3. A stub-`swift` smoke test — put a fake `swift` early on `PATH` that
+   exits 0 and prints nothing, then run the script with
+   `CUMULUS_BENCH_RUNS=1` in a scratch directory to confirm it still
+   completes end to end and the summary lines still print. Confirm
+   afterwards that `git status` shows no modified source files.
+4. Confirm the new validation rejects `CUMULUS_BENCH_RUNS=0`, `=-1`,
+   `=abc` and `=` (empty) with a non-zero exit, and still accepts `=1`.
+   These reject cases must fail **before** any build is attempted, so
+   they need no stub at all.
+5. `git diff` to confirm `docs/perf/inner-loop.md`'s § Baseline table and
+   both raw-output blocks are byte-identical to what is committed.
+
+### Not in scope
+
+The footer `build system:` nit; the `git clone` vs worktree caveat in
+§ How to reproduce; anything in § Baseline, § Budget or § History; the
+M0 checklist; issues #17 and #57.
+
+### Correction to Amendment 2 (2026-09-21)
+
+The verification list above required that `CUMULUS_BENCH_RUNS=` (set but
+empty) be rejected with a non-zero exit. **That requirement was wrong and
+is withdrawn.** The script reads the knob as
+`RUNS="${CUMULUS_BENCH_RUNS:-3}"`, and `:-` substitutes the default for a
+set-but-empty variable as well as an unset one, so an empty value becomes
+`3` before any validation can see it.
+
+The fix is to the specification, not the script. Treating an empty
+environment variable as "not set" is the ordinary shell convention, and it
+is what a CI expression that evaluates to nothing should do — silently
+using the default is the right outcome there, not a hard failure. Changing
+`:-` to `-` to make empty an error would be a behaviour regression for no
+benefit, and would also diverge from how `CUMULUS_BENCH_KEEP` and
+`CUMULUS_BENCH_ALLOW_DIRTY` treat empty (neither equals `1`, so both are
+simply off).
+
+Accepted behaviour, which the implementation already has:
+
+| `CUMULUS_BENCH_RUNS` | Result |
+| --- | --- |
+| unset, or set to empty | defaults to `3` |
+| `0`, `-1`, `abc`, any non-digit | pre-flight error, exit 1, before any build |
+| `1` or greater | runs that many iterations |
+
+Verification item 4 stands with the empty case struck; the other three
+reject cases and the accept case were confirmed.
+
+The `|| ''` branch of the `case` statement stays as written even though
+`$RUNS` can no longer be empty at that point — it costs nothing and keeps
+the validation correct if the default handling is ever changed.
