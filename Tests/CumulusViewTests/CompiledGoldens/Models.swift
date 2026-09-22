@@ -42,15 +42,3 @@ enum Status: Sendable {
 typealias Card = ComponentChildrenCard
 typealias Panel = ComponentNestedPanel
 typealias Badge = ComponentNestedBadge
-
-/// Test glue, not a naming decision: ADR 0004 spells the layout
-/// `Layouts.Public`, while `TemplateTypeName.derive`'s flat rule names the
-/// compiled companion `LayoutBasicLayout`. Which spelling generated code uses
-/// for `layouts/` is a follow-up to #7; until then this alias lets the
-/// `@layout(Layouts.Public(…))`, `Layouts.Inner(…)` and `Layouts.Outer(…)`
-/// goldens compile as written.
-enum Layouts {
-    typealias Public = LayoutBasicLayout
-    typealias Inner = LayoutNestedInner
-    typealias Outer = LayoutNestedOuter
-}

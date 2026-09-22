@@ -13,12 +13,19 @@ stage, all plain text so they read in a PR diff:
 | `expected.html` | rendered output — never produced; rendering is proved by `CumulusViewTests/CompiledGoldens` and `CumulusFixturesTests` | — |
 | `expected.diagnostics` | every diagnostic, errors and warnings, rendered as `file:line:col:` blocks | #8 |
 
-A companion template beside `input.html` — `layout-basic/layout.html` — is
+A companion template beside `input.html` — `component-children/card.html` — is
 compiled too, as its own test case named `<fixture>/<stem>`
-(`layout-basic/layout`), and its expectations carry its stem as a prefix:
-`layout.expected.tokens`, `layout.expected.swift`, `layout.expected.diagnostics`.
-Its generated type is named from that fixture name (`LayoutBasicLayout`), and it
-shares the directory's `PENDING` marker.
+(`component-children/card`), and its expectations carry its stem as a prefix:
+`card.expected.tokens`, `card.expected.swift`, `card.expected.diagnostics`.
+Its generated type is named from that fixture name (`ComponentChildrenCard`).
+A companion one directory down — `layout-basic/layouts/public.html` — is the
+case `<fixture>/<dir>/<stem>` (`layout-basic/layouts/public`), its expectations
+sit beside it (`layouts/public.expected.swift`), and its type is named from its
+fixture-relative view path exactly as an app's is: `layouts/public.html` →
+`Layouts.Public` (ADR 0007). Every companion shares the directory's `PENDING`
+marker. All companions compile into one test module, so two fixtures may not
+both hold `layouts/public.html` — they would redeclare `Layouts.Public`; pick a
+fresh name (`template-header` reuses `layout-basic`'s on purpose).
 
 Each token line leads with the token's `line:column` — positions are part of
 the lexer's contract (#8 formats diagnostics from them), so a position that
@@ -83,10 +90,10 @@ module is a compiler warning, and every fixture's input is `input.html`.
 | `codegen-attribute-interpolation` | an unquoted attribute value gains the quotes codegen inserts; quoted values pass through; a quote opened in an `@if` closes inside the block | yes |
 | `codegen-conditional-attribute-value` | an `@if` supplying one of two whole attribute values: each arm quotes its own, and the join leaves the tag where both arms left it | yes |
 | `codegen-text-regions` | what stays legal around comments, scripts and text elements: `<!-->` and `--!>` end a comment, a static `<script>` and a `data-` attribute replace an interpolated script, `<title>`/`<textarea>`/`<style>` content is plain, and values after them are quoted | yes |
-| `layout-basic` | a page's `@layout(…)` wraps its whole body in the layout's `Slot`; the companion `layout.html` is a `Layout` with `var children: Slot = .empty` rendering `@children` in `<main>` | yes (both) |
+| `layout-basic` | a page's `@layout(…)` wraps its whole body in the layout's `Slot`; the companion `layouts/public.html` is `Layouts.Public`, emitted inside `extension Layouts { … }`, a `Layout` with `var children: Slot = .empty` rendering `@children` in `<main>` | yes (both) |
 | `template-header` | pins the shape of a layout that declares its own `@layout`; `layout-nested` pins the chain; `children` is emitted last | yes |
 | `layout-children-twice` | `@children` twice, once inside an `@if`, is two `children.render` statements | yes |
-| `layout-nested` | a page → inner layout → outer layout chain through real `@layout(…)` expressions: `input.html` names `Layouts.Inner`, the companion `inner.html` is a `Layout` that names `Layouts.Outer`, and `outer.html` renders `@children` bare | yes (all three) |
+| `layout-nested` | a page → inner layout → outer layout chain through real `@layout(…)` expressions: `input.html` names `Layouts.Inner`, the companion `layouts/inner.html` is `Layouts.Inner`, a `Layout` that names `Layouts.Outer`, and `layouts/outer.html` renders `@children` bare | yes (all three) |
 | `component-call` | a component tag is an init call plus `.render(into:context:)`: expression and literal attributes in source order, a body as a trailing `children: Slot { buffer, context in … }`, a self-closing call with no arguments, and a multi-line tag as one statement under the open tag's line | no — headerless, and `comment` is free |
 | `component-children` | ADR 0004's pinned input: a `@for` compiled inside the card's slot closure, and `<Card title="Empty" />` passing no `children:` so the companion `card.html` (a `Layout`) renders its `.empty` default | yes (both) |
 | `component-nested` | components compose: `panel.html` calls `badge.html` in each arm of an `@if` and renders the caller's children with `@children`; the page passes a body holding another component call | yes (all three) |
@@ -144,9 +151,11 @@ value). `children` is the slot, not an attribute
 and its exit state discarded; the region, path-set and loop variants are
 unit-tested.
 
-The companion types are named from their fixture (`ComponentChildrenCard`), so
-`CompiledGoldens/Models.swift` aliases `Card`, `Panel` and `Badge` to them —
-the bare name a real `components/card.html` derives.
+Flat companion types are named from their fixture (`ComponentChildrenCard`),
+so `CompiledGoldens/Models.swift` aliases `Card`, `Panel` and `Badge` to them —
+the bare name a real `components/card.html` derives. The `layouts/` companions
+need no alias: they sit in a `layouts/` subdirectory and derive
+`Layouts.<Name>` natively.
 
 ### Attribute quoting
 

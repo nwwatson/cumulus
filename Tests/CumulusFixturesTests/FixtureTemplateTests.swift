@@ -35,4 +35,14 @@ struct FixtureTemplateTests {
     func componentIsReachableByItsBareName() {
         #expect(Greeting(name: "x").renderedHTML() == "\n<p>Hello, x!</p>\n")
     }
+
+    /// The golden harness compiles `layouts/` companions by their
+    /// fixture-relative path; this proves `views/layouts/public.html` names
+    /// `Layouts.Public` under the real plugin and views-root rule, with no
+    /// alias in the module (#47, ADR 0007).
+    @Test("layout is reachable inside the Layouts namespace")
+    func layoutIsReachableInsideTheLayoutsNamespace() {
+        let html = Layouts.Public(title: "t").renderedHTML()
+        #expect(html.contains("<title>t</title>"))
+    }
 }

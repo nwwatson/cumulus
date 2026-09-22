@@ -181,9 +181,12 @@ struct GoldenHarnessTests {
         #expect(GoldenRunner.check(copy).isEmpty)
     }
 
-    /// A companion template (`layout-basic/layout.html`) is compiler input
-    /// too: it runs as its own case, with its expectations beside it under
-    /// its stem (`layout.expected.swift`).
+    /// A companion template (`component-children/card.html`) is compiler
+    /// input too: it runs as its own case, with its expectations beside it
+    /// under its stem (`card.expected.swift`). One a directory down
+    /// (`layout-basic/layouts/public.html`) is compiled by its
+    /// fixture-relative view path, so a `layouts/` companion derives
+    /// `Layouts.<Name>` exactly as an app's layout does.
     @Test("a companion template is discovered and checked as its own fixture")
     func companionTemplates() throws {
         let discovered = GoldenFixture.discover(in: GoldenCorpus.harnessFixtures)
@@ -199,7 +202,20 @@ struct GoldenHarnessTests {
 
         let primary = try #require(discovered.first { $0.name == "companion" })
         #expect(primary.url(for: .tokens).lastPathComponent == "expected.tokens")
+        #expect(primary.viewPath == "companion.html")
         #expect(GoldenRunner.check(primary).isEmpty)
+
+        #expect(part.viewPath == "companion/part.html")
+
+        let wrapper = try #require(discovered.first { $0.name == "companion/layouts/wrapper" })
+        #expect(wrapper.inputFileName == "layouts/wrapper.html")
+        #expect(wrapper.viewPath == "layouts/wrapper.html")
+        #expect(wrapper.url(for: .swift).path.hasSuffix("companion/layouts/wrapper.expected.swift"))
+        #expect(wrapper.pendingURL == primary.pendingURL)
+        #expect(GoldenRunner.check(wrapper).isEmpty)
+        let swift = try #require(try GoldenRunner.compile(wrapper).stages[.swift])
+        #expect(swift.contains("extension Layouts {\n    struct Wrapper: Layout {"))
+        #expect(swift.contains(#"#sourceLocation(file: "companion/layouts/wrapper.html", line: 1)"#))
     }
 
     /// A warning is a diagnostic like any other: a fixture that compiles and

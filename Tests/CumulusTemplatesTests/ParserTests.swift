@@ -1023,9 +1023,9 @@ struct ParserFullSyntaxTests {
         #expect(ast.header?.map(\.label) == ["post"])
     }
 
-    @Test("layout-basic/layout.html — the layout that renders the slot")
+    @Test("layout-basic/layouts/public.html — the layout that renders the slot")
     func layoutBasicLayout() throws {
-        let ast = try parse(golden: "layout-basic/layout.html")
+        let ast = try parse(golden: "layout-basic/layouts/public.html")
         #expect(
             ast.nodes.map(\.structure) == [
                 header([prop("title", "String"), prop("children", "Slot")]),

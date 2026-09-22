@@ -13,7 +13,7 @@ engine ships so its own test suite has something real to boot.
   `Controller` (ADR 0006) whose `home` action renders `PagesHome` with
   `render(_:)`; registered in `configure(_:)` with plain Vapor routing
   until the M1 routes ADR.
-- **One layout** — `views/layouts/public.html`, compiled to `LayoutsPublic`.
+- **One layout** — `views/layouts/public.html`, compiled to `Layouts.Public`.
 - **One component** — `views/components/greeting.html`, compiled to
   `Greeting`.
 - **One page** — `views/pages/home.html`, compiled to `PagesHome`, which uses

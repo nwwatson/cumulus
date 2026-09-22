@@ -29,17 +29,22 @@ enum GoldenCorpus {
 ///
 /// A directory's `input.html` is its primary fixture, named after the
 /// directory. Any other `.html` beside it is a *companion* template the
-/// primary needs — `layout-basic/layout.html` — and is a fixture of its own,
-/// named `<directory>/<stem>`, whose expectations carry its stem as a prefix
-/// (`layout.expected.swift`). Primary and companions share the directory's
-/// `PENDING` marker.
+/// primary needs — `component-children/card.html` — and is a fixture of its
+/// own, named `<directory>/<stem>`, whose expectations carry its stem as a
+/// prefix (`card.expected.swift`). An `.html` one directory further down is a
+/// companion too — `layout-basic/layouts/public.html`, named
+/// `layout-basic/layouts/public`, with its expectations beside it
+/// (`layouts/public.expected.swift`) — compiled by its fixture-relative view
+/// path, so `layouts/` derives `Layouts.Public` as it does in an app. Primary
+/// and companions share the directory's `PENDING` marker.
 struct GoldenFixture: Sendable, CustomTestStringConvertible {
     let name: String
     let directory: URL
     /// The template file this fixture compiles, relative to `directory`.
     let inputFileName: String
     /// Prepended to every expectation's file name: empty for the primary,
-    /// `"<stem>."` for a companion.
+    /// `"<stem>."` for a companion, `"<dir>/<stem>."` for one in a
+    /// subdirectory.
     let expectationPrefix: String
 
     init(
@@ -55,6 +60,14 @@ struct GoldenFixture: Sendable, CustomTestStringConvertible {
     }
 
     var testDescription: String { name }
+
+    /// The view path the template is compiled under, which names its type:
+    /// `"<dir>/<stem>.html"` for a companion in a subdirectory
+    /// (`layouts/public.html` → `Layouts.Public`), `"<name>.html"` otherwise
+    /// (`component-children/card.html` → `ComponentChildrenCard`).
+    var viewPath: String {
+        inputFileName.contains("/") ? inputFileName : "\(name).html"
+    }
 
     var inputURL: URL { directory.appendingPathComponent(inputFileName) }
 
@@ -113,12 +126,9 @@ struct GoldenFixture: Sendable, CustomTestStringConvertible {
 
     private static func fixtures(in directory: URL) -> [GoldenFixture] {
         let name = directory.lastPathComponent
+        let entries = contents(of: directory)
         let companions =
-            ((try? FileManager.default.contentsOfDirectory(
-                at: directory,
-                includingPropertiesForKeys: nil,
-                options: [.skipsHiddenFiles]
-            )) ?? [])
+            entries
             .filter { $0.pathExtension == "html" && $0.lastPathComponent != "input.html" }
             .map { url in
                 let stem = url.deletingPathExtension().lastPathComponent
@@ -129,7 +139,32 @@ struct GoldenFixture: Sendable, CustomTestStringConvertible {
                     expectationPrefix: "\(stem)."
                 )
             }
-        return [GoldenFixture(name: name, directory: directory)] + companions
+        let nestedCompanions =
+            entries
+            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
+            .flatMap { subdirectory in
+                let dir = subdirectory.lastPathComponent
+                return contents(of: subdirectory)
+                    .filter { $0.pathExtension == "html" }
+                    .map { url in
+                        let stem = url.deletingPathExtension().lastPathComponent
+                        return GoldenFixture(
+                            name: "\(name)/\(dir)/\(stem)",
+                            directory: directory,
+                            inputFileName: "\(dir)/\(stem).html",
+                            expectationPrefix: "\(dir)/\(stem)."
+                        )
+                    }
+            }
+        return [GoldenFixture(name: name, directory: directory)] + companions + nestedCompanions
+    }
+
+    private static func contents(of directory: URL) -> [URL] {
+        (try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        )) ?? []
     }
 
     /// The corpus every compiler change is measured against.

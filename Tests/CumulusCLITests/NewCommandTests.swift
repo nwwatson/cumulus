@@ -17,7 +17,6 @@ private let generatedTree: [String] = [
     "bin/setup",
     "bin/check",
     "app/Entrypoint.swift",
-    "app/Layouts.swift",
     "app/config/configure.swift",
     "app/config/routes.swift",
     "app/controllers/PagesController.swift",

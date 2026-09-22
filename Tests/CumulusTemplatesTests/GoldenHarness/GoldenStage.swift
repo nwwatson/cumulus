@@ -36,16 +36,26 @@ enum GoldenStage: String, CaseIterable, Sendable {
 /// stage that does not exist is a harness failure, not a silent skip.
 enum GoldenCompiler {
     /// The driver run once per fixture: its `swift` is the Swift stage and its
-    /// diagnostics are the fixture's `expected.diagnostics`. The template's
-    /// path is the fixture's own name, not `<name>/input.html`: a
+    /// diagnostics are the fixture's `expected.diagnostics`. The type is named
+    /// from `fixture.viewPath` — the fixture's own name, or a subdirectory
+    /// companion's fixture-relative path (`layouts/public.html` →
+    /// `Layouts.Public`). The pragmas and diagnostics carry `path(of:)`
+    /// instead, not `<name>/input.html` and not the view path: a
     /// `#sourceLocation(file:)` whose last path component repeats inside one
     /// module warns about a clashing `#fileID`, and every fixture's input is
     /// `input.html`.
     static func compile(_ fixture: GoldenFixture, source: String) -> TemplateCompiler.Result {
-        TemplateCompiler(source: source, path: path(of: fixture)).compile()
+        TemplateCompiler(
+            source: source,
+            path: fixture.viewPath,
+            pragmaFile: path(of: fixture),
+            diagnosticsFile: path(of: fixture)
+        ).compile()
     }
 
-    /// The file name every diagnostic and pragma carries: `<fixture>.html`.
+    /// The file name every diagnostic and pragma carries: `<fixture>.html`
+    /// (`layout-basic/layouts/public.html` for a subdirectory companion,
+    /// unique in the module).
     static func path(of fixture: GoldenFixture) -> String {
         "\(fixture.name).html"
     }
