@@ -239,3 +239,160 @@ a `buffer`, `context`, `render` or `self` prop).
 diagnostic goldens and a handful of unit tests on a mechanism that #6 built
 and tested; the only judgement (which names to reserve) is settled above with
 evidence, and it agrees with the issue's `complexity:low` label.
+
+## Amendment (PR #70 review): fall-through guard and render comment
+
+Two non-blocking findings from the review of PR #70 (branch
+`issue-43-reserve-generated-prop-names`, `808c369`), folded into the open PR.
+Everything above this line is the original plan and is unchanged; this is a
+delta on top of the branch, not a replay.
+
+### Finding 1 — `ParseError.message` falls through to the `layout` wording
+
+**State at `808c369`.** `ParseError.swift:233-248`: the non-`children`
+`reservedPropName` arm picks a `reason` by an inner `switch label` with
+`"buffer"`, `"context"`, and a `default:` that returns the `layout` reason.
+`TemplateProp.reservedLabels` (`TemplateProp.swift:166`) is
+`["layout", "buffer", "context"]`. The two agree today, but a fourth label
+added to the set without a `reason` arm would get "the generated template
+uses it for the value of its @layout(…)" — a specific, false sentence — and
+`grep -rn reservedLabels Tests` finds nothing that would notice.
+
+**Chosen fix: the test, not the table.** Add one test that iterates
+`TemplateProp.reservedLabels` and, for each label, parses `"\(label): String"`,
+requires the thrown error to be `.reservedPropName(label:position:)`, and
+asserts on the message: it contains `'\(label)'`, and it contains
+`@layout(…)` **if and only if** `label == "layout"`. Reasoning:
+
+- It is the smaller change: one test, no source edit, and the `children`
+  and `layout` messages cannot move because no source moves — the goldens
+  are untouched by construction, which is the criterion the review
+  protects.
+- It fails loudly in exactly the drift case: a new label with no reason arm
+  hits `default:`, its message contains `@layout(…)`, and the iff assertion
+  names the offending label in the failure.
+- The table refactor (deriving `reservedLabels` from a `[label: reason]`
+  dictionary) would make the mistake impossible rather than loud, but it
+  moves the `layout` reason string out of `ParseError.message` into
+  `TemplateProp`, splits one message across two files, and forces the
+  `default:` arm to become a `fatalError`/`preconditionFailure` or an
+  `Optional` unwrap — more code, and a source change to a file whose
+  bytes the goldens pin. Not worth it for a three-entry set. Record this
+  as the deliberate choice in the test's `///` so the next reviewer does not
+  re-open it.
+
+The `default:` arm and its comment stay as they are; the test is the guard
+the comment promises.
+
+### Finding 2 — the `splitsTheIssueExample` comment overstates what it proves
+
+**State at `808c369`.** `TemplatePropTests.swift:33-35` says the test
+"doubles as the standing proof that `render` stays a legal prop label: the
+generated method's full name is `render(into:context:)`, which does not
+collide with it." The test is `TemplateProp.parseList` only; it proves the
+*parser* accepts `render` and says nothing about whether the generated Swift
+compiles — which is the whole `render` decision.
+
+**Chosen fix: both halves.** Reword the comment to claim only what the test
+shows, and add the compile-level proof where a harness for it already
+exists — `SourceLocationTests`, which builds a stub `CumulusView` module
+(declaring `Template`, `Slot`, `Layout`, `render(into:context:)`) and runs
+`swiftc` on generated code, skipping cleanly when `swiftc` is absent. The
+review offered this option; it is cheap because every piece is already
+there, and it protects the decision if codegen ever renames the method (the
+exact event that would make `render` collide).
+
+- **Comment** on `splitsTheIssueExample`: "`render` is deliberately not a
+  reserved label; this test shows the parser accepts it, and
+  `SourceLocationTests.aRenderPropCompilesAgainstTheGeneratedMethod`
+  shows the generated Swift compiles beside `render(into:context:)`."
+- **Test** in `SourceLocationTests`: `aRenderPropCompilesAgainstTheGeneratedMethod`,
+  `.enabled(if: swiftcRuns, …)` like its neighbours. Template:
+  `@template(render: String, children: Slot)\n<p>{ render }</p>@children` —
+  one input that exercises the stored property `render`, its use in an
+  interpolation, *and* `Layout` conformance (the witness for
+  `render(into:context:)` must still resolve with a property of the same
+  base name present). Assert the type-check **succeeds** (`status == 0`,
+  with `stderr` in the failure message). This is the inverse of every
+  existing case in the suite, so it needs a small helper: extract the
+  shared "write generated + models + stub, build the stub module, run
+  `-typecheck`" body of `expectTypeError` into a private
+  `typecheck(_ template: String) throws -> (status: Int32, stderr: String)`
+  and have `expectTypeError` call it; the new test calls it and expects
+  `status == 0`. `models.swift` is written unchanged (the template does
+  not reference `Post`/`Card`/`Divider`; an unused model is harmless).
+  Do not touch `compileToObjects` — its hard-coded source is the `#fileID`
+  pin's business.
+
+The suite's header comment ("`CumulusView` is a stub module here on
+purpose…") still holds: the property under test is name resolution inside
+the generated struct, which the stub's `Template`/`Layout` declarations
+reproduce exactly. If a reader might wonder why a *positive* case sits in a
+suite named for `#sourceLocation`, add one sentence to the suite's `///`:
+it is also where generated code is handed to `swiftc`, so positive
+"this shape compiles" pins for compiler decisions live here too.
+
+### Files to touch
+
+- `Tests/CumulusTemplatesTests/TemplatePropTests.swift` — new
+  `everyReservedLabelGetsItsOwnReason` test iterating
+  `TemplateProp.reservedLabels` (accessible via `@testable`), with a `///`
+  naming the table refactor as the considered-and-declined alternative;
+  reword the `splitsTheIssueExample` `///` as above.
+- `Tests/CumulusTemplatesTests/SourceLocationTests.swift` — extract
+  `typecheck(_:)` from `expectTypeError`; add
+  `aRenderPropCompilesAgainstTheGeneratedMethod`; one sentence in the suite
+  `///`.
+- Nothing under `Sources/`, `Goldens/`, `SKILL.md` or `docs/issues/` changes.
+  (Review non-blocking 3, 4, 5 and 6 are not taken here: 3 is "leave it";
+  4 is the orchestrator's docs issue per ADR Coverage above; 5 is a one-word
+  nit the maintainer may fold in or not; 6 is memory ownership.)
+
+### Order of steps
+
+1. Add `everyReservedLabelGetsItsOwnReason` to `TemplatePropTests`. Verify
+   it passes: `swift test --filter CumulusTemplatesTests.TemplatePropTests`.
+   Then prove it bites: temporarily add `"probe"` to `reservedLabels`, rerun,
+   confirm the failure message names `probe` and quotes a message containing
+   `@layout(…)`; revert. Do not commit the probe.
+2. Reword the `splitsTheIssueExample` comment.
+3. In `SourceLocationTests`, extract `typecheck(_:)`; rerun the suite to
+   confirm every existing negative case still passes unchanged
+   (`swift test --filter CumulusTemplatesTests.SourceLocationTests`).
+4. Add `aRenderPropCompilesAgainstTheGeneratedMethod`; rerun and confirm
+   `status == 0` with empty `stderr`. A positive pin cannot be made to
+   "bite" from the template side (every colliding label is refused by the
+   parser before swiftc runs), so its bite check is the same one the
+   suite's positive `#fileID` case relies on: the failure message prints
+   `stderr`, and the pre-#43 collision (`@template(buffer: String)` with
+   `reservedLabels` temporarily emptied) can be run once by hand through
+   the new `typecheck(_:)` helper to see a non-zero status — do that once,
+   quote it in the PR comment, and do not commit it.
+5. `swift format --in-place --recursive Sources Tests Plugins`; `bin/check`;
+   amend the PR body with the result and a line per finding.
+
+### Verification
+
+- `swift test --filter CumulusTemplatesTests` green; `bin/check` green.
+- `git diff origin/master...HEAD --name-status -- Tests/CumulusTemplatesTests/Goldens`
+  still shows only `README.md` modified plus the four new
+  `diagnostic-reserved-{buffer,context}-name` files — the two existing
+  reserved-name goldens are byte-identical (criterion 3 of the issue,
+  re-checked after this amendment because nothing in `Sources/` moved).
+- Step 1's revert-after-probe is the evidence that finding 1 is closed:
+  quote the failure line in the PR comment that answers the review.
+
+### Non-goals (amendment)
+
+- No `[label: reason]` table, no change to `ParseError.swift` or
+  `TemplateProp.swift` (reasoning under Finding 1).
+- No new harness: the `render` compile pin reuses `SourceLocationTests`'s
+  stub module and `swiftc` runner; no `CumulusViewTests/CompiledGoldens`
+  entry (that corpus mirrors goldens, and `render` has no golden on
+  purpose — it is not a diagnostic and needs no `expected.swift`).
+- No test for `self`/keyword labels: swiftc owns that class (Understanding).
+
+### Complexity (amendment)
+
+**low** — two tests and one helper extraction in existing suites; no source
+or golden changes.

@@ -9,7 +9,9 @@ import Testing
 /// `CumulusView` is a stub module here on purpose: the property under test is
 /// swiftc's line remap, which does not depend on the real runtime's
 /// definitions. That generated code compiles against the real module is
-/// already proved by `Tests/CumulusViewTests/CompiledGoldens/`.
+/// already proved by `Tests/CumulusViewTests/CompiledGoldens/`. It is also
+/// where generated code is handed to `swiftc`, so positive "this shape
+/// compiles" pins for compiler decisions live here too.
 @Suite("Source location")
 struct SourceLocationTests {
     /// Whether a `swiftc` on `PATH` runs at all; the suite skips without one,
@@ -141,6 +143,26 @@ struct SourceLocationTests {
         )
     }
 
+    // MARK: Reserved prop names (#43)
+
+    /// `render` is deliberately not reserved (`TemplatePropTests
+    /// .splitsTheIssueExample`): the generated method's full name is
+    /// `render(into:context:)`, which does not collide with a stored
+    /// property named `render`. This is the compile-level half of that
+    /// decision — a stored `render`, used in an interpolation, alongside
+    /// `Layout` conformance (so the `render(into:context:)` witness must
+    /// still resolve).
+    @Test(
+        "a render prop compiles beside the generated render(into:context:) method",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func aRenderPropCompilesAgainstTheGeneratedMethod() throws {
+        let result = try Self.typecheck(
+            "@template(render: String, children: Slot)\n<p>{ render }</p>@children"
+        )
+        #expect(result.status == 0, "\(result.stderr)")
+    }
+
     // MARK: Pragma file names (#10)
     //
     // swiftc warns once per pragma when two `#sourceLocation(file:)` names in
@@ -217,15 +239,15 @@ struct SourceLocationTests {
         )
     }
 
-    /// Compiles `template` as `posts/show.html`, type-checks the Swift against
-    /// the stub runtime, and requires a diagnostic line starting at `prefix`
-    /// that is an error containing `expected`.
-    private static func expectTypeError(
-        in template: String,
-        reportedAt prefix: String,
-        naming expected: String,
+    /// Compiles `template` as `posts/show.html` and type-checks the generated
+    /// Swift against the stub runtime, returning `swiftc -typecheck`'s exit
+    /// status and standard error. Shared by `expectTypeError`, which requires
+    /// a failure, and `aRenderPropCompilesAgainstTheGeneratedMethod`, which
+    /// requires success.
+    private static func typecheck(
+        _ template: String,
         sourceLocation: SourceLocation = #_sourceLocation
-    ) throws {
+    ) throws -> (status: Int32, stderr: String) {
         let result = TemplateCompiler(source: template, path: "posts/show.html").compile()
         let swift = try #require(
             result.swift,
@@ -258,15 +280,26 @@ struct SourceLocationTests {
             sourceLocation: sourceLocation
         )
 
-        let typecheck = try swiftc(
+        return try swiftc(
             ["-typecheck", "-I", directory.path, "generated.swift", "models.swift"],
             in: directory
         )
-        #expect(typecheck.status != 0, sourceLocation: sourceLocation)
+    }
+
+    /// Type-checks `template`, requires a diagnostic line starting at
+    /// `prefix` that is an error containing `expected`.
+    private static func expectTypeError(
+        in template: String,
+        reportedAt prefix: String,
+        naming expected: String,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) throws {
+        let result = try typecheck(template, sourceLocation: sourceLocation)
+        #expect(result.status != 0, sourceLocation: sourceLocation)
 
         // Only the diagnostic line itself: the snippet swiftc prints below it
         // shows generated source, and its layout varies between toolchains.
-        let reported = typecheck.stderr.split(separator: "\n").contains { line in
+        let reported = result.stderr.split(separator: "\n").contains { line in
             guard let file = line.range(of: prefix) else { return false }
             let rest = line[file.upperBound...]
             guard let error = rest.range(of: "error:") else { return false }
@@ -274,7 +307,7 @@ struct SourceLocationTests {
         }
         #expect(
             reported,
-            "expected a \(prefix) error naming '\(expected)' in:\n\(typecheck.stderr)",
+            "expected a \(prefix) error naming '\(expected)' in:\n\(result.stderr)",
             sourceLocation: sourceLocation
         )
     }
