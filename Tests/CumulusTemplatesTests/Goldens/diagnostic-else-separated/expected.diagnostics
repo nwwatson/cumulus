@@ -1,0 +1,3 @@
+diagnostic-else-separated.html:6:1: error: '@else' is separated from its '@if' by content — the '@if' at 2:1 is closed; only whitespace may sit between the '}' that closes its last arm and '@else'
+    6 | @else {
+      | ^

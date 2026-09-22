@@ -1,3 +1,0 @@
-diagnostic-unclosed-directive-block.html:2:1: error: Unclosed '@if' block — expected '}'
-    2 | @if x {
-      | ^

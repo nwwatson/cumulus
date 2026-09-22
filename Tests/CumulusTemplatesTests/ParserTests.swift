@@ -582,24 +582,59 @@ struct ParserErrorTests {
         )
     }
 
-    @Test func aBlockCrossingOutOfAComponentBlamesTheComponent() throws {
+    @Test func aClosingTagCrossingIntoABlockNamesBothEnds() throws {
+        let thrown = try error("<Card>\n  @if x {\n</Card>\n  }")
         #expect(
-            try error("<Card>\n  @if x {\n</Card>\n  }")
-                == .unclosedComponent(
+            thrown
+                == .componentCloseCrossesBlockOpen(
                     name: "Card",
-                    position: SourcePosition(line: 1, column: 1, offset: 0)
+                    openPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    keyword: .if,
+                    blockPosition: SourcePosition(line: 2, column: 3, offset: 9),
+                    position: SourcePosition(line: 3, column: 1, offset: 17)
                 )
         )
+        #expect(
+            thrown.message == "'</Card>' is inside the '@if' block opened at 2:3, but its <Card> "
+                + "opened at 1:1, outside it — a component must open and close inside one block"
+        )
+        #expect(thrown.position.description == "3:1")
     }
 
-    @Test func aComponentCrossingOutOfABlockBlamesTheBlock() throws {
+    /// The same crossing written on one line, where the message's old claim —
+    /// `expected '</Card>'` — was visibly false: the closing tag is right
+    /// there, at 1:14.
+    @Test func theMirrorCrossingOnOneLine() throws {
+        let thrown = try error("<Card>@if a {</Card>}")
         #expect(
-            try error("@if x {\n  <Card>\n}\n</Card>")
-                == .unclosedDirectiveBlock(
+            thrown
+                == .componentCloseCrossesBlockOpen(
+                    name: "Card",
+                    openPosition: SourcePosition(line: 1, column: 1, offset: 0),
                     keyword: .if,
-                    position: SourcePosition(line: 1, column: 1, offset: 0)
+                    blockPosition: SourcePosition(line: 1, column: 7, offset: 6),
+                    position: SourcePosition(line: 1, column: 14, offset: 13)
                 )
         )
+        #expect(!thrown.message.contains("expected"))
+    }
+
+    @Test func aComponentCrossingOutOfABlockNamesTheComponentAndTheBlock() throws {
+        let thrown = try error("@if x {\n  <Card>\n}\n</Card>")
+        #expect(
+            thrown
+                == .componentCrossesBlockClose(
+                    name: "Card",
+                    keyword: .if,
+                    blockPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    position: SourcePosition(line: 2, column: 3, offset: 10)
+                )
+        )
+        #expect(
+            thrown.message == "<Card> is still open where the '@if' block opened at 1:1 closes — "
+                + "a component must open and close inside one block"
+        )
+        #expect(thrown.position.description == "2:3")
     }
 
     @Test func anElseWithNoIf() throws {
@@ -614,10 +649,183 @@ struct ParserErrorTests {
     }
 
     @Test func contentBetweenAnIfAndItsElseBreaksTheChain() throws {
+        let thrown = try error("@if a {x} <p>y</p> @else {z}")
         #expect(
-            try error("@if a {x} <p>y</p> @else {z}")
-                == .danglingElse(position: SourcePosition(line: 1, column: 20, offset: 19))
+            thrown
+                == .elseSeparatedFromIf(
+                    ifPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    position: SourcePosition(line: 1, column: 20, offset: 19)
+                )
         )
+        #expect(
+            thrown.message == "'@else' is separated from its '@if' by content — the '@if' at 1:1 "
+                + "is closed; only whitespace may sit between the '}' that closes its last arm "
+                + "and '@else'"
+        )
+    }
+
+    /// A chain that already ends in a bare `@else` has no slot for another
+    /// arm, whatever sits between — so the fault is the full chain, not the
+    /// separation, and not a missing `@if`.
+    @Test func anElseAfterATerminalElseSaysTheChainIsFull() throws {
+        let thrown = try error("@if a {x} @else {y} @else {z}")
+        #expect(
+            thrown
+                == .elseAfterTerminalElse(
+                    ifPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    terminalElsePosition: SourcePosition(line: 1, column: 11, offset: 10),
+                    position: SourcePosition(line: 1, column: 21, offset: 20)
+                )
+        )
+        #expect(
+            thrown.message == "'@else' has nothing to attach to — the '@if' at 1:1 already ends "
+                + "with the '@else' at 1:11"
+        )
+        // Nothing at all between the arms, where "separated by content" was
+        // most obviously false.
+        #expect(
+            try error("@if a {x}@else {y}@else {z}")
+                == .elseAfterTerminalElse(
+                    ifPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    terminalElsePosition: SourcePosition(line: 1, column: 10, offset: 9),
+                    position: SourcePosition(line: 1, column: 19, offset: 18)
+                )
+        )
+        // The terminal arm is the tail of the chain, not its first arm.
+        #expect(
+            try error("@if a {x} @else if b {y} @else {z} @else {w}")
+                == .elseAfterTerminalElse(
+                    ifPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    terminalElsePosition: SourcePosition(line: 1, column: 26, offset: 25),
+                    position: SourcePosition(line: 1, column: 36, offset: 35)
+                )
+        )
+    }
+
+    /// Content between a full chain and a further `@else` does not make the
+    /// content the fault: removing it would not give the arm a slot.
+    @Test func contentAfterATerminalElseIsStillAFullChain() throws {
+        #expect(
+            try error("@if a {x} @else {y} <p>q</p> @else {z}")
+                == .elseAfterTerminalElse(
+                    ifPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    terminalElsePosition: SourcePosition(line: 1, column: 11, offset: 10),
+                    position: SourcePosition(line: 1, column: 30, offset: 29)
+                )
+        )
+    }
+
+    /// An `@else if` after a terminal `@else` is the same missing slot, and
+    /// gets the same sentence — the clause is never the earlier fault.
+    @Test func anElseIfAfterATerminalElseIsTheSameFault() throws {
+        let thrown = try error("@if a {x} @else {y} @else if c {z}")
+        #expect(
+            thrown
+                == .elseAfterTerminalElse(
+                    ifPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    terminalElsePosition: SourcePosition(line: 1, column: 11, offset: 10),
+                    position: SourcePosition(line: 1, column: 21, offset: 20)
+                )
+        )
+        #expect(
+            thrown.message == "'@else' has nothing to attach to — the '@if' at 1:1 already ends "
+                + "with the '@else' at 1:11"
+        )
+    }
+
+    /// The other side of the fork: a chain ending in `@else if` still has a
+    /// free slot, so content between it and an `@else` really is the fault.
+    @Test func aChainEndingInElseIfIsStillSeparation() throws {
+        let thrown = try error("@if a {x} @else if b {y} <p>q</p> @else {z}")
+        #expect(
+            thrown
+                == .elseSeparatedFromIf(
+                    ifPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    position: SourcePosition(line: 1, column: 35, offset: 34)
+                )
+        )
+        #expect(
+            thrown.message == "'@else' is separated from its '@if' by content — the '@if' at 1:1 "
+                + "is closed; only whitespace may sit between the '}' that closes its last arm "
+                + "and '@else'"
+        )
+    }
+
+    @Test func anElseAfterACommentNamesTheIfItIsSeparatedFrom() throws {
+        let thrown = try error("@if a { x }\n<!-- c -->\n@else { y }")
+        #expect(
+            thrown
+                == .elseSeparatedFromIf(
+                    ifPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    position: SourcePosition(line: 3, column: 1, offset: 23)
+                )
+        )
+        #expect(
+            thrown.message == "'@else' is separated from its '@if' by content — the '@if' at 1:1 "
+                + "is closed; only whitespace may sit between the '}' that closes its last arm "
+                + "and '@else'"
+        )
+        #expect(thrown.position.description == "3:1")
+    }
+
+    @Test func anElseSeparatedByAnotherDirectiveIsStillDangling() throws {
+        #expect(
+            try error("@if a {x}\n@for b in c {d}\n@else {e}")
+                == .danglingElse(position: SourcePosition(line: 3, column: 1, offset: 26))
+        )
+    }
+
+    @Test func anElseClauseThatIsNotAnIf() throws {
+        let thrown = try error("@if a { x } @else foo { y }")
+        #expect(
+            thrown
+                == .malformedElseClause(
+                    clause: "foo",
+                    position: SourcePosition(line: 1, column: 13, offset: 12)
+                )
+        )
+        #expect(thrown.message == "Malformed '@else' clause 'foo' — write '@else' or '@else if …'")
+        #expect(
+            try error("@if a { x } @else ifx { y }")
+                == .malformedElseClause(
+                    clause: "ifx",
+                    position: SourcePosition(line: 1, column: 13, offset: 12)
+                )
+        )
+        // A clause that does begin with `if` is Swift's to judge, including
+        // the empty condition ADR 0002 hands to swiftc at the template line.
+        #expect(try elseBranch(of: "@if a { x } @else if b { y }") == .elseIf(condition: "b"))
+        #expect(try elseBranch(of: "@if a { x } @else if { y }") == .elseIf(condition: ""))
+    }
+
+    /// An `@else` with a clause and no `@if` at all is refused before the
+    /// clause is ever read: the chain it would belong to does not exist.
+    @Test func aDanglingElseWithAClauseIsStillDangling() throws {
+        #expect(
+            try error("@else foo { y }")
+                == .danglingElse(position: SourcePosition(line: 1, column: 1, offset: 0))
+        )
+    }
+
+    /// The shape of the first `@if`'s else arm, ignoring its children.
+    private enum ElseShape: Equatable {
+        case elseIf(condition: String)
+        case elseBlock
+    }
+
+    private func elseBranch(of source: String) throws -> ElseShape {
+        let ast = try Parser(tokens: Lexer(source: source).tokenize()).parse()
+        let kind = try #require(ast.nodes.first?.kind)
+        guard case .directive(_, _, _, let branch) = kind, let branch else {
+            Issue.record("no directive with an else branch in \(source)")
+            return .elseBlock
+        }
+        switch branch {
+        case .elseIf(let condition, _, _, _):
+            return .elseIf(condition: condition)
+        case .elseBlock:
+            return .elseBlock
+        }
     }
 
     @Test func aCaseOutsideASwitch() throws {

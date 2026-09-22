@@ -24,16 +24,24 @@ public struct TemplateProp: Equatable, Sendable {
     /// Whether the prop may be omitted — **a syntactic hint, not a semantic
     /// guarantee.**
     ///
-    /// True when `type` ends in a `?` at nesting depth zero (`User?`,
-    /// `[User]?`, `(Int, String)?`) or is written `Optional<…>` /
-    /// `Swift.Optional<…>`. False for `[User?]` (the `?` is inside the
-    /// brackets) and for `User!` — an implicitly-unwrapped optional buys
-    /// nothing on a `let` stored property and the form is on its way out of
-    /// the language.
+    /// True when `type` ends in a `?` (`User?`, `[User]?`, `(Int, String)?`),
+    /// or ends in a `>` and begins `Optional<` or `Swift.Optional<`. Two
+    /// tests on the whole string, and that is the whole detection — so it
+    /// reads every one of these as **non-optional**:
     ///
-    /// What text cannot see, it does not report: a `typealias MaybeUser =
-    /// User?`, a generic parameter constrained to an optional, or any
-    /// optionality that only exists after type resolution all read as
+    /// - `User!` — an implicitly-unwrapped optional buys nothing on a `let`
+    ///   stored property and the form is on its way out of the language.
+    /// - `[User?]`, `[Optional<User>]`, `Dictionary<String, User?>` — the
+    ///   tests look at the ends of the whole string, so an optional nested
+    ///   inside a collection is invisible.
+    /// - `User?.Type`, `Swift.Optional<User>.Type` — the text ends in `Type`,
+    ///   neither `?` nor `>`.
+    /// - `Optional < User >` — the prefix test wants `Optional<` with no
+    ///   space, and this compiler parses no Swift types.
+    ///
+    /// What text cannot see, it does not report either: a `typealias
+    /// MaybeUser = User?`, a generic parameter constrained to an optional, or
+    /// any optionality that only exists after type resolution all read as
     /// non-optional here. That is acceptable because nothing about
     /// *correctness* rests on this flag — codegen emits `type` verbatim
     /// either way. It exists so a later stage can ask "may this prop be

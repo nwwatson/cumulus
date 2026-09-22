@@ -39,3 +39,21 @@ orchestrator files as separate issues are named as excluded, not planned.
 the stage by the table above and justify in one paragraph; check whether
 adjacent stale comments/docs in the same file share the defect and fold
 them in by adjacency.
+
+**Same-sentence-different-enum trap (found planning #35):** `LexError` and
+`ParseError` both spell "Unclosed '@x' block — expected '}'". A block left
+open at EOF and a directive with no `{` are *lexer* errors; the parser's
+`unclosedDirectiveBlock` is reachable from real source only via a component
+crossing a block boundary (and otherwise only from a hand-built stream). Before
+planning a reword, probe which enum a repro actually produces — the golden's
+text does not tell you.
+
+**Probing diagnostics is cheap:** a scratch SwiftPM package with
+`.package(name: "cumulus", path: "<worktree>")` depending on `CumulusTemplates`,
+driving `TemplateCompiler(source:path:).compile()` over a list of repro strings,
+builds and runs in seconds and never touches the repo. Use it to pin exact
+messages, positions and generated Swift in a plan instead of predicting them.
+
+**Fixture renames:** golden fixtures are discovered by directory scan (no name
+list in Swift), so `git mv` is safe — but the fixture name is embedded in the
+first line of every `expected.diagnostics`, so a rename is also a content edit.

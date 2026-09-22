@@ -647,7 +647,8 @@ public struct TemplateCodegen: Sendable {
             if lines.count == before { lines.append(indentation(indent + 1) + "break") }
         case .if, .for, .while, .switch, .else:
             // `.else` is unreachable from `Parser`, which folds every arm into
-            // its `@if` and rejects the rest as `ParseError.danglingElse`. A
+            // its `@if` and rejects the rest as `ParseError.danglingElse` or
+            // `ParseError.elseSeparatedFromIf`. A
             // hand-built tree that holds one emits `else … {` verbatim like
             // every other clause, so the Swift compiler rejects it at the
             // template's own line rather than crashing the emitter.

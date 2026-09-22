@@ -74,9 +74,12 @@ public indirect enum NodeKind: Equatable, Sendable {
 ///
 /// `condition` on `.elseIf` is the clause *after* the `if`: `@else if
 /// isPreview` yields `"isPreview"`, so codegen writes `else if isPreview {`.
-/// An `@else` whose clause does not begin with `if` keeps its clause verbatim
-/// as the condition and is rejected by the Swift compiler at the template
-/// line, which is where a nonsense clause belongs.
+/// An `@else` whose clause does not begin with `if` never becomes an arm at
+/// all: the parser refuses it (`ParseError.malformedElseClause`) rather than
+/// keep it as a condition and emit an `if` the source never wrote. An
+/// `@else if` with an empty condition does reach here, as `.elseIf(condition:
+/// "")`, and is the Swift compiler's to reject at the template line, which is
+/// where an expression-level fault belongs (ADR 0002).
 public indirect enum ElseBranch: Equatable, Sendable {
     /// `@else if isPreview { … }`, possibly followed by another arm.
     case elseIf(

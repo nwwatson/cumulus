@@ -1,0 +1,3 @@
+diagnostic-malformed-else-clause.html:4:3: error: Malformed '@else' clause 'maybe' — write '@else' or '@else if …'
+    4 | } @else maybe {
+      |   ^

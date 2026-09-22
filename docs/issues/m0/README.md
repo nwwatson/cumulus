@@ -116,7 +116,7 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 
 ### Follow-ups filed during M0
 
-- [ ] #35 — Template diagnostics: name the real fault, not a missing brace (from #3 review; pairs with #8)
+- [x] #35 — Template diagnostics: name the real fault, not a missing brace (from #3 review; pairs with #8)
 - [ ] #36 — Golden harness: what update mode blesses when a later stage fails (from #3)
 - [ ] #38 — Follow-ups from the CumulusView render runtime review (from #14)
 - [ ] #43 — Reserve the prop names generated code uses: `buffer`, `context`, `render`, `self` (from #6; before #7)
@@ -129,6 +129,9 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [ ] #59 — Bench: the Linux rebuild baseline is measured under uncontrolled conditions (from #26 review; may resolve when CI is re-enabled)
 - [ ] #60 — Chore: tidy the rebuild bench's cosmetic loose ends (from #26 reviews; six declined items)
 - [ ] #62 — Package.swift: warnings-as-errors now that tools 6.2 allows it (from #15; deferred Non-Goal)
+- [ ] #64 — Template diagnostics: a closing tag that matches nothing blames the open component (from #35 review; AC3 shape on a neighbouring input)
+- [ ] #65 — Prove the `#sourceLocation` line claim for an empty `@else if`, state the column caveat (from #35 review)
+- [ ] #66 — `TemplateProp.isOptional`: `(User?)` is missing from the enumerated miss list (from #35 round-2 review)
 
 #29 (named slots / `yield :head`) is an M1 gap and is tracked there, not here.
 
