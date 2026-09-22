@@ -427,3 +427,20 @@ no dependencies, no codegen, no goldens), but it is the XSS boundary and
 the contract every generated file and golden will be written against, and
 the repo's rubric routes security-adjacent work to `high`; the label
 stands.
+
+## Amendment (#38): benchmark harness
+
+Step 6 above ("Benchmark note") said the throwaway benchmark was *not*
+committed — a note in the PR body was the deliverable. It is now
+committed, at `docs/plans/issue-14-bench.swift`, filed as #38 criterion 3
+because the PR-body note evaporated with the PR thread and the review that
+became #38 asked for it to be rerunnable. It is a standalone script driven
+by a `swiftc` command line in its own header comment, not a SwiftPM
+benchmark target — the "no benchmark target" constraint above still holds.
+Run it with:
+
+```
+swiftc -O -swift-version 6 -strict-concurrency=complete -parse-as-library \
+  Sources/CumulusView/HTMLBuffer.swift Sources/CumulusView/SafeHTML.swift \
+  docs/plans/issue-14-bench.swift -o .build/issue-14-bench && .build/issue-14-bench
+```

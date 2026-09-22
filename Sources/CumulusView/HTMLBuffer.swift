@@ -108,6 +108,9 @@ public struct HTMLBuffer: Sendable {
     }
 
     /// Trusted markup for an optional; `nil` renders nothing.
+    ///
+    /// Rails analogue: `<%= nil %>` renders the empty string, as for the
+    /// escaped optional above.
     public mutating func text(_ value: SafeHTML?) {
         guard let value else { return }
         raw(value)
@@ -121,10 +124,15 @@ public struct HTMLBuffer: Sendable {
     /// quotes its attributes.
     ///
     /// Rails analogue: `ERB::Util.html_escape` / `CGI.escapeHTML`.
+    ///
+    /// Allocates only what `string` needs, not a full buffer reservation —
+    /// the right call for one-off escapes (e.g. attribute helpers); a render
+    /// should still go through `text(_:)` into a shared buffer.
     public static func escape(_ string: String) -> String {
-        var buffer = HTMLBuffer()
-        buffer.appendEscaped(string)
-        return buffer.content
+        var escaped: [UInt8] = []
+        escaped.reserveCapacity(string.utf8.count)
+        appendEscaped(string, into: &escaped)
+        return String(decoding: escaped, as: UTF8.self)
     }
 
     /// Escapes directly into `storage`, appending clean runs of the input
@@ -134,6 +142,12 @@ public struct HTMLBuffer: Sendable {
     /// for is < 0x80, and every byte of a multi-byte scalar is >= 0x80, so a
     /// scalar is never split.
     private mutating func appendEscaped(_ string: String) {
+        Self.appendEscaped(string, into: &storage)
+    }
+
+    /// Finds contiguous UTF-8 storage for `string` and escapes into
+    /// `storage`, falling back to a one-time copy when none is available.
+    private static func appendEscaped(_ string: String, into storage: inout [UInt8]) {
         let appended = string.utf8.withContiguousStorageIfAvailable { bytes in
             Self.appendEscaped(bytes, into: &storage)
             return true
