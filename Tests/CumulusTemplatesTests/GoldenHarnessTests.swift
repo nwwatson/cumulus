@@ -37,6 +37,11 @@ struct GoldenHarnessTests {
         #expect(GoldenRunner.check(fixture("pinned-diagnostics")).isEmpty)
     }
 
+    @Test("a fixture rejected at codegen, pinning only diagnostics, passes")
+    func rejectedAtCodegenFixtureKind() {
+        #expect(GoldenRunner.check(fixture("rejected-at-codegen")).isEmpty)
+    }
+
     @Test("a compile failure with nothing pinned is a failure")
     func unpinnedDiagnostics() throws {
         let message = try #require(GoldenRunner.check(fixture("unpinned-diagnostics")).first)
@@ -91,8 +96,10 @@ struct GoldenHarnessTests {
         let copy = GoldenFixture(name: "mismatched-tokens", directory: scratch)
         #expect(!GoldenRunner.check(copy).isEmpty)
 
-        // Update mode blesses every stage the compiler can run, in pipeline
-        // order — which is how a fixture picks up a stage as one lands.
+        // Update mode blesses every stage the compiler can run *and the input
+        // compiles cleanly enough to reach*, in pipeline order — which is how
+        // a fixture picks up a stage as one lands. A rejected fixture is
+        // covered separately by updateModeIsDiagnosticOnlyWhenRejected.
         let touched = try GoldenRunner.update(copy)
         #expect(touched == ["expected.tokens", "expected.ast", "expected.swift"])
         #expect(GoldenRunner.check(copy).isEmpty)
@@ -100,6 +107,60 @@ struct GoldenHarnessTests {
         let blessed = try String(contentsOf: copy.url(for: .tokens), encoding: .utf8)
         #expect(blessed.contains("interpolation \"post.title\""))
         #expect(blessed.hasSuffix("\n"), "expectations end with exactly one newline")
+
+        // Idempotent: a second pass touches nothing.
+        #expect(try GoldenRunner.update(copy).isEmpty)
+    }
+
+    /// A rejected fixture pins only its diagnostics. The lexer and parser
+    /// accept this input — `produce` could describe both — and update mode
+    /// must not bless output for stages nobody chose to pin (#36).
+    @Test("update mode on a rejected fixture writes only expected.diagnostics")
+    func updateModeIsDiagnosticOnlyWhenRejected() throws {
+        let scratch = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("cumulus-golden-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.copyItem(
+            at: fixture("rejected-at-codegen").directory,
+            to: scratch
+        )
+        defer { try? FileManager.default.removeItem(at: scratch) }
+
+        let copy = GoldenFixture(name: "rejected-at-codegen", directory: scratch)
+
+        // The scratch copy already holds the committed expected.diagnostics;
+        // delete it so the first update below actually has something to
+        // write, or `touched` comes back empty and proves nothing.
+        try FileManager.default.removeItem(at: copy.diagnosticsURL)
+
+        let touched = try GoldenRunner.update(copy)
+        #expect(touched == ["expected.diagnostics"])
+
+        let listing = try FileManager.default.contentsOfDirectory(atPath: scratch.path).sorted()
+        #expect(listing == ["expected.diagnostics", "input.html"])
+
+        #expect(GoldenRunner.check(copy).isEmpty)
+
+        // Idempotent: a second pass touches nothing.
+        #expect(try GoldenRunner.update(copy).isEmpty)
+
+        let diagnostics = try String(contentsOf: copy.diagnosticsURL, encoding: .utf8)
+        #expect(diagnostics.contains("error: An interpolation inside a tag"))
+    }
+
+    /// A warning is not a rejection: the input compiles, so every stage is
+    /// blessed beside the pinned warning — the `error:`-only rule from #8.
+    @Test("update mode on a fixture that only warns still blesses every stage")
+    func updateModeBlessesStagesBesideWarning() throws {
+        let scratch = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("cumulus-golden-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.copyItem(at: fixture("pinned-warning").directory, to: scratch)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+
+        let copy = GoldenFixture(name: "pinned-warning", directory: scratch)
+
+        let touched = try GoldenRunner.update(copy)
+        #expect(touched == ["expected.tokens", "expected.ast", "expected.swift"])
+        #expect(GoldenRunner.check(copy).isEmpty)
 
         // Idempotent: a second pass touches nothing.
         #expect(try GoldenRunner.update(copy).isEmpty)

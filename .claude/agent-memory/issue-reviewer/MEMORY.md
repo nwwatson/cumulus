@@ -11,4 +11,4 @@
 - [Generator probes](cumulus-generator-probes.md) — cumulus new / generate PRs: Linux Docker CLI-suite recipe, APFS hides Public/ vs public/, CLI-built copy for warnings, Dockerfile items still owed.
 - [Dev supervisor probes](cumulus-dev-supervisor-probes.md) — PR #55 clean; Linux SIG_IGN-inherited-by-children trap (saved only by resumed DispatchSource); waitUntilExit-first hang reproduced; scripted e2e recipe.
 - [Bench script probes](cumulus-bench-script-probes.md) — stub-swift loop for bin/ timing scripts; SIGINT-ignored and $(seq HUGE) probe traps; #58 two passes clean, remaining known nits.
-- [Gate and golden-mode probes](cumulus-gate-and-golden-mode-probes.md) — filter names that match, DRIFT perturbation recipe, update-mode 42-file cleanup trap, ci.yml guard only catches env: edits, atlas-local runner-binary probe; #61 clean through round 2.
+- [Gate and golden-mode probes](cumulus-gate-and-golden-mode-probes.md) — filter names, DRIFT/matching-stale probes, #67 update-mode withhold + tokens/ast blind spot, ZZScratchProbe recipe, atlas runner probe.

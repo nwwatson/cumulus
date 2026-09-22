@@ -226,6 +226,10 @@ if it does, which is how the marker gets noticed and deleted once the stage
 lands.
 
 No fixture is pending today; `component-children` was, until #7 landed it.
+While `layout-basic` and `component-children` were pending, their ASTs were
+pinned in Swift instead; `ParserFullSyntaxTests` still asserts those trees by
+hand beside the goldens, and `LexerFullSyntaxTests` their token kinds, so a
+golden refresh cannot move either silently.
 
 ## Working on these
 
@@ -233,14 +237,18 @@ No fixture is pending today; `component-children` was, until #7 landed it.
 (`bin/check`) refuses to run with it set. Read what it wrote before
 committing — see `.claude/commands/golden.md`.
 
-One trap worth knowing: update mode writes `expected.tokens` and
-`expected.ast` even for a fixture that is rejected *during* codegen, because
-the lexer and parser succeeded before the emitter refused it. A rejected
-fixture pins only `expected.diagnostics`, so delete those two files by hand
-after blessing a `diagnostic-*` fixture; check mode is unaffected either
-way. (#36 tracks the fix. Since #8, a fixture that compiles with a warning pins
-both stages and `expected.diagnostics`, so its option 2 must read "a fixture
-whose `expected.diagnostics` has an `error:` line is diagnostic-only".)
+Update mode writes what a fixture is allowed to pin. A fixture the compiler
+rejects — any `error:` in its diagnostics — gets `expected.diagnostics` and
+nothing else, even though the lexer and parser may have accepted the input
+and could describe it: those stages were never chosen, and output nobody read
+is not a contract (#36). A fixture that only *warns* compiles, so it pins
+every stage beside its `expected.diagnostics`. Stage files are never deleted
+by update mode. A fixture that starts being rejected keeps its stale
+`expected.swift` until check mode's "the compiler reported errors" failure
+makes a human decide; a stale `expected.tokens` or `expected.ast` is *not*
+flagged while it still matches what the lexer and parser make of the input
+(check mode compares it like any pinned stage), and update mode will not
+rewrite it once it drifts — delete it by hand.
 
 Another trap worth knowing: an HTML comment at the top of `input.html` is lexed
 like any other text, so braces inside it become interpolations and an `@if` or

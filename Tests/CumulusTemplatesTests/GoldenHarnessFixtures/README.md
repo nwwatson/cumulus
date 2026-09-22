@@ -17,4 +17,5 @@ out of `../Goldens/` so the real corpus stays all-passing.
 | `stale-pending` | a `PENDING` marker alongside a real expectation is a failure |
 | `companion` | a companion template beside `input.html` (`part.html`) is discovered as its own fixture, `companion/part`, and checked against `part.expected.*` |
 | `unexpected-warning` | a fixture that compiles but warns (`children: Slot` never rendered) with no `expected.diagnostics` checked in is a failure — a warning is a diagnostic like any other |
-| `pinned-warning` | the same input passes once its `warning:` diagnostic is pinned in `expected.diagnostics` (#8) |
+| `pinned-warning` | the same input passes once its `warning:` diagnostic is pinned in `expected.diagnostics` (#8), and update mode still blesses every stage beside it |
+| `rejected-at-codegen` | update mode on a fixture the compiler rejects writes expected.diagnostics and nothing else, even though the lexer and parser accept the input (#36) |

@@ -164,7 +164,12 @@ enum GoldenRunner {
     /// Rewrites expectations in place. Returns the paths touched.
     ///
     /// A stage the compiler cannot run is left alone rather than deleted — a
-    /// lexer-only build must not wipe goldens a later stage owns.
+    /// lexer-only build must not wipe goldens a later stage owns. And a
+    /// rejected fixture gets `expected.diagnostics` only: no stage file is
+    /// created or rewritten here, and none is deleted. A stale one beside a
+    /// rejected fixture is the human's to remove — check mode flags the
+    /// rejecting stage and every stage after it, but silently compares the
+    /// stages before it (Goldens/README.md, "Working on these").
     @discardableResult
     static func update(_ fixture: GoldenFixture) throws -> [String] {
         // A pending fixture is waiting on a stage that cannot run; blessing
@@ -174,10 +179,17 @@ enum GoldenRunner {
         let output = try compile(fixture)
         var touched: [String] = []
 
-        for stage in GoldenStage.allCases {
-            let url = fixture.url(for: stage)
-            guard let produced = output.stages[stage] else { continue }
-            if try write(normalize(produced), to: url) { touched.append(stage.filename) }
+        // A rejected fixture pins only its diagnostics. The lexer and parser
+        // may have accepted the input — `produce` describes what they made of
+        // it — but nobody chose to pin those stages, and blessing output
+        // nobody read is what this harness exists to prevent (#36,
+        // Goldens/README.md).
+        if !output.hasErrors {
+            for stage in GoldenStage.allCases {
+                let url = fixture.url(for: stage)
+                guard let produced = output.stages[stage] else { continue }
+                if try write(normalize(produced), to: url) { touched.append(stage.filename) }
+            }
         }
 
         let diagnosticsURL = fixture.diagnosticsURL

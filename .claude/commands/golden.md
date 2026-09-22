@@ -21,7 +21,9 @@ companion templates, and one expectation file per stage that exists
    `bin/check`, refuses to run with it set), then review the result BY HAND
    for correctness — escaping via
    HTMLBuffer.text, #sourceLocation lines, prop struct shape — before
-   committing it. Never bless output you haven't read.
+   committing it. Never bless output you haven't read. A fixture the compiler
+   rejects gets `expected.diagnostics` and nothing else — do not expect
+   `expected.tokens` beside it.
 3. If the stage your fixture needs does not exist yet, commit the input with a
    `PENDING` file naming the blocking issue and no expectations. The harness
    skips it and fails if it ever pins one, so the marker cannot go stale.

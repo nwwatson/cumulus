@@ -117,7 +117,7 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 ### Follow-ups filed during M0
 
 - [x] #35 — Template diagnostics: name the real fault, not a missing brace (from #3 review; pairs with #8)
-- [ ] #36 — Golden harness: what update mode blesses when a later stage fails (from #3)
+- [x] #36 — Golden harness: what update mode blesses when a later stage fails (from #3)
 - [ ] #38 — Follow-ups from the CumulusView render runtime review (from #14)
 - [ ] #43 — Reserve the prop names generated code uses: `buffer`, `context`, `render`, `self` (from #6; before #7)
 - [ ] #47 — Type-name rule for `layouts/`: emit `Layouts.<Name>` per ADR 0004 (from #7; before #10)
@@ -132,6 +132,7 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [ ] #64 — Template diagnostics: a closing tag that matches nothing blames the open component (from #35 review; AC3 shape on a neighbouring input)
 - [ ] #65 — Prove the `#sourceLocation` line claim for an empty `@else if`, state the column caveat (from #35 review)
 - [ ] #66 — `TemplateProp.isOptional`: `(User?)` is missing from the enumerated miss list (from #35 round-2 review)
+- [ ] #68 — Golden harness: check mode should refuse a stage file beside a rejected fixture (from #36 review)
 
 #29 (named slots / `yield :head`) is an M1 gap and is tracked there, not here.
 
