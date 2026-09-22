@@ -1,0 +1,3 @@
+rejected-at-codegen.html:1:6: error: An interpolation inside a tag must be a whole attribute value — write name={ expr } or name="…{ expr }…"; for a conditional attribute use @if
+    1 | <div { attrs }>hello</div>
+      |      ^

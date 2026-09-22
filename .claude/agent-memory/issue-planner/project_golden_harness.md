@@ -1,6 +1,6 @@
 ---
 name: cumulus-golden-harness-contract
-description: Rules the template-compiler golden harness enforces — PENDING fixtures, stage seam, update mode — that constrain any lexer/parser/codegen plan
+description: Rules the template-compiler golden harness enforces — PENDING fixtures, stage seam, update-mode diagnostic-only rule, filter spelling, safe probe — that constrain any lexer/parser/codegen plan
 metadata:
   type: project
 ---
@@ -13,17 +13,31 @@ are the shared failure channel (a fixture either compiles clean or has
 `expected.diagnostics`, never both). New stages plug in by adding a
 `GoldenStage` case plus a `GoldenCompiler.produce` branch.
 
-Quirk to plan around: `GoldenRunner.update` writes *every* stage that
-produced output before the throw, so a fixture rejected at codegen (lexer
-and parser succeed) gets `expected.tokens`/`expected.ast` written beside
-`expected.diagnostics` in update mode. The corpus convention is
-diagnostics-only for `diagnostic-*` fixtures; plans must tell the
-implementer to delete the extra files by hand (check mode passes either
-way). The `.html` stage stays `nil` **permanently** (the #10 plan, 2026-09-17,
+Update-mode rule (decided in the #36 plan, 2026-09-22 — verify
+`GoldenRunner.update` has the `if !output.hasErrors` guard before relying on
+it): a fixture with any `error:` diagnostic is *diagnostic-only* — update mode
+writes `expected.diagnostics` and creates no stage file; a fixture that only
+*warns* compiles and pins every stage beside its diagnostics. Update mode
+never deletes a stage file. Until that guard is on master, `update` writes
+every stage `produce` returns (lexer/parser re-run independently of the
+driver), so a codegen-rejected fixture gets `expected.tokens`/`expected.ast`
+and plans must tell the implementer to delete them by hand (check mode passes
+either way). Measured 2026-09-22: 46 stray files across 33 of 44
+`diagnostic-*` fixtures from one update run; only lexer-rejected ones stay
+clean. The `.html` stage stays `nil` **permanently** (the #10 plan, 2026-09-17,
 kept it so: rendering needs the plugin, and the proof of rendered output is
 `expected.swift` + a verbatim copy in `Tests/CumulusViewTests/CompiledGoldens/`
 with an inline render test, plus `CumulusFixturesTests` once #10 lands). Do
 not plan an `expected.html` corpus without a named need.
+
+Cheap, safe probe for update-mode behaviour: `CUMULUS_UPDATE_GOLDENS=1 swift
+test --skip-build --filter CumulusTemplatesTests.GoldenTests`, then `git status
+--porcelain`, then `git clean -fq -- Tests/CumulusTemplatesTests/Goldens`
+(cold worktree build ≈85s). The filter must be the type name:
+`--filter "Golden files"` (the suite display name, as an older plan wrote it)
+matches nothing and exits 0 with "No matching test cases were run".
+`GoldenTests` iterates `Goldens/` only — `GoldenHarnessFixtures/` are reached
+solely by `GoldenHarnessTests`, so a corpus update run never touches them.
 
 The harness passes `<fixture>.html` as the template path, and #10's
 `TemplateCompiler` parameters (`pragmaFile`, `diagnosticsFile`) default to
