@@ -230,3 +230,141 @@ or a four-line shell guard, the tools-version bump was probed on both
 toolchains with no semantic change, `Package.resolved` does not move, no
 test or golden changes, and the only time cost is the mandatory
 generator build run.
+
+## Addendum — review round 1 (PR #61)
+
+Implemented as commit `efe0117` on `issue-15-toolchain-golden-tidy`
+(PR #61). The review found no blocking findings: all four criteria met,
+and the criterion-2 reinterpretation was verified empirically (a
+perturbed golden fails `GoldenTests` under plain `swift test`;
+`CUMULUS_UPDATE_GOLDENS=1 swift test` reports passed while writing 42
+untracked files). The three items below are cleanups; nothing above this
+line changes. The fix re-run does exactly these three things.
+
+### A1. `GoldenRunner.swift` oversells the CI twin
+
+`Tests/CumulusTemplatesTests/GoldenHarness/GoldenRunner.swift:7-9`
+currently reads:
+
+```swift
+    /// Set `CUMULUS_UPDATE_GOLDENS=1` to bless the current output. `bin/check`
+    /// — the gate — refuses to run with it set; its twin `.github/workflows/ci.yml`
+    /// does the same.
+```
+
+"does the same" is false as enforcement. In GitHub Actions the variable
+can only reach a step's environment through an `env:` block in the same
+workflow file (or a prior step writing `$GITHUB_ENV`); repository/org
+variables are not auto-exported. The `ci.yml` step can therefore only
+catch an edit to `ci.yml` itself — an edit that could delete the step in
+the same hunk. It stays (twin-rule hygiene) but must be described as a
+mirror, not equal protection. Replace the three lines with:
+
+```swift
+    /// Set `CUMULUS_UPDATE_GOLDENS=1` to bless the current output. `bin/check`
+    /// — the gate — refuses to run with it set. `.github/workflows/ci.yml`
+    /// carries a mirror of that step for the twin rule only: on GitHub the
+    /// variable can reach a job solely through the workflow file itself, so
+    /// the mirror documents the policy rather than enforcing it.
+```
+
+Doc comment only; `isUpdating`'s body is unchanged. Do not remove the
+`ci.yml` step (lines 47–52 and 78–83), and do not touch
+`Goldens/README.md` or `golden.md` — both already say "the gate
+(`bin/check`) refuses" without claiming CI equivalence.
+
+### A2. `bin/check:17` still says "same three steps"
+
+`bin/check:4-6` was updated to "the guard plus the same three steps",
+but the tail of the generator paragraph (`bin/check:15-17`) still reads:
+
+```
+# --filter CumulusCLITests`, ~3 minutes) — skipped here and in the three
+# steps below, and run instead as CI's own generator-linux/generator-macos
+# jobs, so this file's "same three steps" stays literally true.
+```
+
+That is the stale-comment defect this PR exists to fix. Replace those
+three lines with:
+
+```
+# --filter CumulusCLITests`, ~3 minutes) — skipped here and in the steps
+# below, and run instead as CI's own generator-linux/generator-macos
+# jobs, so this file's "the guard plus the same three steps" stays
+# literally true.
+```
+
+No behaviour change; `bin/check` still exits 1 with
+`CUMULUS_UPDATE_GOLDENS` set and proceeds without it.
+
+### A3. File the follow-up issue the PR body promised
+
+The PR body says the Swift 6.2-only manifest settings are "worth a
+follow-up issue"; none exists. File it with `gh issue create` and add
+its box to `docs/issues/m0/README.md` in the same commit (CLAUDE.md →
+Workflow).
+
+**Title:** `Package.swift: warnings-as-errors now that tools 6.2 allows it`
+
+**Labels:** `area:ci`, `kind:chore`, `complexity:low` — the set the
+other M0 follow-ups of this shape use (#60 is the model). No `blocked`,
+no `needs-adr`: a `SwiftSetting` is not app-developer-facing API.
+
+**Body** (use the M0 follow-up shape: `## Milestone & why now`, the
+decision, `## Acceptance Criteria`, `## Out of scope`):
+
+> ## Milestone & why now
+>
+> M0 follow-up from #61 (issue #15). #15 raised `swift-tools-version`
+> to 6.2, which unlocks `SwiftSetting.treatAllWarnings(as:)` /
+> `treatWarning(_:as:)` (SE-0480) and `defaultIsolation` (SE-0466).
+> #15's plan listed adopting them as a Non-Goal: `docs/plans/issue-4.md`
+> chose to read warnings off the build log because 6.1 had no setting,
+> and turning warnings into errors is a policy decision, not a side
+> effect of a tools-version bump. CLAUDE.md already treats warnings as
+> debt ("list them, don't hide them"); this issue decides whether the
+> compiler should enforce that.
+>
+> ## Acceptance Criteria
+> - [ ] Inventory the warnings a clean `swift build --build-tests`
+>       prints today on macOS (Swift 6.4) and in `swift:6.2-noble`;
+>       record them in the PR body. Zero is the expected answer — if
+>       not, fix or justify each before flipping the switch.
+> - [ ] Decide `treatAllWarnings(as: .error)` per target vs. a package
+>       default, and whether `Sources/cumulus/AppTemplate/Package.swift`
+>       (the generated app) gets the same — an app developer's first
+>       warning becoming a build failure is a DX choice; state it.
+> - [ ] `defaultIsolation`: decide and record "not adopted" unless a
+>       named M1 need pulls it (no speculative settings).
+> - [ ] `bin/check` and the container probe stay green; the generator
+>       test (`CUMULUS_GENERATOR_BUILD=1 swift test --filter
+>       CumulusCLITests`) runs if the AppTemplate manifest changes.
+>
+> ## Out of scope
+> Any other 6.2 manifest feature; SwiftLint (PRD §7); changing the
+> toolchain floor again.
+
+**Ledger box** — append under "Follow-ups filed during M0" in
+`docs/issues/m0/README.md`, following the existing pattern
+(`- [ ] #<n> — <title> (from #<source>; <note>)`), with `<n>` filled in
+once `gh issue create` returns the number:
+
+```
+- [ ] #<n> — Package.swift: warnings-as-errors now that tools 6.2 allows it (from #15; deferred Non-Goal)
+```
+
+### Deliberately left alone (raised in review; do not reopen)
+
+- **`init/.gitkeep` is not restored.** Reviewer's verdict: README-only
+  is acceptable; the criterion's two-file wording was a recipe written
+  before the directory existed. The Understanding section's judgment
+  call stands.
+- **The guard's predicate stays `-n "${CUMULUS_UPDATE_GOLDENS:-}"`**,
+  not `== "1"` to match `GoldenRunner.isUpdating`. Refusing the wider
+  set (`=0`, `=yes`, empty-but-exported is not refused since `-n` is
+  false) is the safer side of the mismatch; an operator who exported
+  any value meant something by it.
+- **`init/README.md`'s `.sh` claim is not hedged.** Whether
+  `mongodb-atlas-local` runs `.sh` as well as `.js` from
+  `/docker-entrypoint-initdb.d` is pre-existing wording carried from
+  `docker-compose.yml`'s comment, not introduced by this PR.
