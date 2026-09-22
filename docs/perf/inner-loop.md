@@ -1,0 +1,242 @@
+# Inner-loop rebuild-time baseline
+
+Tracks the risk PRD §6 names ("macro build cost") and the M0 epic's ("#17")
+"measure rebuild time in the fixture app from the start" task. The
+measurement is produced by [`bin/bench-rebuild`](../../bin/bench-rebuild)
+(#26), which builds `CumulusFixtures` in an isolated scratch path and times
+a clean build, a no-change rebuild, a one-character template edit, and a
+one-character Swift edit.
+
+## Budget
+
+**Template edit → rebuilt: ≤ 10 s median on the development Mac.**
+
+ERB pays nothing per edit — no build step at all. ADR 0002 trades that away
+deliberately, buying compile-time checking for templates in exchange for a
+build step on every save. `cumulus dev`'s edit→reload cycle is that build
+plus a sub-second server restart (#13 measured `rebuilt in 4.5s` end to
+end for a `cumulus new` app), so the budget has to keep the total under the
+roughly 10 s at which a developer stops watching the terminal and switches
+context to something else — the moment the inner loop "dies" per PRD §6.
+The no-change rebuild is the floor — specifically its **steady-state**
+figure: `bin/bench-rebuild` runs the no-change rebuild twice and discards
+the first as a warm-up, because the first rebuild after a clean build is
+measurably slower for reasons unrelated to the template plugin. The
+plugin's marginal cost is defined as **(template-edit median − steady-state
+no-change)**; that marginal figure, not the absolute template-edit number,
+is what the M1 `@Model` revisit must compare, because most of the absolute
+time is fixed SwiftPM per-invocation overhead rather than swiftc
+recompiling the regenerated template — on the measured numbers below,
+every warm case (no-change, template edit, Swift edit) sits within a
+fraction of a second of the others, which is the signature of fixed
+overhead dominating, not template-specific work. If the marginal cost were
+instead close to the *clean*-build number, the plugin would be doing
+unnecessary work and that would be a `kind:risk` issue on its own. The
+Swift-edit number is reported here for comparison but carries no budget in
+M0 — it is swiftc's ordinary incremental-compile cost, not something this
+framework's template compiler adds.
+
+Revisit when `@Model` macros land in M1 — macro expansion adds to both the
+clean-build and the Swift-edit numbers, and the M1 macro work should re-run
+this bench before and after landing to see what it costs.
+
+## Baseline
+
+Measured 2026-09-21 (re-measured after amending `bin/bench-rebuild` to
+report a steady-state no-change figure; see below for the superseded first
+pass). `CUMULUS_BENCH_RUNS=3` (six samples per edit case).
+
+| Platform | Toolchain | Build system | OS | Hardware | Load average (before → after) | Clean | No-change warm-up | No-change (steady state) | Template edit (median / min) | Marginal cost (median − steady state) | Swift edit (median / min) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| macOS (development Mac) | Apple Swift 6.4 (swiftlang-6.4.0.34.1) | swiftbuild (default) | Darwin 27.0 | arm64, Apple M4, 10 cores | 3.83 3.60 4.36 → 9.02 7.02 5.70 | 76.535 s | 3.330 s | 3.070 s | 3.557 s / 3.491 s | 0.487 s | 3.5845 s / 3.448 s |
+| Linux (`swift:6.2-noble` container, native filesystem) | Swift 6.2.4 (swift-6.2.4-RELEASE) | native (default) | Ubuntu 24.04.5 LTS | aarch64, 10 cores (Docker-allocated, ~11.4 GB RAM; container's `/proc/cpuinfo` has no model name), host is the same M4 Mac | 7.78 6.82 5.64 → 14.77 13.44 9.23 (host, during container build) | 209.911 s | 6.045 s | 1.011 s | 1.625 s / 1.358 s | 0.614 s | 1.601 s / 1.296 s |
+
+Both rows are comfortably within the ≤ 10 s template-edit budget; no
+`kind:risk` follow-up is filed from this baseline. The host machine was
+reasonably idle for the macOS run (load average ~3.6–4.4 immediately
+before starting, no other builds or heavy processes running); the
+1-minute average rose to ~9 by the time the run finished, which reflects
+the bench's own CPU usage settling out of the average rather than
+contention from other work. The Linux row's "before" load average was
+taken immediately before starting the container command (which followed
+directly after the macOS run, so it had not fully settled) and "after"
+reflects the host's load while running the containerized build; Docker
+Desktop's VM shares the host's CPUs, so this is host load during the
+container run, not a separate machine. This table supersedes an earlier
+pass measured at load average ~12–15 (147.265 s clean / 5.599 s
+template-edit median on macOS; 167.540 s clean / 1.340 s template-edit
+median / 5.205 s single-sample no-change on Linux); that pass predates the
+steady-state no-change fix (§ Budget) and is not retained here. The two
+platforms did not move the same direction: the macOS clean build got
+faster (147.265 s → 76.535 s) while the Linux clean build got slower
+(167.540 s → 209.911 s, +25%) in the pass that was supposed to be the less
+contended one. The two container runs are not controlled against each
+other — the host was doing different things each time, and in both passes
+the Linux run followed immediately after the macOS run — so the Linux
+clean-build figure above should be treated as indicative rather than a
+tight baseline.
+
+<details>
+<summary>Raw script output — macOS</summary>
+
+```
+== resolve (untimed) ==
+== clean build ==
+clean build (CumulusFixtures)              76.535s
+== no-op rebuild ==
+no-change rebuild (first, warm-up)          3.330s
+no-change rebuild                           3.070s
+== template edit ==
+one-char template edit -> rebuilt [1]       3.560s
+template restored -> rebuilt [1]            3.554s
+one-char template edit -> rebuilt [2]       3.618s
+template restored -> rebuilt [2]            3.634s
+one-char template edit -> rebuilt [3]       3.491s
+template restored -> rebuilt [3]            3.547s
+== swift edit ==
+one-char swift edit -> rebuilt [1]          3.769s
+swift restored -> rebuilt [1]               3.584s
+one-char swift edit -> rebuilt [2]          3.448s
+swift restored -> rebuilt [2]               3.585s
+one-char swift edit -> rebuilt [3]          3.586s
+swift restored -> rebuilt [3]               3.584s
+== summary ==
+template edit                  median    3.557s  min    3.491s
+swift edit                     median   3.5845s  min    3.448s
+== footer ==
+toolchain: swift-driver version: 1.168.6 Apple Swift version 6.4 (swiftlang-6.4.0.34.1 clang-2100.3.34.1)
+build system: Specify the build system to use. (default: swiftbuild)
+os: Darwin 27.0
+hardware: arm64, 10 cores, Apple M4
+Bench complete.
+```
+
+</details>
+
+<details>
+<summary>Raw script output — Linux (<code>swift:6.2-noble</code> container, native filesystem)</summary>
+
+```
+== resolve (untimed) ==
+== clean build ==
+clean build (CumulusFixtures)             209.911s
+== no-op rebuild ==
+no-change rebuild (first, warm-up)          6.045s
+no-change rebuild                           1.011s
+== template edit ==
+one-char template edit -> rebuilt [1]       1.996s
+template restored -> rebuilt [1]            1.449s
+one-char template edit -> rebuilt [2]       1.607s
+template restored -> rebuilt [2]            1.358s
+one-char template edit -> rebuilt [3]       1.643s
+template restored -> rebuilt [3]            1.881s
+== swift edit ==
+one-char swift edit -> rebuilt [1]          3.326s
+swift restored -> rebuilt [1]               1.639s
+one-char swift edit -> rebuilt [2]          1.563s
+swift restored -> rebuilt [2]               1.296s
+one-char swift edit -> rebuilt [3]          1.538s
+swift restored -> rebuilt [3]               1.892s
+== summary ==
+template edit                  median    1.625s  min    1.358s
+swift edit                     median    1.601s  min    1.296s
+== footer ==
+toolchain: Swift version 6.2.4 (swift-6.2.4-RELEASE)
+build system: (values: native, swiftbuild, xcode; default: native)
+os: Linux Ubuntu 24.04.5 LTS
+hardware: aarch64, 10 cores, unknown
+Bench complete.
+```
+
+</details>
+
+## History
+
+Prior, hand-measured data points — not directly comparable to the table
+above (different app, different method — recorded here so nobody loses
+them, not so they get compared 1:1):
+
+- **PR #48 (2026-09-17)**, CumulusFixtures, hand-timed: 80.5 s clean build
+  on macOS, 3.4–4.3 s template-edit rebuilds; 212.5 s clean / 6.0 s
+  template-edit on Linux. Also noted the ~4× build-system gap: the native
+  build system's warm rebuild ran 3.91 s then 0.86 s where `swiftbuild`
+  (macOS's newer default) ran 4.26 s then 3.38 s for the same edit.
+- **PR #55 / issue #57 (2026-09-18)**, a `cumulus new`-generated app (not
+  CumulusFixtures), via `cumulus dev`'s own greppable output: macOS —
+  `built in 138.0s` / `rebuilt in 4.5s` (range 3.9–5.0 s across runs);
+  Linux (`swift:6.2-noble` container) — `5.8s` warm start / `2.3s` rebuild.
+
+## How to reproduce
+
+```bash
+# macOS (or any host with the Swift toolchain installed)
+bin/bench-rebuild
+
+# Linux, on the container's native filesystem (not bind-mounted — a
+# bind-mounted build is far slower and not representative of a runner or a
+# Linux developer's machine)
+docker run --rm -v "$PWD":/src -w /tmp swift:6.2-noble bash -c '
+  git config --global --add safe.directory /src &&
+  git clone -q /src cumulus && cd cumulus && bin/bench-rebuild'
+```
+
+Knobs: `CUMULUS_BENCH_SCRATCH` (default `.build/bench`), `CUMULUS_BENCH_RUNS`
+(default `3`), `CUMULUS_BENCH_KEEP=1` (keep the scratch path instead of
+deleting it), `CUMULUS_BENCH_ALLOW_DIRTY=1` (skip the pre-flight check that
+refuses to run against an already-dirty `greeting.html` /
+`PagesController.swift`).
+
+CI logs (when CI is enabled): the `bin/bench-rebuild (non-gating)` step in
+`test-linux` and `test-macos` in `.github/workflows/ci.yml`.
+
+## Method notes
+
+- **Scratch path.** Every SwiftPM invocation carries
+  `--scratch-path .build/bench` (or `$CUMULUS_BENCH_SCRATCH`); the
+  developer's own `.build/` products are never read or written.
+- **Untimed resolve.** `swift package --scratch-path … resolve` runs before
+  the timed clean build, so the clean-build number is compile time, not
+  dependency-fetch time.
+- **Append-a-byte edits.** Each edit is a literal `printf ' ' >> file`, not
+  a semantic change — for the template this is trailing literal text that
+  still forces the build plugin's command and the regenerated
+  `greeting.swift` to recompile; for the Swift file it is whitespace that
+  forces swift-driver to recompile that file and re-check its dependents.
+  The restore (copying the backup back) is itself a one-character edit, so
+  each of the three configured runs yields two timed samples.
+  `CUMULUS_BENCH_RUNS=3` → six samples per edit case.
+- **Median of six, min alongside.** The first warm rebuild after a clean
+  build is measurably slower than steady state (see History — PR #48 saw
+  4.26 s then 3.38 s on one build system, 3.91 s then 0.86 s on the other).
+  The median is the number this doc treats as the baseline; the min is
+  reported alongside so the spread is visible. Run the bench with other
+  heavy processes (IDE indexing, a sibling `swift build`) closed for the
+  least noise — the macOS row above was measured with the machine
+  reasonably idle (load average ~3.6–4.4 immediately before the run),
+  which shows in the tight spread between its min and median (3.491 s to
+  3.557 s). An earlier pass at load average ~12–15 produced a template-edit
+  median of 5.599 s on the same machine — nearly 1.6× higher — which is why
+  finding 2 of the PR #58 review called for re-measuring on an idle
+  machine rather than trusting a contended run as the canonical baseline.
+- **Why the clean number includes Vapor/MongoKitten.** A clean build of
+  `CumulusFixtures` necessarily compiles Vapor, MongoKitten, the template
+  compiler tool, and the build plugin — that is exactly what an app
+  developer pays once after `cumulus new`, and what PR #48 and PR #55
+  measured, so the script reports the whole thing rather than isolating
+  the fixture target's own sources.
+- **Linux baseline is a container, not CI.** GitHub Actions CI is disabled
+  (CLAUDE.md, 2026-09-18), so there is no CI log to draw the Linux number
+  from. The Linux row above comes from `swift:6.2-noble` in Docker, with
+  the repository **cloned onto the container's native filesystem** (not
+  bind-mounted — bind-mounted builds are far slower and not representative
+  of a runner or a Linux developer's disk). Docker's CPU/memory allocation
+  on the host Mac was `10 NCPU`, `~11.4 GB` (`docker info`), not the full
+  host's resources. This row is a stand-in; the `bin/bench-rebuild
+  (non-gating)` CI step (`.github/workflows/ci.yml`) is what should replace
+  it with a runner number once CI is re-enabled.
+- **Steady-state no-change.** `bin/bench-rebuild` now runs the no-change
+  rebuild twice and reports the second as the headline figure; the first
+  is printed as a distinct warm-up line. On both platforms the warm-up was
+  noticeably slower than the steady state (macOS 3.330 s → 3.070 s; Linux
+  6.045 s → 1.011 s), confirming the first warm rebuild after a clean
+  build is not representative of the floor.

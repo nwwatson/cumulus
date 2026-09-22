@@ -10,3 +10,4 @@
 - [Controller bridge review](cumulus-controller-bridge-review.md) — PR #51 clean; AC-vs-ADR "returns a Response" reading; ByteBuffer follow-up unfiled; PRD §4.3 drift; what to re-check on #12.
 - [Generator probes](cumulus-generator-probes.md) — cumulus new / generate PRs: Linux Docker CLI-suite recipe, APFS hides Public/ vs public/, CLI-built copy for warnings, Dockerfile items still owed.
 - [Dev supervisor probes](cumulus-dev-supervisor-probes.md) — PR #55 clean; Linux SIG_IGN-inherited-by-children trap (saved only by resumed DispatchSource); waitUntilExit-first hang reproduced; scripted e2e recipe.
+- [Bench script probes](cumulus-bench-script-probes.md) — stub-swift loop for bin/ timing scripts; SIGINT-ignored and $(seq HUGE) probe traps; #58 two passes clean, remaining known nits.

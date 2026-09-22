@@ -1,5 +1,6 @@
 # Local twin of this pipeline: bin/check (same three steps, one script).
-# If you change a step here, change it there.
+# If you change a step here, change it there. The `bin/bench-rebuild`
+# step is measurement, not a gate, and is not in bin/check.
 name: CI
 
 on:
@@ -45,6 +46,13 @@ jobs:
         run: swift build --build-tests
       - name: Run tests
         run: swift test --skip-build
+      - name: bin/bench-rebuild (non-gating)
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          CUMULUS_BENCH_RUNS: "1"
+          CUMULUS_BENCH_SCRATCH: ${{ runner.temp }}/bench
+        run: bin/bench-rebuild
 
   test-macos:
     name: Build & test (macOS)
@@ -63,6 +71,13 @@ jobs:
         run: swift build --build-tests
       - name: Run tests (unit only — no MongoDB service on macOS runners)
         run: swift test --skip-build
+      - name: bin/bench-rebuild (non-gating)
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          CUMULUS_BENCH_RUNS: "1"
+          CUMULUS_BENCH_SCRATCH: ${{ runner.temp }}/bench
+        run: bin/bench-rebuild
 
   # `cumulus new` (#12) generates an app that depends on this checkout and
   # builds/tests it with a nested swift build/test — a ~10-minute step, so it
