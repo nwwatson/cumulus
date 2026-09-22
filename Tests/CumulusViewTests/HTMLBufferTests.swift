@@ -94,6 +94,7 @@ struct HTMLBufferEscapingTests {
         var buffer = HTMLBuffer()
         buffer.text(input)
         #expect(buffer.content == expected)
+        #expect(HTMLBuffer.escape(input) == expected)
     }
 
     @Test func escapingIsIdempotentPerAppendNotAcrossAppends() {
