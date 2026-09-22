@@ -13,18 +13,31 @@ are the shared failure channel (a fixture either compiles clean or has
 `expected.diagnostics`, never both). New stages plug in by adding a
 `GoldenStage` case plus a `GoldenCompiler.produce` branch.
 
-Update-mode rule (decided in the #36 plan, 2026-09-22 — verify
-`GoldenRunner.update` has the `if !output.hasErrors` guard before relying on
-it): a fixture with any `error:` diagnostic is *diagnostic-only* — update mode
-writes `expected.diagnostics` and creates no stage file; a fixture that only
-*warns* compiles and pins every stage beside its diagnostics. Update mode
-never deletes a stage file. Until that guard is on master, `update` writes
-every stage `produce` returns (lexer/parser re-run independently of the
-driver), so a codegen-rejected fixture gets `expected.tokens`/`expected.ast`
-and plans must tell the implementer to delete them by hand (check mode passes
-either way). Measured 2026-09-22: 46 stray files across 33 of 44
-`diagnostic-*` fixtures from one update run; only lexer-rejected ones stay
-clean. The `.html` stage stays `nil` **permanently** (the #10 plan, 2026-09-17,
+Update-mode rule (landed in PR #67, `GoldenRunner.update` has an
+`if !output.hasErrors` guard — verify before relying on it): a fixture with
+any `error:` diagnostic is *diagnostic-only* — update mode writes
+`expected.diagnostics` and creates or rewrites no stage file; a fixture that
+only *warns* compiles and pins every stage beside its diagnostics. Update
+mode never deletes a stage file.
+
+Check-mode asymmetry (verified 2026-09-22, out of scope for #36, follow-up
+recommended in that plan's amendment): check mode's "the compiler reported
+errors, so the stage produced nothing" failure fires only when
+`output.stages[stage]` is nil. `GoldenCompiler.produce` re-runs the lexer and
+parser independently of the driver, so beside a codegen-rejected fixture a
+stale `expected.swift` IS flagged but a stale `expected.tokens`/`expected.ast`
+is silently *compared* (passes while it matches, "output changed" once it
+drifts) and update mode will not rewrite it — only `rm` fixes it. A plan
+that converts a passing fixture into a rejected one must tell the implementer
+to delete those two files by hand. Do not plan a test that pins this
+behaviour; it is a gap, not a contract.
+
+`LexerFullSyntaxTests` (token kinds) and `ParserFullSyntaxTests` (trees) both
+hand-pin the four ADR-0004 golden inputs (`layout-basic/{input,layout}.html`,
+`component-children/{input,card}.html`) read via `GoldenCorpus.goldens`; a
+plan that moves those goldens must reconcile both suites.
+
+The `.html` stage stays `nil` **permanently** (the #10 plan, 2026-09-17,
 kept it so: rendering needs the plugin, and the proof of rendered output is
 `expected.swift` + a verbatim copy in `Tests/CumulusViewTests/CompiledGoldens/`
 with an inline render test, plus `CumulusFixturesTests` once #10 lands). Do

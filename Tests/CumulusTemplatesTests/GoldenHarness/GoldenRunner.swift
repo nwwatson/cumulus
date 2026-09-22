@@ -165,9 +165,11 @@ enum GoldenRunner {
     ///
     /// A stage the compiler cannot run is left alone rather than deleted — a
     /// lexer-only build must not wipe goldens a later stage owns. And a
-    /// rejected fixture gets `expected.diagnostics` only — a stage file
-    /// already beside it is left for check mode to flag, never created and
-    /// never deleted here.
+    /// rejected fixture gets `expected.diagnostics` only: no stage file is
+    /// created or rewritten here, and none is deleted. A stale one beside a
+    /// rejected fixture is the human's to remove — check mode flags
+    /// `expected.swift` but silently compares `expected.tokens`/`.ast`
+    /// (Goldens/README.md, "Working on these").
     @discardableResult
     static func update(_ fixture: GoldenFixture) throws -> [String] {
         // A pending fixture is waiting on a stage that cannot run; blessing

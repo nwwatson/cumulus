@@ -100,7 +100,9 @@ already exists.
 
 - `Tests/CumulusTemplatesTests/GoldenHarness/GoldenRunner.swift` — in
   `update`, skip the stage-writing loop when `output.hasErrors`; extend the
-  doc comment on `update` with the rule and its reason.
+  doc comment on `update` with the rule and its reason. *(Amendment: the doc
+  comment's "left for check mode to flag" clause overstates check mode —
+  reword it; see Amendment step A2. No code change.)*
 - `Tests/CumulusTemplatesTests/GoldenHarnessFixtures/rejected-at-codegen/input.html`
   — new self-test fixture: lexes and parses cleanly, refused by codegen, so
   both `tokens` and `ast` are producible and must be withheld.
@@ -120,7 +122,10 @@ already exists.
   worth knowing" paragraph (the one that ends "#36 tracks the fix…") with
   the decision; add one sentence to the PENDING section recording that
   `layout-basic` and `component-children` are additionally asserted by hand
-  in `ParserFullSyntaxTests` (the issue's Notes item).
+  in `ParserFullSyntaxTests` (the issue's Notes item). *(Amendment: the
+  "Stage files are never deleted" sentence must distinguish `expected.swift`
+  from `expected.tokens`/`expected.ast`, and the PENDING sentence must also
+  name `LexerFullSyntaxTests`; see Amendment steps A1 and A3.)*
 - `.claude/commands/golden.md` — step 2: one sentence saying a rejected
   fixture gets `expected.diagnostics` and nothing else, so the author is not
   surprised by the absence of `expected.tokens`.
@@ -323,6 +328,10 @@ changes; this is not a regression because check-mode semantics are
 untouched and the only behavioural change is what update mode *withholds*.
 No Mongo, no generator, no `swiftc` tests are involved.
 
+*(Amendment: the second build pass adds no test and changes no test. It is
+wording only — see the Amendment's "Tests" paragraph for why a test would be
+the wrong instrument.)*
+
 ## Non-Goals
 
 - **Do not change check mode** — not even to add "a rejected fixture must
@@ -381,3 +390,218 @@ No Mongo, no generator, no `swiftc` tests are involved.
 helper plus a two-file fixture and two scratch-copy tests modelled on
 existing ones; the issue's "medium" label priced in the decision, which the
 corpus's 46-stray-file measurement makes unambiguous.
+
+---
+
+## Amendment (2026-09-22) — second build pass after PR #67 review
+
+**Status of the original plan:** implemented in PR #67 (commit `2f8f0f4`,
+"Pin only diagnostics when a golden fixture is rejected"). The decision —
+option 2, keyed on `Output.hasErrors` — stands and is not revisited here.
+The `if !output.hasErrors` guard in `GoldenRunner.update` is correct and
+**does not change**. Everything above this line is a historical record; only
+this section describes the second pass.
+
+### What review found
+
+Two pieces of prose written by PR #67 claim check mode is the backstop for a
+stale stage file beside a fixture that has become rejected:
+
+1. `Tests/CumulusTemplatesTests/GoldenHarness/GoldenRunner.swift:166-170`,
+   the doc comment on `update`: "a stage file already beside it is left for
+   check mode to flag, never created and never deleted here."
+2. `Tests/CumulusTemplatesTests/Goldens/README.md:244-247`: "Stage files are
+   never deleted by update mode: a fixture that starts being rejected keeps
+   its stale `expected.swift` until check mode's 'the compiler reported
+   errors' failure makes a human decide."
+
+Both are true only for `expected.swift`. I re-read `GoldenRunner.check`
+(lines 49-104) to confirm: the "the compiler reported errors, so the stage
+produced nothing" branch is reached only when `output.stages[stage]` is
+`nil`. `GoldenCompiler.produce` re-runs the lexer and parser independently
+of the driver (the very fact the original Understanding section is built
+on), so for a codegen-rejected fixture `stages[.tokens]` and `stages[.ast]`
+are non-nil and check mode takes the *compare* branch. The reviewer's
+scratch-copy measurement on `rejected-at-codegen`:
+
+| State | `check` | `update` touched |
+|---|---|---|
+| matching stale `expected.tokens` beside rejected fixture | `[]` — passes silently | `[]` |
+| that file drifted (`// DRIFT` appended) | `output changed.` | `[]` — cannot repair it; check still fails afterward |
+| stale `expected.swift` beside rejected fixture | "the compiler reported errors, so the stage produced nothing." | — |
+
+So a `tokens`/`ast` file beside a rejected fixture is invisible while it
+matches, and once it drifts it is a dead end that only `rm` resolves —
+update mode will not rewrite it (before #67 it would have). The corpus has
+no such file today (all 44 `diagnostic-*` fixtures checked), so nothing is
+broken. The exposure is prospective and the README currently tells the
+person who will hit it — most likely the #5/escaping author converting a
+passing fixture into a rejected one — the wrong thing.
+
+**This is a documentation-accuracy finding, not a code defect.** The
+original plan's own "What update mode does not do" paragraph (Understanding,
+last paragraph) made the same overstatement; this amendment corrects the
+shipped prose, not the plan's history.
+
+### Steps
+
+Three edits, all prose, all in the test target. Do them in this order so the
+README (the durable reference) is right before the doc comment that points
+at it.
+
+**A1. `Tests/CumulusTemplatesTests/Goldens/README.md`, "Working on these"
+section.** Replace the final sentence of the #36 paragraph — from "Stage
+files are never deleted by update mode:" through "makes a human decide." —
+with exactly:
+
+> Stage files are never deleted by update mode. A fixture that starts being
+> rejected keeps its stale `expected.swift` until check mode's "the compiler
+> reported errors" failure makes a human decide; a stale `expected.tokens`
+> or `expected.ast` is *not* flagged while it still matches what the lexer
+> and parser make of the input (check mode compares it like any pinned
+> stage), and update mode will not rewrite it once it drifts — delete it by
+> hand.
+
+This is the reviewer's wording plus one parenthetical naming *why* the file
+is invisible (check mode compares it), so a reader does not have to
+rediscover the `produce` re-run to understand the sentence. Keep the rest
+of the paragraph and the following "Another trap worth knowing" paragraph
+unchanged.
+
+**A2. `Tests/CumulusTemplatesTests/GoldenHarness/GoldenRunner.swift`, doc
+comment on `update` (lines 164-170).** Replace the second sentence — "And a
+rejected fixture gets `expected.diagnostics` only — a stage file already
+beside it is left for check mode to flag, never created and never deleted
+here." — with exactly:
+
+```swift
+    /// A stage the compiler cannot run is left alone rather than deleted — a
+    /// lexer-only build must not wipe goldens a later stage owns. And a
+    /// rejected fixture gets `expected.diagnostics` only: no stage file is
+    /// created or rewritten here, and none is deleted. A stale one beside a
+    /// rejected fixture is the human's to remove — check mode flags
+    /// `expected.swift` but silently compares `expected.tokens`/`.ast`
+    /// (Goldens/README.md, "Working on these").
+```
+
+The first sentence is unchanged; only the "And a rejected fixture…" sentence
+onward is new. Do not touch the inline comment inside the method body
+(lines 180-184) — it states the *reason* for the guard and is still
+accurate. Do not touch the guard.
+
+**A3. `Tests/CumulusTemplatesTests/Goldens/README.md`, "PENDING fixtures"
+section, last sentence (lines 229-231).** The reviewer's nit earns its
+place: `LexerFullSyntaxTests` (`Tests/CumulusTemplatesTests/LexerTests.swift`,
+`@Suite("Lexer full syntax")`) hand-pins the token kinds of the same four
+golden inputs (`layout-basic/input.html`, `layout-basic/layout.html`,
+`component-children/input.html`, `component-children/card.html`) that
+`ParserFullSyntaxTests` (`ParserTests.swift`, `@Suite("Parser full syntax")`)
+hand-pins the trees for, reading them via `GoldenCorpus.goldens` exactly
+the same way, and its own doc comment already claims "a golden refresh
+cannot silently move them". A refresh that moves `expected.tokens` has a
+second reconciliation to do and the README should say so. Replace:
+
+> `ParserFullSyntaxTests` still asserts those trees by hand beside the
+> goldens, so a golden refresh cannot move them silently.
+
+with:
+
+> `ParserFullSyntaxTests` still asserts those trees by hand beside the
+> goldens, and `LexerFullSyntaxTests` their token kinds, so a golden refresh
+> cannot move either silently.
+
+Five words added; no other sentence in that section changes.
+
+**A4. Gate.** `swift format lint --recursive Tests` (A2 is inside a doc
+comment, so the formatter should have nothing to say, but run it), then
+`bin/check` with `CUMULUS_UPDATE_GOLDENS` unset. Stage the two files
+explicitly. The commit body names M0 and says the change is prose only. Do
+not touch `docs/issues/m0/README.md` in this pass — the #36 box is already
+ticked and stays ticked; the follow-up box below is added *only if* the
+follow-up is actually filed.
+
+### Tests
+
+**No test change is needed, and none should be added.** I agree with the
+reviewer that this is wording only. Specifically:
+
+- The only observable behaviour the new prose describes — a matching stale
+  `expected.tokens` beside a rejected fixture passes check mode, and update
+  mode leaves a drifted one alone — is *not a behaviour we want*. Pinning it
+  in `GoldenHarnessTests` would be a regression test for a gap, and it would
+  have to be deleted the day the follow-up below lands. The right instrument
+  for a gap is an issue, not a test that enshrines it.
+- The existing cases (`updateModeIsDiagnosticOnlyWhenRejected`,
+  `updateModeBlessesStagesBesideWarning`, `rejectedAtCodegenFixtureKind`,
+  and the three older update-mode cases) already pin everything the code
+  does; this pass changes no code.
+- The doc-comment edit does not touch any `@Test` display name or any
+  string the harness emits, so no golden, no self-test fixture, and no
+  `GoldenHarnessFixtures/README.md` row moves.
+
+`bin/check` passing after A1-A3 is the whole proof.
+
+### Recommendation: file a follow-up for check mode
+
+**Yes — recommend filing an M0 follow-up**, but do not file it from this
+pass; the orchestrator asks the user first. The coherent fix is for check
+mode to *refuse* a stage file beside an `error:` fixture, the natural mirror
+of the update-mode rule and the item the original plan's Non-Goals already
+said to "file a follow-up" for. The reviewer's table shows why the gap is
+worth an issue rather than a README footnote: the file is invisible until it
+drifts, and then the only remedy is one the tool cannot perform. Now that
+update mode can no longer refresh such a file, the mirror rule costs nothing
+in lost workflow — the file was never a contract anyone chose. It is M0
+because it is a property of the golden harness that every M1+ diagnostic
+fixture inherits, and it is small (one branch in `GoldenRunner.check`, one
+self-test fixture copy, one README sentence).
+
+Sketch of the issue body, for the orchestrator to present:
+
+> **Golden harness: check mode should refuse a stage file beside a rejected
+> fixture** (`area:templates`, `kind:gap`; from #36 review)
+>
+> Since #67, update mode writes only `expected.diagnostics` for a fixture
+> whose compile reports an `error:`. Check mode has no mirror rule: because
+> `GoldenCompiler.produce` re-runs the lexer and parser independently of
+> the driver, a stale `expected.tokens` or `expected.ast` beside a rejected
+> fixture is silently *compared* (passes while it matches, "output changed"
+> once it drifts), and update mode will not rewrite it, so the only remedy
+> is `rm`. Only `expected.swift` gets the "the compiler reported errors, so
+> the stage produced nothing" failure. Acceptance: in `GoldenRunner.check`,
+> when `output.hasErrors` and any stage file exists, fail with a message
+> that names the file and says a rejected fixture pins only
+> `expected.diagnostics` (delete the file or fix the input); a
+> `GoldenHarnessTests` case proves it on a scratch copy of
+> `rejected-at-codegen` with a stale `expected.tokens` added; the 44
+> `diagnostic-*` fixtures and `warning-unused-children` are unaffected
+> (warnings are not rejection); `Goldens/README.md` "Working on these" and
+> the `GoldenRunner.update` doc comment drop the "delete it by hand" caveat
+> in favour of "check mode refuses it". Check-mode semantics were out of
+> scope for #36, which is why this is separate.
+
+If it is filed, the same commit adds a box under "Follow-ups filed during
+M0" in `docs/issues/m0/README.md`, in the existing format:
+`- [ ] #<n> — Golden harness: check mode should refuse a stage file beside a rejected fixture (from #36 review)`.
+Adding that box is the *filer's* job (CLAUDE.md: "add a box for any
+follow-up issue filed against the milestone"), not this build pass's.
+
+### Non-Goals for this pass
+
+- Do not change `GoldenRunner.check` — still out of scope for #36; that is
+  what the follow-up is for.
+- Do not add a test that pins the silent-compare behaviour (see Tests).
+- Do not "fix" `GoldenCompiler.produce` to stop re-running the lexer and
+  parser on a rejected fixture; the original Non-Goals still apply, and it
+  would also break the deliberate hand-pinned-stage path check mode
+  supports.
+- Do not rewrite the original plan's Understanding paragraph that contains
+  the same overstatement; the plan is a record of what was believed when it
+  was executed, and this amendment is the correction.
+- Do not run `gh issue create`.
+
+### Complexity Assessment for this pass
+
+**Unchanged: low.** Three prose edits in two files, no code, no tests, no
+goldens; the only judgement call (whether the lexer-suite nit earns a
+clause) is settled above.

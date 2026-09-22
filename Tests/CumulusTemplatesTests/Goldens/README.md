@@ -228,7 +228,8 @@ lands.
 No fixture is pending today; `component-children` was, until #7 landed it.
 While `layout-basic` and `component-children` were pending, their ASTs were
 pinned in Swift instead; `ParserFullSyntaxTests` still asserts those trees by
-hand beside the goldens, so a golden refresh cannot move them silently.
+hand beside the goldens, and `LexerFullSyntaxTests` their token kinds, so a
+golden refresh cannot move either silently.
 
 ## Working on these
 
@@ -242,9 +243,12 @@ nothing else, even though the lexer and parser may have accepted the input
 and could describe it: those stages were never chosen, and output nobody read
 is not a contract (#36). A fixture that only *warns* compiles, so it pins
 every stage beside its `expected.diagnostics`. Stage files are never deleted
-by update mode: a fixture that starts being rejected keeps its stale
+by update mode. A fixture that starts being rejected keeps its stale
 `expected.swift` until check mode's "the compiler reported errors" failure
-makes a human decide.
+makes a human decide; a stale `expected.tokens` or `expected.ast` is *not*
+flagged while it still matches what the lexer and parser make of the input
+(check mode compares it like any pinned stage), and update mode will not
+rewrite it once it drifts — delete it by hand.
 
 Another trap worth knowing: an HTML comment at the top of `input.html` is lexed
 like any other text, so braces inside it become interpolations and an `@if` or
