@@ -30,6 +30,10 @@ struct TemplatePropTests {
         #expect(try props("   ").isEmpty)
     }
 
+    /// `render` is deliberately not a reserved label; this test shows the
+    /// parser accepts it, and
+    /// `SourceLocationTests.aRenderPropCompilesAgainstTheGeneratedMethod`
+    /// shows the generated Swift compiles beside `render(into:context:)`.
     @Test func splitsTheIssueExample() throws {
         let parsed = try props(
             "post: Post, currentUser: User?, tags: [String], "
@@ -171,5 +175,61 @@ struct TemplatePropTests {
             try error("layout: Slot")
                 == .reservedPropName(label: "layout", position: Self.origin)
         )
+    }
+
+    /// `render(into buffer: inout HTMLBuffer, context: RenderContext)`
+    /// declares both names as its own parameters in every generated
+    /// template, whatever the prop's type — including the parameter's own
+    /// type.
+    @Test func bufferAndContextAreReservedForRendersParameters() throws {
+        #expect(
+            try error("buffer: String")
+                == .reservedPropName(label: "buffer", position: Self.origin)
+        )
+        #expect(
+            try error("buffer: HTMLBuffer")
+                == .reservedPropName(label: "buffer", position: Self.origin)
+        )
+        #expect(
+            try error("context: String")
+                == .reservedPropName(label: "context", position: Self.origin)
+        )
+        #expect(
+            try error("context: RenderContext")
+                == .reservedPropName(label: "context", position: Self.origin)
+        )
+    }
+
+    /// A label that merely contains the reserved word is unaffected — the
+    /// reservation is on the whole label, not a substring.
+    @Test func aLabelContainingAReservedWordStillParses() throws {
+        #expect(try props("bufferSize: Int").map(\.label) == ["bufferSize"])
+        #expect(try props("contextName: String").map(\.label) == ["contextName"])
+    }
+
+    /// `ParseError.message`'s `reservedPropName` arm picks its reason by an
+    /// inner `switch label` with a `default:` that falls through to the
+    /// `layout` wording; nothing stops a future label added to
+    /// `reservedLabels` from missing its own arm and silently getting that
+    /// text. Deriving `reservedLabels` from a `[label: reason]` table would
+    /// make the mistake impossible rather than loud, but it moves the
+    /// `layout` reason string out of `ParseError.message` into
+    /// `TemplateProp`, splits one message across two files, and forces the
+    /// `default:` arm into a `fatalError`/`Optional` unwrap — more code, and
+    /// a source change to a file whose bytes the goldens pin, for a
+    /// three-entry set. This test is the cheaper guard: it fails loudly, by
+    /// naming the offending label, the moment a new reserved label's message
+    /// does not mention itself or borrows `layout`'s `@layout(…)` clause.
+    @Test func everyReservedLabelGetsItsOwnReason() throws {
+        for label in TemplateProp.reservedLabels {
+            let thrown = try error("\(label): String")
+            #expect(thrown == .reservedPropName(label: label, position: Self.origin))
+            let message = thrown.message
+            #expect(message.contains("'\(label)'"), "\(label): \(message)")
+            #expect(
+                message.contains("@layout(…)") == (label == "layout"),
+                "\(label): \(message)"
+            )
+        }
     }
 }

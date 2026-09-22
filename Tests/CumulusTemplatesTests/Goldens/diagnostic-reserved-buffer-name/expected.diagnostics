@@ -1,0 +1,3 @@
+diagnostic-reserved-buffer-name.html:1:11: error: 'buffer' is a reserved prop name — the generated template uses it for the HTML buffer its render(into:context:) writes to, so a prop of that name would be shadowed inside the body; rename the prop
+    1 | @template(buffer: String)
+      |           ^

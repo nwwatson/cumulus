@@ -252,7 +252,9 @@ public struct TemplateCodegen: Sendable {
         if let layout = layoutNode {
             // The closure's parameters shadow `render`'s own on purpose: an
             // escaping closure cannot capture an `inout`, and the shadowing
-            // keeps every statement the walk emits correct inside it.
+            // keeps every statement the walk emits correct inside it. The
+            // parser reserves both labels (`TemplateProp.reservedLabels`),
+            // so no prop is ever behind the shadow.
             lines.append(pragma(at: layout.position))
             lines.append("\(indentation(2))var layout = \(layout.swift)")
             lines.append("#sourceLocation()")

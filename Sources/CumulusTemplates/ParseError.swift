@@ -109,10 +109,12 @@ public enum ParseError: TemplateDiagnostic, Equatable, Sendable {
     /// Position: the entry.
     case propDefaultValueUnsupported(label: String, position: SourcePosition)
     /// A prop named `children` typed as anything but `Slot`, or a prop named
-    /// `layout` of any type. `children` is reserved (ADR 0004) for the slot;
-    /// `layout` because the generated `render` declares `var layout = <expr>`
-    /// for `@layout(…)`, which would shadow the prop inside the body. Either
-    /// must fail here with a clear message rather than downstream with a
+    /// `layout`, `buffer` or `context`, of any type. `children` is reserved
+    /// (ADR 0004) for the slot; `layout` because the generated `render`
+    /// declares `var layout = <expr>` for `@layout(…)`; `buffer` and
+    /// `context` because they are `render(into:context:)`'s own parameters.
+    /// Any of these would shadow the prop inside the body. Every case must
+    /// fail here with a clear message rather than downstream with a
     /// confusing Swift one. Rails analogue: none — ERB locals shadow nothing,
     /// because `yield` is not a local. Position: the entry.
     case reservedPropName(label: String, position: SourcePosition)
@@ -229,10 +231,21 @@ public enum ParseError: TemplateDiagnostic, Equatable, Sendable {
                 "'\(label)' is a reserved prop name — it is the slot a wrapping template renders "
                 + "with '@children', so it must be typed 'Slot'"
         case .reservedPropName(let label, _):
+            // `reason` and `TemplateProp.reservedLabels` must agree: every
+            // label reserved there needs an arm here, or it silently falls
+            // through to the `layout` wording.
+            let reason: String
+            switch label {
+            case "buffer":
+                reason = "the HTML buffer its render(into:context:) writes to"
+            case "context":
+                reason = "the RenderContext its render(into:context:) receives"
+            default:
+                reason = "the value of its @layout(…)"
+            }
             return
-                "'\(label)' is a reserved prop name — the generated template uses it for the value "
-                + "of its @layout(…), so a prop of that name would be shadowed inside the body; "
-                + "rename the prop"
+                "'\(label)' is a reserved prop name — the generated template uses it for \(reason), "
+                + "so a prop of that name would be shadowed inside the body; rename the prop"
         case .duplicateHeader:
             return "A template declares at most one '@template(…)' header"
         case .duplicateLayout:
