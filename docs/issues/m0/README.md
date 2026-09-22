@@ -108,7 +108,7 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [x] #26 — Risk: build-plugin cost baseline (draft 03)
 - [x] #12 — `cumulus new`
 - [x] #13 — `cumulus dev`
-- [ ] #15 — Chore: toolchain, golden CI, tidy
+- [x] #15 — Chore: toolchain, golden CI, tidy
 - [ ] #27 — M0 demo script (draft 04)
 - [ ] Run the demo end to end
 - [ ] Tick epic #17
@@ -128,6 +128,7 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [ ] #57 — Hand `cumulus dev`'s output contract and first build numbers to #27 / #26 (from #13; before #27)
 - [ ] #59 — Bench: the Linux rebuild baseline is measured under uncontrolled conditions (from #26 review; may resolve when CI is re-enabled)
 - [ ] #60 — Chore: tidy the rebuild bench's cosmetic loose ends (from #26 reviews; six declined items)
+- [ ] #62 — Package.swift: warnings-as-errors now that tools 6.2 allows it (from #15; deferred Non-Goal)
 
 #29 (named slots / `yield :head`) is an M1 gap and is tracked there, not here.
 

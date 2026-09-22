@@ -81,3 +81,15 @@ generators and the Prose port's `Package.swift` all sit on the same facts.
 that builds a generated package, any change to what `cumulus new` emits,
 or a `Package.swift` for a consumer app. Related:
 [[cumulus-build-plugin-facts]], [[cumulus-fixture-and-test-facts]].
+
+**Tools-version bump probe (verified 2026-09-21):** editing the repo's
+`swift-tools-version` from 6.1 to 6.2 changes only the `toolsVersion`
+line of `swift package dump-package` on Swift 6.4 and inside
+`swift:6.2-noble` (the 6.2 encoder additionally omits a null
+`defaultLocalization` key — cosmetic), and `swift package resolve`
+leaves `Package.resolved` byte-identical. `swiftLanguageVersions` is
+null at both (default Swift 6 mode). Cheap way to probe a manifest
+change without a build: `git archive HEAD | tar -x -C <scratch>`, edit,
+`swift package dump-package`, diff. 6.2 unlocks `treatAllWarnings(as:)`
+(SE-0480) and `defaultIsolation` (SE-0466); adopting either is a policy
+decision, not a side effect of the bump.

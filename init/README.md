@@ -1,0 +1,1 @@
+Scripts dropped here (`.js` or `.sh`) run once, on the `mongodb` container's first start, via its `/docker-entrypoint-initdb.d` mount — verified 2026-09-22 on `mongodb/mongodb-atlas-local:8.0` (both extensions run; neither re-runs on restart). Empty on purpose; see `docker-compose.yml`.

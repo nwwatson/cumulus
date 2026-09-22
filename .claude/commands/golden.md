@@ -17,8 +17,9 @@ companion templates, and one expectation file per stage that exists
    Document the props in an HTML comment at the top, and keep that comment
    brace-free: it is lexed like any other text, so `{ … }` inside it becomes
    an interpolation in expected.tokens.
-2. Generate expectations with `CUMULUS_UPDATE_GOLDENS=1 swift test` (CI never
-   sets it), then review the result BY HAND for correctness — escaping via
+2. Generate expectations with `CUMULUS_UPDATE_GOLDENS=1 swift test` (the gate,
+   `bin/check`, refuses to run with it set), then review the result BY HAND
+   for correctness — escaping via
    HTMLBuffer.text, #sourceLocation lines, prop struct shape — before
    committing it. Never bless output you haven't read.
 3. If the stage your fixture needs does not exist yet, commit the input with a
