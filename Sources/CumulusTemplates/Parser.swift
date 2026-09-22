@@ -112,17 +112,29 @@ private struct TokenReader {
                 nodes.append(try layoutNode(raw.source, at: token.position))
             case .directive(let keyword, let control):
                 nodes.append(
-                    try directiveNode(keyword, control, at: token.position, in: context)
+                    try directiveNode(
+                        keyword,
+                        control,
+                        at: token.position,
+                        in: context,
+                        after: nodes
+                    )
                 )
             case .blockClose:
                 switch context {
                 case .block, .switchBody:
                     return nodes  // the caller consumes its own '}'
                 case .componentChildren(let name, let position):
+                    // The component opened inside the block and is still open
+                    // where the block's `}` is written: the `}` is right
+                    // there, so the fault is the crossing, not a missing
+                    // brace.
                     if let block = openBlocks.last {
-                        throw ParseError.unclosedDirectiveBlock(
+                        throw ParseError.componentCrossesBlockClose(
+                            name: name,
                             keyword: block.keyword,
-                            position: block.position
+                            blockPosition: block.position,
+                            position: position
                         )
                     }
                     throw ParseError.unclosedComponent(name: name, position: position)
@@ -140,6 +152,23 @@ private struct TokenReader {
                     )
                 }
                 if let component = openComponents.last {
+                    // The closing tag is written inside a block its opening
+                    // tag opened outside: the mirror of
+                    // `componentCrossesBlockClose`. The block is the one the
+                    // cursor is in — a component is open, so a closer reached
+                    // inside no block at all would be its own. A closer
+                    // naming some *other* component crosses nothing it can be
+                    // matched against, and keeps the unclosed-tag sentence,
+                    // which is true of the open component either way.
+                    if let block = openBlocks.last, component.name == name {
+                        throw ParseError.componentCloseCrossesBlockOpen(
+                            name: component.name,
+                            openPosition: component.position,
+                            keyword: block.keyword,
+                            blockPosition: block.position,
+                            position: token.position
+                        )
+                    }
                     throw ParseError.unclosedComponent(
                         name: component.name,
                         position: component.position
@@ -177,13 +206,15 @@ private struct TokenReader {
         _ keyword: DirectiveKeyword,
         _ control: String,
         at position: SourcePosition,
-        in context: Context
+        in context: Context,
+        after precedingSiblings: [TemplateNode]
     ) throws(ParseError) -> TemplateNode {
         switch keyword {
         case .else:
             // A chained `@else` is consumed by the arm that owns it, so one
-            // reaching the node loop belongs to no `@if`.
-            throw ParseError.danglingElse(position: position)
+            // reaching the node loop is either separated from its `@if` or
+            // attached to nothing at all.
+            throw strayElseError(at: position, after: precedingSiblings)
         case .case, .default:
             guard context.isSwitchBody else {
                 throw ParseError.caseOutsideSwitch(keyword: keyword, position: position)
@@ -204,6 +235,35 @@ private struct TokenReader {
             ),
             position: position
         )
+    }
+
+    /// Which refusal a stray `@else` earns, decided by what precedes it.
+    ///
+    /// `elseChain()` consumes a chained `@else` across whitespace only, so an
+    /// `@else` that reaches the node loop is either separated from its `@if`
+    /// by content or has no `@if` at all. Content nodes — text,
+    /// interpolations, component calls, `@children` — are skipped, because
+    /// they are exactly what such a separation is made of; the first node
+    /// that is not content decides. An `@if` there means the arms were pulled
+    /// apart, and the message names its line, however far above it sits.
+    /// Anything else — no node at all, a `@for`, a `@switch`, a header —
+    /// means there is nothing to attach to whatever lies between, which is
+    /// the dangling `@else` the message has always described.
+    private func strayElseError(
+        at position: SourcePosition,
+        after nodes: [TemplateNode]
+    ) -> ParseError {
+        for node in nodes.reversed() {
+            switch node.kind {
+            case .text, .interpolation, .component, .children:
+                continue
+            case .directive(.if, _, _, _):
+                return .elseSeparatedFromIf(ifPosition: node.position, position: position)
+            default:
+                return .danglingElse(position: position)
+            }
+        }
+        return .danglingElse(position: position)
     }
 
     /// Consumes `{ … }` and returns the body. The cursor is on the block's
@@ -256,9 +316,13 @@ private struct TokenReader {
 
         let position = tokens[probe].position
         index = probe + 1
+        // The clause is judged before the block is consumed, so a nonsense
+        // clause is reported at the `@else` rather than behind whatever its
+        // block happens to contain.
+        let condition = try Self.elseIfCondition(control, at: position)
         let children = try blockBody(keyword: .else, at: position)
 
-        guard let condition = Self.elseIfCondition(control) else {
+        guard let condition else {
             return .elseBlock(children: children, position: position)
         }
         return .elseIf(
@@ -274,13 +338,26 @@ private struct TokenReader {
     /// The lexer gives `@else if isPreview` the control clause `"if
     /// isPreview"`; the arm stores what follows the `if`, so codegen writes
     /// `else if isPreview {`.
-    private static func elseIfCondition(_ control: String) -> String? {
+    ///
+    /// A clause that is not an `if` — `@else foo`, `@else ifx` — is refused
+    /// here rather than kept as the condition: generating `else if foo {` for
+    /// source that wrote no `if` describes a template that does not exist. A
+    /// clause that *is* an `if` is Swift's to judge, empty condition included
+    /// (ADR 0002), and is reported at the template line by swiftc.
+    private static func elseIfCondition(
+        _ control: String,
+        at position: SourcePosition
+    ) throws(ParseError) -> String? {
         guard !control.isEmpty else { return nil }
-        guard control.hasPrefix("if") else { return control }
+        guard control.hasPrefix("if") else {
+            throw ParseError.malformedElseClause(clause: control, position: position)
+        }
 
         let rest = control.dropFirst(2)
         guard let next = rest.first else { return "" }
-        guard !next.isLetter, !next.isNumber, next != "_" else { return control }
+        guard !next.isLetter, !next.isNumber, next != "_" else {
+            throw ParseError.malformedElseClause(clause: control, position: position)
+        }
         return String(rest.drop(while: \.isWhitespace))
     }
 

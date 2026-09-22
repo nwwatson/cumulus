@@ -582,24 +582,59 @@ struct ParserErrorTests {
         )
     }
 
-    @Test func aBlockCrossingOutOfAComponentBlamesTheComponent() throws {
+    @Test func aClosingTagCrossingIntoABlockNamesBothEnds() throws {
+        let thrown = try error("<Card>\n  @if x {\n</Card>\n  }")
         #expect(
-            try error("<Card>\n  @if x {\n</Card>\n  }")
-                == .unclosedComponent(
+            thrown
+                == .componentCloseCrossesBlockOpen(
                     name: "Card",
-                    position: SourcePosition(line: 1, column: 1, offset: 0)
+                    openPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    keyword: .if,
+                    blockPosition: SourcePosition(line: 2, column: 3, offset: 9),
+                    position: SourcePosition(line: 3, column: 1, offset: 17)
                 )
         )
+        #expect(
+            thrown.message == "'</Card>' is inside the '@if' block opened at 2:3, but its <Card> "
+                + "opened at 1:1, outside it — a component must open and close inside one block"
+        )
+        #expect(thrown.position.description == "3:1")
     }
 
-    @Test func aComponentCrossingOutOfABlockBlamesTheBlock() throws {
+    /// The same crossing written on one line, where the message's old claim —
+    /// `expected '</Card>'` — was visibly false: the closing tag is right
+    /// there, at 1:14.
+    @Test func theMirrorCrossingOnOneLine() throws {
+        let thrown = try error("<Card>@if a {</Card>}")
         #expect(
-            try error("@if x {\n  <Card>\n}\n</Card>")
-                == .unclosedDirectiveBlock(
+            thrown
+                == .componentCloseCrossesBlockOpen(
+                    name: "Card",
+                    openPosition: SourcePosition(line: 1, column: 1, offset: 0),
                     keyword: .if,
-                    position: SourcePosition(line: 1, column: 1, offset: 0)
+                    blockPosition: SourcePosition(line: 1, column: 7, offset: 6),
+                    position: SourcePosition(line: 1, column: 14, offset: 13)
                 )
         )
+        #expect(!thrown.message.contains("expected"))
+    }
+
+    @Test func aComponentCrossingOutOfABlockNamesTheComponentAndTheBlock() throws {
+        let thrown = try error("@if x {\n  <Card>\n}\n</Card>")
+        #expect(
+            thrown
+                == .componentCrossesBlockClose(
+                    name: "Card",
+                    keyword: .if,
+                    blockPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    position: SourcePosition(line: 2, column: 3, offset: 10)
+                )
+        )
+        #expect(
+            thrown.message == "<Card> is still open where the '@if' block opened at 1:1 closes — "
+                + "a component must open and close inside one block"
+        )
+        #expect(thrown.position.description == "2:3")
     }
 
     @Test func anElseWithNoIf() throws {
@@ -616,8 +651,87 @@ struct ParserErrorTests {
     @Test func contentBetweenAnIfAndItsElseBreaksTheChain() throws {
         #expect(
             try error("@if a {x} <p>y</p> @else {z}")
-                == .danglingElse(position: SourcePosition(line: 1, column: 20, offset: 19))
+                == .elseSeparatedFromIf(
+                    ifPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    position: SourcePosition(line: 1, column: 20, offset: 19)
+                )
         )
+    }
+
+    @Test func anElseAfterACommentNamesTheIfItIsSeparatedFrom() throws {
+        let thrown = try error("@if a { x }\n<!-- c -->\n@else { y }")
+        #expect(
+            thrown
+                == .elseSeparatedFromIf(
+                    ifPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    position: SourcePosition(line: 3, column: 1, offset: 23)
+                )
+        )
+        #expect(
+            thrown.message == "'@else' is separated from its '@if' by content — the '@if' at 1:1 "
+                + "is closed; only whitespace may sit between its '}' and '@else'"
+        )
+        #expect(thrown.position.description == "3:1")
+    }
+
+    @Test func anElseSeparatedByAnotherDirectiveIsStillDangling() throws {
+        #expect(
+            try error("@if a {x}\n@for b in c {d}\n@else {e}")
+                == .danglingElse(position: SourcePosition(line: 3, column: 1, offset: 26))
+        )
+    }
+
+    @Test func anElseClauseThatIsNotAnIf() throws {
+        let thrown = try error("@if a { x } @else foo { y }")
+        #expect(
+            thrown
+                == .malformedElseClause(
+                    clause: "foo",
+                    position: SourcePosition(line: 1, column: 13, offset: 12)
+                )
+        )
+        #expect(thrown.message == "Malformed '@else' clause 'foo' — write '@else' or '@else if …'")
+        #expect(
+            try error("@if a { x } @else ifx { y }")
+                == .malformedElseClause(
+                    clause: "ifx",
+                    position: SourcePosition(line: 1, column: 13, offset: 12)
+                )
+        )
+        // A clause that does begin with `if` is Swift's to judge, including
+        // the empty condition ADR 0002 hands to swiftc at the template line.
+        #expect(try elseBranch(of: "@if a { x } @else if b { y }") == .elseIf(condition: "b"))
+        #expect(try elseBranch(of: "@if a { x } @else if { y }") == .elseIf(condition: ""))
+    }
+
+    /// An `@else` with a clause and no `@if` at all is refused before the
+    /// clause is ever read: the chain it would belong to does not exist.
+    @Test func aDanglingElseWithAClauseIsStillDangling() throws {
+        #expect(
+            try error("@else foo { y }")
+                == .danglingElse(position: SourcePosition(line: 1, column: 1, offset: 0))
+        )
+    }
+
+    /// The shape of the first `@if`'s else arm, ignoring its children.
+    private enum ElseShape: Equatable {
+        case elseIf(condition: String)
+        case elseBlock
+    }
+
+    private func elseBranch(of source: String) throws -> ElseShape {
+        let ast = try Parser(tokens: Lexer(source: source).tokenize()).parse()
+        let kind = try #require(ast.nodes.first?.kind)
+        guard case .directive(_, _, _, let branch) = kind, let branch else {
+            Issue.record("no directive with an else branch in \(source)")
+            return .elseBlock
+        }
+        switch branch {
+        case .elseIf(let condition, _, _, _):
+            return .elseIf(condition: condition)
+        case .elseBlock:
+            return .elseBlock
+        }
     }
 
     @Test func aCaseOutsideASwitch() throws {

@@ -53,12 +53,14 @@ passes two different strings — the template's absolute path to diagnostics and
 `PragmaFileName`'s dotted view path (`posts.show.html`) to the pragma. The
 lexer and the parser report at most one error per file; codegen reports every
 refusal, and warnings are reported beside errors (`diagnostic-collected` pins
-all three at once). Every error case a template can reach has a `diagnostic-*` fixture; the
-parser's `unexpectedBlockOpen`, `unexpectedBlockClose` and
-`componentTagTokenOutsideTag` (unreachable from `Lexer`) and codegen's
-`unnameablePath` (a path, not an input) are unit-tested only. That a Swift type
-error inside a template expression is reported at the `.html` line is proved
-by `SourceLocationTests`, which runs `swiftc` on generated code.
+all three at once). Every error case a template can reach has a `diagnostic-*`
+fixture; the parser's `unexpectedBlockOpen`, `unexpectedBlockClose`,
+`componentTagTokenOutsideTag` and `unclosedDirectiveBlock` (all unreachable
+from `Lexer`, which balances block tokens itself and rejects an unclosed block
+as `LexError.unclosedBlock`) and codegen's `unnameablePath` (a path, not an
+input) are unit-tested only. That a Swift type error inside a template
+expression is reported at the `.html` line is proved by `SourceLocationTests`,
+which runs `swiftc` on generated code.
 
 ## Codegen fixtures
 

@@ -10,9 +10,22 @@
 /// types and missing attributes are the Swift compiler's job downstream,
 /// reached through `#sourceLocation` (ADR 0002).
 public enum ParseError: TemplateDiagnostic, Equatable, Sendable {
-    /// An `@else` that follows no `@if`, or that is separated from one by
-    /// content. Position: the `@else`.
+    /// An `@else` that follows no `@if` at all — nothing precedes it, or the
+    /// nearest preceding construct is another directive an `@else` cannot
+    /// attach to (`@for`, `@switch`). Position: the `@else`.
+    ///
+    /// An `@else` that *does* follow an `@if`, with content between them, is
+    /// `elseSeparatedFromIf`: there is a matching `@if`, so saying there is
+    /// none would be wrong about the source.
     case danglingElse(position: SourcePosition)
+    /// An `@else` whose `@if` is closed and separated from it by something
+    /// other than whitespace. Position: the `@else`; `ifPosition`: the `@if`,
+    /// so the message names the line the arms must be brought together on.
+    case elseSeparatedFromIf(ifPosition: SourcePosition, position: SourcePosition)
+    /// An `@else` followed by a clause that is not an `if`, which would
+    /// otherwise become the condition of an `else if` the source never wrote.
+    /// Position: the `@else`; `clause`: the clause as written.
+    case malformedElseClause(clause: String, position: SourcePosition)
     /// A closing tag naming a different component than the open one.
     /// Position: the closing tag; `expectedPosition`: the opening tag, so the
     /// message can name both tags and both lines.
@@ -27,13 +40,36 @@ public enum ParseError: TemplateDiagnostic, Equatable, Sendable {
     case unclosedComponent(name: String, position: SourcePosition)
     /// A closing tag with no open component. Position: the `</`.
     case unexpectedComponentClose(name: String, position: SourcePosition)
-    /// A directive block whose `}` is crossed by a component tag, so the
-    /// block cannot close where it is written. Position: the directive's `@`.
+    /// A component opened inside a directive block and still open where that
+    /// block's `}` is written: the two interleave instead of nesting.
+    /// Position: the component's `<` — the innermost unclosed construct, and
+    /// the line the developer edits; `blockPosition`: the directive's `@`.
+    case componentCrossesBlockClose(
+        name: String,
+        keyword: DirectiveKeyword,
+        blockPosition: SourcePosition,
+        position: SourcePosition
+    )
+    /// The mirror of `componentCrossesBlockClose`: a closing tag written
+    /// inside a directive block whose component opened outside it. Position:
+    /// the closing tag (as `mismatchedComponentClose` does); `openPosition`:
+    /// the opening tag; `blockPosition`: the directive's `@`.
+    case componentCloseCrossesBlockOpen(
+        name: String,
+        openPosition: SourcePosition,
+        keyword: DirectiveKeyword,
+        blockPosition: SourcePosition,
+        position: SourcePosition
+    )
+    /// A directive whose block never opens or never closes in the token
+    /// stream. Position: the directive's `@`.
     ///
-    /// `Lexer` already rejects a block left open at the end of the file
-    /// (`LexError.unclosedBlock`), so the parser never re-checks block
-    /// balance; what it catches is nesting that is balanced token by token
-    /// and only wrong as a tree.
+    /// Unreachable from `Lexer`, which rejects a block left open at the end
+    /// of the file (`LexError.unclosedBlock`) and a directive with no `{`
+    /// itself, and whose block tokens are balanced by construction; a
+    /// component interleaved with a block is `componentCrossesBlockClose`.
+    /// What is left is the defence that a hand-built token stream gets a
+    /// diagnostic instead of an index crash.
     case unclosedDirectiveBlock(keyword: DirectiveKeyword, position: SourcePosition)
     /// A block-opening `{` with no directive in front of it. Position: the
     /// `{`. Unreachable from `Lexer`, which only emits `blockOpen` after a
@@ -97,7 +133,14 @@ public enum ParseError: TemplateDiagnostic, Equatable, Sendable {
             return position
         case .mismatchedComponentClose(_, _, _, let position):
             return position
-        case .unclosedComponent(_, let position),
+        case .elseSeparatedFromIf(_, let position):
+            return position
+        case .componentCrossesBlockClose(_, _, _, let position):
+            return position
+        case .componentCloseCrossesBlockOpen(_, _, _, _, let position):
+            return position
+        case .malformedElseClause(_, let position),
+            .unclosedComponent(_, let position),
             .unexpectedComponentClose(_, let position),
             .unclosedDirectiveBlock(_, let position),
             .malformedProp(_, let position),
@@ -115,6 +158,12 @@ public enum ParseError: TemplateDiagnostic, Equatable, Sendable {
         switch self {
         case .danglingElse:
             return "'@else' has no matching '@if'"
+        case .elseSeparatedFromIf(let ifPosition, _):
+            return
+                "'@else' is separated from its '@if' by content — the '@if' at \(ifPosition) is "
+                + "closed; only whitespace may sit between its '}' and '@else'"
+        case .malformedElseClause(let clause, _):
+            return "Malformed '@else' clause '\(clause)' — write '@else' or '@else if …'"
         case .mismatchedComponentClose(let expected, let expectedPosition, let found, _):
             return
                 "Mismatched closing tag '</\(found)>' — expected '</\(expected)>' to close the "
@@ -123,6 +172,21 @@ public enum ParseError: TemplateDiagnostic, Equatable, Sendable {
             return "Unclosed <\(name)> — expected '</\(name)>'"
         case .unexpectedComponentClose(let name, _):
             return "'</\(name)>' closes nothing — no <\(name)> is open"
+        case .componentCrossesBlockClose(let name, let keyword, let blockPosition, _):
+            return
+                "<\(name)> is still open where the '@\(keyword.rawValue)' block opened at "
+                + "\(blockPosition) closes — a component must open and close inside one block"
+        case .componentCloseCrossesBlockOpen(
+            let name,
+            let openPosition,
+            let keyword,
+            let blockPosition,
+            _
+        ):
+            return
+                "'</\(name)>' is inside the '@\(keyword.rawValue)' block opened at "
+                + "\(blockPosition), but its <\(name)> opened at \(openPosition), outside it — "
+                + "a component must open and close inside one block"
         case .unclosedDirectiveBlock(let keyword, _):
             return "Unclosed '@\(keyword.rawValue)' block — expected '}'"
         case .unexpectedBlockOpen:

@@ -1,0 +1,3 @@
+diagnostic-closer-crosses-block.html:4:1: error: '</Card>' is inside the '@if' block opened at 3:1, but its <Card> opened at 2:1, outside it — a component must open and close inside one block
+    4 | </Card>
+      | ^

@@ -92,6 +92,11 @@ struct TemplatePropTests {
             ("User!", false),
             ("Post", false),
             ("[String: Post?]", false),
+            ("Optional < User >", false),
+            ("Swift.Optional<User>.Type", false),
+            ("User?.Type", false),
+            ("[Optional<User>]", false),
+            ("Dictionary<String, User?>", false),
         ] as [(String, Bool)]
     )
     func optionalityIsDecidedTextually(_ row: (type: String, isOptional: Bool)) throws {
