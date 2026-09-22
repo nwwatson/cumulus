@@ -227,8 +227,9 @@ No fixture is pending today; `component-children` was, until #7 landed it.
 
 ## Working on these
 
-`CUMULUS_UPDATE_GOLDENS=1 swift test` rewrites expectations in place; CI never
-sets it. Read what it wrote before committing — see `.claude/commands/golden.md`.
+`CUMULUS_UPDATE_GOLDENS=1 swift test` rewrites expectations in place; the gate
+(`bin/check`) refuses to run with it set. Read what it wrote before
+committing — see `.claude/commands/golden.md`.
 
 One trap worth knowing: update mode writes `expected.tokens` and
 `expected.ast` even for a fixture that is rejected *during* codegen, because

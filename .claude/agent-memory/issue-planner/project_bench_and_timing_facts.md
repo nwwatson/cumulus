@@ -47,3 +47,8 @@ M3 worker host will want the same edit/restore/time shape.
 the M1 macro-cost revisit, or a plan that needs a Linux number while CI
 is disabled. Related: [[cumulus-build-plugin-facts]],
 [[cumulus-swiftpm-consumer-facts]], [[cumulus-process-and-watch-facts]].
+
+**macOS has no `timeout` command** (`(eval):1: command not found:
+timeout`) — GNU coreutils only. Anything in `bin/` or a planner probe
+that wraps a command in `timeout` silently skips it on macOS; use the
+Bash tool's own `timeout` parameter or a `sleep`+`kill` pair instead.

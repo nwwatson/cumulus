@@ -24,7 +24,7 @@ services:
       - "27017:27017"
     volumes:
       # Optional: any .js/.sh files dropped in ./init run once on first startup
-      # (e.g. seed data or index bootstrap). Empty by default.
+      # (e.g. seed data or index bootstrap). Empty by default — see init/README.md.
       - ./init:/docker-entrypoint-initdb.d
       # Named volumes persist the database and search indexes across restarts.
       - mongodb-data:/data/db

@@ -1,5 +1,5 @@
-# Local twin of this pipeline: bin/check (same three steps, one script).
-# If you change a step here, change it there. The `bin/bench-rebuild`
+# Local twin of this pipeline: bin/check (same guard plus three steps, one
+# script). If you change a step here, change it there. The `bin/bench-rebuild`
 # step is measurement, not a gate, and is not in bin/check.
 name: CI
 
@@ -44,6 +44,12 @@ jobs:
           restore-keys: spm-linux-
       - name: Build (tests included)
         run: swift build --build-tests
+      - name: Golden files are checked, never blessed
+        run: |
+          if [ -n "${CUMULUS_UPDATE_GOLDENS:-}" ]; then
+            echo "error: CUMULUS_UPDATE_GOLDENS is set; the gate checks goldens, it never blesses them." >&2
+            exit 1
+          fi
       - name: Run tests
         run: swift test --skip-build
       - name: bin/bench-rebuild (non-gating)
@@ -69,6 +75,12 @@ jobs:
           restore-keys: spm-macos-
       - name: Build (tests included)
         run: swift build --build-tests
+      - name: Golden files are checked, never blessed
+        run: |
+          if [ -n "${CUMULUS_UPDATE_GOLDENS:-}" ]; then
+            echo "error: CUMULUS_UPDATE_GOLDENS is set; the gate checks goldens, it never blesses them." >&2
+            exit 1
+          fi
       - name: Run tests (unit only — no MongoDB service on macOS runners)
         run: swift test --skip-build
       - name: bin/bench-rebuild (non-gating)

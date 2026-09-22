@@ -108,7 +108,7 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [x] #26 — Risk: build-plugin cost baseline (draft 03)
 - [x] #12 — `cumulus new`
 - [x] #13 — `cumulus dev`
-- [ ] #15 — Chore: toolchain, golden CI, tidy
+- [x] #15 — Chore: toolchain, golden CI, tidy
 - [ ] #27 — M0 demo script (draft 04)
 - [ ] Run the demo end to end
 - [ ] Tick epic #17

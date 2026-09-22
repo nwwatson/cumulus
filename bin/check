@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The verification gate — single source of truth for "is this commit-worthy".
 # Called by /preflight, the issue-implementer agent, /implement-issue build,
-# and bin/setup. CI (.github/workflows/ci.yml) runs the same three steps as
-# separate jobs for log granularity — keep them in sync with this file.
+# and bin/setup. CI (.github/workflows/ci.yml) runs the guard plus the same
+# three steps as separate jobs for log granularity — keep them in sync with
+# this file.
 #
 # bin/bench-rebuild is measurement (#26), not part of this gate — it is
 # never run here.
@@ -16,6 +17,13 @@
 # jobs, so this file's "same three steps" stays literally true.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+echo "== golden files: check mode =="
+if [ -n "${CUMULUS_UPDATE_GOLDENS:-}" ]; then
+  echo "error: CUMULUS_UPDATE_GOLDENS is set; the gate checks goldens, it never blesses them." >&2
+  echo "hint: unset CUMULUS_UPDATE_GOLDENS, or run 'CUMULUS_UPDATE_GOLDENS=1 swift test' outside the gate and commit what it wrote." >&2
+  exit 1
+fi
 
 echo "== swift format lint =="
 swift format lint --strict --recursive Sources Tests Plugins || {
