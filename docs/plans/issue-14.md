@@ -440,7 +440,7 @@ benchmark target — the "no benchmark target" constraint above still holds.
 Run it with:
 
 ```
-swiftc -O -swift-version 6 -strict-concurrency=complete -parse-as-library \
+mkdir -p .build && swiftc -O -swift-version 6 -strict-concurrency=complete -parse-as-library \
   Sources/CumulusView/HTMLBuffer.swift Sources/CumulusView/SafeHTML.swift \
   docs/plans/issue-14-bench.swift -o .build/issue-14-bench && .build/issue-14-bench
 ```

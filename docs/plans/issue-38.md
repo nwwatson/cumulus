@@ -347,3 +347,53 @@ stdlib, so it should) — not required for merge.
 a ~15-line behaviour-preserving refactor pinned by existing byte-identity
 tests, one doc sentence, and a ~80-line standalone script whose shape was
 compiled and run while planning. The `complexity:low` label stands.
+
+## Amendment (PR #69 review): benchmark run line
+
+The run line this plan prescribed in step 3 (`swiftc … -o
+.build/issue-14-bench && .build/issue-14-bench`) and the claim beside it
+that the harness "works before `swift build` has ever run" are wrong
+together: `swiftc` does not create the output directory, so on a fresh
+clone where `.build/` does not yet exist the link step fails. Reproduced
+by the planner in a scratch copy of the two `CumulusView` sources plus
+the harness, with no `.build/` present:
+
+```
+ld: open() failed, errno=2 (No such file or directory) for '.build/issue-14-bench'
+clang: error: linker command failed with exit code 1
+```
+
+Prefixing `mkdir -p .build &&` to the same command links and runs. The
+review of PR #69 found the false claim in the harness header
+(`docs/plans/issue-14-bench.swift`, ~lines 34–35) and repeated in the
+amendment appended to `docs/plans/issue-14.md` (~lines 441–445).
+
+**Do, in the same PR:**
+
+1. In the harness header and in the `docs/plans/issue-14.md` amendment,
+   change the run line to
+   ```
+   mkdir -p .build && swiftc -O -swift-version 6 -strict-concurrency=complete -parse-as-library \
+     Sources/CumulusView/HTMLBuffer.swift Sources/CumulusView/SafeHTML.swift \
+     docs/plans/issue-14-bench.swift -o .build/issue-14-bench && .build/issue-14-bench
+   ```
+   (still run from the repo root; `.build/` is gitignored, and
+   `mkdir -p` is a no-op once SwiftPM has created it).
+2. Either keep the "works before `swift build` has ever run" sentence —
+   it is true once `mkdir -p` is in the line, and it is the reason the
+   harness compiles sources directly rather than importing the module —
+   or reword it to say the harness needs no package build, only the
+   output directory. Do not leave the sentence beside a command that
+   contradicts it.
+3. Check it: copy `Sources/CumulusView/HTMLBuffer.swift`,
+   `Sources/CumulusView/SafeHTML.swift` and
+   `docs/plans/issue-14-bench.swift` into a temp directory with the same
+   relative layout (`mktemp -d`), confirm `.build/` is absent there, run
+   the corrected line verbatim, and confirm it builds and prints both
+   variants' timings. **Never delete or rename the real `.build/`** to
+   stage this check — the scratch copy is the whole point. Quote the
+   command and its first output lines in the PR body.
+
+Everything else in this plan stands; the harness shape, the `@main` +
+`-parse-as-library` mechanism, and the two-source-file input list are
+unchanged.

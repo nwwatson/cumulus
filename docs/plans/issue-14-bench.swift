@@ -19,7 +19,7 @@
 //
 // Run from the repo root (`.build/` is gitignored):
 //
-//   swiftc -O -swift-version 6 -strict-concurrency=complete -parse-as-library \
+//   mkdir -p .build && swiftc -O -swift-version 6 -strict-concurrency=complete -parse-as-library \
 //     Sources/CumulusView/HTMLBuffer.swift Sources/CumulusView/SafeHTML.swift \
 //     docs/plans/issue-14-bench.swift -o .build/issue-14-bench && .build/issue-14-bench
 //
@@ -28,7 +28,8 @@
 // an ADR, and compiling the real target sources directly (rather than a
 // scratch package that imports CumulusView as a module) means the harness
 // measures whatever shipped in HTMLBuffer.swift, with zero build-system
-// coupling — it works even before `swift build` has ever run. `-parse-as-
+// coupling — it needs no package build, only the output directory
+// (`mkdir -p .build`, a no-op once SwiftPM has created it). `-parse-as-
 // library` is what lets this file, which is not named `main.swift`, carry
 // the `@main` entry point when compiled together with the target's other
 // sources; without it `swiftc` refuses top-level code outside
