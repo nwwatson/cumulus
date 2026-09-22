@@ -133,6 +133,7 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [ ] #65 — Prove the `#sourceLocation` line claim for an empty `@else if`, state the column caveat (from #35 review)
 - [ ] #66 — `TemplateProp.isOptional`: `(User?)` is missing from the enumerated miss list (from #35 round-2 review)
 - [ ] #68 — Golden harness: check mode should refuse a stage file beside a rejected fixture (from #36 review)
+- [ ] #71 — ADR: where `@children` is refused, and the prop names generated templates reserve (extends 0004; from #6 and #43)
 
 #29 (named slots / `yield :head`) is an M1 gap and is tracked there, not here.
 
