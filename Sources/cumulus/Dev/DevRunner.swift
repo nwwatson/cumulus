@@ -176,6 +176,8 @@ struct DevRunner {
         guard let input = Tailwind.configuration(in: app) else { return nil }
         let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
         guard let binary = Tailwind.locate(in: app, path: path) else {
+            // Wording is recorded verbatim in `docs/cli/dev-output.md`; it is
+            // contract by doc only (no unit pin), so keep it in sync by hand.
             Self.say(
                 "tailwind: no tailwindcss binary in bin/ or on PATH; skipping CSS "
                     + "(install the standalone CLI to build \(Tailwind.outputPath))")

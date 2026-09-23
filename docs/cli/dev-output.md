@@ -1,0 +1,58 @@
+# `cumulus dev` output contract
+
+`cumulus dev` prints a handful of one-line status messages to **stdout**
+(unbuffered, via `FileHandle.standardOutput.write`). The wording below is
+frozen: #27's demo script (`bin/demo-m0`) greps it, so nothing here changes
+without updating the pins in `Tests/CumulusCLITests/DevLoopTests.swift`
+first. The child `swift build`, the `App serve` process, and `tailwindcss`
+inherit the parent's stdout/stderr, so their own output is interleaved on
+the same stream — a reader must not assume the contract lines below are the
+only lines it sees.
+
+## Contract lines
+
+| Line | When | Pinned by |
+| --- | --- | --- |
+| `built in <N.N>s` | The first build succeeds. | `DevLoopTests` "the duration is printed every cycle" |
+| `rebuilt in <N.N>s` | Any later build succeeds. | `DevLoopTests` "the duration is printed every cycle" |
+| `build failed after <N.N>s — still serving the previous build` | A rebuild fails while a server from an earlier good build is still running. | `DevLoopTests` "a failed build keeps the previous server" |
+| `build failed after <N.N>s — nothing to serve yet; save a change to rebuild` | The **first** build fails (nothing has ever served). | `DevLoopTests` "a failed first build serves nothing and says so" |
+| `tailwind: no tailwindcss binary in bin/ or on PATH; skipping CSS (install the standalone CLI to build public/tailwind.css)` | The app has a Tailwind entry stylesheet but no `tailwindcss` binary can be located. | No unit test — `startTailwind` is private and the line goes through `say`. Covered by `TailwindTests` "locate returns nil when absent" for the *condition*, and by the PR #55 manual run for the *wording*. Contract by doc, not by test. |
+
+#27's script starts `cumulus dev` cold, so the "nothing to serve yet" line
+is the one it would see if the generated app failed to compile.
+
+## Duration format
+
+One decimal place, rounded half-up, an `s` suffix, no thousands separator.
+Examples: `.milliseconds(349)` → `0.3s`; `.seconds(84.2)` → `84.2s`;
+`.seconds(138)` → `138.0s`. Pinned by `DevLoop.format` and
+`DevLoopTests`.
+
+## Grep anchors for #27
+
+The failure lines contain a Unicode em dash (`—`) and the start line a
+Unicode ellipsis (`…`); anchor on these ASCII-only fragments instead of the
+full line:
+
+- `built in ` — first build succeeded.
+- `rebuilt in ` — a later build succeeded.
+- `still serving the previous build` — a rebuild failed but the old
+  server is still up.
+- `nothing to serve yet` — the first build failed; nothing is serving.
+
+## Informational lines (not contract)
+
+These may change wording without notice; #27 must not assert on them:
+
+- `building App…` — printed once, when the loop starts.
+- `server exited (status <N>); waiting for a change to rebuild`
+- `tailwind: watching app/assets/tailwind/application.css into public/tailwind.css`
+- `tailwind: could not start <path> (<error>); continuing without it`
+- `tailwind exited (status <N>); continuing without it`
+
+## Numbers
+
+The hand-measured build/rebuild times from #13's and #57's manual runs are
+recorded in `docs/perf/inner-loop.md` § History and § Baseline; this doc
+does not duplicate that table.
