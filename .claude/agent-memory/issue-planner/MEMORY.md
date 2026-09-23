@@ -14,3 +14,4 @@
 - [Process and watch facts](project_process_and_watch_facts.md) — verified: no DispatchSource vnode on Linux (poll instead); SIG_IGN inherited by Linux children, registration handler = sync point, one handler install per process; never pthread_sigmask; show-bin-path layouts; Tailwind v4 flags.
 - [Bench and timing facts](project_bench_and_timing_facts.md) — verified: bash 3.2 `time`/TIMEFORMAT is the portable timer (no `date %N`/sed -i), `--scratch-path` precedes `resolve`, container-native clone for Linux numbers; hand-measured build times live in PR #48/#55 + #57.
 - [Message truth conditions](feedback_message_truth_conditions.md) — a diagnostic naming a second construct needs a per-shape truth table; specific-but-false is a blocking finding.
+- [Response path facts](project_response_path_facts.md) — Vapor `.string` bodies are copied twice by the serializer; String bridge = ~28% of render; scratch NIOCore bench method; `package` access unused before #52.

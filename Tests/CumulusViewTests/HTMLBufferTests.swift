@@ -17,6 +17,15 @@ struct HTMLBufferTests {
         #expect(buffer.content == "<em>rich text</em>")
     }
 
+    @Test func bytesMatchContentUTF8() {
+        var buffer = HTMLBuffer()
+        buffer.raw("<p>")
+        buffer.text("a<b & \"c\" 'd' naïve — 日本")
+        buffer.raw("</p>")
+        #expect(buffer.withUnsafeBytes { Array($0) } == Array(buffer.content.utf8))
+        #expect(buffer.withUnsafeBytes { $0.count } == buffer.content.utf8.count)
+    }
+
     @Test func templatesRenderEscapedProps() {
         struct Hello: Template {
             let name: String

@@ -61,6 +61,18 @@ struct RenderedTests {
         }
     }
 
+    @Test("body bytes are exactly renderedHTML's UTF-8")
+    func bodyBytesAreExactlyRenderedHTMLsUTF8() async throws {
+        try await withApp { app in
+            let response = try await ProbeController().render(Probe(body: "a<b naïve 日本"))
+                .encodeResponse(for: Request(application: app, on: app.eventLoopGroup.next()))
+            let expected = Probe(body: "a<b naïve 日本").renderedHTML()
+
+            #expect(Array(response.body.buffer!.readableBytesView) == Array(expected.utf8))
+            #expect(response.body.count == expected.utf8.count)
+        }
+    }
+
     @Test("a method reference on a Controller registers as a route")
     func aMethodReferenceOnAControllerRegistersAsARoute() async throws {
         try await withApp(configure: { app in
