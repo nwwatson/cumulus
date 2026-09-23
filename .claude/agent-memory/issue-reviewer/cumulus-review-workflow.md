@@ -36,5 +36,13 @@ Two process checks that have produced findings:
   notes land in the same commit as `docs/plans/issue-N.md`. Judge them on
   accuracy against the code, not on presence.
 
+- **Do not file nits that ask to edit an accepted ADR.** `docs/adr/README.md`
+  says ADRs are never edited after acceptance; the #53 review's ADR 0006
+  `config/routes.swift` nit became an AC box on #54 that PR #77 then had to
+  decline on purpose (plans #54 and #74 both cite the rule; the planner now
+  keeps `project_adr_nits_declined.md`). When such a box appears in an
+  issue's AC, grade it "not met as written, accepted deviation" and ask for
+  the decision in the closing comment — never Blocking.
+
 Related: [[golden-review-verification]], [[cumulus-lexer-fragile-areas]],
 [[cumulus-codegen-probes]].
