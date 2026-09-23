@@ -48,6 +48,22 @@ the M1 macro-cost revisit, or a plan that needs a Linux number while CI
 is disabled. Related: [[cumulus-build-plugin-facts]],
 [[cumulus-swiftpm-consumer-facts]], [[cumulus-process-and-watch-facts]].
 
+**Container bench from a git worktree (probed 2026-09-23):** the doc's
+`docker run -v "$PWD":/src … git clone -q /src cumulus` recipe **fails
+from a worktree** — the worktree's `.git` is a file whose `gitdir:` is a
+host-absolute path (`fatal: not a git repository: /Users/…/.git/worktrees/…`).
+Working alternative: `git archive --format=tar HEAD | docker run --rm -i
+-w /tmp swift:6.2-noble bash -c 'mkdir cumulus && tar -x -C cumulus && cd
+cumulus && bin/bench-rebuild'` — exec bit preserved, no `.git` so the
+script's dirty pre-flight is skipped (archive of HEAD is clean anyway).
+`uptime` *inside* a container reports the **Docker VM's** load average,
+distinct from the host's (VM 0.02 while host read ~4) — record both when
+a plan needs "settled host" evidence; `docker stats --no-stream` shows
+whether other containers are eating CPU. Three data points for the
+Linux clean build of CumulusFixtures all come from Docker on the same
+M4 (10 NCPU, 11.4 GiB): 212.5 s (PR #48), 167.5 s (#26 pass 1),
+209.9 s (#26 pass 2); #59 re-measures on a settled host.
+
 **macOS has no `timeout` command** (`(eval):1: command not found:
 timeout`) — GNU coreutils only. Anything in `bin/` or a planner probe
 that wraps a command in `timeout` silently skips it on macOS; use the
