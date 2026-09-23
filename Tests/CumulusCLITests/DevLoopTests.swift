@@ -2,6 +2,9 @@ import Testing
 
 @testable import cumulus_cli
 
+// The string literals pinned below are the `cumulus dev` output contract
+// documented in `docs/cli/dev-output.md`; change the doc and these pins
+// together.
 @Suite("cumulus dev loop")
 struct DevLoopTests {
     @Test("start prints and starts the first build")

@@ -23,3 +23,16 @@ hand-offs ("that is #N's decision") — those hand-offs, not the issue body,
 are usually the real scope. Report complexity against the *remaining*
 work, even when the label says otherwise. Related:
 [[cumulus-view-runtime-contract]], [[cumulus-codegen-contract]].
+
+**Hand-off chores (added 2026-09-23):** `kind:chore` issues filed from a
+PR review to "hand X to #A / #B" are often half-closed by the time they
+are planned — the receiving issue absorbed its half and left a comment on
+the chore saying so ("#26's half of this is done"). Check
+`gh issue view <n> --json comments` and the receiving issues' state
+first; then plan only the orphaned half. When the receiving issue is
+still open and unimplemented (e.g. a demo script), the closable form of
+"consumer asserts against the doc" is: durable doc + code comments that
+cite it + an issue comment on the consumer naming the anchors — not a
+doc-reading test. Also: transcribe printed strings from `grep '\.print(\|say('`
+on the source, never from the issue body — issue bodies abbreviate
+suffixes and omit sibling lines.

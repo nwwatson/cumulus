@@ -104,8 +104,9 @@ struct DevLoop {
         }
     }
 
-    /// `84.2s` — one decimal place, rounded. `docs/issues/m0/04-m0-demo-script.md`
-    /// (#27) greps `built in ` / `rebuilt in `, so keep the shape stable.
+    /// `84.2s` — one decimal place, rounded. The output contract, including
+    /// `built in ` / `rebuilt in `, is recorded in `docs/cli/dev-output.md`
+    /// (#27 greps it), so keep the shape stable.
     static func format(_ duration: Duration) -> String {
         let (seconds, attoseconds) = duration.components
         let tenths = seconds * 10 + (attoseconds + 50_000_000_000_000_000) / 100_000_000_000_000_000
