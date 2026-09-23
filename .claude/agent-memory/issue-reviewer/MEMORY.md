@@ -10,6 +10,6 @@
 - [Controller bridge review](cumulus-controller-bridge-review.md) — PR #51 and #76 clean; AC-vs-ADR "returns a Response" reading; Vapor body storage unobservable from tests (no test can pin .buffer vs .string); header-equivalence probe recipe; PRD §4.3 drift.
 - [Generator probes](cumulus-generator-probes.md) — cumulus new / generate PRs: Linux Docker recipe, APFS hides Public/ vs public/, built-binary error probes (#77 closed #53 gaps), tree-test negative, Dockerfile owed.
 - [Dev supervisor probes](cumulus-dev-supervisor-probes.md) — PR #55/#78 clean; Linux SIG_IGN trap; waitUntilExit-first hangs even after a pipe drain (helper in Subprocess.swift); git-archive Docker recipe for worktrees; e2e loop.
-- [Bench script probes](cumulus-bench-script-probes.md) — stub-swift loop for bin/ timing scripts; SIGINT-ignored and $(seq HUGE) probe traps; #58 two passes clean, remaining known nits.
+- [Bench script probes](cumulus-bench-script-probes.md) — stub-swift loop for bin/ timing scripts; SIGINT/$(seq HUGE) traps; #58/#80 clean; measurement-doc checks: recompute medians, grep stale figures, PR-body vs doc evidence.
 - [Gate and golden-mode probes](cumulus-gate-and-golden-mode-probes.md) — filter names, DRIFT/matching-stale probes, #67 update-mode withhold + tokens/ast blind spot, ZZScratchProbe recipe, atlas runner probe.
 - [Doc-contract review](cumulus-doc-contract-review.md) — #79/#57 pattern: byte-level literal diff (U+2014/U+2026), AC on another open issue → ask for an AC box there, Closes-before-hand-off ordering trap.

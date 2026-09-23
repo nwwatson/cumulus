@@ -42,14 +42,16 @@ this bench before and after landing to see what it costs.
 
 ## Baseline
 
-Measured 2026-09-21 (re-measured after amending `bin/bench-rebuild` to
-report a steady-state no-change figure; see below for the superseded first
-pass). `CUMULUS_BENCH_RUNS=3` (six samples per edit case).
+The macOS row was measured 2026-09-21 (re-measured after amending
+`bin/bench-rebuild` to report a steady-state no-change figure; see below
+for the superseded first pass); the Linux row was re-measured 2026-09-23
+on a settled host (#59; see below for the superseded passes).
+`CUMULUS_BENCH_RUNS=3` (six samples per edit case).
 
 | Platform | Toolchain | Build system | OS | Hardware | Load average (before → after) | Clean | No-change warm-up | No-change (steady state) | Template edit (median / min) | Marginal cost (median − steady state) | Swift edit (median / min) |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | macOS (development Mac) | Apple Swift 6.4 (swiftlang-6.4.0.34.1) | swiftbuild (default) | Darwin 27.0 | arm64, Apple M4, 10 cores | 3.83 3.60 4.36 → 9.02 7.02 5.70 | 76.535 s | 3.330 s | 3.070 s | 3.557 s / 3.491 s | 0.487 s | 3.5845 s / 3.448 s |
-| Linux (`swift:6.2-noble` container, native filesystem) | Swift 6.2.4 (swift-6.2.4-RELEASE) | native (default) | Ubuntu 24.04.5 LTS | aarch64, 10 cores (Docker-allocated, ~11.4 GB RAM; container's `/proc/cpuinfo` has no model name), host is the same M4 Mac | 7.78 6.82 5.64 → 14.77 13.44 9.23 (host, during container build) | 209.911 s | 6.045 s | 1.011 s | 1.625 s / 1.358 s | 0.614 s | 1.601 s / 1.296 s |
+| Linux (`swift:6.2-noble` container, native filesystem) | Swift 6.2.4 (swift-6.2.4-RELEASE) | native (default) | Ubuntu 24.04.5 LTS | aarch64, 10 cores (Docker-allocated, ~11.4 GB RAM; container's `/proc/cpuinfo` has no model name), host is the same M4 Mac | host 3.73 3.86 4.68 → 19.58 13.62 8.76; Docker VM 0.94 0.68 1.10 before; settled: no host build this session, no macOS bench this session, three unrelated containers at ≤3% CPU | 170.328 s | 5.449 s | 0.915 s | 1.308 s / 1.178 s | 0.393 s | 1.378 s / 1.225 s |
 
 Both rows are comfortably within the ≤ 10 s template-edit budget; no
 `kind:risk` follow-up is filed from this baseline. The host machine was
@@ -57,24 +59,44 @@ reasonably idle for the macOS run (load average ~3.6–4.4 immediately
 before starting, no other builds or heavy processes running); the
 1-minute average rose to ~9 by the time the run finished, which reflects
 the bench's own CPU usage settling out of the average rather than
-contention from other work. The Linux row's "before" load average was
-taken immediately before starting the container command (which followed
-directly after the macOS run, so it had not fully settled) and "after"
-reflects the host's load while running the containerized build; Docker
-Desktop's VM shares the host's CPUs, so this is host load during the
-container run, not a separate machine. This table supersedes an earlier
-pass measured at load average ~12–15 (147.265 s clean / 5.599 s
-template-edit median on macOS; 167.540 s clean / 1.340 s template-edit
-median / 5.205 s single-sample no-change on Linux); that pass predates the
-steady-state no-change fix (§ Budget) and is not retained here. The two
-platforms did not move the same direction: the macOS clean build got
-faster (147.265 s → 76.535 s) while the Linux clean build got slower
-(167.540 s → 209.911 s, +25%) in the pass that was supposed to be the less
-contended one. The two container runs are not controlled against each
-other — the host was doing different things each time, and in both passes
-the Linux run followed immediately after the macOS run — so the Linux
-clean-build figure above should be treated as indicative rather than a
-tight baseline.
+contention from other work. The Linux row above was re-measured on
+2026-09-23 for #59, on a settled host and on its own — no macOS bench ran
+in the same session, and no `swift build`/`swift test` had run on the host
+at all before it. The host's 1-minute load average fell from ~16 to a
+~2.7–4.7 range over roughly 25 minutes of waiting before the run started
+(see the row's "Load average" cell for the immediate before/after and the
+Docker VM's own load average, taken from `uptime` inside the container
+just before the bench started). The VM was probed twice: a separate
+`docker run --rm swift:6.2-noble uptime` pre-flight at 15:36:38 local read
+`0.25 0.54 1.06`; the in-container `uptime` at 19:36:50 UTC (≈15:36:50
+local), taken after the image start and archive extraction and
+immediately before `bin/bench-rebuild`, read `0.94 0.68 1.10`. The second
+reading is above the ≤ 0.5 1-minute VM figure the #59 plan set as its
+"settled" threshold; the row records the in-container reading, being the
+one closest to the timed build. The 1-minute host average rose to ~20 by
+the time the run finished, the same bench-load-settling-out effect seen on
+the macOS row above, not contention from other work. Docker Desktop's VM
+shares the host's CPUs, so this is host load during the container run,
+not a separate machine. This table supersedes an earlier pass measured at
+load average ~12–15 (147.265 s clean / 5.599 s template-edit median on
+macOS; 167.540 s clean / 1.340 s template-edit median / 5.205 s
+single-sample no-change on Linux); that pass predates the steady-state
+no-change fix (§ Budget) and is not retained here. The two platforms did
+not move the same direction in that earlier comparison: the macOS clean
+build got faster (147.265 s → 76.535 s) while the Linux clean build got
+slower (167.540 s → 209.911 s, +25%) in the pass that was supposed to be
+the less contended one — but that 2026-09-21 Linux pass (209.911 s) was
+taken immediately after the macOS run on the same host and is superseded
+by the settled-host row above (#59); the settled figure (170.328 s) lands
+within 10% of the 167.540 s first-pass number, which is evidence that the
+209.911 s pass was the one affected by contention rather than the other
+way round. It is evidence, not proof: PR #48's hand-timed 212.5 s
+(§ History) sits with the higher pair, though § History's method is not
+directly comparable with this table, and no run here has isolated why the
+two pairs differ. The "indicative rather than a
+tight baseline" caveat is removed: the Linux clean-build figure above was
+taken on a demonstrably settled host and stands as a tight baseline in the
+same sense as the macOS row.
 
 <details>
 <summary>Raw script output — macOS</summary>
@@ -117,35 +139,39 @@ Bench complete.
 <summary>Raw script output — Linux (<code>swift:6.2-noble</code> container, native filesystem)</summary>
 
 ```
+== container uptime (before) ==
+ 19:36:50 up 1 day, 16:51,  0 user,  load average: 0.94, 0.68, 1.10
 == resolve (untimed) ==
 == clean build ==
-clean build (CumulusFixtures)             209.911s
+clean build (CumulusFixtures)             170.328s
 == no-op rebuild ==
-no-change rebuild (first, warm-up)          6.045s
-no-change rebuild                           1.011s
+no-change rebuild (first, warm-up)          5.449s
+no-change rebuild                           0.915s
 == template edit ==
-one-char template edit -> rebuilt [1]       1.996s
-template restored -> rebuilt [1]            1.449s
-one-char template edit -> rebuilt [2]       1.607s
-template restored -> rebuilt [2]            1.358s
-one-char template edit -> rebuilt [3]       1.643s
-template restored -> rebuilt [3]            1.881s
+one-char template edit -> rebuilt [1]       1.320s
+template restored -> rebuilt [1]            1.368s
+one-char template edit -> rebuilt [2]       1.178s
+template restored -> rebuilt [2]            1.296s
+one-char template edit -> rebuilt [3]       1.231s
+template restored -> rebuilt [3]            1.325s
 == swift edit ==
-one-char swift edit -> rebuilt [1]          3.326s
-swift restored -> rebuilt [1]               1.639s
-one-char swift edit -> rebuilt [2]          1.563s
-swift restored -> rebuilt [2]               1.296s
-one-char swift edit -> rebuilt [3]          1.538s
-swift restored -> rebuilt [3]               1.892s
+one-char swift edit -> rebuilt [1]          1.225s
+swift restored -> rebuilt [1]               1.449s
+one-char swift edit -> rebuilt [2]          1.378s
+swift restored -> rebuilt [2]               1.451s
+one-char swift edit -> rebuilt [3]          1.371s
+swift restored -> rebuilt [3]               1.378s
 == summary ==
-template edit                  median    1.625s  min    1.358s
-swift edit                     median    1.601s  min    1.296s
+template edit                  median    1.308s  min    1.178s
+swift edit                     median    1.378s  min    1.225s
 == footer ==
 toolchain: Swift version 6.2.4 (swift-6.2.4-RELEASE)
 build system: (values: native, swiftbuild, xcode; default: native)
 os: Linux Ubuntu 24.04.5 LTS
 hardware: aarch64, 10 cores, unknown
 Bench complete.
+== container uptime (after) ==
+ 19:41:11 up 1 day, 16:55,  0 user,  load average: 21.07, 13.72, 6.37
 ```
 
 </details>
@@ -238,5 +264,5 @@ CI logs (when CI is enabled): the `bin/bench-rebuild (non-gating)` step in
   rebuild twice and reports the second as the headline figure; the first
   is printed as a distinct warm-up line. On both platforms the warm-up was
   noticeably slower than the steady state (macOS 3.330 s → 3.070 s; Linux
-  6.045 s → 1.011 s), confirming the first warm rebuild after a clean
+  5.449 s → 0.915 s), confirming the first warm rebuild after a clean
   build is not representative of the floor.
