@@ -18,9 +18,16 @@ public struct Rendered<Page: Template>: AsyncResponseEncodable, Sendable {
     /// The response's status code.
     public let status: HTTPStatus
 
+    /// Renders `page` into an `HTMLBuffer` and copies its bytes straight
+    /// into a `.buffer` response body — never a `String`. Vapor's serializer
+    /// writes a `.buffer` body as-is; a `.string` body would be re-copied
+    /// into a `ByteBuffer` at serialization time, so `.buffer` is the one
+    /// that avoids the extra copy.
     public func encodeResponse(for request: Request) async throws -> Response {
-        let html = page.renderedHTML(context: RenderContext())
-        let response = Response(status: status, body: .init(string: html))
+        var buffer = HTMLBuffer()
+        page.render(into: &buffer, context: RenderContext())
+        let body = buffer.withUnsafeBytes { request.byteBufferAllocator.buffer(bytes: $0) }
+        let response = Response(status: status, body: .init(buffer: body))
         response.headers.contentType = .html
         return response
     }

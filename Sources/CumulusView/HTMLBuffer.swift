@@ -38,9 +38,34 @@ public struct HTMLBuffer: Sendable {
     /// The rendered HTML.
     ///
     /// O(n): the bytes are decoded into a fresh `String` on every read, so
-    /// read it once, at the end of a render — never inside a loop.
+    /// read it once, at the end of a render — never inside a loop. This is
+    /// the one allocation for `String` callers; `withUnsafeBytes` below is
+    /// the byte-level door for the response path, which needs no `String`
+    /// at all.
     public var content: String {
         String(decoding: storage, as: UTF8.self)
+    }
+
+    /// Exposes the buffer's raw UTF-8 bytes without decoding them into a
+    /// `String`.
+    ///
+    /// The only caller is `Rendered` (CumulusCore), which copies these bytes
+    /// straight into the response's `ByteBuffer` — one copy instead of the
+    /// validate-then-copy-then-copy a `String` round trip costs. The bytes
+    /// are valid UTF-8 by construction: every append to `storage` is a
+    /// `StaticString`'s UTF-8, a `String`'s UTF-8, or an escaped run built
+    /// from one of those, so there is nothing left to validate here.
+    ///
+    /// This is `package`, not `public`: it is the first `package`-level
+    /// declaration in `Sources/`, chosen deliberately to keep the byte
+    /// accessor off the app-facing surface (ADR 0006 covers only the
+    /// `String`-shaped response contract). Do not widen it to `public`
+    /// without an ADR amendment — see the design note on issue #52.
+    ///
+    /// The closure form is the safe shape: the pointer is valid only for the
+    /// duration of the call and must not escape it.
+    package func withUnsafeBytes<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R {
+        try storage.withUnsafeBytes(body)
     }
 
     /// Static template chunks and framework-generated markup.

@@ -23,9 +23,12 @@ extension Template {
     /// Renders this template to a `String`.
     ///
     /// Convenience for tests, mailers, and anything else rendering without a
-    /// request in hand. `Rendered` (CumulusCore) renders through this same
-    /// method when it encodes a response; a byte-level bridge that skips the
-    /// `String` is a follow-up, not yet built.
+    /// request in hand. `Rendered` (CumulusCore) does not call this method
+    /// when it encodes a response: it renders into an `HTMLBuffer` of its
+    /// own and copies the bytes straight into the response body, skipping
+    /// the `String`. The two paths render the same bytes either way — this
+    /// method is byte-identical to what a response carries for the same
+    /// template and context.
     ///
     /// Rails analogue: `render_to_string`.
     public func renderedHTML(context: RenderContext = RenderContext()) -> String {

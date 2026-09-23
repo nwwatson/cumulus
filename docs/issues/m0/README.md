@@ -122,7 +122,7 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [x] #43 — Reserve the prop names generated code uses: `buffer`, `context`, `render`, `self` (from #6; before #7)
 - [x] #47 — Type-name rule for `layouts/`: emit `Layouts.<Name>` per ADR 0004 (from #7; before #10)
 - [x] #50 — Controllers and the render bridge (needs-adr; from #11; before #12)
-- [ ] #52 — Rendered: render straight into the response ByteBuffer (from #50; deferred until a measurement pulls it)
+- [x] #52 — Rendered: render straight into the response ByteBuffer (from #50; pulled by a render benchmark: String bridge ≈30% of render)
 - [ ] #54 — cumulus new: typed errors for bad --path and file destinations, two-way tree test (from #12 review)
 - [ ] #56 — Centralise the safe subprocess wait: `waitUntilExit()` hangs on Linux (from #13)
 - [ ] #57 — Hand `cumulus dev`'s output contract and first build numbers to #27 / #26 (from #13; before #27)
