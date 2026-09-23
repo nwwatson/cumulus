@@ -286,10 +286,11 @@ struct NewCommandTests {
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
-        try process.run()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+        var data = Data()
+        let status = try runToCompletion(process) {
+            data = pipe.fileHandleForReading.readDataToEndOfFile()
+        }
+        return (status, String(decoding: data, as: UTF8.self))
     }
 
     private static func withTemporaryDirectory(_ body: (URL) throws -> Void) throws {

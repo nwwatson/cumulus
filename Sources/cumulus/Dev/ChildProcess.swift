@@ -94,28 +94,10 @@ final class ChildProcess: Sendable {
             kill(pid, SIGKILL)
             exitSignal.wait()
         }
-        // Already exited by now; this only makes Foundation's own
-        // bookkeeping agree before the caller moves on.
+        // Safe here because `exitSignal.wait()` above already waited on the
+        // termination handler; this only makes Foundation's own bookkeeping
+        // agree before the caller moves on. See `Subprocess.swift` for the
+        // rule this follows.
         state.withLock { $0.process.waitUntilExit() }
     }
-}
-
-/// Runs `process` to completion and returns its exit status.
-///
-/// `Process.waitUntilExit()` must not be the *first* thing that waits on a
-/// child: on Linux (swift-corelibs-foundation, probed in `swift:6.2-noble`)
-/// calling it straight after `run()` never returns — the child exits, is
-/// reaped, and the run loop the implementation spins keeps polling. Waiting
-/// on the termination handler first works on both platforms, so every wait
-/// in `cumulus dev` goes through this function or `ChildProcess.stop`, which
-/// does the same thing.
-func runToCompletion(_ process: Process, whileRunning: () -> Void = {}) throws -> Int32 {
-    let exited = DispatchSemaphore(value: 0)
-    process.terminationHandler = { _ in exited.signal() }
-    try process.run()
-    whileRunning()
-    exited.wait()
-    process.waitUntilExit()
-    process.terminationHandler = nil
-    return process.terminationStatus
 }

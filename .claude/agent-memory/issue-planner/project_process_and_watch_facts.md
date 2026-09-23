@@ -5,7 +5,7 @@ metadata:
   type: project
 ---
 
-Verified 2026-09-18, signal-disposition rows 2026-09-21 (Swift 6.4 / Xcode 26 on macOS; `swift:6.2-noble`
+Verified 2026-09-18, signal-disposition rows 2026-09-21, waitUntilExit rows 2026-09-23 (Swift 6.4 / Xcode 26 on macOS; `swift:6.2-noble`
 arm64 in Docker for Linux; scratch program, not the repo). Re-verify on a
 new toolchain before citing as current.
 
@@ -49,6 +49,19 @@ new toolchain before citing as current.
   `kill(pid, SIGKILL)` + `waitUntilExit` completes. Assert on
   `terminationReason == .uncaughtSignal`, not the status number (it was
   not consistent across variants).
+- **`Process.waitUntilExit()` as the first wait after `run()` hangs on
+  Linux, and draining a pipe first does not help** (re-probed 2026-09-23,
+  `swift:6.2-noble` arm64, container fs, 3 runs each under `timeout`):
+  `bare-wait` hung 3/3; `run()` → `readDataToEndOfFile()` →
+  `waitUntilExit()` hung 2/3 quick and 1/1 with a `sleep 1` child;
+  `terminationHandler` + `DispatchSemaphore` then `waitUntilExit()`
+  returned 3/3 with or without a drained pipe. The hang is
+  timing-dependent: the same drain-then-wait shape passed the last green
+  Linux CI run inside `swift test`, so do not plan a deterministic
+  in-test "before" repro — the standalone probe is the evidence. The CLI
+  waits through `runToCompletion` (a `Process` extension is a Non-Goal;
+  `CumulusTemplatesTests` cannot import `cumulus-cli`, so a test helper
+  there duplicates the handler-first wait in place).
 - Printing to a pipe from a probe binary is fully buffered — a hang
   looks like "no output". `setvbuf(stdout, nil, _IONBF, 0)` first.
 - Vapor 4.122.1 `serve` shuts down on SIGINT *or* SIGTERM and binds with
