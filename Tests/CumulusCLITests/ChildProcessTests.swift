@@ -75,37 +75,6 @@ struct ChildProcessTests {
         child.stop(gracePeriod: .seconds(5))
     }
 
-    @Test("runToCompletion returns the status without hanging")
-    func runToCompletionReturnsTheStatus() throws {
-        // `Process.waitUntilExit()` on its own never returns on Linux; this
-        // is the regression test for the wait `Builder` uses instead.
-        #expect(try runToCompletion(Self.process("exit 5")) == 5)
-        #expect(try runToCompletion(Self.process("exit 0")) == 0)
-    }
-
-    @Test("runToCompletion drains the child's output while it runs")
-    func runToCompletionDrainsOutput() throws {
-        let process = Self.process("echo hello")
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        var data = Data()
-
-        let status = try runToCompletion(process) {
-            data = pipe.fileHandleForReading.readDataToEndOfFile()
-        }
-
-        #expect(status == 0)
-        #expect(String(decoding: data, as: UTF8.self) == "hello\n")
-    }
-
-    private static func process(_ script: String) -> Process {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", script]
-        process.currentDirectoryURL = FileManager.default.temporaryDirectory
-        return process
-    }
-
     static func shell(_ script: String) -> ChildProcess {
         ChildProcess(
             label: "sh",

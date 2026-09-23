@@ -244,6 +244,9 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   `public/tailwind.css`. It is Foundation-only and polls on purpose: there
   is no `DispatchSource` vnode source on Linux. Prints `built in N.Ns` /
   `rebuilt in N.Ns` / `still serving the previous build` — scripts grep them.
+- Subprocesses in the CLI wait through `runToCompletion`
+  (`Sources/cumulus/Subprocess.swift`) or `ChildProcess.stop`; a bare
+  `Process.waitUntilExit()` hangs on Linux.
 
 ## Testing rules
 

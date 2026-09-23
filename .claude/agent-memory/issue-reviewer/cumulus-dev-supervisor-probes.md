@@ -38,10 +38,26 @@ by behaviour, not `==` (not Equatable).
 
 **`Process.waitUntilExit()` straight after `run()` hangs on Linux** —
 reproduced with a 5 s watchdog on `sh -c 'exit 5'`. Any first wait must go
-through a termination-handler semaphore (`runToCompletion` in
-`ChildProcess.swift`); draining a pipe first (the pre-existing
-`NewCommandTests.run`) also avoids it. Grep `waitUntilExit` in `Sources/`
-on every CLI PR and check each site is not a first wait.
+through a termination-handler semaphore (`runToCompletion`, now in
+`Sources/cumulus/Subprocess.swift` since PR #78 / #56). **Draining a pipe
+first does NOT avoid it** — an earlier version of this note said it did;
+the #78 review probe (`swift:6.2-noble` 6.2.4 arm64, `run()` →
+`readDataToEndOfFile()` → `waitUntilExit()`) hung 4/4 under `timeout 8`,
+handler-semaphore-first returned 4/4. Grep `waitUntilExit` in `Sources/`
+*and* `Tests/` on every CLI PR and check each site is after a handler
+wait; `CumulusTemplatesTests` cannot import `cumulus-cli`, so its
+`SourceLocationTests.swiftc` carries a deliberate in-place duplicate.
+PR #78 was clean (3/3 Linux passes, one pre-existing comment nit:
+`ChildProcess` doc says the lock is never held while waiting, but `stop`
+calls `waitUntilExit()` inside `withLock` — safe, returns at once).
+
+**Linux recipe for a worktree:** `git clone /src` inside the container
+fails (a worktree's `.git` is a file pointing at the main checkout's
+gitdir, which is not mounted). Use `git archive HEAD -o $S/src.tar` on
+macOS, mount only `$S`, `tar -xf /s/src.tar -C /work` — container-native
+fs, no bind-mounted sources, no WIP commit needed. Cold `swift build
+--build-tests` is ~4m45s; three `--skip-build` passes of the four
+subprocess-related suites take ~1 s each.
 
 **Scripted e2e loop (≈4 min cold, ≈40 s warm).** Generate into the
 scratchpad with the worktree's built CLI (`.build/out/Products/Debug/

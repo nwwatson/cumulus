@@ -9,6 +9,6 @@
 - [Build-plugin probes](cumulus-build-plugin-probes.md) — edit/add/delete/compiler-change loop for plugin PRs; Docker Linux timing recipe; Mongo skip probe both directions; PR #48/#49 clean, render-bridge follow-up unfiled.
 - [Controller bridge review](cumulus-controller-bridge-review.md) — PR #51 and #76 clean; AC-vs-ADR "returns a Response" reading; Vapor body storage unobservable from tests (no test can pin .buffer vs .string); header-equivalence probe recipe; PRD §4.3 drift.
 - [Generator probes](cumulus-generator-probes.md) — cumulus new / generate PRs: Linux Docker recipe, APFS hides Public/ vs public/, built-binary error probes (#77 closed #53 gaps), tree-test negative, Dockerfile owed.
-- [Dev supervisor probes](cumulus-dev-supervisor-probes.md) — PR #55 clean; Linux SIG_IGN-inherited-by-children trap (saved only by resumed DispatchSource); waitUntilExit-first hang reproduced; scripted e2e recipe.
+- [Dev supervisor probes](cumulus-dev-supervisor-probes.md) — PR #55/#78 clean; Linux SIG_IGN trap; waitUntilExit-first hangs even after a pipe drain (helper in Subprocess.swift); git-archive Docker recipe for worktrees; e2e loop.
 - [Bench script probes](cumulus-bench-script-probes.md) — stub-swift loop for bin/ timing scripts; SIGINT-ignored and $(seq HUGE) probe traps; #58 two passes clean, remaining known nits.
 - [Gate and golden-mode probes](cumulus-gate-and-golden-mode-probes.md) — filter names, DRIFT/matching-stale probes, #67 update-mode withhold + tokens/ast blind spot, ZZScratchProbe recipe, atlas runner probe.

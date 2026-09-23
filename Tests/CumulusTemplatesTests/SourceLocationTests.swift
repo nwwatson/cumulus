@@ -367,6 +367,14 @@ struct SourceLocationTests {
 
     /// Runs `swiftc` through `/usr/bin/env` in `directory` and returns its exit
     /// status and standard error.
+    ///
+    /// Waits on a `terminationHandler`-signalled semaphore before
+    /// `waitUntilExit()`, not a bare `run()` → drain → `waitUntilExit()`:
+    /// on Linux (`swift-corelibs-foundation`), `waitUntilExit()` as the
+    /// *first* wait on a child never returns, and draining the pipe first
+    /// does not avoid it (`Sources/cumulus/Subprocess.swift`, the canonical
+    /// copy of this fix — duplicated here because this target cannot depend
+    /// on `cumulus-cli`, and `CumulusTemplates` stays dependency-free).
     private static func swiftc(_ arguments: [String], in directory: URL) throws -> (
         status: Int32, stderr: String
     ) {
@@ -377,11 +385,15 @@ struct SourceLocationTests {
         let errorPipe = Pipe()
         process.standardError = errorPipe
         process.standardOutput = FileHandle.nullDevice
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
         try process.run()
-        // Drain before waiting, so a chatty compiler cannot fill the pipe and
-        // block on it.
+        // Drain while the child runs, so a chatty compiler cannot fill the
+        // pipe and block on it.
         let data = errorPipe.fileHandleForReading.readDataToEndOfFile()
+        exited.wait()
         process.waitUntilExit()
+        process.terminationHandler = nil
         return (process.terminationStatus, String(decoding: data, as: UTF8.self))
     }
 }
