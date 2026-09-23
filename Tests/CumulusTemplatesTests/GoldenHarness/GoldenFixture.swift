@@ -29,14 +29,15 @@ enum GoldenCorpus {
 ///
 /// A directory's `input.html` is its primary fixture, named after the
 /// directory. Any other `.html` beside it is a *companion* template the
-/// primary needs — `component-children/card.html` — and is a fixture of its
-/// own, named `<directory>/<stem>`, whose expectations carry its stem as a
-/// prefix (`card.expected.swift`). An `.html` one directory further down is a
-/// companion too — `layout-basic/layouts/public.html`, named
-/// `layout-basic/layouts/public`, with its expectations beside it
+/// primary needs — `GoldenHarnessFixtures/companion/part.html` — and is a
+/// fixture of its own, named `<directory>/<stem>`, whose expectations carry
+/// its stem as a prefix (`part.expected.swift`). An `.html` one directory
+/// further down is a companion too — `layout-basic/layouts/public.html`,
+/// named `layout-basic/layouts/public`, with its expectations beside it
 /// (`layouts/public.expected.swift`) — compiled by its fixture-relative view
-/// path, so `layouts/` derives `Layouts.Public` as it does in an app. Primary
-/// and companions share the directory's `PENDING` marker.
+/// path, so `layouts/` derives `Layouts.Public` as it does in an app (and
+/// `components/` derives the bare `Card`, `Panel`, `Badge`). Primary and
+/// companions share the directory's `PENDING` marker.
 struct GoldenFixture: Sendable, CustomTestStringConvertible {
     let name: String
     let directory: URL
@@ -64,7 +65,7 @@ struct GoldenFixture: Sendable, CustomTestStringConvertible {
     /// The view path the template is compiled under, which names its type:
     /// `"<dir>/<stem>.html"` for a companion in a subdirectory
     /// (`layouts/public.html` → `Layouts.Public`), `"<name>.html"` otherwise
-    /// (`component-children/card.html` → `ComponentChildrenCard`).
+    /// (`companion/part.html` → `CompanionPart`).
     var viewPath: String {
         inputFileName.contains("/") ? inputFileName : "\(name).html"
     }

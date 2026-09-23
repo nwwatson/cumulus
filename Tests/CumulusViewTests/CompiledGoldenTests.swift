@@ -67,8 +67,9 @@ struct CompiledGoldenParityTests {
 
     /// The golden a copy mirrors, relative to `Tests/CumulusTemplatesTests`.
     /// A copy named `<fixture>.<stem>` mirrors a companion template's golden,
-    /// `Goldens/<fixture>/<stem>.expected.swift` (`component-children.card`);
-    /// every dot after the first is a directory, so
+    /// `Goldens/<fixture>/<stem>.expected.swift`; every dot after the first
+    /// is a directory, so `component-children.components.card` mirrors
+    /// `Goldens/component-children/components/card.expected.swift`, and
     /// `layout-basic.layouts.public` mirrors
     /// `Goldens/layout-basic/layouts/public.expected.swift`.
     static func goldenPath(for name: String) -> String {
@@ -101,8 +102,8 @@ struct CompiledGoldenParityTests {
     func companionGoldenPath() {
         #expect(Self.goldenPath(for: "layout-basic") == "Goldens/layout-basic/expected.swift")
         #expect(
-            Self.goldenPath(for: "component-children.card")
-                == "Goldens/component-children/card.expected.swift"
+            Self.goldenPath(for: "component-children.components.card")
+                == "Goldens/component-children/components/card.expected.swift"
         )
         #expect(
             Self.goldenPath(for: "layout-basic.layouts.public")
@@ -436,7 +437,7 @@ struct CompiledGoldenRenderTests {
     /// the one Swift code uses.
     @Test("a component's props are its memberwise init, callable from Swift")
     func componentPropsAreTypedAtTheCallSite() {
-        #expect(ComponentNestedBadge(label: "x").renderedHTML() == "\n<span class=\"badge\">x</span>\n")
+        #expect(Badge(label: "x").renderedHTML() == "\n<span class=\"badge\">x</span>\n")
     }
 
     @Test("the arm codegen filled with a break renders nothing")
