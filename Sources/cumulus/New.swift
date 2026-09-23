@@ -24,7 +24,7 @@ struct New: ParsableCommand {
 
         let dependency: CumulusDependency
         if let path {
-            let cumulusCheckout = URL(fileURLWithPath: path)
+            let cumulusCheckout = try AppGenerator.validate(cumulusPath: path)
             dependency = .path(AppGenerator.relativePath(from: destination, to: cumulusCheckout))
         } else {
             dependency = .gitBranch

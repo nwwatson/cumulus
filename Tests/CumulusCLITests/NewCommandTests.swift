@@ -4,9 +4,11 @@ import Testing
 
 @testable import cumulus_cli
 
-/// The generated-tree table from `docs/plans/issue-12.md`, kept in step with
-/// `Sources/cumulus/AppTemplate/**` by hand — there is no other single
-/// source of truth for "every file the generator ships".
+/// The generated-tree table from `docs/plans/issue-12.md`, the only single
+/// source of truth for "every file the generator ships" —
+/// `generatesTheTree` enforces it against `Sources/cumulus/AppTemplate/**`
+/// in both directions, so a template file added without a matching entry
+/// here fails the test.
 private let generatedTree: [String] = [
     "Package.swift",
     "README.md",
@@ -42,14 +44,16 @@ struct NewCommandTests {
                 cumulusDependency: .path("../cumulus")
             )
 
-            _ = try generator.generate()
+            let created = try generator.generate()
 
-            for path in generatedTree {
-                #expect(
-                    FileManager.default.fileExists(atPath: destination.appendingPathComponent(path).path),
-                    "expected \(path) to exist"
-                )
+            let files = created.filter { path in
+                var isDirectory: ObjCBool = false
+                let exists = FileManager.default.fileExists(
+                    atPath: destination.appendingPathComponent(path).path, isDirectory: &isDirectory)
+                return exists && !isDirectory.boolValue
             }
+            let diff = Set(files).symmetricDifference(generatedTree)
+            #expect(Set(files) == Set(generatedTree), "symmetric difference: \(diff)")
             #expect(
                 FileManager.default.isExecutableFile(
                     atPath: destination.appendingPathComponent("bin/setup").path))
@@ -153,6 +157,77 @@ struct NewCommandTests {
             #expect(throws: GeneratorError.destinationNotEmpty(destination.path)) {
                 _ = try generator.generate()
             }
+        }
+    }
+
+    @Test("refuses a missing Cumulus checkout")
+    func refusesAMissingCumulusCheckout() throws {
+        try Self.withTemporaryDirectory { directory in
+            let nonexistent = directory.appendingPathComponent("nowhere").path
+            #expect(throws: GeneratorError.cumulusCheckoutMissing(nonexistent)) {
+                _ = try AppGenerator.validate(cumulusPath: nonexistent)
+            }
+
+            let emptyDirectory = directory.appendingPathComponent("empty")
+            try FileManager.default.createDirectory(
+                at: emptyDirectory, withIntermediateDirectories: true)
+            #expect(throws: GeneratorError.cumulusCheckoutMissing(emptyDirectory.path)) {
+                _ = try AppGenerator.validate(cumulusPath: emptyDirectory.path)
+            }
+        }
+    }
+
+    @Test("accepts a Cumulus checkout")
+    func acceptsACumulusCheckout() throws {
+        try Self.withTemporaryDirectory { directory in
+            try "".write(
+                to: directory.appendingPathComponent("Package.swift"), atomically: true,
+                encoding: .utf8)
+
+            let url = try AppGenerator.validate(cumulusPath: directory.path)
+            #expect(url.path == directory.path)
+        }
+    }
+
+    @Test("refuses a Cumulus checkout whose Package.swift is a directory")
+    func refusesACumulusCheckoutWithADirectoryManifest() throws {
+        try Self.withTemporaryDirectory { directory in
+            try FileManager.default.createDirectory(
+                at: directory.appendingPathComponent("Package.swift"),
+                withIntermediateDirectories: true)
+
+            #expect(throws: GeneratorError.cumulusCheckoutMissing(directory.path)) {
+                _ = try AppGenerator.validate(cumulusPath: directory.path)
+            }
+        }
+    }
+
+    @Test("refuses a file destination")
+    func refusesAFileDestination() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            try "stray".write(to: destination, atomically: true, encoding: .utf8)
+            let generator = AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus"))
+
+            #expect(throws: GeneratorError.destinationNotDirectory(destination.path)) {
+                _ = try generator.generate()
+            }
+        }
+    }
+
+    @Test("fails before generating on a bad path")
+    func failsBeforeGeneratingOnABadPath() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            let badPath = directory.appendingPathComponent("nowhere").path
+            let command = try New.parseAsRoot([destination.path, "--path", badPath])
+            var new = try #require(command as? New)
+
+            #expect(throws: GeneratorError.cumulusCheckoutMissing(badPath)) {
+                try new.run()
+            }
+            #expect(!FileManager.default.fileExists(atPath: destination.path))
         }
     }
 
