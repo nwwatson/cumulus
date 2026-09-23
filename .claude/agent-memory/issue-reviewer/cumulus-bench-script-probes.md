@@ -1,6 +1,6 @@
 ---
 name: cumulus-bench-script-probes
-description: How to verify bin/ shell scripts that edit/restore source and time builds (bin/bench-rebuild, PR #58 / #26, #59 / PR #80 re-measure, the M1 macro-cost revisit, #27 demo script) — stub-swift recipe, SIGINT-ignored trap, $(seq HUGE) hang, what #58 left open, and the measurement-doc PR checks (recompute medians, grep stale figures, PR-body vs doc evidence)
+description: How to verify bin/ shell scripts that edit/restore source and time builds (bin/bench-rebuild, PR #58 / #26, #59 / PR #80 re-measure, #60 / PR #81 tidy, the M1 macro-cost revisit, #27 demo script) — stub-swift recipe, SIGINT-ignored trap, $(seq HUGE) closed, the '' starts-a-real-build trap, Docker doc-recipe checks, stale header pair still unfiled, and the measurement-doc PR checks (recompute medians, grep stale figures, PR-body vs doc evidence)
 metadata:
   type: project
 ---
@@ -35,7 +35,19 @@ expected"), `if` treats that as false, and `$(seq 1 HUGE)` then blocks the
 script forever — a trapped SIGTERM is deferred until the substitution
 returns, so the probe hangs and leaves a `seq` + `bash` pair behind that
 must be `kill -9`ed. Cap such probes with a subshell timeout and kill the
-group. This is the one known hole in the RUNS validation; judged a nit.
+group. Closed by #60 / PR #81 (2026-09-23): the `case` glob now carries a
+`????*` arm (digit-count bound, 1–999), because an arithmetic `-gt` on an
+overflowing value also evaluates false. Huge values now exit 1 in 0 s.
+
+**Third trap (#81 pass):** never put `''` in a rejection loop that runs
+the *real* script — `${CUMULUS_BENCH_RUNS:-3}` substitutes the default
+for set-but-empty, so `CUMULUS_BENCH_RUNS='' bin/bench-rebuild` starts a
+real clean build in `.build/bench`. Recovery: `kill -TERM` the script
+*and* its `swift-build` child (bash defers the trap until the child
+returns); the EXIT trap restores the files, but the SwiftBuild service
+re-creates `.build/bench/out` a few seconds later, so `rm -rf` it
+afterwards and re-check `git status`. Rejection values are safe through
+the real script only because the check precedes `rm -rf "$SCRATCH"`.
 
 **Portability facts confirmed:** BSD `seq 1 0` prints `1 0` (loop runs
 twice), GNU prints nothing; both accept `03`. bash 3.2 errors on
@@ -55,14 +67,25 @@ or the M1 macro-cost re-measurement, run the stub loop above. State of
 headline) and the doc's floor rule holds on both platforms; the baseline
 was re-measured idle (macOS 76.5 s clean / 3.557 s template median,
 marginal cost ~0.5 s; Linux 209.9 s / 1.625 s / ~0.6 s); CI scratch is at
-`${{ runner.temp }}/bench`. Still open and known: the script header calls the warm-up
-penalty "fixed per-invocation overhead" (wrong attribution); footer
-`build system:` scrapes help text; `git clone /src` recipe fails from a
-worktree (#60). The Linux clean-build item was closed by #59 / PR #80
+`${{ runner.temp }}/bench`. The Linux clean-build item was closed by #59 / PR #80
 (2026-09-23): settled-host container run 170.328 s, +1.7 % over the
 167.5 s first pass, so 209.9 s was the contended outlier; no risk filed.
-If the others resurface in the M0 exit ritual or M1 revisit, they were
-known at #58.
+The six cosmetic items (footer scrape, CI scratch doc, worktree clone
+caveat, RUNS overflow, median justification, `("#17")` typo) were closed
+by #60 / PR #81 (2026-09-23), reviewed clean on all three ACs. Still
+carried by nobody: `bin/bench-rebuild:10`'s header cites the superseded
+`Linux 6.045s -> 1.011s` pair (settled row is 5.449/0.915) — the #80
+review said "note it on #60", no note was posted, #81 left it; raised as
+non-blocking again. If it surfaces a third time, ask for an issue.
+
+**Doc-recipe checks that were cheap on #81 (Docker present, ~1 min):**
+run the documented `git clone /src` recipe from the worktree to confirm
+the *stated* symptom (`fatal: not a git repository: <gitdir path>`), and
+run the `git archive … | docker run -i … tar -x` workaround as written
+with `bin/bench-rebuild` swapped for `ls -l bin/bench-rebuild && bash -n
+…` — exec bit survives, no `.git`, GNU tar 1.35 defaults to `-f-`. For
+help-text scrapes, `grep -c` the anchor on both platforms (must be 1) and
+`grep -B1 -A1 'default:$'` in the container to see which options wrap.
 
 **Measurement-doc PR checks (learned on #80).** When a bench row is
 replaced: (1) recompute median/min from the six raw samples and the
