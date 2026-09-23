@@ -18,8 +18,8 @@
 #
 # Knobs (env vars, all optional):
 #   CUMULUS_BENCH_SCRATCH        scratch path (default .build/bench)
-#   CUMULUS_BENCH_RUNS           iterations per edit case (default 3 ->
-#                                 6 samples each: append + restore)
+#   CUMULUS_BENCH_RUNS           iterations per edit case, 1-999 (default 3
+#                                 -> 6 samples each: append + restore)
 #   CUMULUS_BENCH_KEEP=1         do not delete the scratch path at exit
 #                                 (default deletes it — ~3 GB otherwise)
 #   CUMULUS_BENCH_ALLOW_DIRTY=1  proceed even if the template/controller
@@ -56,13 +56,13 @@ command -v swift >/dev/null 2>&1 || {
 }
 
 case "$RUNS" in
-  ''|*[!0-9]*)
-    echo "error: CUMULUS_BENCH_RUNS must be a positive integer (>= 1); got '$RUNS'" >&2
+  ''|*[!0-9]*|????*)
+    echo "error: CUMULUS_BENCH_RUNS must be an integer from 1 to 999; got '$RUNS'" >&2
     exit 1
     ;;
 esac
 if [ "$RUNS" -lt 1 ]; then
-  echo "error: CUMULUS_BENCH_RUNS must be a positive integer (>= 1); got '$RUNS'" >&2
+  echo "error: CUMULUS_BENCH_RUNS must be an integer from 1 to 999; got '$RUNS'" >&2
   exit 1
 fi
 
@@ -162,8 +162,9 @@ summarize "swift edit" "${SWIFT_SAMPLES[@]}"
 
 echo "== footer =="
 echo "toolchain: $(swift --version 2>&1 | head -n1)"
-BUILD_SYSTEM=$(swift build --help 2>&1 | grep -A1 -- '--build-system' | tail -n1 | xargs || true)
-echo "build system: ${BUILD_SYSTEM:-default}"
+BUILD_SYSTEM=$(swift build --help 2>&1 | grep -A2 -- '--build-system' | tr '\n' ' ' \
+  | sed -n 's/.*default:[[:space:]]*\([[:alnum:]]*\).*/\1/p' || true)
+echo "build system: ${BUILD_SYSTEM:-unknown} (toolchain default)"
 OS_LINE="$(uname -s) $(sw_vers -productVersion 2>/dev/null || (. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME") || echo unknown)"
 echo "os: $OS_LINE"
 CORES="$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo unknown)"
