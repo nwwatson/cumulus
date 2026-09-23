@@ -27,3 +27,10 @@ context, and say in the plan that it was derived, not sampled. Ask of each
 message: is every clause checkable against the source, and does the remedy it
 names work? Prefer a message that names no remedy over one that names a wrong
 one. Related: [[cumulus-diagnostic-layering]], [[probe-language-claims]].
+
+**Same rule for cross-doc citations (PR #79 review, finding 2):** a plan
+step that says "link § X and § Y" is itself a truth claim — the implementer
+copies it, and if only one section holds what the sentence attributes to
+both, the doc over-cites. Before naming a section as the source of a fact,
+open it and confirm the fact is there; also say *who produced* a number
+(a PR's manual run vs an issue body's quoted range) rather than "N's runs".

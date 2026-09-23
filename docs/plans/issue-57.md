@@ -237,3 +237,192 @@ doc the thing those pins cite.
 low — one new reference doc transcribed from existing string literals,
 three comment-only source touches, a checklist tick, and one issue
 comment; half the acceptance criteria are already met by #26's closure.
+
+## Amendment 1 — review fixes (PR #79)
+
+**Doc-only.** This amendment changes one file, `docs/cli/dev-output.md`,
+and nothing else: no Swift, no tests, no goldens, no perf doc, no
+checklist. It folds review findings 2–4 from
+`docs/reviews/issue-57-pr-79.md` (§ Non-blocking) into the open PR #79 on
+branch `issue-57-dev-output-contract-baseline`. Finding 1 is excluded
+(see Non-Goals below). The original plan sections above are unchanged;
+where this amendment supersedes one of them it says so.
+
+### What the review found, verified
+
+Each claim was checked against the current files before planning:
+
+- **Finding 2 — "Numbers" over-cites.** `docs/perf/inner-loop.md`
+  § Baseline (lines 43–77) is `bin/bench-rebuild`'s `CumulusFixtures`
+  table: a different target (the fixture package, not a `cumulus new`
+  app) measured a different way (scripted SwiftPM timings, not
+  `cumulus dev`'s printed lines). Only § History's bullet
+  "**PR #55 / issue #57 (2026-09-18)**" (lines 164–167) holds the
+  hand-measured `cumulus dev` numbers (`built in 138.0s`,
+  `rebuilt in 4.5s`, range 3.9–5.0 s, Linux `5.8s` / `2.3s`). The doc's
+  phrase "#13's and #57's manual runs" is also wrong on its second half:
+  #57 ran nothing — the range came from #57's *issue body* (Understanding
+  item 7 above). The original plan's step 3 "Numbers" bullet ("one line
+  linking … § History and § Baseline") is what led to the over-cite; this
+  amendment supersedes that bullet.
+- **Finding 3 — intro over-promises the pins.** `dev-output.md` lines 5–7
+  say "nothing here changes without updating the pins in
+  `Tests/CumulusCLITests/DevLoopTests.swift` first", but the same doc's
+  Tailwind row (line 20) says "No unit test … Contract by doc, not by
+  test." The intro contradicts its own table. `DevRunner.swift:179`'s
+  comment already states the Tailwind case correctly, so the fix is to the
+  doc only.
+- **Finding 4 — "Pinned by `DevLoop.format`".** Lines 29–30 read "Pinned
+  by `DevLoop.format` and `DevLoopTests`." `DevLoop.format` is the
+  implementation of the format; the pin is the test suite. Wording fix.
+
+### Files to Touch
+
+- `docs/cli/dev-output.md` — three wording edits (exact text below): the
+  intro's "pins" clause (finding 3), the Duration format section's last
+  sentence (finding 4), and the whole "Numbers" section (finding 2). No
+  other line of the file changes; the contract literals in the table are
+  untouched.
+
+Nothing else. Explicitly not touched: `docs/perf/inner-loop.md` (it is
+correct; the doc under review mis-cited it), `Sources/cumulus/Dev/*.swift`,
+`Tests/CumulusCLITests/DevLoopTests.swift`, `docs/issues/m0/README.md`
+(#57 is already ticked in this PR), `docs/plans/issue-57.md` original
+sections.
+
+### Exact replacements
+
+**Edit 1 — intro (finding 3).** Replace, in the first paragraph of
+`docs/cli/dev-output.md`:
+
+```
+frozen: #27's demo script (`bin/demo-m0`) greps it, so nothing here changes
+without updating the pins in `Tests/CumulusCLITests/DevLoopTests.swift`
+first. The child `swift build`, the `App serve` process, and `tailwindcss`
+```
+
+with:
+
+```
+frozen: #27's demo script (`bin/demo-m0`) greps it, so nothing here changes
+without updating the pins in `Tests/CumulusCLITests/DevLoopTests.swift`
+first (or, for the Tailwind line, which has no unit pin, this doc alone).
+The child `swift build`, the `App serve` process, and `tailwindcss`
+```
+
+Rewrap the rest of the paragraph as needed so no line exceeds the file's
+existing ~78-column width; the sentence content after "`tailwindcss`" is
+unchanged.
+
+**Edit 2 — Duration format (finding 4).** Replace:
+
+```
+`.seconds(138)` → `138.0s`. Pinned by `DevLoop.format` and
+`DevLoopTests`.
+```
+
+with:
+
+```
+`.seconds(138)` → `138.0s`. Implemented by `DevLoop.format`, pinned by
+`DevLoopTests`.
+```
+
+**Edit 3 — Numbers (finding 2).** Replace the entire section body:
+
+```
+The hand-measured build/rebuild times from #13's and #57's manual runs are
+recorded in `docs/perf/inner-loop.md` § History and § Baseline; this doc
+does not duplicate that table.
+```
+
+with:
+
+```
+The hand-measured `cumulus dev` build/rebuild times (PR #55's manual runs
+of a `cumulus new` app, plus the 3.9–5.0 s rebuild range quoted from #57's
+issue body) are recorded in `docs/perf/inner-loop.md` § History, in the
+"PR #55 / issue #57" bullet. § Baseline of that doc is `bin/bench-rebuild`'s
+`CumulusFixtures` table — a different app measured a different way — which
+those hand-measured figures are compared against, not duplicated by. This
+doc does not repeat either table.
+```
+
+The section heading `## Numbers` stays.
+
+### Order of Operations
+
+1. On branch `issue-57-dev-output-contract-baseline`, apply Edits 1–3 to
+   `docs/cli/dev-output.md` verbatim. Do not touch any other line.
+2. Re-run the reviewer's byte-level check on the contract literals to prove
+   the table did not move: extract every backtick span in the table rows
+   and diff against the string literals in
+   `Sources/cumulus/Dev/DevLoop.swift` and `DevRunner.swift` (same method
+   as the review's first probe). Expected: all ten still match.
+3. Check the two cited perf-doc sections still exist with those names:
+   `grep -n '^## History\|^## Baseline\|PR #55 / issue #57' docs/perf/inner-loop.md`.
+4. `git diff --stat` must show exactly one file changed.
+5. Amend the PR body's change list with one line: "Amendment 1: review
+   findings 2–4 (doc-only wording fixes in `docs/cli/dev-output.md`)".
+   `bin/check` was run for the original commit; a Markdown-only change to
+   a file outside every SwiftPM target does not invalidate that result —
+   say so in the PR body rather than re-running the full gate. (Running
+   it again is harmless if the implementer prefers.)
+6. Commit separately from `ba0493c` (imperative subject; body names M0
+   and the review findings), stage the path explicitly — never
+   `git add -A` (`.claude/agent-memory/**` and `docs/reviews/` may be
+   dirty in the worktree). Do not commit `docs/reviews/issue-57-pr-79.md`
+   or the reviewer-memory files unless the orchestrator says to; they are
+   the reviewer's, not this amendment's.
+
+### Test Strategy
+
+No test code changes and none needed: the edits are prose in a Markdown
+file that no target compiles or reads. Proof that this is a regression-free
+change:
+
+- The contract table and grep-anchor list are byte-identical before and
+  after (step 2). `DevLoopTests` (suite `cumulus dev loop`) continues to
+  pin `built in`, `rebuilt in`, `still serving the previous build`,
+  `nothing to serve yet` exactly as the doc records them; nothing in the
+  Swift sources or tests is touched, so `swift test --filter
+  CumulusCLITests` is unaffected.
+- Finding 2's fix is checked by reading: the "Numbers" text must name
+  § History as the location of the hand-measured lines and must not claim
+  § Baseline holds them (step 3 confirms both headings exist).
+- Goldens: none. Mongo: none. Generator: unchanged, so the
+  `CUMULUS_GENERATOR_BUILD=1` run is not required.
+- No existing test or golden changes.
+
+### Non-Goals
+
+- **Finding 1 (bind AC3 to #27 as an acceptance box; `Closes #57`
+  merge ordering) is not part of this amendment.** It is pending user
+  approval: it changes a GitHub issue body and the merge sequence, not a
+  file in this repo. When approved, the durable form the review suggests
+  is an added Acceptance Criteria line on #27 — "`bin/demo-m0` greps only
+  the anchors in `docs/cli/dev-output.md` (`built in `, `rebuilt in `,
+  `still serving the previous build`, `nothing to serve yet`) and cites
+  the doc" — made *before* merging PR #79, since `Closes #57` auto-closes
+  #57 on merge and the original plan's step 8 ordering would otherwise
+  comment on an already-closed issue.
+- Do not "fix" `docs/perf/inner-loop.md` to match the doc's old wording;
+  the perf doc is right.
+- Do not add a `Pinned by` seam or test for the Tailwind line to make the
+  intro's original sentence true; the original plan's Non-Goal stands.
+- Do not reword the contract literals, the grep anchors, or the
+  informational-lines list — only the three passages named above.
+- Do not restructure the doc (no new sections, no index, no table
+  changes). Three sentences change; that is the whole amendment.
+- Do not touch the plan's original step 3 text; this section supersedes
+  its "Numbers" bullet by statement, not by rewrite.
+
+### Risks
+
+- None material. The only way to get this wrong is to drift a contract
+  literal while editing nearby prose; step 2 catches that.
+
+### Complexity Assessment
+
+low — three prose edits in one Markdown file with no code, test, or
+checklist consequences.

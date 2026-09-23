@@ -4,7 +4,8 @@
 (unbuffered, via `FileHandle.standardOutput.write`). The wording below is
 frozen: #27's demo script (`bin/demo-m0`) greps it, so nothing here changes
 without updating the pins in `Tests/CumulusCLITests/DevLoopTests.swift`
-first. The child `swift build`, the `App serve` process, and `tailwindcss`
+first (or, for the Tailwind line, which has no unit pin, this doc alone).
+The child `swift build`, the `App serve` process, and `tailwindcss`
 inherit the parent's stdout/stderr, so their own output is interleaved on
 the same stream — a reader must not assume the contract lines below are the
 only lines it sees.
@@ -26,7 +27,7 @@ is the one it would see if the generated app failed to compile.
 
 One decimal place, rounded half-up, an `s` suffix, no thousands separator.
 Examples: `.milliseconds(349)` → `0.3s`; `.seconds(84.2)` → `84.2s`;
-`.seconds(138)` → `138.0s`. Pinned by `DevLoop.format` and
+`.seconds(138)` → `138.0s`. Implemented by `DevLoop.format`, pinned by
 `DevLoopTests`.
 
 ## Grep anchors for #27
@@ -53,6 +54,10 @@ These may change wording without notice; #27 must not assert on them:
 
 ## Numbers
 
-The hand-measured build/rebuild times from #13's and #57's manual runs are
-recorded in `docs/perf/inner-loop.md` § History and § Baseline; this doc
-does not duplicate that table.
+The hand-measured `cumulus dev` build/rebuild times (PR #55's manual runs
+of a `cumulus new` app, plus the 3.9–5.0 s rebuild range quoted from #57's
+issue body) are recorded in `docs/perf/inner-loop.md` § History, in the
+"PR #55 / issue #57" bullet. § Baseline of that doc is `bin/bench-rebuild`'s
+`CumulusFixtures` table — a different app measured a different way — which
+those hand-measured figures are compared against, not duplicated by. This
+doc does not repeat either table.
