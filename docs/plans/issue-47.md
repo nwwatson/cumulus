@@ -371,7 +371,8 @@ Docs:
   goldens and the `LexerFullSyntax`/`ParserFullSyntax` pins for
   `component-children/card.html`; file it as a follow-up ("goldens: move
   component companions under components/ and drop the Models.swift aliases")
-  rather than widening this PR.
+  rather than widening this PR. **Amendment 1 (below) specifies that
+  follow-up: title, body, labels, and the ledger box the implementer adds.**
 - **Do not fold the record into #71's**, and do not write #71's content
   (`@children` placement, reserved names) here. Cross-reference only.
 - **No `Components.` or `Pages.` namespace**, no per-directory nesting
@@ -431,3 +432,97 @@ probed (one enum, one prefix rule, a ten-line wrapper), but the acceptance
 criteria drag in a harness rule, three moved goldens, a renamed compiled
 corpus, two deleted glue files in two other targets, a generator re-test and
 an ADR record, so the work is breadth and sequencing rather than difficulty.
+
+## Amendment 1 — review of PR #73 (2026-09-22)
+
+The review (https://github.com/nwwatson/cumulus/pull/73#issuecomment-5787796576)
+found no blocking issues. It raised one should-fix and two nits, all docs.
+This amendment specifies them; nothing in the sections above changes.
+
+### A. The follow-up the Non-Goals promised
+
+The Non-Goals bullet told the implementer to file a follow-up and it was
+never filed; CLAUDE.md requires a ledger box for any follow-up filed against
+the milestone. The orchestrator files the issue from the body written at the
+scratchpad path `followup-issue-body.md` (the planner's session scratchpad;
+the orchestrator has it). The implementer then substitutes the real number
+for `#<followup>` below.
+
+- **Title:** `Goldens: move component companions under components/ and drop the Models.swift aliases`
+- **Body sections:** `## Milestone & why now` (M0 — #47 built the
+  subdirectory-companion harness rule; the three component companions and
+  the `Card`/`Panel`/`Badge` aliases in
+  `Tests/CumulusViewTests/CompiledGoldens/Models.swift` are the last naming
+  glue in the repo), `## Proposed shape` (`git mv` the three companions to
+  `component-children/components/card.*` and
+  `component-nested/components/{panel,badge}.*`; refresh exactly three
+  `expected.swift`; rename the three corpus copies to the dotted form
+  `component-children.components.card.swift` etc.; delete the alias block;
+  update the `LexerTests`/`ParserTests`/`CompiledGoldenTests` pins and the
+  Goldens README; `expectedMirroredCount` stays 25; no framework code),
+  `## Acceptance Criteria` (five boxes: files moved and goldens declare the
+  bare names; `Models.swift` holds only the model types with parity still
+  green at 25; the golden diff is exactly three `expected.swift` plus pure
+  renames with `.tokens`/`.ast` byte-identical; pins and README name the new
+  paths; `bin/check` passes plus one Linux container build), `## Blocked By`
+  (#47, merged in PR #73), `## Notes` (leave
+  `GoldenHarnessFixtures/companion/part.html` flat — the harness self-test
+  needs one flat companion; add no harness rule).
+- **Labels:** `area:templates`, `kind:chore`, `complexity:low` — a file move
+  and a golden refresh over a harness rule that already exists; no compiler,
+  runtime or generator code changes, and the tripwire ("exactly three
+  goldens change") is mechanical.
+
+### B. Files to touch
+
+- `docs/issues/m0/README.md` — two edits:
+  1. Under "### Follow-ups filed during M0", after the `#71` line, add:
+     `- [ ] #<followup> — Goldens: move component companions under components/ and drop the Models.swift aliases (from #47; the last naming glue)`
+  2. The `#11` entry (lines 103–107): replace
+     `the layout uses a \`Layouts.swift\` glue file bridging \`LayoutsPublic\` to \`Layouts.Public\` until #47 lands, per the #11 plan's interpretation (b)`
+     with
+     `the layout originally used a \`Layouts.swift\` glue file bridging \`LayoutsPublic\` to \`Layouts.Public\` per the #11 plan's interpretation (b); #47 removed it`.
+     Re-wrap the bullet so no line exceeds the file's existing width.
+- `docs/adr/0007-type-names-from-view-paths.md` — the **Access** paragraph.
+  The record is new on this PR (not yet on `master`), so editing it here
+  does not violate `docs/adr/README.md`'s "never edited after acceptance".
+  Replace the last sentence
+  `Two modules that each extend \`Layouts\` with the same nested name do not collide, because each module sees its own internal member.`
+  with
+  `Two modules that each extend \`Layouts\` with the same nested name do not collide, because each module sees its own internal member. (A single module that imports both — for instance a test target that \`@testable import\`s two such modules — would find \`Layouts.<Name>\` ambiguous at the use site; no target in this repo does that, and an app has one views root, so the case does not arise in practice.)`
+- `docs/plans/issue-47.md` — this amendment (already written).
+
+No other file changes. The review's third nit (the PR body presenting the
+implementer's Linux run as a gate result) is a PR-body edit the orchestrator
+makes, not a repo change.
+
+### C. Order of operations
+
+1. Orchestrator files the follow-up issue from the scratchpad body with the
+   title and labels in §A; note its number.
+2. Implementer edits `docs/issues/m0/README.md`: add the box with the real
+   number; reword the #11 entry.
+3. Implementer edits ADR 0007's Access paragraph as in §B.
+4. Implementer amends the PR #73 body: cite the follow-up number, and state
+   that the Linux figure (441 tests) was the implementer's run, not the
+   orchestrator's gate.
+5. `bin/check`; state the result in the PR body. Commit on the existing
+   branch (`issue-47-layouts-type-name-rule`), message body naming M0.
+
+### D. Test strategy
+
+Docs-only; no test or golden changes. `bin/check` still runs the full
+format-lint → build → test gate and must pass — the ADR and ledger are not
+read by any test, so a green gate proves only that nothing else was touched.
+Verify by eye that `git diff --stat` for the amendment commit lists exactly
+`docs/issues/m0/README.md`, `docs/adr/0007-type-names-from-view-paths.md`
+and `docs/plans/issue-47.md`. Do not re-run
+`CUMULUS_GENERATOR_BUILD=1 swift test --filter CumulusCLITests`: the
+generator did not change in this commit.
+
+### E. Non-Goals of the amendment
+
+- Do not do the follow-up's work here (no file moves, no alias deletion).
+- Do not edit `docs/adr/README.md` or add a "records may be edited before
+  merge" rule; the README's rule is about accepted-on-`master` records.
+- Do not renumber or restructure the ledger; append one box, reword one.

@@ -50,7 +50,10 @@ neither case.
 or not. A test target reaches `Layouts.Public` through `@testable import`, the
 same way it reaches `PostsShow`. Two modules that each extend `Layouts` with
 the same nested name do not collide, because each module sees its own internal
-member.
+member. (A single module that imports both — for instance a test target that
+`@testable import`s two such modules — would find `Layouts.<Name>` ambiguous
+at the use site; no target in this repo does that, and an app has one views
+root, so the case does not arise in practice.)
 
 **Rejected.** The app-side `enum Layouts { typealias Public = LayoutsPublic }`
 glue this issue deletes: it hid a naming decision in three copies (the
