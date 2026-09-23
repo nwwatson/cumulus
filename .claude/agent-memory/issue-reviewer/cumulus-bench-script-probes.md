@@ -1,6 +1,6 @@
 ---
 name: cumulus-bench-script-probes
-description: How to verify bin/ shell scripts that edit/restore source and time builds (bin/bench-rebuild, PR #58 / #26, the M1 macro-cost revisit, #27 demo script) — stub-swift recipe, the SIGINT-ignored-in-background-jobs trap, BSD vs GNU seq, the $(seq HUGE) hang, and what #58's two review passes settled vs left open
+description: How to verify bin/ shell scripts that edit/restore source and time builds (bin/bench-rebuild, PR #58 / #26, #59 / PR #80 re-measure, the M1 macro-cost revisit, #27 demo script) — stub-swift recipe, SIGINT-ignored trap, $(seq HUGE) hang, what #58 left open, and the measurement-doc PR checks (recompute medians, grep stale figures, PR-body vs doc evidence)
 metadata:
   type: project
 ---
@@ -55,13 +55,26 @@ or the M1 macro-cost re-measurement, run the stub loop above. State of
 headline) and the doc's floor rule holds on both platforms; the baseline
 was re-measured idle (macOS 76.5 s clean / 3.557 s template median,
 marginal cost ~0.5 s; Linux 209.9 s / 1.625 s / ~0.6 s); CI scratch is at
-`${{ runner.temp }}/bench`. Still open and known: the superseded Linux
-pass (167.5 s clean) was dropped from the doc without a note although the
-new clean number is 25 % slower; the script header calls the warm-up
+`${{ runner.temp }}/bench`. Still open and known: the script header calls the warm-up
 penalty "fixed per-invocation overhead" (wrong attribution); footer
 `build system:` scrapes help text; `git clone /src` recipe fails from a
-worktree. If any resurface in the M0 exit ritual or M1 revisit, they were
+worktree (#60). The Linux clean-build item was closed by #59 / PR #80
+(2026-09-23): settled-host container run 170.328 s, +1.7 % over the
+167.5 s first pass, so 209.9 s was the contended outlier; no risk filed.
+If the others resurface in the M0 exit ritual or M1 revisit, they were
 known at #58.
+
+**Measurement-doc PR checks (learned on #80).** When a bench row is
+replaced: (1) recompute median/min from the six raw samples and the
+marginal cell — cheap and the parent asks for it; (2) grep the *whole*
+doc and `bin/bench-rebuild`'s header for the old row's numbers — § Method
+notes cited the superseded warm-up/steady pair (6.045/1.011) after the
+row that sourced them was gone; (3) compare the PR body's settledness
+claims to the doc's raw block — PR #80 said "VM load 0.25" while the
+in-container `uptime` in the doc read 0.94, above the plan's own ≤ 0.5
+threshold. The doc is what merges, so grade the doc; report the PR-body
+drift as non-blocking. Also weigh "X was the outlier" claims against
+§ History's PR #48 hand-timed 212.5 s before accepting them flatly.
 
 Related: [[cumulus-build-plugin-probes]], [[cumulus-dev-supervisor-probes]],
 [[cumulus-review-workflow]].
