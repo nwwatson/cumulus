@@ -1,4 +1,4 @@
-- [Cumulus review workflow](cumulus-review-workflow.md) — worktree + issue criteria + report-only; scratch-test loop; check PR-body follow-ups are filed; agent-memory in PRs is expected.
+- [Cumulus review workflow](cumulus-review-workflow.md) — worktree + issue criteria + report-only; scratch-test loop; PR-body follow-ups check; agent-memory in PRs expected; never nit an accepted ADR.
 - [Golden review verification](golden-review-verification.md) — prefix-strip diff for format churn; companion-move normalised diff + R100 check (#73/#75); over-broad "no Name*" AC reading; PENDING contract.
 - [Lexer fragile areas](cumulus-lexer-fragile-areas.md) — SwiftSourceScanner brace-hiders to probe; silent truncation is the failure mode; isNumber over-reaches Swift identifier-head; exhaustive scalar head-probe recipe.
 - [Position arithmetic](cumulus-position-arithmetic.md) — the recurring defect: positions recomposed by character count after an earlier stage trimmed the payload.
@@ -8,7 +8,7 @@
 - [MarkupContext probes](cumulus-markup-context-probes.md) — the per-state soundness rule (string + *following literal*), fork/join pitfalls, and the html5lib harness with its remaining blind spots.
 - [Build-plugin probes](cumulus-build-plugin-probes.md) — edit/add/delete/compiler-change loop for plugin PRs; Docker Linux timing recipe; Mongo skip probe both directions; PR #48/#49 clean, render-bridge follow-up unfiled.
 - [Controller bridge review](cumulus-controller-bridge-review.md) — PR #51 and #76 clean; AC-vs-ADR "returns a Response" reading; Vapor body storage unobservable from tests (no test can pin .buffer vs .string); header-equivalence probe recipe; PRD §4.3 drift.
-- [Generator probes](cumulus-generator-probes.md) — cumulus new / generate PRs: Linux Docker CLI-suite recipe, APFS hides Public/ vs public/, CLI-built copy for warnings, Dockerfile items still owed.
+- [Generator probes](cumulus-generator-probes.md) — cumulus new / generate PRs: Linux Docker recipe, APFS hides Public/ vs public/, built-binary error probes (#77 closed #53 gaps), tree-test negative, Dockerfile owed.
 - [Dev supervisor probes](cumulus-dev-supervisor-probes.md) — PR #55 clean; Linux SIG_IGN-inherited-by-children trap (saved only by resumed DispatchSource); waitUntilExit-first hang reproduced; scripted e2e recipe.
 - [Bench script probes](cumulus-bench-script-probes.md) — stub-swift loop for bin/ timing scripts; SIGINT-ignored and $(seq HUGE) probe traps; #58 two passes clean, remaining known nits.
 - [Gate and golden-mode probes](cumulus-gate-and-golden-mode-probes.md) — filter names, DRIFT/matching-stale probes, #67 update-mode withhold + tokens/ast blind spot, ZZScratchProbe recipe, atlas runner probe.

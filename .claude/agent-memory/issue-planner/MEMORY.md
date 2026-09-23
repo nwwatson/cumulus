@@ -15,3 +15,4 @@
 - [Bench and timing facts](project_bench_and_timing_facts.md) — verified: bash 3.2 `time`/TIMEFORMAT is the portable timer (no `date %N`/sed -i), `--scratch-path` precedes `resolve`, container-native clone for Linux numbers; hand-measured build times live in PR #48/#55 + #57.
 - [Message truth conditions](feedback_message_truth_conditions.md) — a diagnostic naming a second construct needs a per-shape truth table; specific-but-false is a blocking finding.
 - [Response path facts](project_response_path_facts.md) — Vapor `.string` bodies are copied twice by the serializer; String bridge = ~28% of render; scratch NIOCore bench method; `package` access unused before #52.
+- [ADR nits are declined](project_adr_nits_declined.md) — review nits asking to edit an accepted ADR (sample paths, stale mentions) are declined per docs/adr/README.md; record the decision in the PR body.

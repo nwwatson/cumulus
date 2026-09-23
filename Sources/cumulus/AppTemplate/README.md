@@ -8,8 +8,9 @@ A Cumulus application.
 bin/setup
 ```
 
-Checks the Swift toolchain and runs `bin/check` (format lint, build with
-tests, test).
+Checks the Swift toolchain, checks for a local MongoDB (`mongosh` ping;
+database-backed tests skip cleanly without it), and runs `bin/check`
+(format lint, build with tests, test).
 
 ## Run
 

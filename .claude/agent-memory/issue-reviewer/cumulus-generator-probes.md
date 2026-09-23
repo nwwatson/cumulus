@@ -49,9 +49,18 @@ read of the Vapor default it relies on.
 - Grep every generated file for a Vapor default it leans on
   (`app.directory.*`, `Environment.detect`, `FileMiddleware`) and read
   the default in `.build/checkouts/vapor/`; do not trust the macOS pass.
-- Probe the generator's typed-error surface directly: `--path
-  /nowhere/x` was accepted silently and destination-is-a-file threw a raw
-  `CocoaError` (both Should Fix on #53) — cheap `swift run` checks.
+- Probe the generator's typed-error surface directly with the built
+  binary (`$(swift build --show-bin-path)/cumulus new <scratch>/hello
+  --path /nowhere/x`, `--path Package.swift`, `--path ../nope`, and a
+  `touch`ed destination). Both #53 gaps were closed by PR #77 (#54):
+  `cumulusCheckoutMissing` (regular `Package.swift` at `--path`, checked
+  in `New.run()` only — `AppGenerator` itself still writes any
+  `.path(...)`) and `destinationNotDirectory`. Expect the M1 `cumulus
+  generate` family to keep path validation in the command layer.
+- Two-way tree test negative: `echo x >
+  Sources/cumulus/AppTemplate/app/models/ZZProbe.swift`, run `swift test
+  --filter NewCommandTests/generatesTheTree`, expect the symmetric
+  difference to name it, `rm` it, confirm `git status` clean.
 - The generated Dockerfile is untested by approved decision (M1 verifies
   deployment). Still owed when it is first built: `COPY` through the
   `.build/release` symlink (Vapor's template stages via

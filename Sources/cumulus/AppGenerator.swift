@@ -24,21 +24,29 @@ enum CumulusDependency: Equatable, Sendable {
 enum GeneratorError: Error, CustomStringConvertible, Equatable {
     /// The destination directory exists and is not empty.
     case destinationNotEmpty(String)
+    /// The destination path exists and is a regular file, not a directory.
+    case destinationNotDirectory(String)
     /// The last path component of `name` is empty, `.`, `..`, or contains a
     /// character outside `[A-Za-z0-9_-]`.
     case invalidName(String)
     /// `Bundle.module` could not locate the `AppTemplate` resource — the
     /// binary was relocated away from its build directory (Risks).
     case templatesMissing(String)
+    /// `--path` (as typed) has no `Package.swift` regular file at its root.
+    case cumulusCheckoutMissing(String)
 
     var description: String {
         switch self {
         case .destinationNotEmpty(let path):
             return "\(path) already exists and is not empty"
+        case .destinationNotDirectory(let path):
+            return "\(path) exists and is not a directory"
         case .invalidName(let name):
             return "'\(name)' is not a valid application name (use letters, digits, '_' or '-')"
         case .templatesMissing(let path):
             return "could not find the application template at \(path)"
+        case .cumulusCheckoutMissing(let path):
+            return "no Cumulus checkout at \(path) (Package.swift not found)"
         }
     }
 }
@@ -150,6 +158,27 @@ struct AppGenerator {
         return last
     }
 
+    /// Validates that `path` (as typed on `--path`) points at a Cumulus
+    /// checkout — a directory containing a `Package.swift` regular file —
+    /// and returns it as a `URL`. Rails analogue: the path checks behind
+    /// `rails new --dev`/`--edge`, which refuse a gemfile pointed at nothing
+    /// before generating anything. A relative `path` is resolved against the
+    /// current directory, the same base `relativePath(from:to:)` and SwiftPM
+    /// itself use, so a later `swift build` resolves the same checkout this
+    /// validated. Existence of `Package.swift` is the whole check (Non-Goals
+    /// in the issue plan): its contents are never parsed.
+    static func validate(cumulusPath path: String) throws -> URL {
+        let url = URL(fileURLWithPath: path)
+        let manifest = url.appendingPathComponent("Package.swift")
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: manifest.path, isDirectory: &isDirectory),
+            !isDirectory.boolValue
+        else {
+            throw GeneratorError.cumulusCheckoutMissing(path)
+        }
+        return url
+    }
+
     /// Walks the template tree, applies substitutions, and writes the result
     /// under `destination`. Returns every path written, relative to
     /// `destination`, in the order created — the CLI prints these Rails
@@ -159,8 +188,11 @@ struct AppGenerator {
 
         var isDirectory: ObjCBool = false
         if fileManager.fileExists(atPath: destination.path, isDirectory: &isDirectory) {
+            guard isDirectory.boolValue else {
+                throw GeneratorError.destinationNotDirectory(destination.path)
+            }
             let contents = try fileManager.contentsOfDirectory(atPath: destination.path)
-            guard isDirectory.boolValue, contents.isEmpty else {
+            guard contents.isEmpty else {
                 throw GeneratorError.destinationNotEmpty(destination.path)
             }
         } else {
