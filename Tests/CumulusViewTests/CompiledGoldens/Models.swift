@@ -33,12 +33,3 @@ enum Status: Sendable {
     case draft
     case archived
 }
-
-/// Test glue, not a naming decision. Components are decided (#7):
-/// `components/card.html` derives the bare `Card`, which is what the goldens
-/// write — but the harness names each companion from its fixture
-/// (`ComponentChildrenCard`) and never passes a `components/` path, so these
-/// aliases let `<Card>`, `<Panel>` and `<Badge>` compile as written.
-typealias Card = ComponentChildrenCard
-typealias Panel = ComponentNestedPanel
-typealias Badge = ComponentNestedBadge

@@ -762,7 +762,7 @@ struct LexerFullSyntaxTests {
     @Test("the component-children component, pinned by ADR 0004")
     func componentChildrenComponent() throws {
         #expect(
-            try kinds(ofGolden: "component-children/card.html") == [
+            try kinds(ofGolden: "component-children/components/card.html") == [
                 .templateHeader(.unpinned("title: String, children: Slot")),
                 .text("\n<section class=\"card\">\n  <h2 class=\"card__title\">"),
                 .interpolation("title"),

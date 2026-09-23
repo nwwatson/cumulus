@@ -1069,9 +1069,9 @@ struct ParserFullSyntaxTests {
             ])
     }
 
-    @Test("component-children/card.html — the component that declares the slot")
+    @Test("component-children/components/card.html — the component that declares the slot")
     func componentChildrenDefinition() throws {
-        let ast = try parse(golden: "component-children/card.html")
+        let ast = try parse(golden: "component-children/components/card.html")
         #expect(
             ast.nodes.map(\.structure) == [
                 header([prop("title", "String"), prop("children", "Slot")]),

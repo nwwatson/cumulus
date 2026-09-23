@@ -181,9 +181,9 @@ struct GoldenHarnessTests {
         #expect(GoldenRunner.check(copy).isEmpty)
     }
 
-    /// A companion template (`component-children/card.html`) is compiler
-    /// input too: it runs as its own case, with its expectations beside it
-    /// under its stem (`card.expected.swift`). One a directory down
+    /// A companion template (`GoldenHarnessFixtures/companion/part.html`) is
+    /// compiler input too: it runs as its own case, with its expectations
+    /// beside it under its stem (`part.expected.swift`). One a directory down
     /// (`layout-basic/layouts/public.html`) is compiled by its
     /// fixture-relative view path, so a `layouts/` companion derives
     /// `Layouts.<Name>` exactly as an app's layout does.

@@ -38,9 +38,30 @@ stage position, never as "flags swift, compares tokens/ast" — that is only
 the codegen row and was flagged as imprecise in #67 review.
 
 `LexerFullSyntaxTests` (token kinds) and `ParserFullSyntaxTests` (trees) both
-hand-pin the four ADR-0004 golden inputs (`layout-basic/{input,layout}.html`,
-`component-children/{input,card}.html`) read via `GoldenCorpus.goldens`; a
-plan that moves those goldens must reconcile both suites.
+hand-pin the four ADR-0004 golden inputs (`layout-basic/{input,layouts/public}.html`,
+`component-children/{input,components/card}.html` after #47/#74) read via
+`GoldenCorpus.goldens`; a plan that moves those goldens must reconcile both
+suites (path string + parser test title), and the compiled corpus copies in
+`Tests/CumulusViewTests/CompiledGoldens/` (dotted name = path,
+`goldenPath(for:)` maps dots after the first to `/`, `expectedMirroredCount`
+pinned) plus `CompiledGoldenTests.companionGoldenPath`.
+
+Companion naming (post-#47, #74 planned 2026-09-23): a companion one directory
+below its fixture is compiled by its *fixture-relative* view path, so
+`components/` and `layouts/` companions derive `Card` / `Layouts.Public`
+natively and the corpus needs no aliases. The *flat* companion path
+(`<fixture>/<stem>` → `FixtureStem`) is exercised only by
+`GoldenHarnessFixtures/companion/part.html`, which must stay flat. Moving a
+companion changes exactly its `expected.swift` (header, struct name, pragma
+paths); `.tokens`/`.ast` carry no path — checksum them before/after as the
+tripwire. Watch for issue acceptance criteria like "no `ComponentChildren*`
+name remains": the *primary* fixture types (`ComponentChildren`) legitimately
+match such globs — flag and narrow the reading in Understanding.
+
+Linux proof for golden/corpus moves: `swift:6.2-noble` container with the
+repo *cloned onto the container filesystem* (`git config --global --add
+safe.directory /src` first), never a `-v` bind mount of the macOS checkout;
+record it in the PR body as the implementer's run (PR #73 precedent).
 
 The `.html` stage stays `nil` **permanently** (the #10 plan, 2026-09-17,
 kept it so: rendering needs the plugin, and the proof of rendered output is
