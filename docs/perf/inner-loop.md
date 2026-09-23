@@ -66,7 +66,14 @@ at all before it. The host's 1-minute load average fell from ~16 to a
 ~2.7–4.7 range over roughly 25 minutes of waiting before the run started
 (see the row's "Load average" cell for the immediate before/after and the
 Docker VM's own load average, taken from `uptime` inside the container
-just before the bench started); the 1-minute host average rose to ~20 by
+just before the bench started). The VM was probed twice: a separate
+`docker run --rm swift:6.2-noble uptime` pre-flight at 15:36:38 local read
+`0.25 0.54 1.06`; the in-container `uptime` at 19:36:50 UTC (≈15:36:50
+local), taken after the image start and archive extraction and
+immediately before `bin/bench-rebuild`, read `0.94 0.68 1.10`. The second
+reading is above the ≤ 0.5 1-minute VM figure the #59 plan set as its
+"settled" threshold; the row records the in-container reading, being the
+one closest to the timed build. The 1-minute host average rose to ~20 by
 the time the run finished, the same bench-load-settling-out effect seen on
 the macOS row above, not contention from other work. Docker Desktop's VM
 shares the host's CPUs, so this is host load during the container run,
@@ -81,8 +88,12 @@ slower (167.540 s → 209.911 s, +25%) in the pass that was supposed to be
 the less contended one — but that 2026-09-21 Linux pass (209.911 s) was
 taken immediately after the macOS run on the same host and is superseded
 by the settled-host row above (#59); the settled figure (170.328 s) lands
-within 10% of the 167.540 s first-pass number, so 209.911 s, not
-167.540 s, was the contended-run outlier. The "indicative rather than a
+within 10% of the 167.540 s first-pass number, which is evidence that the
+209.911 s pass was the one affected by contention rather than the other
+way round. It is evidence, not proof: PR #48's hand-timed 212.5 s
+(§ History) sits with the higher pair, though § History's method is not
+directly comparable with this table, and no run here has isolated why the
+two pairs differ. The "indicative rather than a
 tight baseline" caveat is removed: the Linux clean-build figure above was
 taken on a demonstrably settled host and stands as a tight baseline in the
 same sense as the macOS row.
@@ -253,5 +264,5 @@ CI logs (when CI is enabled): the `bin/bench-rebuild (non-gating)` step in
   rebuild twice and reports the second as the headline figure; the first
   is printed as a distinct warm-up line. On both platforms the warm-up was
   noticeably slower than the steady state (macOS 3.330 s → 3.070 s; Linux
-  6.045 s → 1.011 s), confirming the first warm rebuild after a clean
+  5.449 s → 0.915 s), confirming the first warm rebuild after a clean
   build is not representative of the floor.

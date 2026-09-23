@@ -62,7 +62,23 @@ a plan needs "settled host" evidence; `docker stats --no-stream` shows
 whether other containers are eating CPU. Three data points for the
 Linux clean build of CumulusFixtures all come from Docker on the same
 M4 (10 NCPU, 11.4 GiB): 212.5 s (PR #48), 167.5 s (#26 pass 1),
-209.9 s (#26 pass 2); #59 re-measures on a settled host.
+209.9 s (#26 pass 2); #59's settled run gave 170.3 s — two pairs
+(~168–170 vs ~210–212) with no isolated cause, so plans must call the
+settled figure *evidence* for the lower pair, not proof the higher pair
+was noise (PR #80 review finding 3).
+
+**Two clocks, two VM readings (PR #80 review):** a container's `uptime`
+timestamp is **UTC**; host-side probe timestamps are local — state the
+zone on each or a 12-second gap reads as four hours. A `docker run --rm
+… uptime` pre-flight and the in-container `uptime` just before the bench
+can differ a lot (0.25 vs 0.94 1-min, seconds apart, image start + tar
+extract in between); a settledness plan must say which reading the row
+records and put both in the doc, plus whether the plan's own threshold
+was met. Also: when a plan replaces a measurement row, grep the **whole**
+doc and any script header comments for every superseded number — "§ X
+unchanged" in a plan is a trap when § X cites the old figures
+(`docs/perf/inner-loop.md` Method notes and `bin/bench-rebuild:10` both
+did).
 
 **macOS has no `timeout` command** (`(eval):1: command not found:
 timeout`) — GNU coreutils only. Anything in `bin/` or a planner probe

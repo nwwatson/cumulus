@@ -365,3 +365,152 @@ block and a checklist tick; the only difficulty is procedural
 (measuring on a settled host and recording the evidence honestly), and
 the branchy part (AC 3) is decided by a stated threshold with a
 confirmation run before anything is filed.
+
+## Amendment 1 — PR #80 review
+
+PR #80 implemented the plan above (negative AC 3 branch: 170.328 s,
++1.66% over 167.540 s; no `kind:risk` filed). The review in
+`docs/reviews/pr-80.md` found nothing blocking and four non-blocking
+items. This amendment covers the doc-only follow-ups on the same branch.
+**Do not re-run the bench**; every number needed is already in the Linux
+raw block (`docs/perf/inner-loop.md` lines 130–164) or stated here.
+
+Out of the implementer's scope: **review finding 2** (the PR body's
+"Docker VM load 0.25" claim) is a PR-description edit the orchestrator
+makes; do not touch the PR body. **Review finding 4** (VM "after" figure
+in the row) is explicitly "acceptable as is" — leave the row's
+load-average cell alone except where step 3 below says otherwise.
+**`bin/bench-rebuild:10`** carries the same stale "6.045s -> 1.011s" pair
+in its header comment; that file stays untouched (Non-Goals above) and
+the header belongs to #60 — the orchestrator leaves the note on #60.
+
+### Files to touch (amendment)
+
+- `docs/perf/inner-loop.md` — three edits, all prose: (a) § Method notes
+  "Steady-state no-change" bullet, lines 255–256, replace the superseded
+  Linux pair; (b) § Baseline paragraph, lines 83–85, soften the
+  "outlier" sentence; (c) § Baseline row cell (line 54) and/or the
+  load-average paragraph (lines 65–69), record both Docker VM readings
+  and the threshold miss. Nothing else in the doc changes.
+- `docs/plans/issue-59.md` — this amendment (already written).
+
+Not touched: `bin/bench-rebuild`, `docs/issues/m0/README.md` (#59 is
+already ticked; no new box — nothing new is filed), `docs/reviews/pr-80.md`,
+the PR body, any ADR.
+
+### Order of operations (amendment)
+
+1. **Finding 1 — § Method notes, lines 255–256.** The bullet currently
+   reads "(macOS 3.330 s → 3.070 s; Linux 6.045 s → 1.011 s)". The Linux
+   pair is the 2026-09-21 pass, which PR #80 removed from the row and the
+   raw block, so nothing in the doc sources it any more. Change the Linux
+   pair to the settled run's values, verbatim from the raw block lines
+   137–138 (`no-change rebuild (first, warm-up)          5.449s` and
+   `no-change rebuild                           0.915s`):
+
+   > (macOS 3.330 s → 3.070 s; Linux 5.449 s → 0.915 s)
+
+   Leave the macOS pair as is — it is still sourced by the macOS raw
+   block (lines 98–99). The sentence's conclusion ("the first warm
+   rebuild after a clean build is not representative of the floor") is
+   unchanged and still true on the new numbers (0.915 s is ~6× below the
+   warm-up). Do **not** edit `bin/bench-rebuild:10` to match.
+
+2. **Finding 3 — § Baseline, lines 83–85.** The sentence "the settled
+   figure (170.328 s) lands within 10% of the 167.540 s first-pass
+   number, so 209.911 s, not 167.540 s, was the contended-run outlier"
+   over-claims. § History (lines 174–176) records PR #48's hand-timed
+   Linux clean build at 212.5 s in the same kind of container on the
+   same Mac, and § History itself says those points are "not directly
+   comparable" (different method). Two container passes agree at ~168–170
+   and two at ~210–212; the settled run is evidence for the lower pair,
+   not proof that the higher pair was noise. Replace the clause from
+   "so 209.911 s, not" through "contended-run outlier." with wording to
+   this effect (exact words are the implementer's, but every claim below
+   must survive):
+
+   > …the settled figure (170.328 s) lands within 10% of the 167.540 s
+   > first-pass number, which is evidence that the 209.911 s pass was the
+   > one affected by contention rather than the other way round. It is
+   > evidence, not proof: PR #48's hand-timed 212.5 s (§ History) sits
+   > with the higher pair, though § History's method is not directly
+   > comparable with this table, and no run here has isolated why the two
+   > pairs differ.
+
+   Constraints on the rewrite: keep "170.328 s", "167.540 s", "209.911 s"
+   and "212.5 s" all present and verbatim; keep the pointer to § History;
+   do not investigate or speculate on the cause (Non-Goals above: record,
+   do not optimise); do not touch the following "indicative rather than a
+   tight baseline caveat is removed" sentence — AC 2 still holds because
+   the *conditions* are now stated, and that is independent of which
+   pair is "right". Do not edit § History.
+
+3. **Docker VM load — state both readings.** The doc currently records
+   only the in-container reading `0.94 0.68 1.10` (row cell line 54; raw
+   block line 132, timestamped `19:36:50` by the container's clock,
+   which is **UTC**). The plan's step-2 settledness probe
+   (`docker run --rm swift:6.2-noble uptime`) read `0.25 0.54 1.06` at
+   15:36:38 host-local time — about 12 seconds earlier, not four hours;
+   confirm the offset against the scratchpad/PR evidence before writing
+   it down, and state the zone for each timestamp so a reader does not
+   mistake them for different sessions. Neither the 0.25 reading nor the
+   fact that 0.94 exceeds the plan's ≤ 0.5 VM threshold appears in the
+   doc. Make it record both, in the load-average paragraph (after "the
+   Docker VM's own load average, taken from `uptime` inside the
+   container just before the bench started", lines 67–69), e.g.:
+
+   > The VM was probed twice: a separate `docker run --rm swift:6.2-noble
+   > uptime` pre-flight at 15:36:38 local read `0.25 0.54 1.06`; the
+   > in-container `uptime` at 19:36:50 UTC (≈15:36:50 local), taken after
+   > the image start and archive extraction and immediately before
+   > `bin/bench-rebuild`, read `0.94 0.68 1.10`. The second reading is
+   > above the ≤ 0.5 1-minute VM figure the #59 plan set as its
+   > "settled" threshold; the row records the in-container reading, being
+   > the one closest to the timed build.
+
+   Keep the row cell's "Docker VM 0.94 0.68 1.10 before" as is (it is the
+   verbatim in-run source and finding 4 accepts the cell shape); the
+   paragraph is where the second reading and the threshold miss live.
+   Do not reframe the run as unsettled — the host-side conditions (no
+   build, no macOS bench, ~25 min settling) are unchanged; the point is
+   that the doc says what was measured, per the plan's "never present a
+   contended run as idle" rule and its converse.
+
+4. **Self-check** (Test strategy below), then `bin/check`, commit on the
+   same branch with an imperative subject and an M0 body line, push to
+   PR #80. Docs-only diff: `git diff --stat` must show only
+   `docs/perf/inner-loop.md` and `docs/plans/issue-59.md`.
+
+### Test strategy (amendment)
+
+No code, no tests, no goldens change; the proof is grep-level
+consistency between the doc's prose and its own raw blocks:
+
+```bash
+D=docs/perf/inner-loop.md
+grep -n '6\.045\|1\.011' $D            # expect: no matches (finding 1 done)
+grep -n '5\.449\|0\.915' $D            # expect: row (54), raw block (137–138), Method notes bullet
+grep -n 'outlier' $D                   # expect: absent, or only inside the softened sentence
+grep -n '212\.5' $D                    # expect: § History line AND the softened § Baseline sentence
+grep -n '0\.25\|0\.94' $D              # expect: 0.94 in row + raw block + paragraph; 0.25 in paragraph
+grep -n '15:36\|19:36' $D              # expect: both timestamps, each with its zone stated
+grep -n 'indicative' $D                # expect: only the "caveat is removed" sentence, unchanged
+grep -n '6\.045' bin/bench-rebuild     # expect: still present (untouched, #60)
+git diff --stat                        # expect: inner-loop.md and this plan only
+bin/check                              # unconditional gate; state the result in the PR
+```
+
+Existing tests and goldens do not change; a prose edit cannot regress
+them. The review's "Verified, no action needed" list (row ↔ raw block,
+medians, marginal 0.393 s, verdict sentence) must still hold after the
+edit — none of those lines are touched.
+
+### Non-goals (amendment)
+
+- Do not re-measure, and do not add the VM "after" figure to the row
+  (finding 4, accepted as is).
+- Do not edit `bin/bench-rebuild`'s header (#60), the PR body (finding
+  2, orchestrator), `docs/reviews/pr-80.md`, § History, § How to
+  reproduce, or the m0 README.
+- Do not explain why 0.25 became 0.94 in ~12 s, or why the two
+  container pairs differ — record, do not investigate.
