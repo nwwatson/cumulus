@@ -721,7 +721,7 @@ struct LexerFullSyntaxTests {
     @Test("the layout-basic layout, pinned by ADR 0004")
     func layoutBasicLayout() throws {
         #expect(
-            try kinds(ofGolden: "layout-basic/layout.html") == [
+            try kinds(ofGolden: "layout-basic/layouts/public.html") == [
                 .templateHeader(.unpinned("title: String, children: Slot")),
                 .text("\n<!DOCTYPE html>\n<html>\n  <head><title>"),
                 .interpolation("title"),

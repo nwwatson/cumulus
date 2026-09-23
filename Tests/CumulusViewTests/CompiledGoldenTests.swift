@@ -67,13 +67,16 @@ struct CompiledGoldenParityTests {
 
     /// The golden a copy mirrors, relative to `Tests/CumulusTemplatesTests`.
     /// A copy named `<fixture>.<stem>` mirrors a companion template's golden,
-    /// `Goldens/<fixture>/<stem>.expected.swift` (`layout-basic.layout`).
+    /// `Goldens/<fixture>/<stem>.expected.swift` (`component-children.card`);
+    /// every dot after the first is a directory, so
+    /// `layout-basic.layouts.public` mirrors
+    /// `Goldens/layout-basic/layouts/public.expected.swift`.
     static func goldenPath(for name: String) -> String {
         guard let dot = name.firstIndex(of: ".") else {
             return "Goldens/\(name)/expected.swift"
         }
         let fixture = name[..<dot]
-        let stem = name[name.index(after: dot)...]
+        let stem = name[name.index(after: dot)...].replacingOccurrences(of: ".", with: "/")
         return "Goldens/\(fixture)/\(stem).expected.swift"
     }
 
@@ -98,7 +101,12 @@ struct CompiledGoldenParityTests {
     func companionGoldenPath() {
         #expect(Self.goldenPath(for: "layout-basic") == "Goldens/layout-basic/expected.swift")
         #expect(
-            Self.goldenPath(for: "layout-basic.layout") == "Goldens/layout-basic/layout.expected.swift"
+            Self.goldenPath(for: "component-children.card")
+                == "Goldens/component-children/card.expected.swift"
+        )
+        #expect(
+            Self.goldenPath(for: "layout-basic.layouts.public")
+                == "Goldens/layout-basic/layouts/public.expected.swift"
         )
     }
 
@@ -320,7 +328,7 @@ struct CompiledGoldenRenderTests {
 
     @Test("a layout constructed without children renders an empty slot")
     func layoutRendersBareWithAnEmptySlot() {
-        let html = LayoutBasicLayout(title: "t").renderedHTML()
+        let html = Layouts.Public(title: "t").renderedHTML()
 
         #expect(html.contains("<main class=\"site-main\"></main>"))
         #expect(html.contains("<title>t</title>"))

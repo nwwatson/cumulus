@@ -102,9 +102,9 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [x] #10 — Build-tool plugin, incremental
 - [x] #11 — CumulusFixtures (grown in place from #10's seed: a model, a
   controller, a layout, a page and component, a README growth rule, and a
-  boot test; the layout uses a `Layouts.swift` glue file bridging
-  `LayoutsPublic` to `Layouts.Public` until #47 lands, per the #11 plan's
-  interpretation (b))
+  boot test; the layout originally used a `Layouts.swift` glue file
+  bridging `LayoutsPublic` to `Layouts.Public` per the #11 plan's
+  interpretation (b); #47 removed it)
 - [x] #26 — Risk: build-plugin cost baseline (draft 03)
 - [x] #12 — `cumulus new`
 - [x] #13 — `cumulus dev`
@@ -120,7 +120,7 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [x] #36 — Golden harness: what update mode blesses when a later stage fails (from #3)
 - [x] #38 — Follow-ups from the CumulusView render runtime review (from #14)
 - [x] #43 — Reserve the prop names generated code uses: `buffer`, `context`, `render`, `self` (from #6; before #7)
-- [ ] #47 — Type-name rule for `layouts/`: emit `Layouts.<Name>` per ADR 0004 (from #7; before #10)
+- [x] #47 — Type-name rule for `layouts/`: emit `Layouts.<Name>` per ADR 0004 (from #7; before #10)
 - [x] #50 — Controllers and the render bridge (needs-adr; from #11; before #12)
 - [ ] #52 — Rendered: render straight into the response ByteBuffer (from #50; deferred until a measurement pulls it)
 - [ ] #54 — cumulus new: typed errors for bad --path and file destinations, two-way tree test (from #12 review)
@@ -134,6 +134,7 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [ ] #66 — `TemplateProp.isOptional`: `(User?)` is missing from the enumerated miss list (from #35 round-2 review)
 - [ ] #68 — Golden harness: check mode should refuse a stage file beside a rejected fixture (from #36 review)
 - [ ] #71 — ADR: where `@children` is refused, and the prop names generated templates reserve (extends 0004; from #6 and #43)
+- [ ] #74 — Goldens: move component companions under components/ and drop the Models.swift aliases (from #47; the last naming glue)
 
 #29 (named slots / `yield :head`) is an M1 gap and is tracked there, not here.
 

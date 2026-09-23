@@ -101,9 +101,17 @@ Rules that must hold in every template you write:
   (`render(PostsShow(post: post, currentUser: req.identity))`). A leading
   `components/` is dropped, so a component is named by the rest of its path:
   `components/card.html` is `Card` (`<Card …>`), `components/comment_row.html`
-  is `CommentRow`, `components/forms/field.html` is `FormsField`. Only the first
-  segment is special (`admin/components/x.html` is `AdminComponentsX`), and
-  `layouts/` is not (yet): `layouts/public.html` is `LayoutsPublic`.
+  is `CommentRow`, `components/forms/field.html` is `FormsField`. A leading
+  `layouts/` names the rest of the path inside the `Layouts` namespace
+  CumulusView declares: `layouts/public.html` is `Layouts.Public`
+  (`@layout(Layouts.Public(…))`), `layouts/admin/base.html` is
+  `Layouts.AdminBase` — flat, no `Layouts.Admin.Base`. Never write an
+  `enum Layouts { typealias … }` in an app; codegen emits
+  `extension Layouts { struct Public … }` itself. Only the first segment is
+  special, and only spelled exactly `components/` or `layouts/`
+  (`admin/components/x.html` is `AdminComponentsX`, `admin/layouts/x.html` is
+  `AdminLayoutsX`); don't name a view `layouts.html` or a directory `Layouts/`.
+  The full rule is ADR 0007.
 - Components = other templates, invoked as capitalized tags; props are typed;
   prefer a component over any repeated markup. `<Card title="x" limit={ 3 } />`
   compiles to `Card(title: "x", limit: 3).render(into: &buffer, context: context)`

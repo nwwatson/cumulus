@@ -1,6 +1,7 @@
-/// Turns a view's path into the name of the Swift type the compiler emits for
-/// it: `posts/show.html` → `PostsShow`, so a controller writes
-/// `render(PostsShow(post: post))` (PRD §4.3).
+/// The name of the Swift type the compiler emits for a view: `posts/show.html`
+/// → `PostsShow`, so a controller writes `render(PostsShow(post: post))`
+/// (PRD §4.3); `layouts/public.html` → `Layouts.Public`, so a page writes
+/// `@layout(Layouts.Public(title: post.title))` (ADR 0004).
 ///
 /// Rails analogue: `ActionView::Template`'s `#{virtual_path}`-derived compiled
 /// method name (`_app_views_posts_show_html_erb__…`). The divergence is that
@@ -8,36 +9,69 @@
 /// UpperCamelCase rather than a mangled internal symbol.
 ///
 /// The rule is deliberately flat and mechanical, and lives here alone so that
-/// a directory's special case is a change to one function. There is one:
-/// a leading `components/` segment names the bare type, so
-/// `components/card.html` is `Card` and a template invokes it as `<Card …>` —
-/// the spelling ADR 0004 (`Card(title: "Recent", children: Slot { … })`) and
-/// PRD §4.3 (`CommentRow(...)`) use (#7). `layouts/` keeps the flat rule
-/// (`layouts/public.html` → `LayoutsPublic`) until the follow-up that settles
-/// ADR 0004's `Layouts.Public` spelling.
+/// a directory's special case is a change to one function (ADR 0007):
 ///
-/// The views root is the first `views` directory beneath the target's
-/// directory, and a view path is everything after it
-/// (`app/views/posts/show.html` → `posts/show.html`); `CumulusTemplatePlugin`
-/// restates this one sentence because plugins cannot import this module.
-public enum TemplateTypeName {
+/// - **Views root.** The views root is the first `views` directory beneath the
+///   target's directory, and a view path is everything after it
+///   (`app/views/posts/show.html` → `posts/show.html`);
+///   `CumulusTemplatePlugin` restates this one sentence because plugins cannot
+///   import this module.
+/// - **Flat.** The view path names one flat type (`admin/posts/index.html` →
+///   `AdminPostsIndex`); see `derive(fromViewPath:)` for the characters.
+/// - **`components/`.** A leading `components/` segment is dropped, so
+///   `components/card.html` is the bare `Card` and a template invokes it as
+///   `<Card …>` — the spelling ADR 0004 and PRD §4.3 use (#7).
+/// - **`layouts/`.** A leading `layouts/` segment names the rest of the path,
+///   flat, inside the `Layouts` namespace CumulusView declares:
+///   `layouts/public.html` → `Layouts.Public`, `layouts/admin/base.html` →
+///   `Layouts.AdminBase`. Codegen emits the struct inside
+///   `extension Layouts { … }` (#47).
+/// - **First segment, exact spelling.** Only a path's first segment is ever
+///   special, and only when it is exactly `components` or `layouts`:
+///   `admin/layouts/x.html` → `AdminLayoutsX`, `Layouts/public.html` →
+///   `LayoutsPublic`, `layouts/components/x.html` → `Layouts.ComponentsX`.
+public struct TemplateTypeName: Equatable, Sendable {
+    /// The enum the type is declared inside (`Layouts`), or `nil` for a type
+    /// declared at the top level of the module.
+    public let namespace: String?
+    /// The struct's own name — `Public` for `Layouts.Public`.
+    public let name: String
+
+    public init(namespace: String? = nil, name: String) {
+        self.namespace = namespace
+        self.name = name
+    }
+
+    /// The name as Swift code outside the type spells it: `Layouts.Public`,
+    /// or `PostsShow` when there is no namespace.
+    public var qualified: String {
+        namespace.map { "\($0).\(name)" } ?? name
+    }
+
     /// Derives the type name for a view path *relative to the views root*.
     ///
-    /// A trailing `.html` is dropped, and so is a leading `components/`
-    /// segment — only the first segment, and only when it is exactly
-    /// `components` (`admin/components/x.html` → `AdminComponentsX`). The rest
-    /// is split on `/`, `-`, `_`, `.` and whitespace; characters outside
-    /// `[A-Za-z0-9_]` are dropped; each remaining piece has its first character
-    /// uppercased and the pieces are concatenated
+    /// A trailing `.html` is dropped, and so is a leading `components/` or
+    /// `layouts/` segment — only the first segment, and only when it is
+    /// exactly `components` or `layouts` (`admin/components/x.html` →
+    /// `AdminComponentsX`); `layouts/` puts the result in the `Layouts`
+    /// namespace. The rest is split on `/`, `-`, `_`, `.` and whitespace;
+    /// characters outside `[A-Za-z0-9_]` are dropped; each remaining piece has
+    /// its first character uppercased and the pieces are concatenated
     /// (`components/comment_row.html` → `CommentRow`,
     /// `components/forms/field.html` → `FormsField`, `posts/RSS.html` →
     /// `PostsRSS`). A name that would begin with a digit gains a leading `_`.
     ///
     /// - Throws: `CodegenError.unnameablePath` when nothing nameable remains.
-    public static func derive(fromViewPath path: String) throws(CodegenError) -> String {
+    public static func derive(fromViewPath path: String) throws(CodegenError) -> TemplateTypeName {
         var body = Substring(path)
+        var namespace: String?
         if body.hasSuffix(".html") { body = body.dropLast(".html".count) }
-        if body.hasPrefix(componentsPrefix) { body = body.dropFirst(componentsPrefix.count) }
+        if body.hasPrefix(componentsPrefix) {
+            body = body.dropFirst(componentsPrefix.count)
+        } else if body.hasPrefix(layoutsPrefix) {
+            body = body.dropFirst(layoutsPrefix.count)
+            namespace = layoutsNamespace
+        }
 
         var name = ""
         for piece in body.split(whereSeparator: isSeparator) {
@@ -49,11 +83,17 @@ public enum TemplateTypeName {
         guard let first = name.first else {
             throw CodegenError.unnameablePath(path: path)
         }
-        return first.isNumber ? "_" + name : name
+        return TemplateTypeName(namespace: namespace, name: first.isNumber ? "_" + name : name)
     }
 
     /// The directory whose templates are components, invoked by bare name.
     private static let componentsPrefix = "components/"
+
+    /// The directory whose templates are layouts, named inside `Layouts`.
+    private static let layoutsPrefix = "layouts/"
+
+    /// CumulusView's `public enum Layouts {}`, which codegen extends.
+    private static let layoutsNamespace = "Layouts"
 
     private static func isSeparator(_ character: Character) -> Bool {
         character == "/" || character == "-" || character == "_" || character == "."

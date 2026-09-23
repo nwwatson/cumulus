@@ -11,7 +11,6 @@ struct TemplateTypeNameTests {
             ("posts/show.html", "PostsShow"),
             ("admin/posts/index.html", "AdminPostsIndex"),
             ("components/comment_row.html", "CommentRow"),
-            ("layouts/public.html", "LayoutsPublic"),
             ("posts/show", "PostsShow"),
             ("directive-for", "DirectiveFor"),
             ("2fa/setup.html", "_2faSetup"),
@@ -21,7 +20,7 @@ struct TemplateTypeNameTests {
         ]
     )
     func derivesName(path: String, expected: String) throws {
-        #expect(try TemplateTypeName.derive(fromViewPath: path) == expected)
+        #expect(try TemplateTypeName.derive(fromViewPath: path).qualified == expected)
     }
 
     /// A component is invoked by its bare name (`<Card …>`), so only a leading
@@ -37,7 +36,41 @@ struct TemplateTypeNameTests {
         ]
     )
     func componentDirectoryIsStripped(path: String, expected: String) throws {
-        #expect(try TemplateTypeName.derive(fromViewPath: path) == expected)
+        #expect(try TemplateTypeName.derive(fromViewPath: path).qualified == expected)
+    }
+
+    /// A layout is named in Swift (`@layout(Layouts.Public(…))`), so a leading
+    /// `layouts/` segment names the rest of the path flat inside the `Layouts`
+    /// namespace — only the first segment, and only that exact spelling.
+    @Test(
+        "a leading layouts/ directory names the type inside Layouts",
+        arguments: [
+            ("layouts/public.html", "Layouts.Public"),
+            ("layouts/admin/base.html", "Layouts.AdminBase"),
+            ("layouts/comment_row.html", "Layouts.CommentRow"),
+            ("admin/layouts/x.html", "AdminLayoutsX"),
+            ("layouts.html", "Layouts"),
+            ("Layouts/public.html", "LayoutsPublic"),
+            ("components/layouts/x.html", "LayoutsX"),
+            ("layouts/components/x.html", "Layouts.ComponentsX"),
+        ]
+    )
+    func layoutDirectoryNamesANamespacedType(path: String, expected: String) throws {
+        #expect(try TemplateTypeName.derive(fromViewPath: path).qualified == expected)
+    }
+
+    @Test("a layouts/ path splits into the namespace and the bare name")
+    func layoutNameCarriesItsNamespace() throws {
+        let name = try TemplateTypeName.derive(fromViewPath: "layouts/public.html")
+        #expect(name == TemplateTypeName(namespace: "Layouts", name: "Public"))
+        #expect(try TemplateTypeName.derive(fromViewPath: "posts/show.html").namespace == nil)
+    }
+
+    @Test("a layouts/ path with nothing nameable after the prefix is rejected")
+    func rejectsUnnameableLayoutPath() {
+        #expect(throws: CodegenError.unnameablePath(path: "layouts/.html")) {
+            try TemplateTypeName.derive(fromViewPath: "layouts/.html")
+        }
     }
 
     @Test("a path with nothing nameable in it is rejected")
@@ -183,7 +216,7 @@ struct CodegenStructureTests {
         )
         let swift = try TemplateCodegen(
             ast: TemplateAST(nodes: [node]),
-            typeName: "Fixture",
+            typeName: TemplateTypeName(name: "Fixture"),
             sourceFile: #"odd"dir\show.html"#
         ).emit()
 
@@ -213,7 +246,9 @@ struct CodegenStructureTests {
     }
 
     private func emit(_ ast: TemplateAST, typeName: String) throws -> String {
-        try TemplateCodegen(ast: ast, typeName: typeName, sourceFile: "posts/show.html").emit()
+        try TemplateCodegen(
+            ast: ast, typeName: TemplateTypeName(name: typeName), sourceFile: "posts/show.html"
+        ).emit()
     }
 }
 
@@ -291,9 +326,136 @@ struct CodegenSlotPropsTests {
         )
         return try TemplateCodegen(
             ast: TemplateAST(nodes: [header]),
-            typeName: "Page",
+            typeName: TemplateTypeName(name: "Page"),
             sourceFile: "page.html"
         ).emit()
+    }
+}
+
+/// A `layouts/` template is declared inside CumulusView's `Layouts` namespace
+/// (#47, ADR 0007): the struct is wrapped in `extension Layouts { … }`.
+@Suite("Codegen namespace")
+struct CodegenNamespaceTests {
+    static let slotLayout: [TemplateNode] = [
+        TemplateNode(
+            kind: .header(props: [
+                TemplateProp(
+                    label: "title",
+                    type: "String",
+                    isOptional: false,
+                    position: SourcePosition(line: 1, column: 11, offset: 10)
+                ),
+                TemplateProp(
+                    label: "children",
+                    type: "Slot",
+                    isOptional: false,
+                    position: SourcePosition(line: 1, column: 26, offset: 25)
+                ),
+            ]),
+            position: SourcePosition(line: 1, column: 1, offset: 0)
+        ),
+        TemplateNode(kind: .text("<main>"), position: SourcePosition(line: 2, column: 1, offset: 40)),
+        TemplateNode(kind: .children, position: SourcePosition(line: 2, column: 7, offset: 46)),
+        TemplateNode(kind: .text("</main>"), position: SourcePosition(line: 2, column: 16, offset: 55)),
+    ]
+
+    @Test("a namespaced name wraps the struct in an extension, with pragmas left at column 0")
+    func namespacedNameEmitsAnExtension() throws {
+        let swift = try TemplateCodegen(
+            ast: TemplateAST(nodes: Self.slotLayout),
+            typeName: TemplateTypeName(namespace: "Layouts", name: "Public"),
+            sourceFile: "layouts.public.html"
+        ).emit()
+
+        #expect(
+            swift == """
+                // Generated by CumulusTemplates from layouts.public.html — do not edit.
+                // swift-format-ignore-file
+                import CumulusView
+
+                extension Layouts {
+                    struct Public: Layout {
+                #sourceLocation(file: "layouts.public.html", line: 1)
+                        let title: String
+                #sourceLocation(file: "layouts.public.html", line: 1)
+                        var children: Slot = .empty
+                #sourceLocation()
+
+                        func render(into buffer: inout HTMLBuffer, context: RenderContext) {
+                            buffer.raw("<main>")
+                #sourceLocation(file: "layouts.public.html", line: 2)
+                            children.render(into: &buffer, context: context)
+                #sourceLocation()
+                            buffer.raw("</main>")
+                        }
+                    }
+                }
+
+                """
+        )
+    }
+
+    /// Pinned against a literal, so a stray indent cannot slip into the flat
+    /// path: every golden that is not a `layouts/` companion depends on it.
+    @Test("a name with no namespace emits the flat struct, byte for byte")
+    func flatNameEmitsNoExtension() throws {
+        let swift = try TemplateCodegen(
+            ast: TemplateAST(nodes: Self.slotLayout),
+            typeName: TemplateTypeName(name: "LayoutsPublic"),
+            sourceFile: "layouts.public.html"
+        ).emit()
+
+        #expect(
+            swift == """
+                // Generated by CumulusTemplates from layouts.public.html — do not edit.
+                // swift-format-ignore-file
+                import CumulusView
+
+                struct LayoutsPublic: Layout {
+                #sourceLocation(file: "layouts.public.html", line: 1)
+                    let title: String
+                #sourceLocation(file: "layouts.public.html", line: 1)
+                    var children: Slot = .empty
+                #sourceLocation()
+
+                    func render(into buffer: inout HTMLBuffer, context: RenderContext) {
+                        buffer.raw("<main>")
+                #sourceLocation(file: "layouts.public.html", line: 2)
+                        children.render(into: &buffer, context: context)
+                #sourceLocation()
+                        buffer.raw("</main>")
+                    }
+                }
+
+                """
+        )
+    }
+
+    /// Only the start of each emitted statement moves: the continuation lines
+    /// of a multi-line expression are the developer's Swift, verbatim, and a
+    /// multi-line string literal inside one depends on their indentation.
+    @Test("the wrapper indents statements, not the continuation lines of a developer's expression")
+    func wrapperLeavesExpressionContinuationsAlone() throws {
+        let node = TemplateNode(
+            kind: .interpolation(swift: "\npost.title"),
+            position: SourcePosition(line: 3, column: 5, offset: 30)
+        )
+        let swift = try TemplateCodegen(
+            ast: TemplateAST(nodes: [node]),
+            typeName: TemplateTypeName(namespace: "Layouts", name: "Public"),
+            sourceFile: "layouts.public.html"
+        ).emit()
+
+        #expect(
+            swift.contains(
+                """
+                #sourceLocation(file: "layouts.public.html", line: 3)
+                            buffer.text(
+                post.title)
+                #sourceLocation()
+                """
+            )
+        )
     }
 }
 
@@ -393,7 +555,7 @@ struct CodegenLayoutTests {
     private func emit(_ nodes: [TemplateNode]) throws -> String {
         try TemplateCodegen(
             ast: TemplateAST(nodes: nodes),
-            typeName: "Page",
+            typeName: TemplateTypeName(name: "Page"),
             sourceFile: "page.html"
         ).emit()
     }
@@ -444,7 +606,7 @@ struct CodegenChildrenTests {
         #expect(throws: CodegenError.undeclaredChildren(position: Self.position)) {
             try TemplateCodegen(
                 ast: TemplateAST(nodes: [node(.text("<main>")), node(.children)]),
-                typeName: "Fixture",
+                typeName: TemplateTypeName(name: "Fixture"),
                 sourceFile: "fixture.html"
             ).emit()
         }
@@ -460,7 +622,7 @@ struct CodegenChildrenTests {
         #expect(throws: CodegenError.undeclaredChildren(position: Self.position)) {
             try TemplateCodegen(
                 ast: TemplateAST(nodes: [header, node(.text("<main>")), node(.children)]),
-                typeName: "Fixture",
+                typeName: TemplateTypeName(name: "Fixture"),
                 sourceFile: "fixture.html"
             ).emit()
         }
@@ -659,7 +821,7 @@ struct CodegenChildrenTests {
         )
         return try TemplateCodegen(
             ast: TemplateAST(nodes: [header] + kinds.map { node($0) }),
-            typeName: "Fixture",
+            typeName: TemplateTypeName(name: "Fixture"),
             sourceFile: "fixture.html"
         ).emit()
     }
@@ -720,7 +882,7 @@ struct CodegenWarningTests {
     func undeclaredDoesNotWarn() {
         let codegen = TemplateCodegen(
             ast: TemplateAST(nodes: [node(.text("<main>")), node(.children)]),
-            typeName: "Fixture",
+            typeName: TemplateTypeName(name: "Fixture"),
             sourceFile: "fixture.html"
         )
         #expect(codegen.warnings().isEmpty)
@@ -746,7 +908,7 @@ struct CodegenWarningTests {
         )
         return TemplateCodegen(
             ast: TemplateAST(nodes: [header] + kinds.map { node($0) }),
-            typeName: "Fixture",
+            typeName: TemplateTypeName(name: "Fixture"),
             sourceFile: "fixture.html"
         )
     }
@@ -814,7 +976,7 @@ struct CodegenTextTests {
         }
         return try TemplateCodegen(
             ast: TemplateAST(nodes: nodes),
-            typeName: "Fixture",
+            typeName: TemplateTypeName(name: "Fixture"),
             sourceFile: "fixture.html"
         ).emit()
     }
@@ -1010,7 +1172,7 @@ struct CodegenDirectiveTests {
     private func emit(_ nodes: [TemplateNode]) throws -> String {
         try TemplateCodegen(
             ast: TemplateAST(nodes: nodes),
-            typeName: "Fixture",
+            typeName: TemplateTypeName(name: "Fixture"),
             sourceFile: "fixture.html"
         ).emit()
     }
@@ -1343,7 +1505,7 @@ struct CodegenComponentTests {
         )
         return TemplateCodegen(
             ast: TemplateAST(nodes: (declaringChildren ? [header] : []) + kinds.map { node($0) }),
-            typeName: "Fixture",
+            typeName: TemplateTypeName(name: "Fixture"),
             sourceFile: "fixture.html"
         )
     }
@@ -2124,7 +2286,7 @@ struct CodegenAttributeContextTests {
     private func emit(_ kinds: [NodeKind]) throws -> String {
         try TemplateCodegen(
             ast: TemplateAST(nodes: kinds.map { node($0) }),
-            typeName: "Fixture",
+            typeName: TemplateTypeName(name: "Fixture"),
             sourceFile: "fixture.html"
         ).emit()
     }
@@ -2236,6 +2398,8 @@ struct CodegenCollectedErrorsTests {
     }
 
     private func codegen(_ nodes: [TemplateNode]) -> TemplateCodegen {
-        TemplateCodegen(ast: TemplateAST(nodes: nodes), typeName: "Fixture", sourceFile: "fixture.html")
+        TemplateCodegen(
+            ast: TemplateAST(nodes: nodes), typeName: TemplateTypeName(name: "Fixture"),
+            sourceFile: "fixture.html")
     }
 }

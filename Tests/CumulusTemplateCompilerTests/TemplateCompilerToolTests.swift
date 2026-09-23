@@ -82,6 +82,9 @@ struct TemplateCompilerToolTests {
             #expect(FileManager.default.fileExists(atPath: output.path))
             #expect(run.stderr.contains(": warning: "))
             #expect(run.stderr.hasPrefix("\(input.path):"))
+            // A `layouts/` view path names a type inside `Layouts` (#47).
+            let swift = try String(contentsOf: output, encoding: .utf8)
+            #expect(swift.contains("extension Layouts {\n    struct Public: Layout {"))
         }
     }
 

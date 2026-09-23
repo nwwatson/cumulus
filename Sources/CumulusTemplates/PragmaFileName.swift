@@ -25,7 +25,10 @@
 /// The dotted spelling is exactly as injective as `TemplateTypeName.derive`:
 /// a root-level file literally named `posts.show.html` would collide here, but
 /// it already collides on the type name `PostsShow`, which Swift reports as a
-/// redeclaration. `SourceLocationTests` pins that the spelling compiles under
+/// redeclaration. The one exception is a `layouts/` view: `layouts/public.html`
+/// (`Layouts.Public`) and a root-level `layouts.public.html` (`LayoutsPublic`)
+/// differ in type but share a pragma name, which costs a `#fileID` warning,
+/// not an error. `SourceLocationTests` pins that the spelling compiles under
 /// `-c` with no `#fileID` warning, and that a raw view path does warn.
 ///
 /// The trade: swiftc's errors inside a template expression name

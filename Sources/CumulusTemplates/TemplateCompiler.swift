@@ -19,8 +19,9 @@ public struct TemplateCompiler: Sendable {
     /// take their source snippets from it.
     public let source: String
     /// The view path relative to the views root (`posts/show.html`): it
-    /// names the generated type (`TemplateTypeName.derive`), and by default
-    /// also the `#sourceLocation(file:)` and every diagnostic's `file`.
+    /// names the generated type (`TemplateTypeName.derive` — `PostsShow`, or
+    /// `Layouts.Public` for `layouts/public.html`), and by default also the
+    /// `#sourceLocation(file:)` and every diagnostic's `file`.
     public let path: String
     /// What the generated `#sourceLocation(file:)` pragmas and the header
     /// comment carry. Defaults to `path`; the build tool passes
@@ -66,7 +67,7 @@ public struct TemplateCompiler: Sendable {
             return result(swift: nil, errors: [error], warnings: [])
         }
 
-        let typeName: String
+        let typeName: TemplateTypeName
         do {
             typeName = try TemplateTypeName.derive(fromViewPath: path)
         } catch {
