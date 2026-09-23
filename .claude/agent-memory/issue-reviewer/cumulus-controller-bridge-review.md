@@ -1,6 +1,6 @@
 ---
 name: cumulus-controller-bridge-review
-description: What was verified on PR #51 (ADR 0006 Controller / render(_:) / Rendered<Page> bridge) and what to re-check on the follow-on PRs (#12 cumulus new, M1 routes ADR) — the recurring unfiled-follow-up gap, the AC-vs-ADR "returns a Response" reading, and PRD §4.3 drift
+description: What was verified on PR #51 (ADR 0006 Controller / render(_:) / Rendered<Page> bridge) and PR #76 (#52 ByteBuffer bridge, first `package` decl) — the AC-vs-ADR "returns a Response" reading, PRD §4.3 drift, and the Vapor body-storage blind spot in response tests
 metadata:
   type: project
 ---
@@ -12,26 +12,38 @@ AsyncResponseEncodable, Sendable`, which renders inside
 `text/html; charset=utf-8`). Edge flipped to CumulusCore → CumulusView.
 `RenderedTests` are real (real `Request`, real router, real escaper).
 
-**Why:** three things came up that will recur on #12 and the M1 routes ADR:
+PR #76 (issue #52) was also clean: `encodeResponse` now renders into an
+`HTMLBuffer` and copies via `package func withUnsafeBytes` →
+`request.byteBufferAllocator.buffer(bytes:)` → `Body(buffer:)`. That is
+the first and only `package`-level declaration in `Sources/`; a `public`
+byte accessor is the ADR-amendment case. The ByteBuffer follow-up named
+in #51's review is therefore closed.
+
+**Why:** things that recur on response-path PRs:
 
 - The issue AC said "`render(_:)` returns a … `Response`"; the ADR decided
   on a deferred `Rendered` value instead. When an AC names a type the ADR
   later reshapes, grade against the ADR's shape and say so explicitly in
   the verdict table — the issue itself pointed at the ADR as the settling
   place, so this is met, not partial.
-- The plan's Non-Goals named a follow-up ("Rendered: render straight into
-  the response ByteBuffer", `area:view`/`kind:chore`) and the reworded
-  `Template.renderedHTML` doc calls it "a follow-up, not yet built" — it was
-  not filed (same pattern as PR #46's `Layouts.<Name>`). Always grep the
-  plan for "file a follow-up" and check `gh issue list`.
+- **Vapor body storage is unobservable from tests.** `Response.Body.buffer`
+  converts a `.string` body on demand, and `.string`, `.count`,
+  `description` are storage-agnostic (Vapor 4.122 `Response+Body.swift`).
+  So no test can pin "`.buffer` not `.string`"; a "no intermediate String"
+  AC is verified by reading `encodeResponse`, and the review should say
+  so rather than credit a byte-equality test with fencing it.
+- Header-equivalence probe that works: scratch test in `CumulusCoreTests`
+  building `Response(status:body:.init(string:))` + `contentType = .html`
+  beside the real `encodeResponse` output, compare sorted
+  `headers.map{"\(name)=\(value)"}` — both were exactly `content-length`
+  + `content-type`. Delete the probe, confirm `git status`.
 - `docs/PRD.md` §4.3 still shows `some ResponseEncodable` and
   `try render(...)`; ADR 0006 is `some AsyncResponseEncodable`, non-throwing
-  `render`. Expect #12's generated controller to be judged against the ADR,
-  not the PRD sketch.
+  `render`. Judge generated controllers against the ADR, not the PRD sketch.
 
-**How to apply:** #12's review (PR #53) confirmed the generated controller
-matches the ADR shape *plus* `import Vapor`; that check is done, the
-remaining generator lessons live in [[cumulus-generator-probes]]. On the routes ADR,
-`Controller` gaining any requirement needs its own ADR line (ADR 0006
-"Decided edges"). Related: [[cumulus-review-workflow]],
-[[cumulus-build-plugin-probes]].
+**How to apply:** on the routes ADR, `Controller` gaining any requirement
+needs its own ADR line (ADR 0006 "Decided edges"). When mailers or Turbo
+responses want bytes, `withUnsafeBytes` is the door; a second caller should
+also fix the "only caller is `Rendered`" comment in `HTMLBuffer.swift`.
+Related: [[cumulus-review-workflow]], [[cumulus-view-runtime-probes]],
+[[cumulus-generator-probes]].
