@@ -17,3 +17,4 @@
 - [Response path facts](project_response_path_facts.md) — Vapor `.string` bodies are copied twice by the serializer; String bridge = ~28% of render; scratch NIOCore bench method; `package` access unused before #52.
 - [ADR nits are declined](project_adr_nits_declined.md) — review nits asking to edit an accepted ADR (sample paths, stale mentions) are declined per docs/adr/README.md; record the decision in the PR body.
 - [ADR transcription chores](project_adr_transcription_chores.md) — docs-only extends-ADR chores: next free number from ls, grep-verified citations in PR body, unpinned claims become follow-ups, no test/golden edits.
+- [swiftc probe method](project_swiftc_probe_method.md) — real-module probe recipe on 6.4 + 6.2-noble (`-I .build/debug`, container needs `-package-name`), case-insensitive scratch trap, `layout.children = Slot {` is outside the pragma, "instance method" wording, `Type` is not a keyword.

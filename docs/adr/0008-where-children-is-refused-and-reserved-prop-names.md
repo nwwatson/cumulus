@@ -43,9 +43,11 @@ body before it leave the markup in element content". Concretely:
   the `rawText` closer list) — and while such an element's end tag is
   partly written (`<title>x</tit@children`). This is the second place
   the rule is stricter than 0005: `<title>{ expr }</title>` in HTML is
-  legal there (the verdict is *plain*; 0005 refuses only where an SVG or
-  MathML reading would place the value differently), but a slot's markup
-  would render as the element's text. Same test, prefixes `<title>`,
+  legal there (the verdict is *plain*, pinned by
+  `CodegenAttributeContextTests.textElementContentWithoutMarkupIsPlain`;
+  0005 refuses only where an SVG or MathML reading would place the
+  value differently), but a slot's markup would render as the
+  element's text. Same test, prefixes `<title>`,
   `<textarea>`, `<style>`, `<noscript>`, `<title>x</tit`. Inside inline
   SVG, `<svg><title>x</title></svg>@children` is fine — there `<title>`
   is markup and has closed (`acceptedInElementContent`).
@@ -130,19 +132,49 @@ its own message naming it (`everyReservedLabelGetsItsOwnReason`).
   `SourceLocationTests.aRenderPropCompilesAgainstTheGeneratedMethod`
   (typechecks `@template(render: String, children: Slot)`) and used as an
   ordinary example label by `TemplatePropTests.splitsTheIssueExample`.
-- `self`, `Self`, `init`, `in`, `Type` and every other Swift keyword — not
-  names generated code declares. `swiftc` refuses them on the template's
-  header line ("keyword 'self' cannot be used as an identifier here",
-  Swift 6.4 (`swiftlang-6.4.0.34.1 clang-2100.3.34.1`), via the prop's
-  `#sourceLocation` pragma), in every shape, including a template that
-  never reads the prop. A backticked `` `self` `` cannot be declared
-  either — `TemplateProp` admits no backtick in a label
-  (`ParseError.malformedProp`). Owning the keyword class in the template
-  compiler is a separate decision, not taken; this refusal is pinned by
-  the #43 probe (`docs/plans/issue-43.md`) and re-probed for this record,
-  not yet by a test.
-- `Slot`, `HTMLBuffer`, `RenderContext`, `Template`, `Layout`,
-  `renderedHTML` — type references or unrelated names; no collision (#43
-  probe).
+- `self`, `Self`, `init`, `in` — Swift keywords, not names generated
+  code declares. `swiftc` refuses each on the template's header line,
+  via the prop's `#sourceLocation` pragma, as `keyword '<name>' cannot
+  be used as an identifier here` (Swift 6.4 and 6.2.4), in every shape,
+  including a template that never reads the prop; any other keyword
+  written as a label meets the same message with its own name. A
+  backticked `` `self` `` cannot be declared either — `TemplateProp`
+  admits no backtick in a label (`ParseError.malformedProp`). Owning the
+  keyword class in the template compiler is a separate decision, not
+  taken.
+- `Type` — not a keyword, but a member name Swift reserves for the
+  metatype expression; `swiftc` refuses it on the header line with a
+  different message, `type member must not be named 'Type', since it
+  would conflict with the 'foo.Type' expression` (Swift 6.4 and 6.2.4).
+  Same class as the keywords for this record's purpose: refused by
+  Swift, not by the template compiler.
+
+  Both refusals are pinned by the #43 probe (`docs/plans/issue-43.md`),
+  re-run for this record on both toolchains, and not yet by a test;
+  #90 asks for the pin.
+- `HTMLBuffer`, `RenderContext`, `Template`, `Layout`, `renderedHTML` —
+  no collision in any shape (bare, `@layout`, component, unused): the
+  first four appear in generated code only in type positions, which
+  ignore members, and `renderedHTML` is an extension method whose call
+  resolves beside a stored property of that name. Probed with the #43
+  transcript (`docs/plans/issue-43.md`) and again for this record on
+  Swift 6.4 and 6.2.4; not pinned by a test.
+- `Slot` — **not reserved, with a known collision.** A prop labelled
+  `Slot` compiles in a bare or headerless template, but the moment the
+  file writes `@layout(…)` or gives a component a body, `render` emits
+  `Slot { buffer, context in … }` and swiftc refuses it as `use of 'Slot'
+  refers to instance method rather than struct 'Slot' in module
+  'CumulusView'` (that is swiftc's wording for the stored property;
+  Swift 6.4 and 6.2.4), whether or not the template reads the prop. In
+  a component body the error lands on the template's line via the tag's
+  `#sourceLocation`; in the `@layout` shape the `layout.children = Slot {`
+  statement is emitted outside a pragma, so it lands on the generated
+  `.swift` file's line. #43 left `Slot` out on purpose: it is a type
+  *reference*, not a name generated code declares, so it is outside the
+  class this list reserves, and an upper-camel label is not a name
+  anyone writes (swift-format's `AlwaysUseLowerCamelCase` flags the
+  same in hand-written Swift). Recorded so nobody re-probes it; a
+  maintainer may reserve it if a real template ever hits it. Probe only
+  (#43, re-run for this record), not yet pinned by a test.
 
 Decided in issue #43 (PR #70), gathering #6's `layout`.

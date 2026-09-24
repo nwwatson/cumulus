@@ -345,3 +345,293 @@ form is the implementer's; the citations are not.
 skill pointers, a checklist tick and two follow-up issues; no code, no
 tests, no goldens change, and every claim is verified by grep and an
 existing green test run.
+
+## Amendment 1 (from the #92 review)
+
+Three findings against the ADR as implemented
+(`docs/adr/0008-where-children-is-refused-and-reserved-prop-names.md`,
+commit `e2457b5`). Each was re-probed for this amendment on 2026-09-24
+with the real compiler and the real `CumulusView` module — not a stub —
+on **Swift 6.4** (`swiftlang-6.4.0.34.1 clang-2100.3.34.1`, macOS) and on
+**Swift 6.2.4** (`swift:6.2-noble`, Docker 28.4.0); the two toolchains
+gave byte-identical diagnostics for every probe below. The existing
+sections of this plan stand; only the three ADR passages named here
+change. No source, test, golden or skill file changes. The ADR's `##`
+headings stay.
+
+### Finding 1 (blocking) — the `Slot` "no collision" claim is false
+
+**Verified.** A prop labelled `Slot` collides with the type reference
+`Slot { buffer, context in … }` that `render` emits for `@layout(…)`
+(`layout-basic/expected.swift:14`) and for a component body
+(`component-children/expected.swift:13`). The #43 probe table already
+said so (`docs/plans/issue-43.md:109-111,122`: "out (noted) — collides
+only when a `Slot { … }` closure is emitted"); the ADR's bullet flattened
+it into "no collision". Probe (real generated shape, both toolchains):
+
+```
+--- Slot (layout)          out/layout-Slot.swift:14:27: error: use of 'Slot' refers to instance method rather than struct 'Slot' in module 'CumulusView'
+--- Slot (layout-unused)   out/layout-unused-Slot.swift:14:27: same message   (@layout present, prop never read)
+--- Slot (component)       probe.component-Slot.html:2:37: same message
+--- Slot (bare)            typecheck: OK
+--- Slot (unused)          typecheck: OK
+```
+
+Two facts the replacement text must carry, both confirmed on the
+transcript, not inferred:
+
+- **swiftc really says "instance method"** for a *stored* `let Slot:
+  String` — that is the compiler's wording, quote it verbatim; do not
+  "correct" it to "property".
+- **Where it is reported differs by shape.** In a component body the
+  closure is inside the tag's `#sourceLocation` pragma, so the error
+  lands on the template's line. In the `@layout` shape the
+  `layout.children = Slot {` statement sits after `#sourceLocation()`
+  (golden `layout-basic/expected.swift:13-14`), so the error lands in
+  the **generated `.swift` file**, not the template. Say "line", never a
+  column (this repo never pins swiftc columns).
+
+The other five names in the bullet — `HTMLBuffer`, `RenderContext`,
+`Template`, `Layout`, `renderedHTML` — were re-probed in all five
+shapes (bare, layout, layout-unused, component, unused) on both
+toolchains: `typecheck: OK` every time. That part of the claim survives.
+
+**Decision: state the collision accurately, keep `Slot` unreserved.**
+#43 left it out on purpose (it is a type *reference*, not a declaration,
+so it is outside the reserved class; an upper-camel label is not a name
+anyone writes; swift-format would flag the same in hand-written Swift),
+and a record that says "not reserved" must record the known collision
+and that reasoning, or the next reader re-probes it. Nothing pins it: no
+test declares a `Slot`-labelled prop (grep of `Tests/` for `Slot: String`
+and `refers to instance method` is empty). It is "probe, not yet pinned
+by a test" — see Follow-up C below.
+
+**Replace ADR lines 144–146** — the whole bullet
+
+```
+- `Slot`, `HTMLBuffer`, `RenderContext`, `Template`, `Layout`,
+  `renderedHTML` — type references or unrelated names; no collision (#43
+  probe).
+```
+
+**with these two bullets:**
+
+```
+- `HTMLBuffer`, `RenderContext`, `Template`, `Layout`, `renderedHTML` —
+  no collision in any shape (bare, `@layout`, component, unused): the
+  first four appear in generated code only in type positions, which
+  ignore members, and `renderedHTML` is an extension method whose call
+  resolves beside a stored property of that name. Probed with the #43
+  transcript (`docs/plans/issue-43.md`) and again for this record on
+  Swift 6.4 and 6.2.4; not pinned by a test.
+- `Slot` — **not reserved, with a known collision.** A prop labelled
+  `Slot` compiles in a bare or headerless template, but the moment the
+  file writes `@layout(…)` or gives a component a body, `render` emits
+  `Slot { buffer, context in … }` and swiftc refuses it as `use of 'Slot'
+  refers to instance method rather than struct 'Slot' in module
+  'CumulusView'` (that is swiftc's wording for the stored property;
+  Swift 6.4 and 6.2.4), whether or not the template reads the prop. In
+  a component body the error lands on the template's line via the tag's
+  `#sourceLocation`; in the `@layout` shape the `layout.children = Slot {`
+  statement is emitted outside a pragma, so it lands on the generated
+  `.swift` file's line. #43 left `Slot` out on purpose: it is a type
+  *reference*, not a name generated code declares, so it is outside the
+  class this list reserves, and an upper-camel label is not a name
+  anyone writes (swift-format's `AlwaysUseLowerCamelCase` flags the
+  same in hand-written Swift). Recorded so nobody re-probes it; a
+  maintainer may reserve it if a real template ever hits it. Probe only
+  (#43, re-run for this record), not yet pinned by a test.
+```
+
+### Finding 2 (should fix) — `Type` is refused with a different diagnostic
+
+**Verified.** `Type` is not a Swift keyword; swiftc refuses it as a
+member name with its own message. The ADR's bullet lists it under the
+`keyword 'self' …` wording. Probe (`@template(X: String)\n<p>hi</p>`,
+real generated shape, both toolchains; every line is the template's
+header line via the prop's `#sourceLocation` pragma):
+
+```
+--- self   probe.kw-lower-self.html:1: error: keyword 'self' cannot be used as an identifier here
+--- Self   probe.kw-upper-self.html:1: error: keyword 'Self' cannot be used as an identifier here
+--- init   probe.kw-init.html:1:       error: keyword 'init' cannot be used as an identifier here
+--- in     probe.kw-in.html:1:         error: keyword 'in' cannot be used as an identifier here
+--- Type   probe.kw-type.html:1:       error: type member must not be named 'Type', since it would conflict with the 'foo.Type' expression
+```
+
+(The four keyword cases also carry a secondary `property declaration
+does not bind any variables` on the same line; `Type` does not. The
+record need not quote the secondary line.) The #43 transcript already
+had `Type`'s wording right (`docs/plans/issue-43.md:102-105`); the ADR
+grouped it wrongly. Do not write "every other Swift keyword behaves
+identically" as a probed fact — four keywords were probed; say other
+keywords take the same diagnostic *by construction of that message*, or
+say nothing beyond the four.
+
+**Replace ADR lines 133–143** — the whole bullet beginning
+`` - `self`, `Self`, `init`, `in`, `Type` and every other Swift keyword `` —
+**with:**
+
+```
+- `self`, `Self`, `init`, `in` — Swift keywords, not names generated
+  code declares. `swiftc` refuses each on the template's header line,
+  via the prop's `#sourceLocation` pragma, as `keyword '<name>' cannot
+  be used as an identifier here` (Swift 6.4 and 6.2.4), in every shape,
+  including a template that never reads the prop; any other keyword
+  written as a label meets the same message with its own name. A
+  backticked `` `self` `` cannot be declared either — `TemplateProp`
+  admits no backtick in a label (`ParseError.malformedProp`). Owning the
+  keyword class in the template compiler is a separate decision, not
+  taken.
+- `Type` — not a keyword, but a member name Swift reserves for the
+  metatype expression; `swiftc` refuses it on the header line with a
+  different message, `type member must not be named 'Type', since it
+  would conflict with the 'foo.Type' expression` (Swift 6.4 and 6.2.4).
+  Same class as the keywords for this record's purpose: refused by
+  Swift, not by the template compiler.
+
+  Both refusals are pinned by the #43 probe (`docs/plans/issue-43.md`),
+  re-run for this record on both toolchains, and not yet by a test;
+  #90 asks for the pin.
+```
+
+(The ADR's second paragraph of that bullet — "Owning the keyword class …
+not yet by a test" — is folded into the text above; do not leave a
+duplicate of it behind.)
+
+### Finding 3 (nit) — cite the test that pins "`<title>{ expr }</title>` is legal under 0005"
+
+**Verified.** `CodegenAttributeContextTests` (`@Suite("Codegen attribute
+context")`, `Tests/CumulusTemplatesTests/CodegenTests.swift:1522`) has
+`textElementContentWithoutMarkupIsPlain(before:after:)` (`:2152`),
+parameterised over `("<title>", "</title>")`, `("<textarea>",
+"</textarea>")`, `("<style>…", "…</style>")`, `("<noscript><img
+src=\"", "\"></noscript>")`, asserting the interpolation is emitted as
+`buffer.text(x)` with the surrounding runs untouched — i.e. the *plain*
+verdict, exactly the claim at ADR lines 45–47.
+
+**Replace ADR lines 45–47**
+
+```
+  the rule is stricter than 0005: `<title>{ expr }</title>` in HTML is
+  legal there (the verdict is *plain*; 0005 refuses only where an SVG or
+  MathML reading would place the value differently), but a slot's markup
+```
+
+**with:**
+
+```
+  the rule is stricter than 0005: `<title>{ expr }</title>` in HTML is
+  legal there (the verdict is *plain*, pinned by
+  `CodegenAttributeContextTests.textElementContentWithoutMarkupIsPlain`;
+  0005 refuses only where an SVG or MathML reading would place the value
+  differently), but a slot's markup
+```
+
+Re-wrap the bullet at the file's width after the edit; the sentence's
+words are load-bearing, its line breaks are not.
+
+### Files to touch (amendment)
+
+- `docs/adr/0008-where-children-is-refused-and-reserved-prop-names.md` — the three replacements above; nothing else in the file.
+- `docs/issues/m0/README.md` — only if the orchestrator files Follow-up C as a new issue (add its box in the `from #71` form beside #90/#91). If Follow-up C is folded into #90 instead, no change.
+- **Not touched:** `.claude/skills/cumulus-conventions/SKILL.md` (its bullet never mentions `Slot` or `Type`; still correct), every `Sources/`, `Tests/`, `Goldens/` file, ADRs 0004/0005.
+
+### Verification (run, paste the output into the PR body / report)
+
+Run from the worktree root. The script generates the probe templates
+with the **built** compiler and typechecks the generated Swift against
+the **real** `CumulusView` module — the same method as the #43
+transcript. Probe names are case-safe on purpose (`kw-lower-self` /
+`kw-upper-self`): the macOS scratch filesystem is case-insensitive and
+`self.html` / `Self.html` would overwrite each other.
+
+```sh
+swift build --product cumulus-template-compiler && swift build --target CumulusView
+S=$(mktemp -d)/probe71; mkdir -p "$S/out"; C=.build/debug/cumulus-template-compiler
+cat > "$S/models.swift" <<'EOF2'
+import CumulusView
+struct Outer: Layout { let title: String; var children: Slot = .empty
+  func render(into buffer: inout HTMLBuffer, context: RenderContext) { buffer.text(title); children.render(into: &buffer, context: context) } }
+struct Card: Layout { let title: String; var children: Slot = .empty
+  func render(into buffer: inout HTMLBuffer, context: RenderContext) { buffer.text(title); children.render(into: &buffer, context: context) } }
+EOF2
+gen() { printf '%b' "$2" > "$S/$1.html"; $C "$S/$1.html" "$S/out/$1.swift" "probe/$1.html"; }
+for X in Slot HTMLBuffer RenderContext Template Layout renderedHTML; do
+  gen "bare-$X"          "@template($X: String)\n<p>{ $X }</p>"
+  gen "layout-$X"        "@template($X: String)\n@layout(Outer(title: $X))\n<p>{ $X }</p>"
+  gen "layout-unused-$X" "@template($X: String)\n@layout(Outer(title: \"t\"))\n<p>hi</p>"
+  gen "component-$X"     "@template($X: String)\n<Card title={ $X }>{ $X }</Card>"
+  gen "unused-$X"        "@template($X: String)\n<p>hi</p>"
+done
+gen kw-lower-self "@template(self: String)\n<p>hi</p>"; gen kw-upper-self "@template(Self: String)\n<p>hi</p>"
+gen kw-init "@template(init: String)\n<p>hi</p>"; gen kw-in "@template(in: String)\n<p>hi</p>"; gen kw-type "@template(Type: String)\n<p>hi</p>"
+swift --version | head -1
+for f in "$S"/out/*.swift; do n=$(basename "$f" .swift)
+  if swiftc -typecheck -I .build/debug "$f" "$S/models.swift" >"$S/$n.txt" 2>&1; then echo "--- $n  typecheck: OK"
+  else echo "--- $n"; grep -E '^[^ |].*error:' "$S/$n.txt" | sed "s|$S/||"; fi; done
+echo "probe dir: $S"
+```
+
+Expected on Swift 6.4 (`swiftlang-6.4.0.34.1`), 35 probes:
+
+- `layout-Slot`, `layout-unused-Slot`: one line, `out/layout[-unused]-Slot.swift:14:<col>: error: use of 'Slot' refers to instance method rather than struct 'Slot' in module 'CumulusView'` — reported in the **generated file**.
+- `component-Slot`: `probe.component-Slot.html:2:<col>: error: use of 'Slot' refers to instance method rather than struct 'Slot' in module 'CumulusView'` — reported on the **template's** line 2.
+- `bare-Slot`, `unused-Slot`: `typecheck: OK`.
+- All 25 `HTMLBuffer` / `RenderContext` / `Template` / `Layout` / `renderedHTML` probes: `typecheck: OK`.
+- `kw-lower-self`, `kw-upper-self`, `kw-init`, `kw-in`: first line `probe.kw-….html:1:<col>: error: keyword '<name>' cannot be used as an identifier here`, second line `… error: property declaration does not bind any variables`.
+- `kw-type`: exactly one line, `probe.kw-type.html:1:<col>: error: type member must not be named 'Type', since it would conflict with the 'foo.Type' expression`.
+
+Then the Linux half (Docker; `CumulusView` uses `package` access, so the
+module build needs `-package-name`):
+
+```sh
+mkdir -p "$S/cv" && cp Sources/CumulusView/*.swift "$S/cv/"
+cat > "$S/linux.sh" <<'EOF2'
+cd /p; swift --version | head -1
+swiftc -emit-module -module-name CumulusView -package-name cumulus -parse-as-library -emit-module-path /tmp/m/CumulusView.swiftmodule cv/*.swift
+for f in out/*.swift; do n=$(basename "$f" .swift)
+  if swiftc -typecheck -I /tmp/m "$f" models.swift >/tmp/$n.txt 2>&1; then echo "--- $n  typecheck: OK"
+  else echo "--- $n"; grep -E '^[^ |].*error:' /tmp/$n.txt; fi; done
+EOF2
+docker run --rm -v "$S:/p" -w /p swift:6.2-noble bash -c 'mkdir -p /tmp/m && bash linux.sh'
+```
+
+Expected: first line `Swift version 6.2.4 (swift-6.2.4-RELEASE)`, then
+the same 35 verdicts and the same error strings as the macOS run,
+byte-for-byte apart from the column numbers. If either toolchain's
+wording differs from the strings quoted in the replacement text, quote
+what you saw, name the version, and put both in the ADR sentence rather
+than picking one.
+
+Finally, the unchanged gates, stated in the PR body: `bin/check` (must
+still pass; no Swift changed) and `git diff --stat master -- Sources
+Tests` (must be empty — a golden or test diff on this PR is a regression
+by definition).
+
+### Follow-up C (drafted, not filed — orchestrator's call)
+
+Preferred form: **a comment on #90 widening its scope**, since it is the
+same suite, the same `.enabled(if: swiftcRuns)` gate and the same
+probe-then-pin method. Draft:
+
+> Widen from #71's #92 review: ADR 0008 now records two more
+> swiftc-only refusals with a probe as their only evidence, both to pin
+> beside `aRenderPropCompilesAgainstTheGeneratedMethod`:
+> (a) `@template(Type: String)` on the header line, text contains
+> `type member must not be named 'Type'` (a different message from the
+> keyword case — assert it separately);
+> (b) `@template(Slot: String, children: Slot)` with an `@layout(…)`
+> line or a component body — text contains `use of 'Slot' refers to
+> instance method rather than struct 'Slot'`; note the `@layout` shape
+> reports in the generated file (the `layout.children = Slot {` line is
+> outside any pragma), the component shape on the template's line, so
+> `expectTypeError`'s `reportedAt:` prefix differs per shape. Probe
+> both toolchains first, as the issue already says; 6.4 and 6.2.4 agreed
+> on 2026-09-24.
+
+If the orchestrator prefers a separate issue instead: title
+"`SourceLocationTests`: pin the `Slot`-label collision and the `Type`
+member refusal on the header line (from #71)", body = the quoted text,
+labels area:templates, kind:chore, complexity:low; add its box to
+`docs/issues/m0/README.md` beside #90 in the same commit.
