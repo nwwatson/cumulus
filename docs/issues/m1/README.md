@@ -85,34 +85,34 @@ Tick a box in the same PR that closes the issue (CLAUDE.md → Workflow).
 Order is the dependency order; the three design issues and #29 are
 parallel and unblock everything. Drafts appear by slug until filed.
 
-- [ ] 01-design-odm-surface — via `/design-api` → ADR 0009
-- [ ] 11-design-routes-dsl — via `/design-api` → ADR 0010
-- [ ] 15-design-assets — via `/design-api` → ADR 0011
+- [ ] #101 — design-odm-surface — via `/design-api` → ADR 0009
+- [ ] #111 — design-routes-dsl — via `/design-api` → ADR 0010
+- [ ] #115 — design-assets — via `/design-api` → ADR 0011
 - [ ] #29 — Gap: named slots (`yield :head`) — via `/design-api`
-- [ ] 18-render-non-html — via `/design-api` → ADR 0012
-- [ ] 20-port-bootstrap-prose-swift
-- [ ] 02-model-macro
-- [ ] 09-risk-mongokitten-isolation
-- [ ] 10-risk-macro-build-cost
-- [ ] 03-database-boot-and-request-access
-- [ ] 04-query-builder
-- [ ] 05-embedded-references-timestamps
-- [ ] 06-index-migrations-db-prepare
-- [ ] 07-aggregation-pipeline
-- [ ] 08-text-search
-- [ ] 12-routes-dsl
-- [ ] 13-request-context
-- [ ] 14-cumulus-routes
-- [ ] 16-asset-digest-and-path-helper
-- [ ] 17-importmap-and-hotwire
-- [ ] 19-production-deploy-template
-- [ ] 21-port-public-models
-- [ ] 22-port-sqlite-importer
-- [ ] 23-port-public-layout-and-components
-- [ ] 24-port-posts-index-and-show
-- [ ] 25-port-authors-categories-tags-pages
-- [ ] 26-port-feed-sitemap-robots
-- [ ] 27-m1-demo-production-deploy
+- [ ] #118 — render-non-html — via `/design-api` → ADR 0012
+- [ ] #120 — port-bootstrap-prose-swift
+- [ ] #102 — model-macro
+- [ ] #109 — risk-mongokitten-isolation
+- [ ] #110 — risk-macro-build-cost
+- [ ] #103 — database-boot-and-request-access
+- [ ] #104 — query-builder
+- [ ] #105 — embedded-references-timestamps
+- [ ] #106 — index-migrations-db-prepare
+- [ ] #107 — aggregation-pipeline
+- [ ] #108 — text-search
+- [ ] #112 — routes-dsl
+- [ ] #113 — request-context
+- [ ] #114 — cumulus-routes
+- [ ] #116 — asset-digest-and-path-helper
+- [ ] #117 — importmap-and-hotwire
+- [ ] #119 — production-deploy-template
+- [ ] #121 — port-public-models
+- [ ] #122 — port-sqlite-importer
+- [ ] #123 — port-public-layout-and-components
+- [ ] #124 — port-posts-index-and-show
+- [ ] #125 — port-authors-categories-tags-pages
+- [ ] #126 — port-feed-sitemap-robots
+- [ ] #127 — m1-demo-production-deploy
 - [ ] Run the demo end to end (`bin/demo-m1` against the real export)
 - [ ] Tick epic #18
 - [ ] Expand M2 (`/expand-milestone M2`)
@@ -121,3 +121,10 @@ parallel and unblock everything. Drafts appear by slug until filed.
 
 (none yet — add a box here for every `kind:gap` the port files, so the
 milestone's real cost is visible.)
+
+## Filed — 2026-09-24 (`/expand-milestone M1 file`)
+
+Every draft `NN` filed as issue `#1NN` (#101–#127), in the order above.
+`## Blocked By` sections were appended with the real numbers (#123 also
+lists #29). Epic #18's Tasks section now links each seed to its issues.
+Re-running `file` must not re-create these.
