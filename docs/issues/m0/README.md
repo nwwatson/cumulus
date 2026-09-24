@@ -134,7 +134,9 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [x] #65 — Prove the `#sourceLocation` line claim for an empty `@else if`, state the column caveat (from #35 review)
 - [x] #66 — `TemplateProp.isOptional`: `(User?)` is missing from the enumerated miss list (from #35 round-2 review)
 - [x] #68 — Golden harness: check mode should refuse a stage file beside a rejected fixture (from #36 review)
-- [ ] #71 — ADR: where `@children` is refused, and the prop names generated templates reserve (extends 0004; from #6 and #43)
+- [x] #71 — ADR: where `@children` is refused, and the prop names generated templates reserve (extends 0004; from #6 and #43)
+- [ ] #90 — `SourceLocationTests`: pin that swiftc refuses a keyword-named prop (`self`) on the template's header line (from #71)
+- [ ] #91 — `@children` after disagreeing `@switch` arms: name it in the skill and pin it (from #71)
 - [x] #74 — Goldens: move component companions under components/ and drop the Models.swift aliases (from #47; the last naming glue)
 - [ ] #84 — cumulus new: flat tree when the checkout lives under /private/tmp (from #62 probing)
 
