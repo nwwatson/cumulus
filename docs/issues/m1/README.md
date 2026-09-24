@@ -52,8 +52,8 @@ needs-adr → `/design-api`). **#16** sanitizer is M5 and not pulled here
 | 13-request-context | `@RequestLocal` + before filter (site settings, navigation) | high | core | feature | yes (until 11) | 11, 12 |
 | 14-cumulus-routes | `cumulus routes` | medium | cli | feature | | 12 |
 | 15-design-assets | Design: CumulusAssets + RenderContext members (ADR 0011) | high | assets, view | api-design | **yes** | — |
-| 16-asset-digest-and-path-helper | `cumulus assets build`, manifest, cache headers, `context.asset` | high | assets, view, core | feature | yes (until 15) | 15 |
-| 17-importmap-and-hotwire | Importmap, vendored Turbo/Stimulus, Tailwind release | medium | assets, cli | feature | yes (until 15) | 15, 16 |
+| 16-asset-digest-and-path-helper | `App assets build`, manifest, cache headers, `context.assetPath` | high | assets, view, core | feature | | 15 |
+| 17-importmap-and-hotwire | Importmap, vendored Turbo/Stimulus, Tailwind release | medium | assets, cli | feature | | 15, 16 |
 | 18-render-non-html | Gap: XML/text responses (feed, sitemap, robots) | high | core, templates, view | gap | **yes** | — |
 | 19-production-deploy-template | Dockerfile + compose + `db prepare` + `/up` | medium | cli, assets | feature | | 03, 06, 16, 17 |
 | 20-port-bootstrap-prose-swift | Port: `cumulus new prose-swift --path` | low | port | chore | | — |
@@ -87,7 +87,7 @@ parallel and unblock everything. Drafts appear by slug until filed.
 
 - [ ] #101 — design-odm-surface — via `/design-api` → ADR 0009
 - [x] #111 — design-routes-dsl — via `/design-api` → ADR 0010
-- [ ] #115 — design-assets — via `/design-api` → ADR 0011
+- [x] #115 — design-assets — via `/design-api` → ADR 0011
 - [ ] #29 — Gap: named slots (`yield :head`) — via `/design-api`
 - [ ] #118 — render-non-html — via `/design-api` → ADR 0012
 - [ ] #120 — port-bootstrap-prose-swift
