@@ -1,6 +1,6 @@
 ---
 name: cumulus-swiftpm-consumer-facts
-description: Verified SwiftPM facts for anything that ships resources in the CLI, generates an app Package.swift, consumes cumulus as a path dependency, or spawns a nested swift build from a test — Bundle.module on executables (both platforms), dotfile survival, sources:/path: limits, the name: requirement on path deps, swiftbuild html warnings, cold consumer-build timing
+description: Verified SwiftPM facts for anything that ships resources in the CLI, generates an app Package.swift, consumes cumulus as a path dependency, or spawns a nested swift build from a test — Bundle.module on executables (both platforms), dotfile survival, sources:/path: limits, the name: requirement on path deps, swiftbuild html warnings, cold consumer-build timing, SE-0480 warnings-as-errors semantics (per-target; path deps keep the flag), the /private/tmp flat-tree generator gotcha
 metadata:
   type: project
 ---
@@ -93,3 +93,28 @@ change without a build: `git archive HEAD | tar -x -C <scratch>`, edit,
 `swift package dump-package`, diff. 6.2 unlocks `treatAllWarnings(as:)`
 (SE-0480) and `defaultIsolation` (SE-0466); adopting either is a policy
 decision, not a side effect of the bump.
+
+**SE-0480 `treatAllWarnings(as: .error)` (verified 2026-09-23, Swift 6.4
+swiftbuild + 6.2.4 native):** per-target only — `Package.init` has no
+`swiftSettings`, and `.plugin(...)` rejects the parameter (`extra
+argument 'swiftSettings' in call`); the idiom is one top-level `let`
+array applied to every other target. Both toolchains turn a warning into
+`error:`. SwiftPM strips the flag and passes `-suppress-warnings` for
+**remote** deps (Vapor et al.) **but not for `.package(path:)` deps**:
+a `--path` consumer app compiles cumulus's targets with
+`-warnings-as-errors` intact (a planted warning in CumulusCore failed the
+app's build); the app's own targets get neither flag. Any plan that adds
+a warning-producing construct to cumulus must remember the port builds
+cumulus too. SE-0480's text says `-Xswiftc -suppress-warnings` then
+errors ("conflicting options") — stated, not probed.
+
+**Scratchpad gotcha — `cumulus new` writes a flat tree from a checkout
+under `/private/tmp`** (found 2026-09-23; the #62 plan asks the implementer to file it):
+`Bundle.module.url(forResource:)` reports the root as `/tmp/...` while
+`FileManager.enumerator` yields `/private/tmp/...`, so
+`AppGenerator`'s `hasPrefix(root.path + "/")` fails and every entry drops
+to `lastPathComponent`. `NewCommandTests` never sees it (root is the
+checkout under `/Users`). For consumer probes from the scratchpad, copy
+`Sources/cumulus/AppTemplate` by hand and `sed` `__APP_NAME__` /
+`__CUMULUS_PATH__` instead of running the binary. Check whether the
+follow-up has landed before relying on this.

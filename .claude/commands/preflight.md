@@ -13,7 +13,10 @@ Run the repo's verification gate from the root:
 3. Report: pass/fail per step, test counts (passed/skipped — name any
    Mongo-dependent suites that skipped because MongoDB isn't running),
    confirm the goldens ran in check mode, and any warnings introduced by
-   the change (warnings are debt — list them, don't hide them).
+   the change. Compiler warnings in the package's own targets are build
+   errors (`treatAllWarnings(as: .error)`, #62), so what is left to list is
+   SwiftPM's own output (unhandled files, manifest warnings) and template-
+   compiler stderr — warnings are debt, list them, don't hide them.
 
 Only after the gate passes, stage and propose the commit (imperative
 subject; body names the milestone served). Never commit generated build
