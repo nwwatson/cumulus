@@ -84,3 +84,18 @@ did).
 timeout`) — GNU coreutils only. Anything in `bin/` or a planner probe
 that wraps a command in `timeout` silently skips it on macOS; use the
 Bash tool's own `timeout` parameter or a `sleep`+`kill` pair instead.
+
+**Env-var range checks in `bin/` (probed 2026-09-23, bash 3.2.57):**
+`[ "$N" -lt 1 ]` / `[ "$N" -gt 999 ]` on an all-digit value that overflows
+a 64-bit int print `integer expression expected` and **evaluate false**
+under `if` — so an arithmetic upper bound is not a fix for a hang on huge
+input; bound by digit count in the `case` glob (`????*` rejects 4+
+digits) *before* any `[` sees the value. `$((10#$N))` silently wraps on
+overflow — never use it to normalise. `swift build --help` shapes for
+`--build-system`: macOS 6.4 `Specify the build system to use. (default:
+swiftbuild)`, Linux 6.2.4 `(values: native, swiftbuild, xcode; default:
+native)`; the Linux help wraps long descriptions and can split
+`default:` from its value across lines, so join `grep -A2` with
+`tr '\n' ' '` before a `default:[[:space:]]*\([[:alnum:]]*\)` sed.
+Planner-probe gotcha: in the Bash tool's zsh, `echo =====` fails
+(`==== not found`, equals-expansion) — quote it.

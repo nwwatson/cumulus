@@ -1,6 +1,6 @@
 # Inner-loop rebuild-time baseline
 
-Tracks the risk PRD §6 names ("macro build cost") and the M0 epic's ("#17")
+Tracks the risk PRD §6 names ("macro build cost") and the M0 epic #17's
 "measure rebuild time in the fixture app from the start" task. The
 measurement is produced by [`bin/bench-rebuild`](../../bin/bench-rebuild)
 (#26), which builds `CumulusFixtures` in an isolated scratch path and times
@@ -206,14 +206,31 @@ docker run --rm -v "$PWD":/src -w /tmp swift:6.2-noble bash -c '
   git clone -q /src cumulus && cd cumulus && bin/bench-rebuild'
 ```
 
+From a *linked git worktree* the clone above fails with `fatal: not a git
+repository` — the worktree's `.git` is a file whose `gitdir:` names a path
+outside the bind mount. Use `git archive` instead:
+
+```bash
+git archive --format=tar HEAD | docker run --rm -i -w /tmp swift:6.2-noble bash -c '
+  mkdir cumulus && tar -x -C cumulus && cd cumulus && bin/bench-rebuild'
+```
+
+This archives `HEAD`, so uncommitted edits are not benched — the one
+behavioural difference from the clone recipe above.
+
 Knobs: `CUMULUS_BENCH_SCRATCH` (default `.build/bench`), `CUMULUS_BENCH_RUNS`
-(default `3`), `CUMULUS_BENCH_KEEP=1` (keep the scratch path instead of
+(1–999, default `3`), `CUMULUS_BENCH_KEEP=1` (keep the scratch path instead of
 deleting it), `CUMULUS_BENCH_ALLOW_DIRTY=1` (skip the pre-flight check that
 refuses to run against an already-dirty `greeting.html` /
 `PagesController.swift`).
 
 CI logs (when CI is enabled): the `bin/bench-rebuild (non-gating)` step in
-`test-linux` and `test-macos` in `.github/workflows/ci.yml`.
+`test-linux` and `test-macos` in `.github/workflows/ci.yml`. Both steps set
+`CUMULUS_BENCH_RUNS: "1"` and `CUMULUS_BENCH_SCRATCH: ${{ runner.temp }}/bench`
+(the scratch override keeps a cancelled or SIGKILLed run from stranding a
+few GB inside the cached `.build`), so reproducing CI's conditions locally
+means `CUMULUS_BENCH_RUNS=1 CUMULUS_BENCH_SCRATCH=/tmp/bench bin/bench-rebuild`
+or similar.
 
 ## Method notes
 
@@ -231,10 +248,12 @@ CI logs (when CI is enabled): the `bin/bench-rebuild (non-gating)` step in
   The restore (copying the backup back) is itself a one-character edit, so
   each of the three configured runs yields two timed samples.
   `CUMULUS_BENCH_RUNS=3` → six samples per edit case.
-- **Median of six, min alongside.** The first warm rebuild after a clean
-  build is measurably slower than steady state (see History — PR #48 saw
-  4.26 s then 3.38 s on one build system, 3.91 s then 0.86 s on the other).
-  The median is the number this doc treats as the baseline; the min is
+- **Median of six, min alongside.** Each edit case yields six steady-state
+  samples (three appends, three restores) — the warm-up penalty never
+  enters them; it is reported on its own line (see the Steady-state
+  no-change note below). The median is the number this doc treats as the
+  baseline because one slow sample — a background process landing on one
+  of the six — moves the min or max but not the median; the min is
   reported alongside so the spread is visible. Run the bench with other
   heavy processes (IDE indexing, a sibling `swift build`) closed for the
   least noise — the macOS row above was measured with the machine
@@ -266,3 +285,10 @@ CI logs (when CI is enabled): the `bin/bench-rebuild (non-gating)` step in
   noticeably slower than the steady state (macOS 3.330 s → 3.070 s; Linux
   5.449 s → 0.915 s), confirming the first warm rebuild after a clean
   build is not representative of the floor.
+- **Footer format (#60).** As of #60 the footer prints
+  `build system: <value> (toolchain default)`, where `<value>` is the
+  default parsed from `swift build --help`. The raw-output blocks above
+  show the earlier format, which printed the help text's own line
+  (`Specify the build system to use. (default: swiftbuild)` on macOS,
+  `(values: native, swiftbuild, xcode; default: native)` on Linux) and
+  conveyed the same fact.
