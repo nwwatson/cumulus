@@ -60,6 +60,23 @@ claims worth probing are about what *swiftc* does with the emitted text, and
   step — a claim that "the gate's Linux probe" covers something is wrong.
 - zsh trap in probe one-liners: `echo =====` is `=cmd` expansion ("====
   not found") and aborts the chain; quote it or use `-----`.
+- **"Pin swiftc wording" chores (PR #93 for #90, clean, 2026-09-24).**
+  Four checks settle them in minutes: (1) `swift test --filter
+  SourceLocationTests` and count "passed" lines against the new test
+  count — the trait skips silently; (2) regenerate each shape with
+  `.build/debug/cumulus-template-compiler X.html X.swift posts/show.html`
+  and `cat -n` it to confirm the *pragma placement* the doc comment
+  claims (the `@layout` `Slot` collision really is after
+  `#sourceLocation()`; the component body really is inside the tag's
+  pragma); (3) `git diff master...HEAD --stat -- Sources docs/adr
+  Tests/*/Goldens Tests/CumulusViewTests/CompiledGoldens` must be empty;
+  (4) the PR body must quote both toolchains' transcripts and every
+  `naming:` substring must be a subset of both. `reportedAt:` prefixes
+  cannot be vacuous — `expectTypeError` needs prefix + `error:` +
+  substring on one line — so a "header line" pin is a real pragma pin
+  by construction. Remember the CLI product writes `posts.show.html`
+  where the in-process compiler the test uses writes `posts/show.html`;
+  the transcript and the test prefix legitimately differ there.
 
 **Why:** the review's value here is in the seams the plan could not test
 before the code existed; PR #39's code was correct and the findings were
