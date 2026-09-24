@@ -145,7 +145,8 @@ Rules that must hold in every template you write:
   method's full name, `render(into:context:)`, does not collide with a prop
   named `render`. Every other Swift keyword (`self`, `Self`, `init`, …) is
   refused by `swiftc` itself, on the template's header line, not by the
-  template compiler. Named slots do not exist yet; file a gap.
+  template compiler. Named slots do not exist yet; file a gap. The full
+  rule is ADR 0008.
 - `@children` sits in element content only — not in an attribute value (even
   a quoted one, where `{ expr }` is fine), a tag, a comment, `<script>`, or a
   text element such as `<title>`, `<textarea>`, `<style>` or `<noscript>`, and
@@ -154,7 +155,8 @@ Rules that must hold in every template you write:
   A `children: Slot` template conforms to `Layout`, and its init's last
   parameter is `children: Slot = .empty`. Everything in a page that uses
   `@layout(…)` — including markup written above the `@layout` line — renders
-  inside the layout's `@children`, as ERB's `yield` does.
+  inside the layout's `@children`, as ERB's `yield` does. The full rule is
+  ADR 0008.
 
 ### How templates get compiled
 
