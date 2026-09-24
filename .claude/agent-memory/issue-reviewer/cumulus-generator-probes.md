@@ -74,3 +74,22 @@ read of the Vapor default it relies on.
 
 Related: [[cumulus-build-plugin-probes]], [[cumulus-controller-bridge-review]],
 [[cumulus-review-workflow]].
+
+**#84 / PR #97 (clean, 2026-09-24) — symlink-spelling probes for the
+template walk.** `Bundle.module` reports the resource root via
+`standardizedFileURL`, which on Darwin *strips* `/private`, so a checkout
+whose path is already spelled `/private/tmp/…` (the session scratchpad
+is) still reproduces the flat tree — no need to spell it `/tmp`. Recipe
+(cheap, ~3 min cold): `git archive HEAD | tar -x -C $S/c84`, `swift build
+--product cumulus`, `.build/debug/cumulus new $S/app --path $S/c84`, `ls
+$S/app/app`; then `perl -0pi` the old ternary back into
+`relativePath(of:under:)`, rebuild (~10 s incremental) and expect the flat
+listing (`.keep` twice, `home.html` at top level). Unit negative: same
+perl swap in the worktree, `swift test --filter
+'NewCommandTests/(relativizes|returnsNil)'`, `git checkout` the file.
+Linux: the `git archive | docker run -i -w /tmp swift:6.2-noble` one-liner
+from the plan ran `NewCommandTests` green with the `/private/tmp` case
+reporting *skipped*; the enumerator does not resolve symlinks there, so the
+portable symlinked-ancestor test is the only Linux coverage. Watch for
+`.enabled(if: fileExists("/private/tmp"))`-style gates that test a proxy
+instead of the resolution itself.
