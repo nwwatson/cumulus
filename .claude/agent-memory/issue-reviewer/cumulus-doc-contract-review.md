@@ -38,6 +38,30 @@ Bare-`Slot` probes without the closure compile fine and prove nothing.
 Findings on a never-edited ADR are Blocking when the sentence is false,
 because it cannot be fixed after merge.
 
+**#92 round 2 (2026-09-24) was clean.** The recipe that settled it, and
+which beats a hand-written stub: build the *real* runtime module in the
+scratchpad — `swiftc -swift-version 6 -package-name cumulus -emit-module
+-module-name CumulusView -parse-as-library -emit-module-path
+out/CumulusView.swiftmodule Sources/CumulusView/*.swift` (without
+`-package-name` it fails on `package func withUnsafeBytes`) — then run
+the built `.build/debug/cumulus-template-compiler <in.html> <out.swift>
+<view-path>` on one scratch template per (name × shape) and `swiftc
+-typecheck -I out out/X.swift models.swift`, with `models.swift`
+declaring a `Layouts.Public: Layout` and a `Card: Layout`. Six shapes
+per name: bare/unused × none/`@layout`/component body. Keyword probes
+(`self`, `in`, `guard`) fail at parse before module lookup, so they
+verify even when the module build is broken — do not read that as
+"module unnecessary" for `Slot`/`Type`/`renderedHTML`.
+
+**Plan-deferred rules leave a permanent hole in a never-edited ADR.**
+The #71 plan deliberately kept `@switch` out of the ADR (it joins arms
+exactly as `@if` does, `case .switch: context = body`) and filed #91
+against the *skill and a test only*. Once merged the ADR cannot gain the
+clause. When a plan defers a rule the compiler already enforces, ask for
+one sentence in the ADR now (the ADR already carries "probe only, not
+yet pinned" bullets, so "pinned by #N when it lands" is in-form) or for
+the follow-up to be widened to say the ADR omits it.
+
 **An AC that names another open issue's behaviour cannot be met in-repo.**
 "#27 asserts against the documented lines" is a criterion on #27. Grade it
 "not met, not meetable here", never Blocking, and ask for the binding to
