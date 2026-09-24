@@ -37,7 +37,11 @@ enum GeneratorError: Error, CustomStringConvertible, Equatable {
     /// An entry yielded by the template walk's `FileManager.enumerator(at:)`
     /// is not under the template root once both are canonicalized — an
     /// enumerator rooted at `root` never produces this; it signals a
-    /// programming error rather than a recoverable condition.
+    /// programming error rather than a recoverable condition. Also fires if
+    /// the entry no longer exists by the time it is relativized —
+    /// `canonicalPath` returns its input unresolved when `realpath` fails,
+    /// so a vanished entry under a symlinked root no longer shares the
+    /// root's resolved prefix.
     case templateEntryOutsideRoot(entry: String, root: String)
 
     var description: String {
@@ -143,14 +147,16 @@ struct AppGenerator {
     /// The real, symlink-resolved form of an existing path, via POSIX
     /// `realpath(3)`. Falls back to the input path if `realpath` fails. Used
     /// by both the `--path` computation above and the template walk's
-    /// `relativePath(of:under:)` below.
-    private static func canonicalPath(_ path: String) -> String {
+    /// `relativePath(of:under:)` below, and by the test suite to gate the
+    /// `/private/tmp`-specific case on the same canonicalizer this code
+    /// path uses.
+    static func canonicalPath(_ path: String) -> String {
         var buffer = [Int8](repeating: 0, count: Int(PATH_MAX))
         guard let result = realpath(path, &buffer) else { return path }
         return String(cString: result)
     }
 
-    /// `entry`'s path relative to `root`, with both canonicalised by
+    /// `entry`'s path relative to `root`, with both canonicalized by
     /// `realpath(3)` first. `FileManager.enumerator(at:)` on Darwin
     /// reports entries symlink-resolved (`/tmp/…` becomes
     /// `/private/tmp/…`) while `Bundle.module` reports the root as

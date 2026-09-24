@@ -260,3 +260,178 @@ new typed error case, and three small tests; the only non-obvious part
 (which canonicaliser, and why the test cannot be end-to-end on Linux) is
 settled by the probes recorded above, so the `complexity:low` label is
 accurate.
+
+---
+
+## Amendment 1 — review follow-ups (PR #97)
+
+The first build (commit `372a24c`, PR #97) is implemented and reviewed with
+no blocking findings. This amendment plans a second build round that
+addresses the review's three non-blocking findings and one nit — **exactly
+those, nothing else**. Everything above this line stays as the record of
+the first build; where this amendment restates a section, the amendment's
+version governs for the follow-up round.
+
+### Understanding (amendment)
+
+Verified against the current worktree (2026-09-24):
+
+1. **Wrong gate fact.** `NewCommandTests.swift:165-167` gates
+   `relativizesATmpRootAgainstPrivateTmpEntries` on
+   `FileManager.default.fileExists(atPath: "/private/tmp")`. The test's
+   actual precondition is "`/tmp` *resolves to* `/private/tmp`"; a Linux
+   box with a real `/private/tmp` directory would enable the test and fail
+   it (`realpath("/private/tmp/…")` would not equal `realpath("/tmp/…")`).
+   Probed on this Mac: `realpath("/tmp") == "/private/tmp"`;
+   `URL("/tmp").resolvingSymlinksInPath().path == "/tmp"` (strips — unusable,
+   as the reviewer notes); `destinationOfSymbolicLink(atPath: "/tmp")`
+   returns the *relative* `"private/tmp"` (usable but spelling-fragile).
+   The test file already `@testable import cumulus_cli`, and
+   `AppGenerator.canonicalPath(_:)` (`AppGenerator.swift:147`) is the
+   `realpath(3)` wrapper the production code uses — but it is `private`,
+   so the test cannot call it today.
+2. **Misleading error on a vanished entry.** `canonicalPath` returns its
+   input when `realpath` fails (probed: a nonexistent `/tmp/x` comes back
+   as `/tmp/x`). If an enumerated entry is deleted between enumeration and
+   `relativePath(of:under:)`, the un-resolved entry no longer shares the
+   resolved root's prefix on macOS, and the user sees
+   `templateEntryOutsideRoot` for what is really a missing file. Reviewer
+   asked for a doc-comment note only, no code change.
+3. **PR body is stale.** It says the `swift:6.2-noble` probe was not run;
+   the reviewer has since run it (16 pass; the `/private/tmp` case
+   skipped, the symlinked-root case passes). This is a PR-record step for
+   the orchestrator, not an implementer code step.
+4. **Nit.** `AppGenerator.swift:153` says "canonicalised" (UK) in a file
+   whose existing doc comments say "canonicalizes"/"Standardizes" (US).
+   Only that one occurrence exists in source or tests (grepped
+   `canonicalis|relativis|standardis`).
+
+### Milestone (amendment)
+
+Unchanged: **M0**, `cumulus new` (#12), same Prose need. Checklist line
+142 of `docs/issues/m0/README.md` is already ticked (`[x] #84`) — do
+**not** touch it again.
+
+### ADR Coverage (amendment)
+
+No new API surface. Widening `canonicalPath` from `private` to `internal`
+is inside the CLI executable target (not a library product) and only
+visible through `@testable import`, exactly like the existing
+`relativePath(of:under:)`, `validate(name:)` statics. No ADR.
+
+### Files to Touch (amendment)
+
+- `Sources/cumulus/AppGenerator.swift` — (a) drop `private` from `static func canonicalPath(_:)` so the test can gate on the same `realpath` the code uses; (b) add one sentence to the `templateEntryOutsideRoot` doc comment (lines 37-40) saying it also fires when an entry vanished between enumeration and relativization, because `canonicalPath` falls back to the unresolved input; (c) line 153 "canonicalised" → "canonicalized". No logic changes.
+- `Tests/CumulusCLITests/NewCommandTests.swift` — replace the `.enabled(if:)` condition and its message on `relativizesATmpRootAgainstPrivateTmpEntries` (lines 163-168). No other test changes.
+- `docs/plans/issue-84.md` — this amendment (already written; nothing more).
+
+Not touched: `docs/issues/m0/README.md` (already ticked), `New.swift`,
+`CLI.swift`, `bin/check`, the `AppTemplate` tree, `GeneratorError`'s
+cases or descriptions.
+
+### Order of Operations (amendment)
+
+1. **Widen `canonicalPath`.** In `AppGenerator.swift:147` change
+   `private static func canonicalPath(_ path: String) -> String` to
+   `static func canonicalPath(_ path: String) -> String`. Keep the doc
+   comment; append to its last sentence that the test suite also uses it
+   to gate the `/private/tmp` case (so the next reader knows why it is not
+   `private`). Verifiable: `swift build` is clean under
+   `treatAllWarnings(as: .error)` (no unused-visibility warning exists in
+   Swift, so this cannot introduce one).
+2. **Fix the gate.** In `NewCommandTests.swift:163-168` replace
+   ```swift
+   .enabled(
+       if: FileManager.default.fileExists(atPath: "/private/tmp"),
+       "macOS /tmp → /private/tmp symlink only")
+   ```
+   with
+   ```swift
+   .enabled(
+       if: AppGenerator.canonicalPath("/tmp") == "/private/tmp",
+       "only where /tmp resolves to /private/tmp (macOS)")
+   ```
+   `.enabled(if:)` takes an autoclosure evaluated at run time, so the
+   static call is fine. Do **not** use `resolvingSymlinksInPath()`
+   (strips `/private` on Darwin) or `destinationOfSymbolicLink` (relative
+   spelling `private/tmp`, and would not catch an absolute-target link).
+   Do not add a test-local `realpath` helper — step 1 exists so the test
+   gates on the *same* canonicalizer the code path uses. Verifiable:
+   `swift test --filter NewCommandTests` on macOS still runs the case
+   (not skipped) and it passes; the reviewer's Linux run shows it skipped,
+   which the new condition preserves (`realpath("/tmp") == "/tmp"` there).
+3. **Doc-comment note on the error case.** In `GeneratorError`
+   (`AppGenerator.swift:37-41`) extend the `templateEntryOutsideRoot`
+   comment with a sentence such as: "Also fires if the entry no longer
+   exists by the time it is relativized — `canonicalPath` returns its
+   input unresolved when `realpath` fails, so a vanished entry under a
+   symlinked root no longer shares the root's resolved prefix." Keep it
+   `///`, wrap for swift-format. No code change, no new case, no
+   description change. Verifiable: file compiles; `swift format lint`
+   clean.
+4. **Nit.** `AppGenerator.swift:153` "canonicalised" → "canonicalized".
+   That is the only UK spelling in the touched files; do not go hunting
+   elsewhere in the repo (the older plan text above deliberately keeps
+   its own spelling — it is a record, not source).
+5. **swift-format**, then the gate: `bin/check`, then
+   `CUMULUS_GENERATOR_BUILD=1 swift test --filter CumulusCLITests` (the
+   generator target changed, even if only in visibility and comments).
+   Both must pass; record both results.
+6. **Orchestrator / PR-record step (not implementer code):** update the
+   PR #97 body — replace "Not run: the `swift:6.2-noble` container probe"
+   with the reviewer's result (16 pass; `/private/tmp` case skipped;
+   symlinked-root case passes), and add a line for this follow-up round's
+   gate results and the changed `.enabled(if:)` condition. Done via
+   `gh pr edit 97 --body …` after the build commit lands on the branch.
+
+### Test Strategy (amendment)
+
+- No new test cases. The one behavioural change is the *condition* on the
+  existing `relativizesATmpRootAgainstPrivateTmpEntries`; its body and
+  expectation are unchanged.
+- Proof the gate is now on the right fact: on this Mac the case still
+  **runs and passes** (`swift test --filter NewCommandTests` reports it
+  passed, not skipped). On Linux (reviewer's `swift:6.2-noble` run) it
+  reports skipped — the new condition is `false` there because `/tmp` is
+  a real directory; no re-run of the container is required for this
+  round, since `realpath("/tmp")` on a stock noble image is `/tmp` (the
+  first build's step 6 already observed `/private/tmp` absent). If the
+  implementer does re-run it, use the plan's step-6 `git archive | docker`
+  recipe.
+- `bin/check` and `CUMULUS_GENERATOR_BUILD=1 swift test --filter
+  CumulusCLITests` are the AC's gate; the generate-then-build case
+  exercises `generate()` unchanged.
+- Existing tests: none change, none removed; no goldens (CLI has none);
+  no Mongo.
+
+### Non-Goals (amendment)
+
+- Do not change `canonicalPath`'s fallback-on-failure behaviour, make it
+  throw, or add a "does the entry still exist" pre-check in
+  `relativePath(of:under:)` / `generate()`. The reviewer asked for a
+  comment; a race between enumeration and copy is not a supported
+  scenario for a build-directory resource.
+- Do not add a new `GeneratorError` case (e.g. `templateEntryVanished`).
+- Do not add a test-target `realpath` helper or conditional
+  `Darwin`/`Glibc` imports to the test file — widening `canonicalPath` is
+  the smaller change and keeps one canonicalizer.
+- Do not "fix" UK spellings anywhere outside `AppGenerator.swift:153`
+  (plan docs, commit messages, older ADRs are records).
+- Do not re-tick or edit `docs/issues/m0/README.md`.
+- Do not squash or rewrite the existing PR #97 commits; add a follow-up
+  commit on the same branch.
+
+### Risks (amendment)
+
+- `.enabled(if:)` conditions are evaluated per test run, so a machine
+  where `/tmp` is neither a symlink to `/private/tmp` nor a plain
+  directory (e.g. a bind-mount) simply skips the case — that is the
+  intended semantics now, not a regression.
+- swift-format will re-wrap the extended doc comment; let it.
+- Nothing else: no migrations, data, or external dependencies.
+
+### Complexity Assessment (amendment)
+
+**low** — one visibility keyword, one test condition swap, two doc-comment
+edits, and a PR-body update; no logic changes and no new tests, with the
+gate (`bin/check` + `CUMULUS_GENERATOR_BUILD=1`) as the only cost.

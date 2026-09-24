@@ -163,8 +163,8 @@ struct NewCommandTests {
     @Test(
         "relativizes a /tmp root against /private/tmp entries",
         .enabled(
-            if: FileManager.default.fileExists(atPath: "/private/tmp"),
-            "macOS /tmp → /private/tmp symlink only")
+            if: AppGenerator.canonicalPath("/tmp") == "/private/tmp",
+            "only where /tmp resolves to /private/tmp (macOS)")
     )
     func relativizesATmpRootAgainstPrivateTmpEntries() throws {
         let name = "cumulus-new-\(UUID().uuidString)"
