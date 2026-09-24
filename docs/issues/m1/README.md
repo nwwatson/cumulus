@@ -1,0 +1,123 @@
+# M1 expansion — ledger
+
+Produced by `/expand-milestone M1 draft` on 2026-09-24, after epic #17 (M0)
+closed. Not an issue draft: files with a YAML `title:` header in this
+directory are drafts; this file is the ledger `file` mode updates.
+
+## How the seeds were reconciled with the code and with Prose
+
+Epic #18's coarse checklist was written before anyone read
+`prose-rails` closely. A survey of its public surface (`config/routes.rb`,
+`app/models/post/*.rb`, `app/controllers/{posts,authors,categories,tags,
+feeds,sitemaps,robots,pages}_controller.rb`, `app/views/layouts/
+application.html.erb`, `db/structure.sql`) changed five things:
+
+| Seed on #18 | What the survey found | Draft |
+|---|---|---|
+| "Aggregation pipeline builder (the archive needs it)" | Prose has **no archive page**. The real `$group` pulls are related-posts ranking (`post/discoverable.rb:21`) and per-author post counts (`authors/index.html.erb`). | 07 — with an explicit "close as more magic than it's worth" exit |
+| "Controllers, request context via TaskLocals, `req.identity`" | M1 is read-only with no sessions; `req.identity` is M2/M3. What every page *does* need per request is `SiteSetting` + `Page.navigation` for the layout. | 13 |
+| "Public layouts and components" | The layout needs `yield :head` — already filed as **#29** (named slots, needs-adr). Search is on the home page (SQLite FTS5) and is a public read. | 23 blocked on #29; 08 adds text search |
+| "SQLite→Mongo importer" | Action Text bodies carry signed `sgid` attachment tags that resolve only inside Rails, so rendering (and sanitizing) happens Rails-side at export. `db/schema.rb` is stale — `structure.sql` is the truth. | 22, 21 |
+| "Dockerfile and a production-shaped deploy" | `cumulus new` already ships a Dockerfile; what's missing is Tailwind + asset build, `db prepare` at start, `MONGO_URL`, `/up`, compose. | 19 |
+
+Fenced out of M1 on purpose (Prose GETs that **write**): post-view
+tracking (`concerns/trackable.rb`), `SiteSetting.first_or_create!`,
+the `cache(post)` fragment, lazy image variants. Each is named in the
+draft whose page would otherwise reproduce it.
+
+Standing risks pulled in because this is their milestone (PLAN.md):
+macro build cost (10) and MongoKitten bus factor (09). Image processing
+(M5) and WebSocket streams (M4) stay coarse.
+
+Already filed — skipped, no duplicates: **#29** named slots (M1 gap,
+needs-adr → `/design-api`). **#16** sanitizer is M5 and not pulled here
+(22 explains why the import crosses the boundary once, in Rails).
+
+## Drafts
+
+| File | Title (short) | complexity | area | kind | needs-adr | depends on |
+|---|---|---|---|---|---|---|
+| 01-design-odm-surface | Design: the ODM surface (ADR 0009) | high | odm, core | api-design | **yes** | — |
+| 02-model-macro | `@Model`: Codable, field metadata, KeyPath→BSON, dirty storage | high | odm | feature | yes (until 01) | 01 |
+| 03-database-boot-and-request-access | `MONGO_URL`, connection lifecycle, `req.db` | medium | core, odm | feature | | 01 |
+| 04-query-builder | KeyPath predicates, sort/skip/limit, find/first/all/count/exists, scopes | high | odm | feature | yes (until 01) | 01, 02 |
+| 05-embedded-references-timestamps | `@Embedded`, `@References`, `@Timestamps` | high | odm | feature | yes (until 01) | 01, 02, 04 |
+| 06-index-migrations-db-prepare | `static var indexes` + `cumulus db prepare` | high | odm, cli | feature | yes (until 01) | 01, 02, 03 |
+| 07-aggregation-pipeline | `$match/$group/$sort/$limit/$project` → typed results | high | odm | feature | yes (until 01) | 01, 04 |
+| 08-text-search | Text index + `$text` + score sort | medium | odm | feature | | 04, 06 |
+| 09-risk-mongokitten-isolation | Risk: what driver types leak | low | odm | risk | | 01 |
+| 10-risk-macro-build-cost | Risk: measure swift-syntax / macro cost vs #26 baseline | low | ci | risk | | 01, 02 |
+| 11-design-routes-dsl | Design: routes result builder (ADR 0010) | high | core | api-design | **yes** | — |
+| 12-routes-dsl | `RouteDefinition`, `Resources`/`Root`/`Get`, catch-all, typed params, path helpers | high | core | feature | yes (until 11) | 11 |
+| 13-request-context | `@RequestLocal` + before filter (site settings, navigation) | high | core | feature | yes (until 11) | 11, 12 |
+| 14-cumulus-routes | `cumulus routes` | medium | cli | feature | | 12 |
+| 15-design-assets | Design: CumulusAssets + RenderContext members (ADR 0011) | high | assets, view | api-design | **yes** | — |
+| 16-asset-digest-and-path-helper | `cumulus assets build`, manifest, cache headers, `context.asset` | high | assets, view, core | feature | yes (until 15) | 15 |
+| 17-importmap-and-hotwire | Importmap, vendored Turbo/Stimulus, Tailwind release | medium | assets, cli | feature | yes (until 15) | 15, 16 |
+| 18-render-non-html | Gap: XML/text responses (feed, sitemap, robots) | high | core, templates, view | gap | **yes** | — |
+| 19-production-deploy-template | Dockerfile + compose + `db prepare` + `/up` | medium | cli, assets | feature | | 03, 06, 16, 17 |
+| 20-port-bootstrap-prose-swift | Port: `cumulus new prose-swift --path` | low | port | chore | | — |
+| 21-port-public-models | Port: six public models, scopes, indexes | medium | port | feature | | 02, 04, 05, 06, 20 |
+| 22-port-sqlite-importer | Port: `prose:export` + `prose import` | high | port | feature | | 21, 06 |
+| 23-port-public-layout-and-components | Port: layout, masthead, theme, SEO slot, post card | high | port | feature | | **#29**, 13, 16, 17, 21 |
+| 24-port-posts-index-and-show | Port: `/` and `/posts/:slug` | high | port | feature | | 23, 07, 08, 12 |
+| 25-port-authors-categories-tags-pages | Port: authors, categories, tags, pages catch-all | medium | port | feature | | 23, 12, 07 |
+| 26-port-feed-sitemap-robots | Port: feed, sitemap, robots | medium | port | feature | | 18, 21, 12 |
+| 27-m1-demo-production-deploy | M1 demo + parity check | medium | port, docs | chore | | 19, 22, 24, 25, 26 |
+
+Counts: high 15 · medium 9 · low 3. `needs-adr` on implementation drafts
+(02, 04–07, 12–13, 16–17) comes off when the design issue ahead of them
+lands; `/implement-issue` refuses them until then, which is the intent.
+Four fresh ADRs are expected: 0009 ODM, 0010 routes, 0011 assets, 0012
+non-HTML responses — plus #29's. Run the three `api-design` drafts and
+#29 through `/design-api` first; nothing else can start.
+
+Sizing notes: 03, 14, 17, 19 are medium because `cumulus dev` (#13) and
+`cumulus new` (#12) already established the subprocess and generator
+patterns they follow. 08 is medium because 06 owns the index and 04 owns
+the query shape — it adds one operator and one index kind. 13 is high
+for the concurrency criterion (TaskLocal scope around render), not its
+size.
+
+## Progress — suggested order of work
+
+Tick a box in the same PR that closes the issue (CLAUDE.md → Workflow).
+Order is the dependency order; the three design issues and #29 are
+parallel and unblock everything. Drafts appear by slug until filed.
+
+- [ ] 01-design-odm-surface — via `/design-api` → ADR 0009
+- [ ] 11-design-routes-dsl — via `/design-api` → ADR 0010
+- [ ] 15-design-assets — via `/design-api` → ADR 0011
+- [ ] #29 — Gap: named slots (`yield :head`) — via `/design-api`
+- [ ] 18-render-non-html — via `/design-api` → ADR 0012
+- [ ] 20-port-bootstrap-prose-swift
+- [ ] 02-model-macro
+- [ ] 09-risk-mongokitten-isolation
+- [ ] 10-risk-macro-build-cost
+- [ ] 03-database-boot-and-request-access
+- [ ] 04-query-builder
+- [ ] 05-embedded-references-timestamps
+- [ ] 06-index-migrations-db-prepare
+- [ ] 07-aggregation-pipeline
+- [ ] 08-text-search
+- [ ] 12-routes-dsl
+- [ ] 13-request-context
+- [ ] 14-cumulus-routes
+- [ ] 16-asset-digest-and-path-helper
+- [ ] 17-importmap-and-hotwire
+- [ ] 19-production-deploy-template
+- [ ] 21-port-public-models
+- [ ] 22-port-sqlite-importer
+- [ ] 23-port-public-layout-and-components
+- [ ] 24-port-posts-index-and-show
+- [ ] 25-port-authors-categories-tags-pages
+- [ ] 26-port-feed-sitemap-robots
+- [ ] 27-m1-demo-production-deploy
+- [ ] Run the demo end to end (`bin/demo-m1` against the real export)
+- [ ] Tick epic #18
+- [ ] Expand M2 (`/expand-milestone M2`)
+
+### Follow-ups filed during M1
+
+(none yet — add a box here for every `kind:gap` the port files, so the
+milestone's real cost is visible.)
