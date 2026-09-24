@@ -22,8 +22,9 @@ companion templates, and one expectation file per stage that exists
    for correctness — escaping via
    HTMLBuffer.text, #sourceLocation lines, prop struct shape — before
    committing it. Never bless output you haven't read. A fixture the compiler
-   rejects gets `expected.diagnostics` and nothing else — do not expect
-   `expected.tokens` beside it.
+   rejects gets `expected.diagnostics` and nothing else — check mode refuses
+   any `expected.tokens`/`.ast`/`.swift` beside it, so delete those when an
+   input becomes rejected.
 3. If the stage your fixture needs does not exist yet, commit the input with a
    `PENDING` file naming the blocking issue and no expectations. The harness
    skips it and fails if it ever pins one, so the marker cannot go stale.

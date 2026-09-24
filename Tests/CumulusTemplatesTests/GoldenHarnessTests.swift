@@ -147,6 +147,85 @@ struct GoldenHarnessTests {
         #expect(diagnostics.contains("error: An interpolation inside a tag"))
     }
 
+    @Test("a fixture rejected at the parser, pinning only diagnostics, passes")
+    func rejectedAtParserFixtureKind() {
+        #expect(GoldenRunner.check(fixture("rejected-at-parser")).isEmpty)
+    }
+
+    /// Check mode's mirror of #36's update-mode rule: any stage file beside a
+    /// rejected fixture is refused, whether it still matches what the lexer
+    /// or parser make of the input (the tokens copy below) or has drifted
+    /// (the ast copy) — neither reads "output changed." nor "produced
+    /// nothing" (#68).
+    @Test(
+        "check mode refuses a stale expected.tokens and expected.ast beside a codegen-rejected fixture"
+    )
+    func checkModeRefusesStaleStagesBesideCodegenRejection() throws {
+        let scratch = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("cumulus-golden-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.copyItem(
+            at: fixture("rejected-at-codegen").directory,
+            to: scratch
+        )
+        defer { try? FileManager.default.removeItem(at: scratch) }
+
+        let copy = GoldenFixture(name: "rejected-at-codegen", directory: scratch)
+        let output = try GoldenRunner.compile(copy)
+        #expect(output.hasErrors)
+
+        let tokens = try #require(output.stages[.tokens])
+        try tokens.write(to: copy.url(for: .tokens), atomically: true, encoding: .utf8)
+
+        let ast = try #require(output.stages[.ast])
+        try (ast + "\n// DRIFT\n").write(to: copy.url(for: .ast), atomically: true, encoding: .utf8)
+
+        let failures = GoldenRunner.check(copy)
+        #expect(failures.count == 2)
+        #expect(failures.allSatisfy { $0.contains("pins only expected.diagnostics") })
+        #expect(failures.contains { $0.contains("rejected-at-codegen/expected.tokens") })
+        #expect(failures.contains { $0.contains("rejected-at-codegen/expected.ast") })
+        #expect(!failures.contains { $0.contains("output changed") })
+        #expect(!failures.contains { $0.contains("produced nothing") })
+
+        #expect(try GoldenRunner.update(copy).isEmpty)
+        #expect(FileManager.default.fileExists(atPath: copy.url(for: .tokens).path))
+        #expect(FileManager.default.fileExists(atPath: copy.url(for: .ast).path))
+
+        try FileManager.default.removeItem(at: copy.url(for: .tokens))
+        try FileManager.default.removeItem(at: copy.url(for: .ast))
+        #expect(GoldenRunner.check(copy).isEmpty)
+    }
+
+    @Test(
+        "check mode refuses a stale expected.tokens beside a parser-rejected fixture"
+    )
+    func checkModeRefusesStaleTokensBesideParserRejection() throws {
+        let scratch = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("cumulus-golden-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.copyItem(
+            at: fixture("rejected-at-parser").directory,
+            to: scratch
+        )
+        defer { try? FileManager.default.removeItem(at: scratch) }
+
+        let copy = GoldenFixture(name: "rejected-at-parser", directory: scratch)
+        let output = try GoldenRunner.compile(copy)
+        #expect(output.stages[.tokens] != nil)
+        #expect(output.stages[.ast] == nil)
+
+        let tokens = try #require(output.stages[.tokens])
+        try tokens.write(to: copy.url(for: .tokens), atomically: true, encoding: .utf8)
+
+        let failures = GoldenRunner.check(copy)
+        #expect(failures.count == 1)
+        let message = try #require(failures.first)
+        #expect(message.contains("rejected-at-parser/expected.tokens"))
+        #expect(message.contains("pins only expected.diagnostics"))
+
+        try FileManager.default.removeItem(at: copy.url(for: .tokens))
+        #expect(GoldenRunner.check(copy).isEmpty)
+    }
+
     /// A warning is not a rejection: the input compiles, so every stage is
     /// blessed beside the pinned warning — the `error:`-only rule from #8.
     @Test("update mode on a fixture that only warns still blesses every stage")

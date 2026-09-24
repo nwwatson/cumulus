@@ -257,12 +257,14 @@ nothing else, even though the lexer and parser may have accepted the input
 and could describe it: those stages were never chosen, and output nobody read
 is not a contract (#36). A fixture that only *warns* compiles, so it pins
 every stage beside its `expected.diagnostics`. Stage files are never deleted
-by update mode. A fixture that starts being rejected keeps its stale
-`expected.swift` until check mode's "the compiler reported errors" failure
-makes a human decide; a stale `expected.tokens` or `expected.ast` is *not*
-flagged while it still matches what the lexer and parser make of the input
-(check mode compares it like any pinned stage), and update mode will not
-rewrite it once it drifts — delete it by hand.
+by update mode, and check mode refuses any that sit beside a rejected
+fixture: an `expected.tokens`, `expected.ast` or `expected.swift` next to an
+`error:` fails the run with "a rejected fixture pins only
+`expected.diagnostics`" — whether or not it still matches what the lexer or
+parser make of the input — until you delete the file or fix the input (#68).
+So converting a passing fixture into a rejected one is: change the input, run
+update mode (which writes `expected.diagnostics`), delete the stage files
+check mode now names.
 
 Another trap worth knowing: an HTML comment at the top of `input.html` is lexed
 like any other text, so braces inside it become interpolations and an `@if` or

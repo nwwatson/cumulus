@@ -65,23 +65,30 @@ enum GoldenRunner {
             guard let expected = read(url) else { continue }
             pinnedAny = true
 
+            // A rejected fixture pins only its diagnostics — the mirror of the
+            // update-mode rule (#36). Whether the lexer or parser could still
+            // describe the input is beside the point: nobody chose to pin that
+            // stage, and a file update mode will never rewrite must not be
+            // compared as if it were a contract (#68).
+            if output.hasErrors {
+                failures.append(
+                    """
+                    \(fixture.name)/\(stage.filename): the compiler rejected the input, and a \
+                    rejected fixture pins only \(GoldenStage.diagnosticsFilename). Delete the \
+                    file, or fix the input.
+                    \(output.diagnostics ?? "")
+                    """
+                )
+                continue
+            }
+
             guard let actual = output.stages[stage] else {
-                if output.hasErrors {
-                    failures.append(
-                        """
-                        \(fixture.name)/\(stage.filename): the compiler reported errors, so the \
-                        stage produced nothing.
-                        \(output.diagnostics ?? "")
-                        """
-                    )
-                } else {
-                    failures.append(
-                        """
-                        \(fixture.name)/\(stage.filename): pinned, but the compiler cannot run the \
-                        '\(stage.rawValue)' stage yet. Remove the expectation or land the stage.
-                        """
-                    )
-                }
+                failures.append(
+                    """
+                    \(fixture.name)/\(stage.filename): pinned, but the compiler cannot run the \
+                    '\(stage.rawValue)' stage yet. Remove the expectation or land the stage.
+                    """
+                )
                 continue
             }
 
@@ -167,9 +174,9 @@ enum GoldenRunner {
     /// lexer-only build must not wipe goldens a later stage owns. And a
     /// rejected fixture gets `expected.diagnostics` only: no stage file is
     /// created or rewritten here, and none is deleted. A stale one beside a
-    /// rejected fixture is the human's to remove — check mode flags the
-    /// rejecting stage and every stage after it, but silently compares the
-    /// stages before it (Goldens/README.md, "Working on these").
+    /// rejected fixture is check mode's to refuse: any stage file beside a
+    /// rejected fixture fails the fixture until it is deleted or the input is
+    /// fixed (#68; Goldens/README.md, "Working on these").
     @discardableResult
     static func update(_ fixture: GoldenFixture) throws -> [String] {
         // A pending fixture is waiting on a stage that cannot run; blessing

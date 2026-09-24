@@ -20,22 +20,24 @@ any `error:` diagnostic is *diagnostic-only* — update mode writes
 only *warns* compiles and pins every stage beside its diagnostics. Update
 mode never deletes a stage file.
 
-Check-mode asymmetry (verified by code reading 2026-09-22, out of scope for
-#36, follow-up recommended in that plan's amendments): check mode's "the
-compiler reported errors, so the stage produced nothing" failure fires only
-when `output.stages[stage]` is nil. `GoldenCompiler.produce` re-runs the
-lexer (`.tokens`) and lexer+parser (`.ast`) independently of the driver;
-`.swift` is the driver's output. So **check mode flags a stale stage file
-iff it is at or after the rejecting stage, and silently compares the stages
-before it** — lexer-rejected: all flagged; parser-rejected: `tokens`
-compared, `ast`/`swift` flagged; codegen-rejected: `tokens`/`ast` compared,
-`swift` flagged. A silently-compared stale file passes while it matches,
-says "output changed" once it drifts, and update mode will not rewrite it —
-only `rm` fixes it. A plan that converts a passing fixture into a rejected
-one must tell the implementer to delete those files by hand. Do not plan a
-test that pins this behaviour; it is a gap, not a contract. Describe it by
-stage position, never as "flags swift, compares tokens/ast" — that is only
-the codegen row and was flagged as imprecise in #67 review.
+Check-mode rule (planned as #68 on 2026-09-23 — grep `GoldenRunner.check`
+for `pins only` to confirm it landed): **any stage file beside a rejected
+fixture is a check-mode failure**, mirroring the update-mode rule; the
+remedy is delete the file or fix the input. Before #68, check mode flagged
+only stages at/after the rejecting one and silently *compared* the earlier
+ones (because `GoldenCompiler.produce` re-runs lexer/parser independently
+of the driver) — a gap, not a contract; if #68 has not landed, a plan that
+converts a passing fixture into a rejected one must still say "delete the
+stage files by hand". Describe rejection behaviour by stage position, never
+as "flags swift, compares tokens/ast" (flagged imprecise in #67 review).
+
+`GoldenHarnessFixtures/` is never run through update mode (`GoldenTests`
+iterates `Goldens/` only), so a new harness fixture's
+`expected.diagnostics` is hand-written and validated by a passing self-test;
+model it on the matching `Goldens/diagnostic-*` file. Until #68 lands the
+harness fixtures include lexer-rejected (`pinned-diagnostics`) and
+codegen-rejected (`rejected-at-codegen`) inputs but no parser-rejected one
+(#68 adds `rejected-at-parser`, a dangling `@else`).
 
 `LexerFullSyntaxTests` (token kinds) and `ParserFullSyntaxTests` (trees) both
 hand-pin the four ADR-0004 golden inputs (`layout-basic/{input,layouts/public}.html`,
