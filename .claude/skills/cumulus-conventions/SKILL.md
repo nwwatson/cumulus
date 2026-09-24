@@ -257,6 +257,42 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   (`Sources/cumulus/Subprocess.swift`) or `ChildProcess.stop`; a bare
   `Process.waitUntilExit()` hangs on Linux.
 
+## Assets (CumulusAssets, ADR 0011)
+
+Decided in ADR 0011; #116/#117 implement it — until they land, the
+generated app still links `/tailwind.css` directly.
+
+- Layouts write the tags themselves and take only the path from the
+  framework: `<link rel="stylesheet" href={ context.assetPath("tailwind.css") }
+  data-turbo-track="reload">` (Rails `asset_path`), one `<link>` per
+  stylesheet — there is no `stylesheet_link_tag :app`. JS goes through
+  `{ context.importmapTags }` (Rails `javascript_importmap_tags`), which
+  already carries `data-turbo-track="reload"`.
+- Logical paths are relative to a load path: each `app/assets/*` subdir
+  except `tailwind/` (so `app/assets/stylesheets/x.css` is `x.css`),
+  `app/javascript`, `vendor/javascript`. Two files with one logical path
+  is a build error. `public/` is never digested and is served `no-cache`.
+- An unknown asset is not a render error: `assetPath` returns
+  `/assets/<path>` and the asset middleware's 404 logs the name. In
+  production a pin that doesn't resolve stops `serve` from starting.
+- The importmap is a Swift array literal in `app/config/importmap.swift`:
+  `.pin("application")`, `.pin("@hotwired/turbo", to: "turbo.min.js")`,
+  `.pinAll(from: "app/javascript/controllers", under: "controllers")`, CDN
+  pins as `.pin(name, url: "https://…", preload: false)`. Not a result
+  builder, not JSON.
+- Turbo, Stimulus and `stimulus-loading.js` are vendored in
+  `vendor/javascript/` at pinned versions (its README has the update
+  steps); import `@hotwired/turbo`, not `@hotwired/turbo-rails`.
+  `controllers/index.js` keeps Rails' `eagerLoadControllersFrom`.
+- Release: `App assets build` (a command in the app binary, not the
+  `cumulus` CLI) runs Tailwind `--minify` into `app/assets/builds/`, then
+  digests into `public/assets/` + `.manifest.json`. Development ignores
+  the manifest and serves logical paths `no-cache`; production serves
+  digested files `immutable` for a year.
+- `CumulusAssets` is Foundation + `CumulusView` only; Vapor glue
+  (`app.assets`, middleware, the command) lives in `CumulusCore`. The
+  digest is FNV-1a 64 on purpose — it is a cache-buster.
+
 ## Testing rules
 
 - Swift Testing only (`@Test`, `#expect`, `@Suite`).

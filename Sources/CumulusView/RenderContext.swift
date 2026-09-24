@@ -25,8 +25,8 @@
 /// - It went through `/design-api` and an ADR first. Anything a template can
 ///   name (`{ context.x }`) is app-developer-facing API, so it takes the ADR
 ///   gate like any other. The known future candidates — `csrfTokenField`
-///   (M2), flash (M2), asset paths (M1) — are named here as the fence, not as
-///   a promise.
+///   (M2), flash (M2) — are named here as the fence, not as a promise. Asset
+///   paths and the importmap (M1) are decided in ADR 0011 and land in #116.
 /// - It is a plain value. Never a `Vapor.Request`, never anything
 ///   request-typed: `CumulusView` renders with no request in hand (tests,
 ///   mailers, jobs), which is also why this target depends on nothing.
