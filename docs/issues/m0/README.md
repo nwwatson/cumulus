@@ -112,7 +112,7 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [x] #27 — M0 demo script (draft 04)
 - [x] Run the demo end to end
 - [x] Tick epic #17
-- [ ] Expand M1 (`/expand-milestone M1`)
+- [x] Expand M1 (`/expand-milestone M1`, filed as #101–#127 on 2026-09-24)
 
 ### Follow-ups filed during M0
 
