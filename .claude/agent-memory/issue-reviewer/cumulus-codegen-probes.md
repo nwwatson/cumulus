@@ -48,6 +48,18 @@ claims worth probing are about what *swiftc* does with the emitted text, and
 - `// swift-format-ignore-file` in the generated header is load-bearing
   (lint of `Tests/` is recursive); confirm hand-written files in the same
   directory do not carry it.
+- **Does a `SourceLocationTests` case prove *its own* pragma?** (PR #87,
+  #65.) Print the generated Swift from the scratch package, then run two
+  counterfactuals through `swiftc -typecheck` with the suite's stub
+  runtime: `sed 's/line: 5)/line: 2)/'` (arm pragma carrying the parent's
+  line) and delete the pragma pair (`awk 'NR==a||NR==b{next}1'` — check
+  the row numbers with `grep -n ""` first, an off-by-one removes the
+  statement instead). Both must move the diagnostic off `file:<line>:`.
+  The `swift:6.2-noble` image is pulled locally; the same files re-run
+  there in seconds and pin the Linux wording. `bin/check` has no Linux
+  step — a claim that "the gate's Linux probe" covers something is wrong.
+- zsh trap in probe one-liners: `echo =====` is `=cmd` expansion ("====
+  not found") and aborts the chain; quote it or use `-----`.
 
 **Why:** the review's value here is in the seams the plan could not test
 before the code existed; PR #39's code was correct and the findings were

@@ -4,7 +4,7 @@
 - [Position arithmetic](cumulus-position-arithmetic.md) — the recurring defect: positions recomposed by character count after an earlier stage trimmed the payload.
 - [Parser diagnostic wording](cumulus-parser-diagnostic-wording.md) — "wrong about the world" checks: double-@else and other-name-closer inputs to feed every parser PR; scratch-package probe recipe (.v15, rm -rf .build).
 - [View runtime probes](cumulus-view-runtime-probes.md) — HTMLBuffer PRs: replica-probe CoW/allocation comments, non-ASCII rows for bridged tests, scratch compile-negatives.
-- [Codegen probes](cumulus-codegen-probes.md) — swiftc scratch loop for #sourceLocation mapping; negatives live in SourceLocationTests; component-call identifier passthrough and empty-pair probes.
+- [Codegen probes](cumulus-codegen-probes.md) — swiftc scratch loop for #sourceLocation mapping; counterfactual-pragma check (#87); negatives live in SourceLocationTests; component-call passthrough probes; bin/check has no Linux step.
 - [MarkupContext probes](cumulus-markup-context-probes.md) — the per-state soundness rule (string + *following literal*), fork/join pitfalls, and the html5lib harness with its remaining blind spots.
 - [Build-plugin probes](cumulus-build-plugin-probes.md) — edit/add/delete/compiler-change loop for plugin PRs; Docker Linux timing recipe; Mongo skip probe both directions; PR #48/#49 clean, render-bridge follow-up unfiled.
 - [Controller bridge review](cumulus-controller-bridge-review.md) — PR #51 and #76 clean; AC-vs-ADR "returns a Response" reading; Vapor body storage unobservable from tests (no test can pin .buffer vs .string); header-equivalence probe recipe; PRD §4.3 drift.
