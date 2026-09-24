@@ -26,22 +26,29 @@ Recipe for any PR touching `bin/check`, `ci.yml`, or golden-mode plumbing
   `expected.tokens`/`expected.ast` under `diagnostic-*`; clean with
   `git clean -f -- Tests/CumulusTemplatesTests/Goldens` if reviewing an
   older branch.
-- **Blind spot to re-check on any harness PR:** `GoldenCompiler.produce`
-  re-runs lexer/parser independently of the driver, so for a
-  codegen-rejected fixture `output.stages[.tokens]`/`[.ast]` are non-nil.
-  Consequence (probed on #67 with a scratch test): a *matching* stale
-  `expected.tokens` beside a rejected fixture passes check silently; once
-  it drifts, check fails with `output changed.` and update mode will not
-  rewrite it — `rm` is the only exit (probed: after `rm`, check and
-  update are both clean). Precise rule: check flags a stage iff `produce`
-  returned nil for it — the rejecting stage and everything after — and
-  silently compares the stages before it. So beside a *parser*-rejected
-  fixture a stale `expected.ast` IS flagged and only `expected.tokens` is
-  silent; beside a codegen-rejected one both are silent. Docs that state
-  the codegen case as the general rule are over-general in the safe
-  direction. Check-mode change was out of scope for #36; follow-up
-  recommended in the plan amendment, with the user, not filed as of
-  2026-09-22.
+- **Stale-stage blind spot — closed by #68 / PR #89 (2026-09-23, clean).**
+  `GoldenCompiler.produce` still re-runs lexer/parser independently of the
+  driver (so `stages[.tokens]`/`[.ast]` are non-nil for a codegen-rejected
+  input), but `GoldenRunner.check` now refuses *any* pinned stage when
+  `output.hasErrors`, before the nil-guard ("pins only
+  expected.diagnostics"), so matching-stale and drifted are both flagged
+  and the old "produced nothing" arm is gone. Update mode is unchanged
+  (never rewrites/deletes beside a rejection). Harness fixtures now cover
+  lexer- (`pinned-diagnostics`), parser- (`rejected-at-parser`, dangling
+  `@else`) and codegen-rejected (`rejected-at-codegen`) rows. Probes that
+  re-prove it in under a minute: drift `warning-unused-children/
+  expected.swift` → must still say `output changed.` (warnings are not
+  rejection); scratch copy of `rejected-at-codegen` + stale
+  `expected.swift` → exactly one message (the nil-stage path the PR's
+  own tests do not write). `GoldenFixture.discover(in:
+  GoldenCorpus.harnessFixtures)` is the accessor for harness fixtures in a
+  scratch probe (`harnessFixtures` is a URL, not a list).
+- **Vacuous negative assertions:** a test that asserts a removed message
+  is absent proves nothing unless its input could have produced that
+  message on `master`. #89's `!contains("produced nothing")` only wrote
+  stages `produce` returns non-nil for, so the old branch could never
+  have fired — flagged Should Fix. Always ask "which input reached the
+  deleted branch before?" and check the test writes that input.
 - Scratch-test probe shape that works: a `ZZScratchProbe.swift` in
   `Tests/CumulusTemplatesTests/` using `GoldenCorpus.harnessFixtures`,
   `GoldenRunner.compile/check/update` on a temp copy, `print("PROBE …")`,

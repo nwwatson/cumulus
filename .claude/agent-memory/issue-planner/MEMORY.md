@@ -1,5 +1,5 @@
 - [Cumulus project shape](project_cumulus_shape.md) — milestone ladder, M0 compiler dependency chain, where the issue ledger and ADRs live, ADR "addendum" = new `extends` record.
-- [Golden harness contract](project_golden_harness.md) — PENDING/pin rules, update-mode diagnostic-only, stale-stage asymmetry, `--filter` spelling, companion naming by view path (flat only in self-test), move tripwire, container-native Linux proof.
+- [Golden harness contract](project_golden_harness.md) — PENDING/pin rules, update-mode diagnostic-only, check mode refuses any stage file beside a rejected fixture (#68), harness fixtures hand-write diagnostics, `--filter` spelling, companion naming, move tripwire, container-native Linux proof.
 - [View runtime contract](project_view_runtime_contract.md) — HTMLBuffer raw/text shape, RenderContext growth fence, #14/#5/#6 ownership split.
 - [Codegen contract](project_codegen_contract.md) — #sourceLocation is line-only/statement-level (say "line" = accurate; never pin swiftc column), ignore-file for generated code, type-name seam (`components/` stripped; `layouts/` follow-up), swiftc negatives live in SourceLocationTests.
 - [Issue overlap in M0](project_issue_overlap.md) — later M0 issues are largely pre-satisfied by predecessor plans; audit criteria against master first; hand-off chores: check issue comments for a half already closed.
