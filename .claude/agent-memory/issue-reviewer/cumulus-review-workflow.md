@@ -9,7 +9,10 @@ Review requests arrive as: a git worktree under `.claude/worktrees/`, an issue
 number whose acceptance criteria are the contract, and a plan under
 `docs/plans/issue-N.md` that is explicitly context-only. Findings go wherever the request says —
 `docs/reviews/issue-N-pr-M.md` in early reviews, the session scratchpad on PRs #39 and #46
-— and the working tree must be left clean either way.
+— and the working tree must be left clean either way. Since #85 the
+reviewer's operating constraints forbid writing report files at all: return
+findings inline and tell the parent the conventional path
+(`docs/reviews/issue-N-pr-M.md`) if they want to file it.
 
 **Why:** `/implement-issue` runs plan → build → review as separate stages with
 approval gates; the review stage reports and does not fix, so an edit at this

@@ -13,3 +13,4 @@
 - [Bench script probes](cumulus-bench-script-probes.md) — stub-swift loop for bin/ timing scripts; SIGINT trap; RUNS='' starts a real build; #58/#80/#81/#83 clean; Docker doc-recipe checks; "pointer not number" rule for script comments (#82); measurement-doc checks.
 - [Gate and golden-mode probes](cumulus-gate-and-golden-mode-probes.md) — filter names, DRIFT/matching-stale probes, #67 update-mode withhold + tokens/ast blind spot, ZZScratchProbe recipe, atlas runner probe.
 - [Doc-contract review](cumulus-doc-contract-review.md) — #79/#57 pattern: byte-level literal diff (U+2014/U+2026), AC on another open issue → ask for an AC box there, Closes-before-hand-off ordering trap.
+- [Manifest setting probes](cumulus-manifest-setting-probes.md) — Package.swift swiftSettings PRs: dump-package count, plant-a-warning negative, zsh pipestatus, lint root manifest by hand; #85 clean.
