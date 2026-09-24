@@ -223,7 +223,8 @@ struct SourceLocationTests {
     /// that lands in the generated file; the line is deliberately not
     /// pinned (it is codegen layout, not the claim), and "instance method"
     /// is swiftc's wording for a stored `let` — quote it, do not correct
-    /// it.
+    /// it. `generated.swift` is the name `typecheck` writes the output under;
+    /// rename both together.
     @Test(
         "a Slot prop collides with the layout's Slot closure, reported in the generated file",
         .enabled(if: swiftcRuns, "swiftc is not available")
@@ -342,8 +343,8 @@ struct SourceLocationTests {
     /// Compiles `template` as `posts/show.html` and type-checks the generated
     /// Swift against the stub runtime, returning `swiftc -typecheck`'s exit
     /// status and standard error. Shared by `expectTypeError`, which requires
-    /// a failure, and `aRenderPropCompilesAgainstTheGeneratedMethod`, which
-    /// requires success.
+    /// a failure, and the positive pins (`aRenderPropCompilesAgainstTheGeneratedMethod`,
+    /// `aSlotPropCompilesInABareTemplate`), which require success.
     private static func typecheck(
         _ template: String,
         sourceLocation: SourceLocation = #_sourceLocation
