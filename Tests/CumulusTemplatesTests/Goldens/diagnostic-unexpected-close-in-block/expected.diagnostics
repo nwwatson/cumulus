@@ -1,0 +1,3 @@
+diagnostic-unexpected-close-in-block.html:4:1: error: '</Row>' closes nothing — no <Row> is open
+    4 | </Row>
+      | ^

@@ -57,3 +57,19 @@ messages, positions and generated Swift in a plan instead of predicting them.
 **Fixture renames:** golden fixtures are discovered by directory scan (no name
 list in Swift), so `git mv` is safe — but the fixture name is embedded in the
 first line of every `expected.diagnostics`, so a rename is also a content edit.
+
+**Probe the issue's verbatim repro, then the review's (found planning #64):**
+an issue filed from a review can misquote the review's input — #64 dropped
+the block's `}` and the "same" string became `LexError.unclosedBlock` (true,
+out of scope) instead of the parser message it quoted. Run both spellings,
+plan against the one that reaches the branch the issue cites by line number,
+pin the other as unchanged, and flag the substitution in Understanding.
+
+**Pinning post-change strings without editing the repo:** `CumulusTemplates`
+has no dependencies, so `cp -R Sources/CumulusTemplates` into a scratch
+package as a local `.target` beside a probe executable, apply the candidate
+patch there (python string-splice on the exact lines), and rerun the probe;
+the plan then quotes compiler output for the *proposed* code, not a
+prediction — which caught an off-by-one column on #64. Probe facts: the
+path-dependency probe needs `platforms: [.macOS(.v15)]`, and
+`Diagnostic.render()` takes no arguments.

@@ -151,16 +151,20 @@ private struct TokenReader {
                         position: token.position
                     )
                 }
-                if let component = openComponents.last {
-                    // The closing tag is written inside a block its opening
-                    // tag opened outside: the mirror of
-                    // `componentCrossesBlockClose`. The block is the one the
-                    // cursor is in — a component is open, so a closer reached
-                    // inside no block at all would be its own. A closer
-                    // naming some *other* component crosses nothing it can be
-                    // matched against, and keeps the unclosed-tag sentence,
-                    // which is true of the open component either way.
-                    if let block = openBlocks.last, component.name == name {
+                // A closer naming any open component — innermost or an
+                // ancestor — crosses the innermost block: every open
+                // component is an ancestor of `openBlocks.last`, so whichever
+                // one matches opened outside it. A closer naming no open
+                // component closes nothing, whatever follows — including a
+                // still-open `<Card>`, which is the next compile's fault
+                // under first-error-wins. The `unclosedComponent` fall-through
+                // is unreachable: a `.block`/`.switchBody` context is only
+                // ever created by `blockBody`, which pushes `openBlocks`
+                // before it does, so a component open here always finds a
+                // block; it is kept as the hand-built-stream defence, in the
+                // same spirit as `unclosedDirectiveBlock`.
+                if let component = openComponents.last(where: { $0.name == name }) {
+                    if let block = openBlocks.last {
                         throw ParseError.componentCloseCrossesBlockOpen(
                             name: component.name,
                             openPosition: component.position,
@@ -169,10 +173,7 @@ private struct TokenReader {
                             position: token.position
                         )
                     }
-                    throw ParseError.unclosedComponent(
-                        name: component.name,
-                        position: component.position
-                    )
+                    throw ParseError.unclosedComponent(name: component.name, position: component.position)
                 }
                 throw ParseError.unexpectedComponentClose(name: name, position: token.position)
             case .componentOpen(let name):
