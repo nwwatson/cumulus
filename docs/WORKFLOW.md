@@ -73,7 +73,9 @@ Hand-work outside the pipeline uses the craft commands directly:
    `/implement-issue`; then `/port <file> execute` writes the port. App
    code never contains framework workarounds.
 5. **Close the milestone** when its epic's acceptance line (PRD §5) demos:
-   run the demo script, tick the epic, and only then expand the next one.
+   run the demo script (`bin/demo-m0`; the by-hand walkthrough is
+   `docs/demos/m0.md`), paste its macOS and Linux output on the epic, tick
+   the epic, and only then expand the next one.
 
 ## Rules the loop enforces (so you don't have to remember them)
 

@@ -1,0 +1,322 @@
+#!/usr/bin/env bash
+# M0 exit ritual, automated (#27). Portable to macOS's bash 3.2 and Ubuntu's
+# bash 5 — no `date +%N`, no `gdate`/`perl`/`python`, no `sed -i`, no
+# `timeout(1)` (absent on macOS).
+#
+# Automates the non-interactive part of epic #17's acceptance line
+# ("clone → bin/setup → cumulus dev → edit a template → it rebuilds and
+# renders") in a scratch directory: builds the `cumulus` CLI, runs
+# `cumulus new hello --path <this checkout>`, builds the generated app,
+# starts `cumulus dev`, curls the page and asserts the component's markup,
+# edits the page template, waits for the rebuild, curls again and asserts
+# the change, then shuts `dev` down and asserts the port is free again.
+# `docs/demos/m0.md` is the by-hand walkthrough this script automates; it
+# and this script assert only on the four ASCII anchors frozen by
+# docs/cli/dev-output.md (`built in `, `rebuilt in `,
+# `still serving the previous build`, `nothing to serve yet`) — every other
+# line `cumulus dev` prints is informational and is never asserted on here.
+#
+# Exits non-zero on the first failed assertion or timeout, printing the
+# `cumulus dev` log tail. The EXIT trap always terminates the child
+# `cumulus dev` process (and anything it spawned) and removes the scratch
+# directory, so the script is safe to Ctrl-C. If the script itself is
+# SIGKILLed (the trap cannot run), clean up by hand:
+#   pkill -f cumulus-demo-m0
+#
+# Knobs (env vars, all optional):
+#   CUMULUS_DEMO_TIMEOUT   seconds to wait for each build anchor (default
+#                           900 — a cold Vapor build in the scratch app's
+#                           temp dir is the slow part, not the rebuild)
+#   CUMULUS_DEMO_KEEP=1    keep the scratch directory (~3 GB, the app's
+#                           .build) instead of deleting it at exit
+#   CUMULUS_DEMO_DIR       use this directory instead of a fresh `mktemp -d`
+#                           (must not exist, or must be empty — same rule
+#                           `cumulus new` enforces on its destination)
+#
+# No numbers are quoted here or in docs/demos/m0.md (standing rule from
+# #82): the timings this script prints are pasted on epic #17, not
+# hardcoded into a doc that would go stale.
+
+set -euo pipefail
+cd "$(dirname "$0")/.."
+REPO="$PWD"
+
+command -v swift >/dev/null 2>&1 || {
+  echo "error: swift not found on PATH" >&2
+  exit 1
+}
+command -v curl >/dev/null 2>&1 || {
+  echo "error: curl not found on PATH (in swift:6.2-noble: apt-get install -y curl)" >&2
+  exit 1
+}
+
+TIMEOUT="${CUMULUS_DEMO_TIMEOUT:-900}"
+case "$TIMEOUT" in
+  '' | *[!0-9]*)
+    echo "error: CUMULUS_DEMO_TIMEOUT must be a positive integer number of seconds; got '$TIMEOUT'" >&2
+    exit 1
+    ;;
+esac
+if [ "$TIMEOUT" -lt 1 ]; then
+  echo "error: CUMULUS_DEMO_TIMEOUT must be a positive integer number of seconds; got '$TIMEOUT'" >&2
+  exit 1
+fi
+KEEP="${CUMULUS_DEMO_KEEP:-0}"
+
+# Port pre-flight: `cumulus dev` has no port flag (Non-Goals) and always
+# serves on Vapor's default, 8080. `curl` to a closed port exits 7
+# (connection refused) on both macOS's and GNU curl; anything else means
+# something is already listening.
+set +e
+curl -s -o /dev/null "http://127.0.0.1:8080/"
+PORT_STATUS=$?
+set -e
+if [ "$PORT_STATUS" -ne 7 ]; then
+  echo "error: port 8080 is in use; cumulus dev serves on Vapor's default port and has no port flag" >&2
+  exit 1
+fi
+
+if [ -n "${CUMULUS_DEMO_DIR:-}" ]; then
+  if [ -e "$CUMULUS_DEMO_DIR" ]; then
+    if [ ! -d "$CUMULUS_DEMO_DIR" ]; then
+      echo "error: CUMULUS_DEMO_DIR ($CUMULUS_DEMO_DIR) exists and is not a directory" >&2
+      exit 1
+    fi
+    if [ -n "$(ls -A "$CUMULUS_DEMO_DIR" 2>/dev/null)" ]; then
+      echo "error: CUMULUS_DEMO_DIR ($CUMULUS_DEMO_DIR) exists and is not empty" >&2
+      exit 1
+    fi
+  else
+    mkdir -p "$CUMULUS_DEMO_DIR"
+  fi
+  TMP="$CUMULUS_DEMO_DIR"
+else
+  TMP="$(mktemp -d "${TMPDIR:-/tmp}/cumulus-demo-m0.XXXXXX")"
+fi
+APP="$TMP/hello"
+LOG="$TMP/dev.log"
+
+DEV_PID=""
+
+# Waits up to <seconds> for <pid> to no longer exist. Returns 1 on timeout.
+wait_for_exit() { # wait_for_exit <pid> <seconds>
+  local pid=$1 seconds=$2 i=0
+  while kill -0 "$pid" 2>/dev/null; do
+    i=$((i + 1))
+    if [ "$i" -ge "$seconds" ]; then
+      return 1
+    fi
+    sleep 1
+  done
+  return 0
+}
+
+# SIGTERM (what DevRunner documents for "a script"; never SIGINT — a
+# background job started with `&` in a non-interactive shell has SIGINT
+# ignored by POSIX), bounded wait, escalate to SIGKILL if it doesn't land.
+stop_dev() {
+  [ -n "$DEV_PID" ] || return 0
+  kill -TERM "$DEV_PID" 2>/dev/null || true
+  if ! wait_for_exit "$DEV_PID" 30; then
+    kill -KILL "$DEV_PID" 2>/dev/null || true
+  fi
+  wait "$DEV_PID" 2>/dev/null || true
+  DEV_PID=""
+}
+
+cleanup() {
+  local status=$?
+  if [ -n "$DEV_PID" ] && kill -0 "$DEV_PID" 2>/dev/null; then
+    stop_dev
+  fi
+  # Best-effort orphan sweep: the scratch dir's random leaf is unique and
+  # appears in the `App serve` binary path and any swift-build/swift-frontend
+  # worker's arguments, so this cannot hit unrelated processes.
+  if command -v pkill >/dev/null 2>&1; then
+    pkill -f "$(basename "$TMP")" 2>/dev/null || true
+  fi
+  if [ "$status" -ne 0 ] && [ -f "$LOG" ]; then
+    local kept="${TMPDIR:-/tmp}/cumulus-demo-m0.log"
+    cp "$LOG" "$kept" 2>/dev/null || true
+    echo "log: $kept" >&2
+  fi
+  if [ "$KEEP" != "1" ]; then
+    rm -rf "$TMP"
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+# `grep -c` matches by count, not presence, so the rebuild wait cannot be
+# satisfied by the pre-edit `built in ` line (`rebuilt in ` contains
+# `built in `). Also fails fast on either failure anchor, or if dev exited.
+wait_for_anchor() { # wait_for_anchor <anchor> <count> <seconds>
+  local anchor=$1 count=$2 seconds=$3 i=0 n
+  while :; do
+    n=$(grep -c -- "$anchor" "$LOG" || true)
+    if [ "${n:-0}" -ge "$count" ]; then
+      return 0
+    fi
+    if grep -q -- "nothing to serve yet" "$LOG" 2>/dev/null \
+      || grep -q -- "still serving the previous build" "$LOG" 2>/dev/null; then
+      echo "error: cumulus dev reported a build failure" >&2
+      tail -n 40 "$LOG" >&2
+      return 1
+    fi
+    if ! kill -0 "$DEV_PID" 2>/dev/null; then
+      echo "error: cumulus dev exited unexpectedly" >&2
+      tail -n 40 "$LOG" >&2
+      return 1
+    fi
+    i=$((i + 1))
+    if [ "$i" -ge "$seconds" ]; then
+      echo "error: timed out after ${seconds}s waiting for '$anchor' (>= $count occurrence(s))" >&2
+      tail -n 40 "$LOG" >&2
+      return 1
+    fi
+    sleep 1
+  done
+}
+
+# Polls rather than a single request: the anchor prints before
+# `.restartServer`, so the old server can still answer for a few hundred ms,
+# and Vapor's bind is not instant.
+wait_for_page() { # wait_for_page <needle> <seconds>
+  local needle=$1 seconds=$2 i=0 body
+  while :; do
+    body=$(curl -s "http://127.0.0.1:8080/" || true)
+    case "$body" in
+      *"$needle"*)
+        return 0
+        ;;
+    esac
+    i=$((i + 1))
+    if [ "$i" -ge "$seconds" ]; then
+      echo "error: timed out after ${seconds}s waiting for the page to contain: $needle" >&2
+      echo "--- last response body ---" >&2
+      echo "$body" >&2
+      return 1
+    fi
+    sleep 1
+  done
+}
+
+assert_page_contains() { # assert_page_contains <needle> — checks $BODY
+  case "$BODY" in
+    *"$1"*)
+      return 0
+      ;;
+    *)
+      echo "error: expected the page to contain: $1" >&2
+      echo "$BODY" >&2
+      return 1
+      ;;
+  esac
+}
+
+assert_page_lacks() { # assert_page_lacks <needle> — checks $BODY
+  case "$BODY" in
+    *"$1"*)
+      echo "error: expected the page NOT to contain: $1" >&2
+      return 1
+      ;;
+    *)
+      return 0
+      ;;
+  esac
+}
+
+echo "== build cumulus CLI (untimed) =="
+swift build --package-path "$REPO" --product cumulus
+CUMULUS_BIN="$(swift build --package-path "$REPO" --show-bin-path)/cumulus"
+if [ ! -x "$CUMULUS_BIN" ]; then
+  echo "error: $CUMULUS_BIN is not executable after building the cumulus CLI" >&2
+  exit 1
+fi
+
+echo "== cumulus new =="
+"$CUMULUS_BIN" new "$APP" --path "$REPO"
+for f in Package.swift app/views/layouts/application.html app/views/pages/home.html \
+  app/views/components/greeting.html; do
+  if [ ! -f "$APP/$f" ]; then
+    echo "error: expected generated file missing: $APP/$f" >&2
+    exit 1
+  fi
+done
+
+echo "== build App (cold; same product cumulus dev builds, so dev's first build is a no-op) =="
+BUILD_LOG="$TMP/build-app.log"
+COLD_STATUS=0
+COLD_T=$(mktemp)
+TIMEFORMAT=%R
+{ time swift build --package-path "$APP" --product App >"$BUILD_LOG" 2>&1; } 2>"$COLD_T" || COLD_STATUS=$?
+COLD_ELAPSED=$(cat "$COLD_T")
+rm -f "$COLD_T"
+if [ "$COLD_STATUS" -ne 0 ]; then
+  echo "error: swift build --product App failed (exit $COLD_STATUS)" >&2
+  tail -n 40 "$BUILD_LOG" >&2
+  exit "$COLD_STATUS"
+fi
+printf 'cold build (App): %ss\n' "$COLD_ELAPSED"
+
+echo "== cumulus dev =="
+"$CUMULUS_BIN" dev "$APP" >"$LOG" 2>&1 &
+DEV_PID=$!
+
+wait_for_anchor 'built in ' 1 "$TIMEOUT"
+wait_for_page '<p class="greeting">Hello, world!</p>' 60
+BODY="$(curl -s "http://127.0.0.1:8080/")"
+assert_page_contains '<p class="greeting">Hello, world!</p>'
+assert_page_contains '<title>hello</title>'
+assert_page_contains '<h1>Hello from Cumulus</h1>'
+assert_page_lacks '<p class="demo-edit">Edited by bin/demo-m0</p>'
+
+echo "== edit app/views/pages/home.html =="
+printf '%s\n' '<p class="demo-edit">Edited by bin/demo-m0</p>' >>"$APP/app/views/pages/home.html"
+wait_for_anchor 'rebuilt in ' 1 "$TIMEOUT"
+wait_for_page '<p class="demo-edit">Edited by bin/demo-m0</p>' 60
+BODY="$(curl -s "http://127.0.0.1:8080/")"
+assert_page_contains '<p class="demo-edit">Edited by bin/demo-m0</p>'
+
+echo "== shutdown =="
+stop_dev
+i=0
+set +e
+curl -s -o /dev/null "http://127.0.0.1:8080/"
+SHUTDOWN_STATUS=$?
+set -e
+while [ "$SHUTDOWN_STATUS" -ne 7 ] && [ "$i" -lt 10 ]; do
+  sleep 1
+  i=$((i + 1))
+  set +e
+  curl -s -o /dev/null "http://127.0.0.1:8080/"
+  SHUTDOWN_STATUS=$?
+  set -e
+done
+if [ "$SHUTDOWN_STATUS" -ne 7 ]; then
+  echo "error: port 8080 is still answering 10s after shutdown (curl exit $SHUTDOWN_STATUS)" >&2
+  exit 1
+fi
+
+echo "== summary =="
+grep -E 'built in |rebuilt in ' "$LOG" || true
+printf 'cold build (App): %ss\n' "$COLD_ELAPSED"
+echo "== footer =="
+echo "toolchain: $(swift --version 2>&1 | head -n1)"
+BUILD_SYSTEM=$(
+  swift build --help 2>&1 | grep -A2 -- '--build-system' | tr '\n' ' ' \
+    | sed -n 's/.*default:[[:space:]]*\([[:alnum:]]*\).*/\1/p' || true
+)
+echo "build system: ${BUILD_SYSTEM:-unknown} (toolchain default)"
+OS_LINE="$(uname -s) $(sw_vers -productVersion 2>/dev/null || (. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME") || echo unknown)"
+echo "os: $OS_LINE"
+CORES="$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo unknown)"
+CHIP="$(sysctl -n machdep.cpu.brand_string 2>/dev/null)" || true
+if [ -z "$CHIP" ]; then
+  CHIP="$( (grep -m1 'model name' /proc/cpuinfo 2>/dev/null || true) | cut -d: -f2 | xargs 2>/dev/null)" || true
+fi
+CHIP="${CHIP:-unknown}"
+echo "hardware: $(uname -m), $CORES cores, $CHIP"
+
+echo "Demo complete."

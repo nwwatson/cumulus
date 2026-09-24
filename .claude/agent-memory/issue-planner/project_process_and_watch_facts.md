@@ -1,6 +1,6 @@
 ---
 name: cumulus-process-and-watch-facts
-description: Verified cross-platform facts for anything in the CLI that watches files, spawns/stops child processes, handles Ctrl-C, or locates SwiftPM build products — DispatchSource vnode absent on Linux, signal-source activation race, pthread_sigmask hang, show-bin-path layouts, --package-path chdir, Tailwind v4 CLI flags
+description: Verified cross-platform facts for anything in the CLI that watches files, spawns/stops child processes, handles Ctrl-C, or locates SwiftPM build products — DispatchSource vnode absent on Linux, signal-source activation race, pthread_sigmask hang, show-bin-path layouts, --package-path chdir, Tailwind v4 CLI flags; plus bin/-script facts for driving cumulus dev (no curl in swift:6.2-noble, & jobs ignore SIGINT so use TERM, portable mktemp, count-based anchor waits, disable-CI is per-workflow)
 metadata:
   type: project
 ---
@@ -94,3 +94,32 @@ cannot compile on Linux, and CI is disabled so nothing would catch it.
 watches, spawns, or supervises (`cumulus dev` follow-ups, `cumulus test`,
 the M3 in-process worker host, #27's demo script, #26's bench script).
 Related: [[cumulus-swiftpm-consumer-facts]], [[cumulus-fixture-and-test-facts]].
+
+**Driving `cumulus dev` from a `bin/` script (probed 2026-09-24, #27 planning):**
+- `swift:6.2-noble` has **no `curl`, `nc`, or `lsof`**; it has `pkill`,
+  `ps`, `timeout`, `git`, `tar`, bash 5.2. Any script that HTTP-probes
+  needs `apt-get update -qq && apt-get install -y -qq curl` in the
+  container recipe, and a `command -v curl` pre-flight. macOS has all of
+  them (bash 3.2, no `timeout`).
+- `curl -s -o /dev/null http://127.0.0.1:<port>/` exits **7** on a closed
+  port (verified on macOS; GNU documents the same) — the portable
+  "port is free" probe. `cumulus dev` has no port flag; Vapor's default
+  is 127.0.0.1:8080, so a script checks 8080 is free and fails fast.
+- A job started with `&` in a **non-interactive** shell has SIGINT
+  (and SIGQUIT) set to SIG_IGN by POSIX; drive a supervised CLI with
+  `kill -TERM $!` (`DevRunner` handles SIGTERM as "a script"), never
+  `kill -INT`. `cumulus dev` acts on the signal only after a running
+  synchronous `swift build` returns — bound the wait, then escalate to
+  KILL plus a `pkill -f <unique temp leaf>` orphan sweep.
+- `mktemp -d "${TMPDIR:-/tmp}/name.XXXXXX"` is the form that works on
+  both BSD and GNU `mktemp` (`-t` semantics differ; GNU rejects a
+  template with no X's).
+- The anchors `built in ` / `rebuilt in ` overlap (`rebuilt in` contains
+  `built in`); wait on `grep -c` **counts** taken per step, not presence,
+  and poll `curl` for the expected markup rather than requesting once —
+  the anchor prints *before* `.restartServer`, so the old server can
+  still answer briefly.
+- `gh workflow disable CI` disables the workflow *named* CI only; a new
+  workflow file (e.g. a `workflow_dispatch` job) would be live and
+  billable, not inert — with CI dark, the house answer is a
+  `swift:6.2-noble` container recipe in the doc, not new YAML.
