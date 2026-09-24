@@ -78,7 +78,13 @@ was met. Also: when a plan replaces a measurement row, grep the **whole**
 doc and any script header comments for every superseded number — "§ X
 unchanged" in a plan is a trap when § X cites the old figures
 (`docs/perf/inner-loop.md` Method notes and `bin/bench-rebuild:10` both
-did).
+did). Standing decision (planned for #82): script comments do **not**
+quote measured figures — they say the qualitative fact and point at
+`docs/perf/inner-loop.md § Baseline`, which is the single owner of
+numbers. When a re-measure plan finds an inline figure in a script, the
+fix is the pointer, not a refreshed number. Non-benchmark estimates
+(e.g. the `~3 GB` scratch size on `bin/bench-rebuild:24`) are outside
+that rule and have no doc counterpart to disagree with.
 
 **macOS has no `timeout` command** (`(eval):1: command not found:
 timeout`) — GNU coreutils only. Anything in `bin/` or a planner probe

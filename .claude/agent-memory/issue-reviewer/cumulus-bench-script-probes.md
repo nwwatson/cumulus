@@ -1,6 +1,6 @@
 ---
 name: cumulus-bench-script-probes
-description: How to verify bin/ shell scripts that edit/restore source and time builds (bin/bench-rebuild, PR #58 / #26, #59 / PR #80 re-measure, #60 / PR #81 tidy, the M1 macro-cost revisit, #27 demo script) — stub-swift recipe, SIGINT-ignored trap, $(seq HUGE) closed, the '' starts-a-real-build trap, Docker doc-recipe checks, stale header pair still unfiled, and the measurement-doc PR checks (recompute medians, grep stale figures, PR-body vs doc evidence)
+description: How to verify bin/ shell scripts that edit/restore source and time builds (bin/bench-rebuild, PR #58 / #26, #59 / PR #80 re-measure, #60 / PR #81 tidy, #82 / PR #83 header pointer, the M1 macro-cost revisit, #27 demo script) — stub-swift recipe, SIGINT-ignored trap, $(seq HUGE) closed, the '' starts-a-real-build trap, Docker doc-recipe checks, the "script comments point at § Baseline, never quote figures" rule, and the measurement-doc PR checks (recompute medians, grep stale figures, PR-body vs doc evidence)
 metadata:
   type: project
 ---
@@ -72,11 +72,19 @@ marginal cost ~0.5 s; Linux 209.9 s / 1.625 s / ~0.6 s); CI scratch is at
 167.5 s first pass, so 209.9 s was the contended outlier; no risk filed.
 The six cosmetic items (footer scrape, CI scratch doc, worktree clone
 caveat, RUNS overflow, median justification, `("#17")` typo) were closed
-by #60 / PR #81 (2026-09-23), reviewed clean on all three ACs. Still
-carried by nobody: `bin/bench-rebuild:10`'s header cites the superseded
-`Linux 6.045s -> 1.011s` pair (settled row is 5.449/0.915) — the #80
-review said "note it on #60", no note was posted, #81 left it; raised as
-non-blocking again. If it surfaces a third time, ask for an issue.
+by #60 / PR #81 (2026-09-23), reviewed clean on all three ACs. The stale
+header pair (`bin/bench-rebuild:10` citing the superseded `Linux 6.045s
+-> 1.011s`) that two reviews deferred was filed as #82 and closed by PR
+#83 (2026-09-23, clean): the header now names no figure and points at
+`docs/perf/inner-loop.md § Baseline`. **Standing rule from #82:** script
+comments never quote measured figures — they state the qualitative fact
+and point at § Baseline, the single owner of numbers. On any future
+bench PR, a fresh inline number in `bin/` is a Should Fix (ask for the
+pointer), not a request to refresh the number. Non-measurement estimates
+(the `~3 GB` scratch size, line 24) are outside that rule. When grepping
+for a superseded pair repo-wide, the legitimate-history hits are
+`docs/plans/`, `docs/reviews/`, and agent-memory notes — don't ask for
+those to be edited.
 
 **Doc-recipe checks that were cheap on #81 (Docker present, ~1 min):**
 run the documented `git clone /src` recipe from the worktree to confirm
