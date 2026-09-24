@@ -681,9 +681,10 @@ struct CodegenChildrenTests {
     func refusedAfterDisagreeingSwitchArms() throws {
         // `@case`/`@default` arms are each scanned from the state the
         // `@switch` was entered in and their exits are unioned, exactly as
-        // `@if` arms are (ADR 0008; `TemplateCodegen`, `case .switch:
-        // context = body`). Swift's `switch` is exhaustive and the parser
-        // admits nothing but arms, so there is no implicit empty arm to join.
+        // `@if` arms are (ADR 0008). Swift's `switch` is exhaustive and the
+        // parser admits nothing but arms, so there is no implicit empty arm
+        // to join. The same pair is refused in both orders: a join that kept
+        // only the first arm's exit would pass one and fail the other.
         #expect(throws: CodegenError.childrenOutsideContent(position: Self.position)) {
             try emit([
                 directive(
@@ -692,6 +693,19 @@ struct CodegenChildrenTests {
                     [
                         directive(.case, ".published", [.text("<a title=\"")]),
                         directive(.default, "", [.text("<a>")]),
+                    ]
+                ),
+                .children,
+            ])
+        }
+        #expect(throws: CodegenError.childrenOutsideContent(position: Self.position)) {
+            try emit([
+                directive(
+                    .switch,
+                    "s",
+                    [
+                        directive(.case, ".published", [.text("<a>")]),
+                        directive(.default, "", [.text("<a title=\"")]),
                     ]
                 ),
                 .children,

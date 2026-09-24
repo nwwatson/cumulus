@@ -77,7 +77,9 @@ and documents what the ADR already says. Do not edit the ADR.
   `CodegenChildrenTests` immediately after `refusedAfterDisagreeingArms`
   (after line 679, before `refusedAfterANonNeutralLoop`), using the suite's
   existing `emit([NodeKind])` / `directive(_:_:_:)` helpers.
-- `docs/issues/m0/README.md` — tick the `#91` box (line 139).
+- `docs/issues/m0/README.md` — tick the `#91` box (line 139). **Amendment
+  1:** also add an unticked box for the follow-up issue the orchestrator
+  files from Amendment 1 § Follow-up, on the line directly after #91.
 
 No `Sources/` file changes. No golden changes.
 
@@ -221,10 +223,9 @@ No `Sources/` file changes. No golden changes.
   content" — it omits `@switch`). The issue comment names this as out of
   scope; ADR 0008 quotes the message verbatim, and a reword moves the
   `diagnostic-children-outside-content` golden and its ADR citation.
-  Suggest a follow-up issue: "`childrenOutsideContent` /
-  `componentOutsideContent` / `interpolationInAmbiguousContext` messages
-  say `@if` arm, not `@switch`" — check all three messages together, since
-  the same join backs all three.
+  The follow-up issue is drafted in Amendment 1 § Follow-up (it also
+  carries the `CodegenComponentTests` mirror below); the orchestrator
+  files it, the implementer adds its checklist box.
 - **Do not edit ADR 0008** to remove "not yet pinned by a test". Accepted
   records are not edited; the PR body carries the pointer to the test.
 - **Do not add a golden fixture** for this shape. No new diagnostic case;
@@ -233,11 +234,11 @@ No `Sources/` file changes. No golden changes.
 - **Do not add the `@switch` mirror to `CodegenComponentTests`**
   (`refusedAfterDisagreeingArms` at line 1338 has the same gap for
   components). It is the same join, but the issue asks for one test in
-  `CodegenChildrenTests`; file it as a follow-up if wanted, or fold it into
-  the message-wording follow-up above.
+  `CodegenChildrenTests`; it is folded into the follow-up drafted in
+  Amendment 1 § Follow-up.
 - **Do not add the parametrised `arguments:` form** or extra arm shapes
-  (`@default`-less, three arms, nested `@if` inside a `@case`). One
-  disagree / one agree, as `switchArmsAreJoined` does.
+  (`@default`-less, three arms, nested `@if` inside a `@case`). Two
+  disagree (the same pair in both orders, per Amendment 1) / one agree.
 - **Do not touch the skill beyond the one phrase** — no reflowing of
   other bullets, no adding a `@switch` example block.
 
@@ -264,3 +265,258 @@ No `Sources/` file changes. No golden changes.
 **low** — one phrase in a markdown skill, one ~30-line test copying an
 existing neighbour's shape against behaviour already probed through the
 real compiler, one checklist tick; no source, golden or ADR changes.
+
+## Amendment 1 (from the PR #94 review)
+
+The first build (commit `60952a3`, draft PR #94) shipped the skill phrase,
+the test and the tick as planned. The review returned two "Should Fix"
+findings and one nit; the user approved fixing both. Nothing in the
+sections above is withdrawn — this amendment tightens the test and turns
+the Non-Goals' "suggest a follow-up" into a filed issue.
+
+### Finding 1 (should fix) — the refusal half cannot tell a union from "first arm wins"
+
+`refusedAfterDisagreeingSwitchArms` (`Tests/CumulusTemplatesTests/CodegenTests.swift`,
+lines 680–713 on the branch) puts the `<a title="` arm first. A mutant
+join that keeps only the first arm's exit —
+
+```swift
+// Sources/CumulusTemplates/TemplateCodegen.swift:510, mutated
+switchJoin = switchJoin ?? arm
+```
+
+— leaves the context in a quoted attribute value, so `.children` is
+refused and the test passes for the wrong reason. Verified by reading
+`MarkupContext.union` (`MarkupContext.swift:246`): the real join appends
+`other`'s paths, so `isElementText` (`allSatisfy { $0.state == .text }`)
+is false whenever *any* arm exits elsewhere, regardless of order. The
+mutant is order-sensitive; the test as written is not.
+
+For the record, the mutant does not survive the whole file: under it
+`CodegenAttributeContextTests.switchArmsAreJoined`'s refusal half no longer
+throws (its first arm ` href="` puts `{ y }` in a *legal* quoted value), so
+that test fails. That is the `{ expr }` pin. ADR 0008 asks for a separate
+`@children` pin, and the review's point stands: the `@children` test must
+distinguish the join on its own.
+
+**Fix — one test, two `#expect(throws:)`.** Replace lines 680–713 with the
+following. The accept half is unchanged; the doc comment is trimmed (see
+the nit); a second refusal with the arms swapped is added between the
+first refusal and the accept half.
+
+```swift
+    @Test("@children after @switch arms that leave the markup in different places is refused")
+    func refusedAfterDisagreeingSwitchArms() throws {
+        // `@case`/`@default` arms are each scanned from the state the
+        // `@switch` was entered in and their exits are unioned, exactly as
+        // `@if` arms are (ADR 0008). Swift's `switch` is exhaustive and the
+        // parser admits nothing but arms, so there is no implicit empty arm
+        // to join. The same pair is refused in both orders: a join that kept
+        // only the first arm's exit would pass one and fail the other.
+        #expect(throws: CodegenError.childrenOutsideContent(position: Self.position)) {
+            try emit([
+                directive(
+                    .switch,
+                    "s",
+                    [
+                        directive(.case, ".published", [.text("<a title=\"")]),
+                        directive(.default, "", [.text("<a>")]),
+                    ]
+                ),
+                .children,
+            ])
+        }
+        #expect(throws: CodegenError.childrenOutsideContent(position: Self.position)) {
+            try emit([
+                directive(
+                    .switch,
+                    "s",
+                    [
+                        directive(.case, ".published", [.text("<a>")]),
+                        directive(.default, "", [.text("<a title=\"")]),
+                    ]
+                ),
+                .children,
+            ])
+        }
+
+        let swift = try emit([
+            directive(
+                .switch,
+                "s",
+                [
+                    directive(.case, ".published", [.text("<span class=\"badge\">Published</span>")]),
+                    directive(.default, "", [.text("<em>Draft</em>")]),
+                ]
+            ),
+            .children,
+        ])
+        #expect(swift.contains("children.render("))
+    }
+```
+
+Why the swapped pair and not a parametrised `arguments:` test: the
+suite's neighbours are single-shape cases, the issue asked for "one test
+beside `refusedAfterDisagreeingArms`", and the review asked for the
+second `#expect` inside the same test. Two literal blocks are also the
+shape a reader can diff against `switchArmsAreJoined`. The `@Test` title
+stays as it is so the PR body's reference to the test does not move.
+
+**The nit (doc comment cites `case .switch: context = body`).** Trim it to
+the ADR citation, as the text above does. Reasons: (a) the quoted line is
+where the joined state is *forwarded* (`emit(keyword:)`, `case .switch`),
+not where the join happens (`switchJoin = switchJoin?.union(arm) ?? arm`
+in `emit(_ nodes:…)`), so the citation points a reader one step away from
+the mechanism the test pins; (b) a test comment quoting a source line by
+content goes stale silently when `TemplateCodegen` is refactored, while
+ADR 0008 is the settled record and itself carries the code pointer. The
+test's job is to pin the ADR's rule, so the ADR is the right thing to
+name.
+
+### Finding 2 (should fix) — the follow-up named in Non-Goals was never filed
+
+Non-Goals promised a follow-up for the `@if`-only wording of the placement
+messages and for the missing `@switch` mirror in `CodegenComponentTests`.
+No issue exists (`gh issue list --state all --search arm` shows only #91
+and closed predecessors). Draft below; **the planner does not file it.**
+
+#### Follow-up (draft — the orchestrator files it)
+
+**Title:**
+Placement diagnostics say `@if` arm only, and `CodegenComponentTests` has no `@switch` join pin (from #91)
+
+**Labels:** `area:templates`, `kind:chore`, `complexity:low`
+
+**Body:**
+
+> `TemplateCodegen` joins `@switch` arms exactly as it joins `@if` arms
+> (`emit(_ nodes:…)`: `switchJoin = switchJoin?.union(arm) ?? arm`), and
+> ADR 0008 records that rule for `@children`. Two things still speak only
+> of `@if` (from the #91 plan's Non-Goals and the PR #94 review):
+>
+> 1. **Three diagnostic messages** in `Sources/CumulusTemplates/CodegenError.swift`
+>    name `@if` arms and not `@switch` arms, although the same join backs
+>    all three:
+>    - `childrenOutsideContent` (line 172): "…make every @if arm and loop
+>      body before it leave the markup in element content"
+>    - `componentOutsideContent` (line 179): the same clause
+>    - `interpolationInAmbiguousContext` (line 133): "…depends on which
+>      @if arm ran or on how many loop iterations came before it"
+>
+>    A porter who hits one after a `@switch` is told to fix an `@if` that
+>    is not there. Reword each to name both (e.g. "every @if or @switch
+>    arm", "which @if or @switch arm ran"); keep the rest of each message
+>    verbatim. The messages are string literals, so no Linux re-probe is
+>    needed.
+>
+>    Goldens that quote these messages move — all four are
+>    `expected.diagnostics` only, no `expected.swift`/`expected.html`
+>    beside them: `diagnostic-children-outside-content`,
+>    `diagnostic-component-outside-content`,
+>    `diagnostic-ambiguous-attribute-arms`,
+>    `diagnostic-ambiguous-after-loop`. Re-bless them in the harness's
+>    update mode and paste the diff in the PR body; a moved stage file of
+>    any other kind is a defect. No `@Test` pins these strings
+>    (`grep -rn 'every @if arm' Tests` hits only the goldens).
+>
+>    ADR 0008 (line 19) quotes the `childrenOutsideContent` remedy
+>    verbatim. Accepted records are not edited (`docs/adr/README.md`); the
+>    PR body notes that the ADR's quotation is the pre-#N wording. Error
+>    text is not app-developer API, so no new ADR.
+>
+> 2. **`CodegenComponentTests` has no `@switch` mirror** of
+>    `refusedAfterDisagreeingArms` (`Tests/CumulusTemplatesTests/CodegenTests.swift`
+>    ~line 1373). Add one test beside it, mirroring
+>    `CodegenChildrenTests.refusedAfterDisagreeingSwitchArms` (#91): the
+>    `<a title="` / `<a>` pair refused in **both orders** (so a join that
+>    kept only the first arm cannot pass), plus an agreeing pair that
+>    compiles. The suite's `codegen(_:).errors() == [refusal]` and
+>    `emit(_:).contains("Card().render(")` idioms apply; `directive(_:_:_:)`
+>    and `card(_:_:)` already exist there.
+>
+> No `TemplateCodegen` change. The skill bullet already names `@switch`
+> (#91).
+>
+> ## Acceptance Criteria
+> - [ ] `childrenOutsideContent`, `componentOutsideContent` and
+>       `interpolationInAmbiguousContext` each name `@switch` alongside
+>       `@if`; the rest of each message is unchanged.
+> - [ ] The four `expected.diagnostics` goldens above are re-blessed and
+>       are the only golden changes; the PR body pastes their diff.
+> - [ ] `CodegenComponentTests` gains one test beside
+>       `refusedAfterDisagreeingArms` that refuses a component after
+>       disagreeing `@switch` arms in both arm orders and accepts agreeing
+>       arms.
+> - [ ] ADR 0008 is not edited; the PR body says its line-19 quotation is
+>       the earlier wording.
+> - [ ] `bin/check` passes; the milestone checklist box for this issue is
+>       ticked.
+
+#### Orchestration
+
+1. **Orchestrator** files the issue:
+   `gh issue create --title '<title above>' --body-file <draft> --label area:templates --label kind:chore --label complexity:low`
+   and reports the number (#N below).
+2. **Implementer** adds an unticked box to `docs/issues/m0/README.md` on
+   the line directly after the `#91` line (currently line 139, before
+   `#74`), in the same commit as the test fix:
+   ```
+   - [ ] #N — Placement diagnostics say `@if` arm only, and `CodegenComponentTests` has no `@switch` join pin (from #91)
+   ```
+3. **PR #94 body** gains one line naming it, e.g. "Follow-up filed: #N —
+   the `@if`-only message wording and the `CodegenComponentTests`
+   `@switch` mirror (from this plan's Non-Goals / the review)."
+
+### Files to touch (amendment)
+
+- `Tests/CumulusTemplatesTests/CodegenTests.swift` — replace
+  `refusedAfterDisagreeingSwitchArms` (lines 680–713) with the text in
+  Finding 1: trimmed doc comment, second `#expect(throws:)` with the arms
+  swapped, accept half unchanged.
+- `docs/issues/m0/README.md` — add the unticked `#N` box after line 139.
+- PR #94 body — the follow-up line above.
+
+Still untouched: `Sources/`, `Goldens/`, ADR 0008, the skill (already
+done in the first build).
+
+### Order of Operations (amendment)
+
+1. Apply the Finding 1 test text.
+2. `swift test --filter CumulusTemplatesTests.CodegenChildrenTests` — all
+   cases pass.
+3. **Mutant probe (verifies the fix does what the review asked).** Edit
+   `Sources/CumulusTemplates/TemplateCodegen.swift:510` to
+   `switchJoin = switchJoin ?? arm`, run **only**
+   `swift test --filter CumulusTemplatesTests.CodegenChildrenTests`, and
+   confirm `refusedAfterDisagreeingSwitchArms` now fails (the swapped
+   refusal does not throw). Filter to this suite on purpose: run over the
+   whole file the mutant is also caught by `switchArmsAreJoined`, which
+   would hide whether the `@children` pin stands alone. Then `git checkout
+   -- Sources/CumulusTemplates/TemplateCodegen.swift` and confirm
+   `git diff --stat Sources/` is empty. Paste the failing-test line in the
+   PR body.
+4. Wait for #N from the orchestrator; add the checklist box.
+5. `swift format lint`, `bin/check`; `git status --porcelain` lists only
+   `Tests/CumulusTemplatesTests/CodegenTests.swift`,
+   `docs/issues/m0/README.md` and `docs/plans/issue-91.md`.
+6. Update the PR #94 body: the test now refuses the pair in both orders
+   (state the mutant-probe result), the doc comment cites ADR 0008 only,
+   and the follow-up line naming #N.
+
+### Test Strategy (amendment)
+
+- `refusedAfterDisagreeingSwitchArms` now has three parts: refuse
+  (`<a title="`, `<a>`), refuse (`<a>`, `<a title="`), accept. The second
+  refusal is the one the `?? arm` mutant fails; step 3 above proves it.
+- No existing test or golden changes; no new fixture.
+
+### Non-Goals (amendment)
+
+- Do not reword the three messages or add the component mirror in this
+  PR — that is #N, and the goldens it moves must not ride along with a
+  test-only PR.
+- Do not add a swapped-order refusal to `switchArmsAreJoined`; it already
+  fails the mutant (its first arm is the legal state), so there is nothing
+  to strengthen.
+- Do not leave the mutant in the tree, even commented — step 3's revert
+  check is mandatory.
