@@ -1,6 +1,6 @@
 ---
 name: cumulus-process-and-watch-facts
-description: Verified cross-platform facts for anything in the CLI that watches files, spawns/stops child processes, handles Ctrl-C, or locates SwiftPM build products — DispatchSource vnode absent on Linux, signal-source activation race, pthread_sigmask hang, show-bin-path layouts, --package-path chdir, Tailwind v4 CLI flags
+description: Verified cross-platform facts for anything in the CLI that watches files, spawns/stops child processes, handles Ctrl-C, or locates SwiftPM build products — DispatchSource vnode absent on Linux, signal-source activation race, pthread_sigmask hang, show-bin-path layouts, --package-path chdir, Tailwind v4 CLI flags; plus bin/-script facts for driving cumulus dev (no curl in swift:6.2-noble, & jobs ignore SIGINT so use TERM, portable mktemp, count-based anchor waits, disable-CI is per-workflow, pkill -f is ERE ⇒ fixed-string ps|awk sweep on a pwd -P path, SwiftPM canonicalises package paths, write-tree archive for pre-commit container runs)
 metadata:
   type: project
 ---
@@ -94,3 +94,61 @@ cannot compile on Linux, and CI is disabled so nothing would catch it.
 watches, spawns, or supervises (`cumulus dev` follow-ups, `cumulus test`,
 the M3 in-process worker host, #27's demo script, #26's bench script).
 Related: [[cumulus-swiftpm-consumer-facts]], [[cumulus-fixture-and-test-facts]].
+
+**Driving `cumulus dev` from a `bin/` script (probed 2026-09-24, #27 planning):**
+- `swift:6.2-noble` has **no `curl`, `nc`, or `lsof`**; it has `pkill`,
+  `ps`, `timeout`, `git`, `tar`, bash 5.2. Any script that HTTP-probes
+  needs `apt-get update -qq && apt-get install -y -qq curl` in the
+  container recipe, and a `command -v curl` pre-flight. macOS has all of
+  them (bash 3.2, no `timeout`).
+- `curl -s -o /dev/null http://127.0.0.1:<port>/` exits **7** on a closed
+  port (verified on macOS; GNU documents the same) — the portable
+  "port is free" probe. `cumulus dev` has no port flag; Vapor's default
+  is 127.0.0.1:8080, so a script checks 8080 is free and fails fast.
+- A job started with `&` in a **non-interactive** shell has SIGINT
+  (and SIGQUIT) set to SIG_IGN by POSIX; drive a supervised CLI with
+  `kill -TERM $!` (`DevRunner` handles SIGTERM as "a script"), never
+  `kill -INT`. `cumulus dev` acts on the signal only after a running
+  synchronous `swift build` returns — bound the wait, then escalate to
+  KILL plus a `pkill -f <unique temp leaf>` orphan sweep.
+- `mktemp -d "${TMPDIR:-/tmp}/name.XXXXXX"` is the form that works on
+  both BSD and GNU `mktemp` (`-t` semantics differ; GNU rejects a
+  template with no X's).
+- The anchors `built in ` / `rebuilt in ` overlap (`rebuilt in` contains
+  `built in`); wait on `grep -c` **counts** taken per step, not presence,
+  and poll `curl` for the expected markup rather than requesting once —
+  the anchor prints *before* `.restartServer`, so the old server can
+  still answer briefly.
+- `gh workflow disable CI` disables the workflow *named* CI only; a new
+  workflow file (e.g. a `workflow_dispatch` job) would be live and
+  billable, not inert — with CI dark, the house answer is a
+  `swift:6.2-noble` container recipe in the doc, not new YAML.
+
+**Orphan sweeps and paths in `bin/` scripts (probed 2026-09-24, #27
+amendment, macOS 27 + `swift:6.2-noble`):**
+- `pkill -f` / `pgrep -f` patterns are **EREs on both platforms**; an
+  unbalanced `(` exits 2 (a `|| true` then skips the sweep silently),
+  `*`/`|` broaden. Never `pkill -f` a user-supplied string or a
+  `basename` — a review calls it Blocking. Safe shape: fixed-string match
+  via `ps -eo pid=,args= | NEEDLE=… awk 'index($0, ENVIRON["NEEDLE"])
+  {print $1}'` then `kill -TERM`; needle via env so awk's argv can't
+  match itself. `ps -eo pid=,args=` does not truncate when piped on
+  either platform (`-ww` unnecessary); mawk is in the image.
+- **SwiftPM canonicalises the package path**: `swift build
+  --show-bin-path --package-path <symlinked /var/folders path>` prints
+  the realpath. So `App serve` and swift-build workers carry
+  `/private/var/…` in argv while `mktemp -d` returns `/var/folders/…/T//…`
+  (the `//` is `TMPDIR`'s trailing slash). Any argv match on a temp path
+  must canonicalise first (`cd … && pwd -P`, which also strips trailing
+  slashes) and pass the canonical path to every child.
+- A `cd "$(dirname "$0")/.."` at the top of a script makes relative
+  env-var paths resolve against the repo root; capture `INVOKED_FROM=$PWD`
+  before it and absolutise user paths against that.
+- `trap 'exit 130' INT TERM` is deferred while a foreground `swift build`
+  runs; Ctrl-C is still prompt (tty signals the whole group), only a
+  `kill -TERM <script pid>` waits — narrow the doc rather than
+  background the builds (TERM to swift-build does not reliably take its
+  workers, and repo-path workers cannot be swept).
+- `git archive --format=tar "$(git write-tree)"` (after explicit `git
+  add`) is the pre-commit stand-in for the doc's `git archive HEAD`
+  container recipe — same entry list; staging is not committing.
