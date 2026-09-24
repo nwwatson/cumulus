@@ -51,10 +51,12 @@ public enum ParseError: TemplateDiagnostic, Equatable, Sendable {
         found: String,
         position: SourcePosition
     )
-    /// A component tag that reaches the end of the file, or the end of an
-    /// enclosing block, with no closing tag. Position: the opening `<`.
+    /// A component tag that reaches the end of the file with no closing tag.
+    /// Position: the opening `<`.
     case unclosedComponent(name: String, position: SourcePosition)
-    /// A closing tag with no open component. Position: the `</`.
+    /// A closing tag with no open component of that name — at the top level,
+    /// or inside a block whose open components are all named otherwise.
+    /// Position: the `</`.
     case unexpectedComponentClose(name: String, position: SourcePosition)
     /// A component opened inside a directive block and still open where that
     /// block's `}` is written: the two interleave instead of nesting.

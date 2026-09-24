@@ -619,6 +619,83 @@ struct ParserErrorTests {
         #expect(!thrown.message.contains("expected"))
     }
 
+    /// #64: a closing tag inside a block that names no open component is the
+    /// fault, not the innermost open component — the old fall-through blamed
+    /// `<Card>` and, with `</Card>` on screen, said `expected '</Card>'`.
+    @Test func aClosingTagInsideABlockThatMatchesNothingNamesItself() throws {
+        let thrown = try error("<Card>@if a {</Row>}</Card>")
+        #expect(
+            thrown
+                == .unexpectedComponentClose(
+                    name: "Row",
+                    position: SourcePosition(line: 1, column: 14, offset: 13)
+                )
+        )
+        #expect(thrown.message == "'</Row>' closes nothing — no <Row> is open")
+        #expect(thrown.position.description == "1:14")
+        #expect(!thrown.message.contains("expected"))
+    }
+
+    /// Same fault with nothing after the block: the closer is still the
+    /// first fault in stream order, so it gets the same message. The parser
+    /// is single-shot, so the still-open `<Card>` is reported on the next
+    /// compile, once `</Row>` is fixed — not folded into this error.
+    @Test func theSameClosingTagWithNothingAfterItIsStillTheFault() throws {
+        let thrown = try error("<Card>@if a {</Row>}")
+        #expect(
+            thrown
+                == .unexpectedComponentClose(
+                    name: "Row",
+                    position: SourcePosition(line: 1, column: 14, offset: 13)
+                )
+        )
+        #expect(thrown.message == "'</Row>' closes nothing — no <Row> is open")
+        #expect(thrown.position.description == "1:14")
+    }
+
+    /// A closer inside a block may match an *outer* open component rather
+    /// than the innermost one; every open component is an ancestor of the
+    /// innermost block, so "opened outside it" holds for the outer match too.
+    @Test func aClosingTagCrossingIntoABlockMayNameAnOuterComponent() throws {
+        let thrown = try error("<Outer><Card>@if a {</Outer>}</Card></Outer>")
+        #expect(
+            thrown
+                == .componentCloseCrossesBlockOpen(
+                    name: "Outer",
+                    openPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    keyword: .if,
+                    blockPosition: SourcePosition(line: 1, column: 14, offset: 13),
+                    position: SourcePosition(line: 1, column: 21, offset: 20)
+                )
+        )
+        #expect(
+            thrown.message
+                == "'</Outer>' is inside the '@if' block opened at 1:14, but its <Outer> "
+                + "opened at 1:1, outside it — a component must open and close inside one block"
+        )
+        #expect(thrown.position.description == "1:21")
+    }
+
+    /// Outside any block, a wrong closing tag is unchanged by #64 — this is
+    /// `.componentChildren`, a branch this issue does not touch.
+    @Test func aMismatchedClosingTagOutsideABlockIsUnchanged() throws {
+        let thrown = try error("<Card></Row></Card>")
+        #expect(
+            thrown
+                == .mismatchedComponentClose(
+                    expected: "Card",
+                    expectedPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    found: "Row",
+                    position: SourcePosition(line: 1, column: 7, offset: 6)
+                )
+        )
+        #expect(
+            thrown.message
+                == "Mismatched closing tag '</Row>' — expected '</Card>' to close the <Card> opened at 1:1"
+        )
+        #expect(thrown.position.description == "1:7")
+    }
+
     @Test func aComponentCrossingOutOfABlockNamesTheComponentAndTheBlock() throws {
         let thrown = try error("@if x {\n  <Card>\n}\n</Card>")
         #expect(
