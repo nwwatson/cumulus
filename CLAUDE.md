@@ -33,6 +33,11 @@ that violate them, don't relitigate them silently.
 - CumulusTemplates stays dependency-free (it runs inside the build plugin).
 - Formatting is swift-format with the repo's .swift-format; run it, don't
   hand-align.
+- Warnings are errors in every target the root `Package.swift` defines
+  (`treatAllWarnings(as: .error)`, #62); a warning that cannot be fixed gets
+  `treatWarning(_:as: .warning)` for its named group plus an issue — never
+  `-suppress-warnings` and never dropping the setting. Generated apps
+  (`cumulus new`) do not carry it.
 
 ## Testing
 

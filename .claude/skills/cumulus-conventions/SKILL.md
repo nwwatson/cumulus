@@ -235,6 +235,12 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   `cumulus`, e.g. a worktree) — this is how the Prose port consumes
   Cumulus while both evolve. Without `--path`, the generated app pins
   `branch: "master"` on the framework's git URL.
+- A `--path` app inherits cumulus's `treatAllWarnings(as: .error)` for
+  cumulus's own targets — a `.package(path:)` dependency is not "remote" to
+  SE-0480, so the flag survives into the app's build; a `branch:` app gets
+  cumulus's warnings suppressed instead (`-suppress-warnings`, SE-0480's
+  remote-target behaviour). The app's own targets carry no setting unless
+  the developer adds one (#62).
 - `cumulus dev [dir]` (#13) builds `App` (`swift build --product App`),
   serves `<swift build --show-bin-path>/App serve`, polls `app/**` (minus
   `app/assets`) plus `Package.swift`/`Package.resolved` every 500 ms, and

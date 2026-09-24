@@ -222,7 +222,7 @@ struct NewCommandTests {
             let destination = directory.appendingPathComponent("hello")
             let badPath = directory.appendingPathComponent("nowhere").path
             let command = try New.parseAsRoot([destination.path, "--path", badPath])
-            var new = try #require(command as? New)
+            let new = try #require(command as? New)
 
             #expect(throws: GeneratorError.cumulusCheckoutMissing(badPath)) {
                 try new.run()

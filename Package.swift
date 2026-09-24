@@ -1,6 +1,15 @@
 // swift-tools-version:6.2
 import PackageDescription
 
+// Warnings are errors in every target this manifest defines (SE-0480,
+// tools 6.2; decided in #62). SwiftPM strips the flag and passes
+// -suppress-warnings for *remote* dependencies, but a `.package(path:)`
+// consumer (a `cumulus new --path` app, the Prose port) compiles these
+// targets with the flag intact — cumulus must build warning-free
+// wherever it is built. Plugin targets take no swiftSettings.
+// `defaultIsolation` (SE-0466) is deliberately not set: no M0/M1 need.
+let strictWarnings: [SwiftSetting] = [.treatAllWarnings(as: .error)]
+
 let package = Package(
     name: "cumulus",
     platforms: [.macOS(.v15)],
@@ -25,28 +34,39 @@ let package = Package(
         // MARK: Framework
         .target(
             name: "CumulusCore",
-            dependencies: ["CumulusView", .product(name: "Vapor", package: "vapor")]
+            dependencies: ["CumulusView", .product(name: "Vapor", package: "vapor")],
+            swiftSettings: strictWarnings
         ),
         .target(
             name: "CumulusData",
             dependencies: [
                 "CumulusCore",
                 .product(name: "MongoKitten", package: "MongoKitten"),
-            ]
+            ],
+            swiftSettings: strictWarnings
         ),
         // Depends on nothing, per ADR 0006 and RenderContext's fence: the
         // template runtime must stay reachable without Vapor or CumulusCore.
-        .target(name: "CumulusView"),
+        .target(name: "CumulusView", swiftSettings: strictWarnings),
         // The template compiler is dependency-free on purpose: it must stay
         // fast to build and usable from both the build plugin and the CLI.
-        .target(name: "CumulusTemplates"),
+        .target(name: "CumulusTemplates", swiftSettings: strictWarnings),
         // The build plugin's only way to reach the compiler: plugins cannot
         // link package targets. Foundation-only, so every app's clean build
         // pays for nothing beyond CumulusTemplates.
-        .executableTarget(name: "cumulus-template-compiler", dependencies: ["CumulusTemplates"]),
-        .target(name: "CumulusQueue", dependencies: ["CumulusCore", "CumulusData"]),
-        .target(name: "CumulusMail", dependencies: ["CumulusCore", "CumulusView"]),
-        .target(name: "CumulusAssets", dependencies: ["CumulusCore"]),
+        .executableTarget(
+            name: "cumulus-template-compiler", dependencies: ["CumulusTemplates"],
+            swiftSettings: strictWarnings
+        ),
+        .target(
+            name: "CumulusQueue", dependencies: ["CumulusCore", "CumulusData"],
+            swiftSettings: strictWarnings
+        ),
+        .target(
+            name: "CumulusMail", dependencies: ["CumulusCore", "CumulusView"],
+            swiftSettings: strictWarnings
+        ),
+        .target(name: "CumulusAssets", dependencies: ["CumulusCore"], swiftSettings: strictWarnings),
 
         // MARK: Build plugin
         .plugin(
@@ -66,6 +86,7 @@ let package = Package(
                 .product(name: "Vapor", package: "vapor"),
             ],
             exclude: ["README.md"],
+            swiftSettings: strictWarnings,
             plugins: ["CumulusTemplatePlugin"]
         ),
 
@@ -76,7 +97,8 @@ let package = Package(
                 .product(name: "ArgumentParser", package: "swift-argument-parser")
             ],
             path: "Sources/cumulus",
-            resources: [.copy("AppTemplate")]
+            resources: [.copy("AppTemplate")],
+            swiftSettings: strictWarnings
         ),
 
         // MARK: Tests
@@ -85,29 +107,33 @@ let package = Package(
             dependencies: [
                 "CumulusCore", "CumulusView",
                 .product(name: "VaporTesting", package: "vapor"),
-            ]
+            ],
+            swiftSettings: strictWarnings
         ),
-        .testTarget(name: "CumulusViewTests", dependencies: ["CumulusView"]),
+        .testTarget(name: "CumulusViewTests", dependencies: ["CumulusView"], swiftSettings: strictWarnings),
         .testTarget(
             name: "CumulusTemplatesTests",
             dependencies: ["CumulusTemplates"],
             // Golden fixtures are read from the source tree via #filePath, not
             // from a resource bundle — update mode has to write them back.
-            exclude: ["Goldens", "GoldenHarnessFixtures"]
+            exclude: ["Goldens", "GoldenHarnessFixtures"],
+            swiftSettings: strictWarnings
         ),
-        .testTarget(name: "CumulusDataTests", dependencies: ["CumulusData"]),
+        .testTarget(name: "CumulusDataTests", dependencies: ["CumulusData"], swiftSettings: strictWarnings),
         .testTarget(
             name: "CumulusFixturesTests",
             dependencies: [
                 "CumulusFixtures", "CumulusView", "CumulusData",
                 .product(name: "VaporTesting", package: "vapor"),
                 .product(name: "MongoKitten", package: "MongoKitten"),
-            ]
+            ],
+            swiftSettings: strictWarnings
         ),
         .testTarget(
             name: "CumulusTemplateCompilerTests",
-            dependencies: ["cumulus-template-compiler", "CumulusTemplates"]
+            dependencies: ["cumulus-template-compiler", "CumulusTemplates"],
+            swiftSettings: strictWarnings
         ),
-        .testTarget(name: "CumulusCLITests", dependencies: ["cumulus-cli"]),
+        .testTarget(name: "CumulusCLITests", dependencies: ["cumulus-cli"], swiftSettings: strictWarnings),
     ]
 )
