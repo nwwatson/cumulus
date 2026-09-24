@@ -83,3 +83,29 @@ shutdown-during-build skip) has no unit seam. Re-check these on the next
 
 Related: [[cumulus-generator-probes]], [[cumulus-build-plugin-probes]],
 [[cumulus-review-workflow]].
+
+**#27 / PR #98 (`bin/demo-m0`, reviewed 2026-09-24).** Script and
+walkthrough were sound on every AC except one Blocking sweep bug: the
+EXIT-trap orphan sweep was `pkill -f "$(basename "$TMP")"`, safe for the
+`mktemp` leaf but lethal with the documented `CUMULUS_DEMO_DIR` knob —
+`pgrep -f x | wc -l` gave 547 on the dev Mac, so `CUMULUS_DEMO_DIR=…/x`
+would signal the user's whole session. Rule for any `bin/` script with a
+user-supplied scratch dir: the sweep pattern must be the *absolute app
+path* (`$APP/`), never a basename, and relative knobs must be
+absolutised before the trap is installed. Cheap checks that settled the
+rest without a 3-min run: (1) diff the walkthrough's `create` list
+against a real `.build/out/Products/Debug/cumulus new $S/x/hello --path
+$W` (matched byte-for-byte; `find Sources/cumulus -newer <bin>` empty
+proves the binary is current); (2) sibling-shape probe — copy only
+`Package.swift` into `$S/sib/cumulus`, run `new ../hello --path .` from
+there, expect `path: "../cumulus"` and `title: "hello"`; (3) `gh
+workflow list --all` shows only `CI disabled_manually`, which is the
+whole basis for declining the issue's `workflow_dispatch` Tests ask
+(a new workflow file would be live). The `rebuilt in ` ⊃ `built in `
+trap is a non-issue in the direction the script greps (`grep -c
+'rebuilt in '` never matches the first-build line); the risk to watch is
+the *reverse* — a first-wait on `built in ` ≥1 is satisfied by a
+spurious early rebuild, harmless only because `wait_for_page` is the
+real assertion. Bash trap fact re-confirmed: `trap 'exit 130' INT TERM`
+is deferred behind a foreground `swift build` (minutes), so "SIGTERM
+mid-run exits 130" claims only hold mid-`sleep`.

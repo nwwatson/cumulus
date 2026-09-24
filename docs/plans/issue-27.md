@@ -194,6 +194,9 @@ the perf tables — the demo measures a different thing than the bench),
      `rebuilt in ` contains `built in `, which is why the first wait asks
      for `built in ` ≥ 1 *before* any edit, and the second for
      `rebuilt in ` ≥ 1.
+     *(Superseded by Amendment 1 § Should Fix 2: the rationale is
+     misstated and the second wait becomes n+1 over a snapshot taken
+     before the edit.)*
    - `wait_for_page <needle> <seconds>`: once per second, `curl -s
      http://127.0.0.1:8080/` and succeed when the body contains
      `<needle>`; timeout 60 s. Polling, not a single request, because the
@@ -228,7 +231,10 @@ the perf tables — the demo measures a different thing than the bench),
    `pkill -f "$(basename "$TMP")" 2>/dev/null || true` — the temp dir's
    random leaf is unique and appears in the `App serve` binary path and
    in any `swift-build`/`swift-frontend` worker's arguments; guard with
-   `command -v pkill` (present on macOS and in `swift:6.2-noble`). Then
+   `command -v pkill` (present on macOS and in `swift:6.2-noble`).
+   *(Superseded by Amendment 1 § Blocking: the leaf is not unique when
+   `CUMULUS_DEMO_DIR` is set, and the pattern is a regex. The sweep
+   becomes a fixed-string match on the canonical `"$APP/"`.)* Then
    `rm -rf "$TMP"` unless `CUMULUS_DEMO_KEEP=1` (on failure, print the
    log path first and keep the log even when deleting the `.build`: copy
    `dev.log` to `"${TMPDIR:-/tmp}/cumulus-demo-m0.log"` before the rm).
@@ -413,7 +419,8 @@ matches a real run.
   the header documents `pkill -f cumulus-demo-m0` as the manual sweep.
   The `pkill -f "$(basename "$TMP")"` sweep inside the trap is
   best-effort and matches on a random leaf, so it cannot hit unrelated
-  processes.
+  processes. *(Wrong when `CUMULUS_DEMO_DIR` is set — PR #98 review,
+  Blocking; superseded by Amendment 1.)*
 - **Port 8080 races.** The pre-flight only proves the port was free at
   start. Acceptable for a demo; the fail-fast message tells the user what
   to look for.
@@ -443,3 +450,271 @@ work is ~150 lines of careful bash 3.2 plus a walkthrough, and its
 verification is a run on each platform rather than new Swift tests. The
 one place an implementer can go wrong — ordering the pre-flight, trap,
 spawn, and count-based waits — is spelled out in steps 2–3.
+
+---
+
+## Amendment 1 — PR #98 review
+
+PR #98 implements the plan above; its review (posted as a comment on the
+PR) found one blocking defect and three should-fixes in `bin/demo-m0` and
+`docs/demos/m0.md`, plus nits. This amendment is the plan for the fix-up
+commit on the same branch. It supersedes the marked sentences in Order of
+Operations steps 2–3 and the "Orphans on SIGKILL" Risk; everything else
+above stands. `docs/WORKFLOW.md` and `docs/issues/m0/README.md` are not
+touched again.
+
+### Decisions
+
+**Blocking — orphan sweep.** `pkill -f "$(basename "$TMP")"` is replaced
+by a fixed-string sweep on the canonical absolute app directory with a
+trailing slash, `"$APP/"`. Facts established while planning (2026-09-24,
+macOS 27 + `swift:6.2-noble`):
+
+- `pkill`/`pgrep -f` patterns are **extended regexes on both platforms**.
+  An unbalanced `(` in the pattern makes pgrep exit 2 on both (macOS:
+  `Cannot compile regular expression`; procps: `regex error: Unmatched
+  (`), which the current `2>/dev/null || true` would turn into a silently
+  skipped sweep; `*`/`|`/`.` broaden the match. So escaping is not just a
+  `.`-in-`cumulus-demo-m0.XXXXXX` nicety — a user-supplied
+  `CUMULUS_DEMO_DIR` makes the pattern's validity and reach unpredictable.
+  A regex is the wrong tool; the sweep matches with `awk`'s `index()`
+  (fixed string) instead.
+- **SwiftPM canonicalises the package path.** `swift build --show-bin-path
+  --package-path /var/folders/…/T//cumulus-demo-m0.X/repo` (a symlink)
+  printed the `/Users/…` real path. `DevRunner` launches `App` at
+  `<show-bin-path>/App` and runs `swift build` with cwd = the app, so the
+  `App serve` process and the swift-build workers carry the **realpath**
+  (`/private/var/…` on macOS) in their argv, while `mktemp -d` returns the
+  unresolved `/var/folders/…/T//…` form (the `//` is `TMPDIR`'s trailing
+  slash). A sweep on `"$APP/"` therefore only matches if `TMP` is
+  canonicalised (`cd … && pwd -P`) *before* `APP` is derived and passed to
+  `cumulus new`/`cumulus dev`. Canonical in ⇒ canonical out; one needle
+  suffices.
+- `ps -eo pid=,args=` works on both platforms and does **not** truncate
+  argv when piped (a 7109-character `swift-frontend` line on macOS, a
+  705-character line in the container, identical with `-ww`). `awk`
+  (`/usr/bin/awk`, mawk) is in the image; `ENVIRON` works on both.
+  Passing the needle through the environment rather than as an `awk`
+  argument keeps the needle out of `awk`'s own argv, so the sweep cannot
+  match itself.
+
+Shape (prose, not code — the implementer writes it): a `sweep_orphans`
+function, called from `cleanup` after `stop_dev`, that pipes
+`ps -eo pid=,args=` through `NEEDLE="$APP/" awk 'index($0, ENVIRON["NEEDLE"]) { print $1 }'`
+and sends `kill -TERM` to each pid (`2>/dev/null || true` per kill; the
+whole function `|| true` under `set -e`). No `pkill`, no `command -v
+pkill` guard (`ps`/`awk` are POSIX and present everywhere the script
+runs). The script's own argv (`bash bin/demo-m0`) never contains the app
+path, so `$$` needs no exclusion. `"$APP/"` — not `"$TMP/"` — because
+`hello/` is the most specific unique component and it is what the App
+binary path and every worker path start with; the `cumulus dev "$APP"`
+process itself has no trailing slash, but `stop_dev` (TERM → 30 s → KILL)
+has already reaped it by the time the sweep runs.
+
+`CUMULUS_DEMO_DIR` handling: capture `INVOKED_FROM="$PWD"` **before** the
+`cd "$(dirname "$0")/.."` on line 41; a relative `CUMULUS_DEMO_DIR`
+resolves against `INVOKED_FROM` (least surprising; today it silently
+resolves against the repo root), the existence/empty checks and
+`mkdir -p` run on that absolute value, and then
+`TMP="$(cd "$CUMULUS_DEMO_DIR" && pwd -P)"`. The `mktemp` branch gets the
+same `pwd -P` canonicalisation. Both happen before `trap cleanup EXIT`
+(line 148), as the review asks. `pwd -P` also strips a trailing slash a
+user may have typed, so `"$APP/"` never becomes `…//hello/`.
+
+Header manual-cleanup hint (lines 22–24): keep `pkill -f cumulus-demo-m0`
+for the default `mktemp` case (the leaf is fixed text; `.` matching any
+character is harmless there), and add that with `CUMULUS_DEMO_DIR` set the
+user should `pgrep -fl -- "<dir>/hello/"` to list and `kill` what it
+shows — `pkill -f` on a short or metacharacter-laden path is exactly the
+bug being fixed — then `rm -rf` the directory.
+
+**Should Fix 1 — deferred `trap 'exit 130' INT TERM` during foreground
+builds.** Decision: **narrow the doc sentence; do not forward TERM.**
+Reasons: (a) the case the acceptance criteria name is Ctrl-C, and a
+terminal delivers SIGINT to the whole foreground process group, so
+`swift build` dies at once, bash's deferred trap then runs, and the
+script exits 130 with cleanup — already correct; (b) forwarding would mean
+backgrounding both builds, a second pid variable, and killing
+`swift-build` on TERM — which does not reliably take its `swift-frontend`
+workers with it, and for the **CLI** build those workers' paths are the
+repo's own, which the orphan sweep can never target (it matches
+`"$APP/"`); (c) the deferral is bounded by one build and affects only a
+signal aimed at the script's pid alone (`kill -TERM <pid>` from another
+shell). The smaller, verifiable change is one sentence in `m0.md` plus a
+one-line comment above line 149 stating the same. Wording for m0.md
+lines 240–241: `130` on Ctrl-C at any point; a `SIGTERM`/`SIGINT` sent to
+the script's own pid (not the terminal's process group) is acted on
+immediately while the script is waiting on `cumulus dev`, but only after
+the current foreground `swift build` returns during the two builds that
+precede it (the CLI build and the cold App build).
+
+**Should Fix 2 — the substring rationale.** Both: make the rebuild wait
+robust **and** correct the prose. `grep -c 'built in '` also counts
+`rebuilt in ` lines, so "count-based so a later `rebuilt in ` can't
+satisfy it" (m0.md 219–220) is the wrong direction and the comment on
+`bin/demo-m0` 151–153 asserts a property the code does not have. Correct
+statement: the first wait (`built in ` ≥ 1) runs on a fresh log before
+any edit, so any line that satisfies it means one successful build has
+happened; the rebuild wait snapshots `n=$(grep -c -- 'rebuilt in ' "$LOG" || true)`
+immediately before the `printf … >>` edit and waits for `rebuilt in ` ≥
+`n+1`, so a rebuild that happened to precede the edit cannot satisfy it.
+(`wait_for_page` on the edit marker remains the assertion that the
+rebuild was *this* edit's; the count only stops the wait returning early.)
+The snapshot goes between line 275's banner and line 276's edit.
+
+**Should Fix 3 — `CUMULUS_DEMO_DIR` is deleted.** Document, do not change
+behaviour: the directory itself (`rm -rf "$TMP"`, not just its contents)
+is removed at exit — including one the user created beforehand — unless
+`CUMULUS_DEMO_KEEP=1`. Header lines 32–34 and m0.md lines 246–247 both
+say so, and both say a relative value resolves against the directory the
+script was run from.
+
+**Nit — `cd ../cumulus`** (m0.md 143): add the aside "(`../cumulus` is the
+directory step 1's `git clone` created, as seen from `../hello`; adjust if
+you cloned under another name)".
+
+**Nit — Linux run with the literal recipe.** See Test Strategy: the
+implementer runs the recipe with the only permissible deviation being the
+tree-ish (`$(git write-tree)` after staging the touched files — `git
+archive` of that tree yields the same 712 entries as `HEAD`; staging is
+not committing), and the literal `HEAD` run happens after the
+orchestrator commits, before anything is pasted on the epic.
+
+### Files to Touch
+
+- `bin/demo-m0` — capture `INVOKED_FROM` before the `cd` (line 41);
+  resolve/canonicalise `CUMULUS_DEMO_DIR` and the `mktemp` result with
+  `pwd -P` (lines 79–95); replace the `pkill` sweep (lines 132–137) with
+  a fixed-string `sweep_orphans`; snapshot the `rebuilt in ` count before
+  the edit and wait for `n+1` (lines 275–277); rewrite the comment at
+  lines 151–153; one comment line above line 149 on the deferred trap;
+  header: manual-cleanup hint (22–24) and the `CUMULUS_DEMO_DIR` knob
+  text (32–34: relative-path rule, deleted unless `CUMULUS_DEMO_KEEP=1`).
+- `docs/demos/m0.md` — line 143 aside; lines 219–220 (correct the
+  count rationale, state the snapshot); lines 238–241 (narrow the exit-code
+  sentence); lines 243–247 (knob text: relative-path rule, deletion
+  unless `KEEP=1`).
+- `docs/plans/issue-27.md` — this amendment (already written).
+
+Not touched: `docs/WORKFLOW.md`, `docs/issues/m0/README.md`,
+`docs/cli/dev-output.md`, anything under `Sources/` or `Tests/`, the
+`${TMPDIR:-/tmp}/cumulus-demo-m0.log` kept-log path (its `T//` cosmetic
+double slash is harmless and out of scope).
+
+### Order of Operations
+
+1. **`bin/demo-m0` — path handling.** `INVOKED_FROM="$PWD"` before line
+   41; in the `CUMULUS_DEMO_DIR` branch, `case` on a leading `/` to
+   absolutise against `INVOKED_FROM`, keep the exists/not-a-dir/not-empty
+   checks and `mkdir -p`, then `TMP="$(cd "$CUMULUS_DEMO_DIR" && pwd -P)"`;
+   in the `mktemp` branch, `TMP="$(cd "$(mktemp -d …)" && pwd -P)"`.
+   Verify: `CUMULUS_DEMO_DIR=demo-x bin/demo-m0` from `/tmp` creates
+   `/private/tmp/demo-x` (macOS), not `<repo>/demo-x`; an `echo "$APP"`
+   under a temporary `CUMULUS_DEMO_TIMEOUT=1` run shows `/private/var/…`
+   with no `//`.
+2. **`bin/demo-m0` — sweep.** Add `sweep_orphans` (shape above), call it
+   from `cleanup` in place of the `pkill` block. Verify per Test
+   Strategy "sweep probe".
+3. **`bin/demo-m0` — rebuild wait.** Snapshot before the edit; second
+   `wait_for_anchor 'rebuilt in ' $((n + 1)) "$TIMEOUT"`; rewrite the
+   comment at 151–153 to the correct statement (first wait: fresh log,
+   pre-edit; second: n+1 over the snapshot; `rebuilt in ` ⊃ `built in `
+   is why the *first* anchor cannot be used for the second wait).
+4. **`bin/demo-m0` — header + trap comment.** Manual-cleanup hint,
+   `CUMULUS_DEMO_DIR` knob text, one comment line above the
+   `trap 'exit 130' INT TERM` line stating the deferral during foreground
+   builds and why it is accepted.
+5. **`docs/demos/m0.md`.** The four edits listed in Files to Touch.
+   Re-read the *Automated* section top to bottom afterwards: it must not
+   still claim anything about `basename` or "cannot hit unrelated
+   processes".
+6. **Gate.** `bin/check`; `shellcheck bin/demo-m0` (0.11.0 on the dev
+   Mac) must report nothing beyond SC1091 on the `. /etc/os-release` line.
+7. **Runs** per Test Strategy; results go in a PR #98 comment (and the PR
+   body is updated to link it). No commit — the orchestrator commits;
+   stage nothing but the three files above, never `git add -A`.
+
+### Test Strategy
+
+`bin/demo-m0` is still the test; nothing under `Tests/` changes. All of
+the following are recorded (command + result) on PR #98:
+
+- **Green path, macOS:** `bin/demo-m0` exits 0; summary shows one
+  `built in ` and one `rebuilt in ` line; afterwards
+  `pgrep -fl 'hello/.build'` is empty and the temp dir is gone.
+- **Sweep probe (the Blocking fix), macOS:** run
+  `CUMULUS_DEMO_DIR=/tmp/x CUMULUS_DEMO_TIMEOUT=1 bin/demo-m0` — the
+  review's own scenario — with two decoys started first in another shell:
+  `sh -c 'sleep 3000' /private/tmp/x/hello/` (argv carries the canonical
+  needle; must be **killed**) and `sh -c 'sleep 3000' x-not-me` (must
+  **survive**; under the old `basename` sweep it died). Record
+  `pgrep -fc x` before and after — the count must drop by exactly the
+  decoy that carried the needle. Repeat the survive-decoy with a
+  metacharacter path, `CUMULUS_DEMO_DIR='/tmp/x(1)'` — the old sweep
+  would have skipped silently (pgrep exit 2); the new one still finds
+  `sh -c 'sleep 3000' '/private/tmp/x(1)/hello/'`. If `cumulus new` or
+  SwiftPM rejects the parenthesised path, record that and drop this
+  variant — the awk `index()` match is metacharacter-blind by
+  construction and the first variant already proves the fixed-string
+  claim.
+- **Relative `CUMULUS_DEMO_DIR`:** from `/tmp`,
+  `CUMULUS_DEMO_DIR=demo-rel CUMULUS_DEMO_TIMEOUT=1 bin/demo-m0`
+  creates and removes `/tmp/demo-rel`, leaving nothing under the repo.
+- **Red path:** `CUMULUS_DEMO_TIMEOUT=1 bin/demo-m0` exits non-zero,
+  prints the log tail and kept-log path, leaves no children.
+- **Ctrl-C during the cold App build** (the Should Fix 1 claim): exit
+  130 promptly, temp dir gone, no `swift-build` left
+  (`pgrep -fl swift-build` empty). Also Ctrl-C mid-wait once, as before.
+- **Rebuild wait (Should Fix 2):** the green run's log shows the second
+  wait returned on the `rebuilt in ` line that follows the edit; a
+  one-off mutant probe — temporarily wait for `n` instead of `n+1` and
+  observe `wait_for_anchor` returning immediately, then
+  `wait_for_page` catching it within 60 s — confirms the count is what
+  stops the early return. Revert the mutant before staging.
+- **Green path, Linux:** the walkthrough's recipe with `HEAD` replaced
+  by `$(git write-tree)` after `git add bin/demo-m0 docs/demos/m0.md
+  docs/plans/issue-27.md` (verified: `git archive` accepts the tree id
+  and lists the same entries as `HEAD`); the PR comment states that
+  deviation. After the orchestrator commits, one run with the **literal**
+  `git archive --format=tar HEAD | …` recipe from `docs/demos/m0.md` is
+  required before its summary is pasted on epic #17 — that run, not the
+  write-tree one, is the epic paste. Budget 10–15 min for each.
+- **Doc check:** `docs/demos/m0.md` no longer contains `basename`,
+  "cannot hit unrelated", or "at any point, including mid-wait" without
+  the foreground-build qualifier; `grep -n 'pkill' bin/demo-m0` shows only
+  the header hint.
+
+No existing test or golden changes.
+
+### Non-Goals (amendment)
+
+- **No forwarding of TERM to the foreground builds** (decided above); no
+  backgrounding of `swift build`, no second pid variable.
+- **No `-ww` on `ps`** — probed unnecessary on both platforms; adding
+  flags nobody verified is how portability bugs start.
+- **No auto-`KEEP` when `CUMULUS_DEMO_DIR` is set.** Documented, not
+  changed; changing it would make the knob's cleanup behaviour depend on
+  another knob.
+- **SC1091 stays.** `. /etc/os-release` inside the footer's fallback is
+  the same line `bin/bench-rebuild` carries; shellcheck's info-level
+  "not following" is expected and is not silenced with a directive.
+- **No shared `bin/lib.sh`** for the footer/sweep (still two scripts).
+- **No change to the kept-log path's `T//`** or to any Swift source.
+
+### Risks (amendment)
+
+- **Canonical path vs `cumulus dev`'s own `standardizedFileURL`.**
+  `Dev.swift:25` standardises but does not resolve symlinks; the sweep
+  relies on SwiftPM (bin path) and the kernel (`getcwd` of the workers)
+  producing the realpath, which the probe showed for `show-bin-path`. If
+  a future `DevRunner` launched `App` by a path it composed itself from
+  the unresolved argument, the sweep would stop matching on macOS — the
+  sweep probe above is the tripwire.
+- **`pwd -P` under `set -e` on a vanished dir** fails the script early
+  with bash's own message; acceptable (the dir was just created).
+
+### Complexity Assessment (amendment)
+
+**low.** ~30 lines of bash and four doc paragraphs; the only design
+choice (fixed-string sweep on a canonical path) is settled by the probes
+recorded above, and every change has a shell-level verification.

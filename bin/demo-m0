@@ -21,7 +21,12 @@
 # `cumulus dev` process (and anything it spawned) and removes the scratch
 # directory, so the script is safe to Ctrl-C. If the script itself is
 # SIGKILLed (the trap cannot run), clean up by hand:
-#   pkill -f cumulus-demo-m0
+#   pkill -f cumulus-demo-m0                     (default mktemp scratch dir)
+# or, if CUMULUS_DEMO_DIR was set (its leaf may be short or contain
+# characters `pkill -f`'s regex would treat specially — list first, then
+# kill what you see):
+#   pgrep -fl -- "<your CUMULUS_DEMO_DIR>/hello/" && kill <pids>
+# then `rm -rf` the directory.
 #
 # Knobs (env vars, all optional):
 #   CUMULUS_DEMO_TIMEOUT   seconds to wait for each build anchor (default
@@ -31,13 +36,19 @@
 #                           .build) instead of deleting it at exit
 #   CUMULUS_DEMO_DIR       use this directory instead of a fresh `mktemp -d`
 #                           (must not exist, or must be empty — same rule
-#                           `cumulus new` enforces on its destination)
+#                           `cumulus new` enforces on its destination). A
+#                           relative value resolves against the directory
+#                           this script was invoked from. The directory
+#                           itself (not just its contents) is removed at
+#                           exit — even one you created beforehand — unless
+#                           CUMULUS_DEMO_KEEP=1.
 #
 # No numbers are quoted here or in docs/demos/m0.md (standing rule from
 # #82): the timings this script prints are pasted on epic #17, not
 # hardcoded into a doc that would go stale.
 
 set -euo pipefail
+INVOKED_FROM="$PWD"
 cd "$(dirname "$0")/.."
 REPO="$PWD"
 
@@ -77,6 +88,12 @@ if [ "$PORT_STATUS" -ne 7 ]; then
 fi
 
 if [ -n "${CUMULUS_DEMO_DIR:-}" ]; then
+  # A relative CUMULUS_DEMO_DIR resolves against the directory the script
+  # was invoked from, not the repo root the `cd` above just moved to.
+  case "$CUMULUS_DEMO_DIR" in
+    /*) ;;
+    *) CUMULUS_DEMO_DIR="$INVOKED_FROM/$CUMULUS_DEMO_DIR" ;;
+  esac
   if [ -e "$CUMULUS_DEMO_DIR" ]; then
     if [ ! -d "$CUMULUS_DEMO_DIR" ]; then
       echo "error: CUMULUS_DEMO_DIR ($CUMULUS_DEMO_DIR) exists and is not a directory" >&2
@@ -89,9 +106,13 @@ if [ -n "${CUMULUS_DEMO_DIR:-}" ]; then
   else
     mkdir -p "$CUMULUS_DEMO_DIR"
   fi
-  TMP="$CUMULUS_DEMO_DIR"
+  # Canonicalise: the orphan sweep below matches a fixed string against
+  # process argv, and DevRunner's own children carry the *resolved* path
+  # (SwiftPM resolves --package-path, the kernel resolves cwd for its
+  # workers), so TMP/APP must be resolved too or the sweep never matches.
+  TMP="$(cd "$CUMULUS_DEMO_DIR" && pwd -P)"
 else
-  TMP="$(mktemp -d "${TMPDIR:-/tmp}/cumulus-demo-m0.XXXXXX")"
+  TMP="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cumulus-demo-m0.XXXXXX")" && pwd -P)"
 fi
 APP="$TMP/hello"
 LOG="$TMP/dev.log"
@@ -124,17 +145,32 @@ stop_dev() {
   DEV_PID=""
 }
 
+# Best-effort orphan sweep: matches process argv against the canonical
+# absolute app directory (with a trailing slash) using a *fixed-string*
+# search, not a regex — `pkill -f`/`pgrep -f` patterns are extended
+# regexes on both macOS and Linux, so a user-supplied CUMULUS_DEMO_DIR
+# containing metacharacters could make the pattern too broad (or, with an
+# unbalanced paren, make pgrep exit 2 and silently skip the sweep
+# entirely). "$APP/" is the most specific unique component: it is what the
+# `App serve` binary's own path and every swift-build/swift-frontend
+# worker's cwd-derived argv start with, once TMP (and so APP) has been
+# canonicalised with `pwd -P` above. The needle travels through the
+# environment, not as an awk argument, so it never appears in awk's own
+# argv and can't match itself.
+sweep_orphans() {
+  ps -eo pid=,args= | NEEDLE="$APP/" awk 'index($0, ENVIRON["NEEDLE"]) { print $1 }' \
+    | while read -r pid; do
+      kill -TERM "$pid" 2>/dev/null || true
+    done
+  return 0
+}
+
 cleanup() {
   local status=$?
   if [ -n "$DEV_PID" ] && kill -0 "$DEV_PID" 2>/dev/null; then
     stop_dev
   fi
-  # Best-effort orphan sweep: the scratch dir's random leaf is unique and
-  # appears in the `App serve` binary path and any swift-build/swift-frontend
-  # worker's arguments, so this cannot hit unrelated processes.
-  if command -v pkill >/dev/null 2>&1; then
-    pkill -f "$(basename "$TMP")" 2>/dev/null || true
-  fi
+  sweep_orphans || true
   if [ "$status" -ne 0 ] && [ -f "$LOG" ]; then
     local kept="${TMPDIR:-/tmp}/cumulus-demo-m0.log"
     cp "$LOG" "$kept" 2>/dev/null || true
@@ -146,11 +182,23 @@ cleanup() {
   exit "$status"
 }
 trap cleanup EXIT
+# A signal aimed at the script's own pid is acted on immediately while it is
+# waiting on `cumulus dev` (the `sleep 1` loops below), but is deferred until
+# the current foreground `swift build` returns during the two builds that
+# precede that wait (the CLI build and the cold App build) — bash only runs
+# a trap between commands. Ctrl-C is unaffected: a terminal delivers SIGINT
+# to the whole foreground process group, so `swift build` itself dies at
+# once either way.
 trap 'exit 130' INT TERM
 
-# `grep -c` matches by count, not presence, so the rebuild wait cannot be
-# satisfied by the pre-edit `built in ` line (`rebuilt in ` contains
-# `built in `). Also fails fast on either failure anchor, or if dev exited.
+# `grep -c` matches by count, not presence: the caller can therefore ask
+# for "N more than before" rather than merely "present" (see the rebuild
+# wait below, which snapshots the count before the edit). Note
+# `grep -c 'built in '` also counts `rebuilt in ` lines (the latter is a
+# superstring of the former), so a count is not on its own a substring
+# guard — the first wait below works only because it runs on a fresh log,
+# before any edit, so any `built in ` match there is the one real build.
+# Also fails fast on either failure anchor, or if dev exited.
 wait_for_anchor() { # wait_for_anchor <anchor> <count> <seconds>
   local anchor=$1 count=$2 seconds=$3 i=0 n
   while :; do
@@ -273,8 +321,9 @@ assert_page_contains '<h1>Hello from Cumulus</h1>'
 assert_page_lacks '<p class="demo-edit">Edited by bin/demo-m0</p>'
 
 echo "== edit app/views/pages/home.html =="
+REBUILT_BEFORE=$(grep -c -- 'rebuilt in ' "$LOG" || true)
 printf '%s\n' '<p class="demo-edit">Edited by bin/demo-m0</p>' >>"$APP/app/views/pages/home.html"
-wait_for_anchor 'rebuilt in ' 1 "$TIMEOUT"
+wait_for_anchor 'rebuilt in ' $((REBUILT_BEFORE + 1)) "$TIMEOUT"
 wait_for_page '<p class="demo-edit">Edited by bin/demo-m0</p>' 60
 BODY="$(curl -s "http://127.0.0.1:8080/")"
 assert_page_contains '<p class="demo-edit">Edited by bin/demo-m0</p>'
