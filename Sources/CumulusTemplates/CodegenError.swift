@@ -130,8 +130,8 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
                 """
         case .interpolationInAmbiguousContext:
             return """
-                The markup around this interpolation depends on which @if arm ran or on how \
-                many loop iterations came before it — make every arm leave the tag in the same \
+                The markup around this interpolation depends on which @if or @switch arm ran or on \
+                how many loop iterations came before it — make every arm leave the tag in the same \
                 place, or put the whole name="…" inside each arm
                 """
         case .interpolationAsElementName:
@@ -169,16 +169,16 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
             return """
                 '@children' renders markup, so it can only sit in element content — move it out of \
                 this attribute value, tag, comment, <script> or text element such as <title>, \
-                <textarea> or <style>, and make every @if arm and loop body before it leave the \
-                markup in element content
+                <textarea> or <style>, and make every @if or @switch arm and loop body before it \
+                leave the markup in element content
                 """
         case .componentOutsideContent(let name, _):
             return """
                 '<\(name)>' renders markup, so it can only sit in element content — move it out of \
                 this attribute value, tag, comment, <script> or text element such as <title>, \
-                <textarea> or <style>, and make every @if arm and loop body before it leave the \
-                markup in element content; to leave a component out, delete the tag rather than \
-                commenting it out
+                <textarea> or <style>, and make every @if or @switch arm and loop body before it \
+                leave the markup in element content; to leave a component out, delete the tag rather \
+                than commenting it out
                 """
         case .slotPassedAsAttribute(let component, _):
             return """

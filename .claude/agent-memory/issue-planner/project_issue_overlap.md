@@ -42,3 +42,10 @@ nit often carries fewer shapes than the review line it cites (e.g. the
 issue names one spelling, the review names two). Open the cited
 `docs/reviews/…` line and plan against it, not the issue body; the reviewer
 will check the review line.
+
+**Follow-up boxes are pre-added (added 2026-09-24, #95):** when a plan's
+amendment drafts a follow-up issue, it also tells the predecessor's
+implementer to add the follow-up's `docs/issues/m<n>/README.md` box in
+that PR — so by the time the follow-up is planned, its box already exists
+(grep the number). The plan says "tick line N", never "add a box", or the
+checklist gets a duplicate.

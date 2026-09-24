@@ -1394,6 +1394,45 @@ struct CodegenComponentTests {
         #expect(codegen([chain, card([])]).errors() == [refusal])
     }
 
+    @Test("a component after @switch arms that leave the markup in different places is refused")
+    func refusedAfterDisagreeingSwitchArms() throws {
+        // `@case`/`@default` arms are each scanned from the state the
+        // `@switch` was entered in and their exits are unioned, exactly as
+        // `@if` arms are (ADR 0008); the component then asks the same
+        // question `@children` does of the joined state. The same pair is
+        // refused in both orders: a join that kept only the first arm's
+        // exit would pass one and fail the other.
+        let quotedFirst = directive(
+            .switch,
+            "s",
+            [
+                directive(.case, ".published", [.text("<a title=\"")]),
+                directive(.default, "", [.text("<a>")]),
+            ]
+        )
+        #expect(codegen([quotedFirst, card([])]).errors() == [refusal])
+
+        let textFirst = directive(
+            .switch,
+            "s",
+            [
+                directive(.case, ".published", [.text("<a>")]),
+                directive(.default, "", [.text("<a title=\"")]),
+            ]
+        )
+        #expect(codegen([textFirst, card([])]).errors() == [refusal])
+
+        let agreeing = directive(
+            .switch,
+            "s",
+            [
+                directive(.case, ".published", [.text("<span class=\"badge\">Published</span>")]),
+                directive(.default, "", [.text("<em>Draft</em>")]),
+            ]
+        )
+        #expect(try emit([agreeing, card([])]).contains("Card().render("))
+    }
+
     @Test("a component inside an @if arm opened in a quoted value is refused")
     func refusedInsideAnArmInAQuotedValue() {
         let nodes: [NodeKind] = [.text("<a title=\""), directive(.if, "x", [card([])]), .text("\">")]

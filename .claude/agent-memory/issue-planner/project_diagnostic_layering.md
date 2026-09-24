@@ -73,3 +73,18 @@ the plan then quotes compiler output for the *proposed* code, not a
 prediction — which caught an off-by-one column on #64. Probe facts: the
 path-dependency probe needs `platforms: [.macOS(.v15)]`, and
 `Diagnostic.render()` takes no arguments.
+
+**Wording-only rewords (added 2026-09-24, planning #95):** when an issue
+changes only a `CodegenError.message` literal, the scratch-copy probe above
+should (1) read the moved goldens' real `input.html` files with
+`path: "<fixture>.html"` so the plan quotes each post-change
+`expected.diagnostics` first line verbatim, and (2) run
+`swift format lint --configuration <repo>/.swift-format <scratch file>` on
+the patched copy so the `\`-continuation breaks are known to fit 110 cols
+before the implementer types them. Placement messages that name a
+construct ("every @if or @switch arm and loop body") get their truth table
+from the `DirectiveKeyword` enum (if/else/for/while/switch/case/default —
+"arm" and "loop" partition it). `GoldenHarnessFixtures/` quotes only
+`interpolationInsideTag`, a `LexError` and a `ParseError` — a codegen
+placement reword never moves a harness fixture; verify with a grep that
+includes backticked spellings (ADR 0008 writes "every `@if` arm").
