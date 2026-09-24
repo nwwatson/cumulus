@@ -33,3 +33,14 @@ check at the step most likely to move one. When the reviewer offers a fix
 shape, check its claimed condition is actually equivalent to what it says
 (e.g. "`!body ⊆ entry` is exactly 'not a fixpoint'" was an overstatement —
 it is sufficient, not necessary).
+
+**Join pins must be arm-order-insensitive (from the #94 review, 2026-09-24):**
+a "disagreeing arms are refused" test whose *first* arm is the one in the
+bad state is passed by the mutant `join = join ?? arm` (first arm wins).
+Whenever a plan specifies a refusal that depends on a union of arm exits,
+give the same pair in both orders (two `#expect(throws:)` in one test, the
+shape the reviewer asked for) and add a mutant-probe step filtered to that
+suite alone — running the whole file can hide it, because a sibling pin
+whose first arm is the *legal* state (e.g. `switchArmsAreJoined`) fails the
+same mutant by accident of ordering. Check the sibling before claiming it
+is weak.

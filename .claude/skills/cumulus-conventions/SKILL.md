@@ -150,8 +150,9 @@ Rules that must hold in every template you write:
 - `@children` sits in element content only — not in an attribute value (even
   a quoted one, where `{ expr }` is fine), a tag, a comment, `<script>`, or a
   text element such as `<title>`, `<textarea>`, `<style>` or `<noscript>`, and
-  not after an `@if` whose arms leave the markup in different places, and not
-  inside, or after, a loop whose body leaves the markup somewhere else.
+  not after an `@if` or `@switch` whose arms leave the markup in different
+  places, and not inside, or after, a loop whose body leaves the markup
+  somewhere else.
   A `children: Slot` template conforms to `Layout`, and its init's last
   parameter is `children: Slot = .empty`. Everything in a page that uses
   `@layout(…)` — including markup written above the `@layout` line — renders

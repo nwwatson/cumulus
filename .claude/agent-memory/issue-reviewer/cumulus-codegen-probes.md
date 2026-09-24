@@ -78,6 +78,21 @@ claims worth probing are about what *swiftc* does with the emitted text, and
   where the in-process compiler the test uses writes `posts/show.html`;
   the transcript and the test prefix legitimately differ there.
 
+- **Join-pin tests (#94): mutate the join, not the test.** For a test that
+  claims to pin the fork/join (`@if`/`@else`, `@switch` arms) run four
+  one-line `sed` mutants on `TemplateCodegen.swift` and `git checkout --`
+  between each: `.switch` adopts `entry` instead of `body`; `switchJoin =
+  switchJoin ?? arm` (first arm wins); `switchJoin = arm` (last arm wins);
+  `insideSwitch ? switchEntry : context` -> `context` (sequential). The
+  sequential one is an *equivalent* mutant (outer `context` never advances
+  inside a switch) and the raw edit trips warnings-as-errors on the unused
+  `let` — keep it referenced with `(switchEntry, context).1`. A two-arm
+  refuse/accept pair for `@children` is blind to exactly one of
+  first-arm/last-arm wins, whichever arm is the in-content one;
+  `switchArmsAreJoined` (` href="` vs ` href=`) catches both because its
+  refusal needs the *union*. Report the blind spot as Should Fix and name
+  the swapped-order assertion that closes it.
+
 **Why:** the review's value here is in the seams the plan could not test
 before the code existed; PR #39's code was correct and the findings were
 all at these seams (DEL, unescaped path, risk not filed on #10). PR #46 was
