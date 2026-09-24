@@ -43,6 +43,21 @@ by a test; #N asks for the pin" form, with the probe transcript in the
 plan amendment. Only the test/skill work stays in the follow-up. Omitting
 the rule was a review finding, not a safe default.
 
+**Closing the pin later (learned planning #91, 2026-09-24):** when the
+follow-up that adds the promised test is planned, the ADR's "not yet
+pinned … #N asks for the pin" clause stays exactly as written (accepted
+records are not edited); the closing PR body names the pinning
+`@Suite.test`, and the plan's Non-Goals say so explicitly so the
+implementer does not "tidy" the ADR. The receiving issue usually carries
+a scope-note comment from the ADR PR's review (`gh issue view N --json
+comments`) that fixes the test shape (e.g. "copy `switchArmsAreJoined`'s
+refuse/accept pair") and lists what is out of scope (error-message
+wording that names only `@if`) — plan against that comment, not the body.
+The codegen placement suites (`CodegenChildrenTests`,
+`CodegenComponentTests`, `CodegenAttributeContextTests`) all live inside
+one file, `Tests/CumulusTemplatesTests/CodegenTests.swift` — grep the
+suite name, do not guess a per-suite file.
+
 **Compiler-CLI probe recipe:** `.build/debug/cumulus-template-compiler
 <in.html> <out.swift> <view-path>` — refusal prints the `Diagnostic`
 render to stderr, exits 1, writes no output; success exits 0 silently
