@@ -63,6 +63,17 @@ template-compiler plans must build on rather than re-derive:
   `CumulusTemplatesTests` must never link `CumulusView` (it would pull
   Vapor into the compiler's inner test loop).
 
+- **Column-caveat wording rule (settled planning #65, 2026-09-23):** the
+  canonical statement that `#sourceLocation` remaps the *line* only lives in
+  `TemplateCodegen.swift` § "What `#sourceLocation` can and cannot do". A
+  comment or doc that says "reported at the template *line*" is accurate and
+  is left alone; only wording that implies a *point* ("positions the
+  statement at the `{`", "needs the column because of `#sourceLocation`")
+  gets corrected, by linking that section. Never pin swiftc's reported
+  column in a test — it is codegen indentation, not the claim. Verified on
+  Swift 6.2.4 and 6.4: an empty `if` condition is `missing condition in
+  'if' statement` on both, so `SourceLocationTests` may pin that substring.
+
 **Why:** These were each a judgment call or a verified language fact;
 re-deciding them per issue would fork the golden corpus.
 

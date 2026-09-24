@@ -3,8 +3,10 @@
 /// Every token and every `LexError` carries one, so a diagnostic can name the
 /// template line and column an app developer sees in their editor. The Rails
 /// analogue is the `(file, line)` pair ERB threads into the compiled ruby;
-/// Cumulus additionally needs the column because generated Swift is mapped
-/// back with `#sourceLocation`.
+/// Cumulus additionally needs the column for its own `Diagnostic` renderer
+/// (#8), which prints `file:line:column` and a caret. `#sourceLocation`
+/// carries only the line, so a swiftc column is always the generated
+/// statement's, never the template's.
 ///
 /// Columns count `Character`s (grapheme clusters), not bytes or UTF-16 code
 /// units, so a caret lands where a human counts it in prose. Editors that

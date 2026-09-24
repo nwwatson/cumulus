@@ -32,6 +32,13 @@ Verified facts (Swift 6.4, keep unless a toolchain changes them):
   therefore over-strict for `@template` labels too; left alone on purpose
   (refuse-only, pre-#7, own goldens) — a maintainer may file it.
 
+**Linux wording is cheap to pin too (2026-09-23):** the `swift:6.2-noble`
+image is already pulled on this machine, so after a macOS `swiftc` probe,
+`docker run --rm -v <scratch>:/w -w /w swift:6.2-noble bash -c 'swiftc …'`
+on the same generated file + stub module takes seconds; a plan that pins a
+swiftc message substring should quote both toolchains' output, because
+`bin/check`'s Linux probe runs 6.2 while the local toolchain is 6.4.
+
 **How to apply:** when a plan adds or narrows a name/label/spelling
 refusal "because Swift…", the plan text must quote the probe input and
 the swiftc outcome. When *narrowing* a refusal, keep the message and the
