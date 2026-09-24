@@ -62,6 +62,27 @@ struct SourceLocationTests {
         )
     }
 
+    // MARK: Control flow (#35)
+
+    /// `@else if { … }` with no condition is left for swiftc (#35, ADR 0002).
+    /// The arm sits on line 5, three lines below its `@if`, so this proves the
+    /// arm's own pragma: swiftc reports `posts/show.html:5:16: error: missing
+    /// condition in 'if' statement`. The line is the template's; the column
+    /// (16) is the `if` inside the generated `} else if  {`, not the template's
+    /// column 7 — the limitation every expression error carries
+    /// (`TemplateCodegen`, "What `#sourceLocation` can and cannot do").
+    @Test(
+        "an empty @else if condition is reported at the arm's template line",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func emptyElseIfConditionIsReportedAtTheArmsLine() throws {
+        try Self.expectTypeError(
+            in: "@template(post: Post)\n@if post.title.isEmpty {\n  x\n}\n@else if {\n  y\n}",
+            reportedAt: "posts/show.html:5:",
+            naming: "missing condition in 'if' statement"
+        )
+    }
+
     // MARK: Components (#7)
     //
     // Codegen checks no component names, labels or types: each of these

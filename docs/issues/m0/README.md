@@ -131,7 +131,7 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [x] #82 — Chore: bench-rebuild header quotes the superseded Linux warm-up figures (from #81 review)
 - [x] #62 — Package.swift: warnings-as-errors now that tools 6.2 allows it (from #15; deferred Non-Goal)
 - [x] #64 — Template diagnostics: a closing tag that matches nothing blames the open component (from #35 review; AC3 shape on a neighbouring input)
-- [ ] #65 — Prove the `#sourceLocation` line claim for an empty `@else if`, state the column caveat (from #35 review)
+- [x] #65 — Prove the `#sourceLocation` line claim for an empty `@else if`, state the column caveat (from #35 review)
 - [ ] #66 — `TemplateProp.isOptional`: `(User?)` is missing from the enumerated miss list (from #35 round-2 review)
 - [ ] #68 — Golden harness: check mode should refuse a stage file beside a rejected fixture (from #36 review)
 - [ ] #71 — ADR: where `@children` is refused, and the prop names generated templates reserve (extends 0004; from #6 and #43)

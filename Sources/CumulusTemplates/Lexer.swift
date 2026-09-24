@@ -344,7 +344,7 @@ private struct TemplateScanner {
     /// newlines rather than removed. An interpolation written `{` at the end of
     /// one line and its expression on the next keeps that line break, so the
     /// `buffer.text(` statement codegen emits spans the same lines and
-    /// `#sourceLocation` — which positions the statement at the `{` — reports
+    /// `#sourceLocation` — which puts the statement on the `{`'s line — reports
     /// the expression on the line it is written on. Only interpolations use it:
     /// directive clauses and component attributes keep the full trim.
     private static func trimKeepingLeadingNewlines(_ string: String) -> String {
