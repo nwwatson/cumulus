@@ -20,7 +20,7 @@ Files `cumulus new` generates (and the port repo therefore has):
 ```dockerfile
 # Dockerfile — multi-stage
 FROM swift:6.2-noble AS build
-# … download pinned tailwindcss standalone; swift build -c release; cumulus assets build
+# … download pinned tailwindcss standalone; swift build -c release; .build/release/App assets build (ADR 0011)
 FROM ubuntu:noble
 # … non-root user; COPY App, public/assets, public/
 ENV MONGO_URL=
@@ -44,7 +44,7 @@ the production shape; assets are built inside the image, not on the host.
 ## Acceptance Criteria
 - [ ] `docker build` of a freshly generated app succeeds on a clean
       machine (CI-shaped: no cache, `linux/amd64`) and the image contains
-      `public/assets/manifest.json` and a minified `tailwind.css`.
+      `public/assets/.manifest.json` and a digested, minified `tailwind-<digest>.css`.
 - [ ] `docker compose up` starts mongo and the app; the entrypoint runs
       `db prepare` (idempotent, 06) and the app answers `GET /` with the
       generated home page and `GET /up` with 200; stopping mongo makes
