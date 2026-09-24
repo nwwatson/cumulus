@@ -62,6 +62,18 @@ one sentence in the ADR now (the ADR already carries "probe only, not
 yet pinned" bullets, so "pinned by #N when it lands" is in-form) or for
 the follow-up to be widened to say the ADR omits it.
 
+**#92 round 3 (2026-09-24) was clean; the ADR gained the `@switch`
+bullet.** Verifying an "arms join" bullet takes four inline probes, not
+two: disagree (`@case { title="}` / `@default { >}`), agree, agree-but-
+both-in-quote (must still refuse — every path, not merely equal paths),
+and a disagreeing *middle* arm (proves union over all arms, not last).
+`.build/debug/cumulus-template-compiler in.html out.swift Views/X/in.html`
+exits 1 with the message and `line:col` on stderr; `find Sources -newer
+<binary> -name '*.swift'` empty means it is current. Note `@if` and
+`@switch` join differently — `@if` without terminal `@else` unions the
+entry state, `@switch` does not — so an ADR sentence saying "exactly as
+`@if`" needs the "no implicit empty arm" caveat beside it, which 0008 has.
+
 **An AC that names another open issue's behaviour cannot be met in-repo.**
 "#27 asserts against the documented lines" is a criterion on #27. Grade it
 "not met, not meetable here", never Blocking, and ask for the binding to
