@@ -44,6 +44,15 @@ resolved). Re-check versions in `Package.resolved` before citing.
   (verified via swiftc against Xcode's Testing.framework). A skipped test
   is reported as skipped — that is "skips cleanly". No shared Mongo helper
   exists in the repo yet; the first one lives in `CumulusFixturesTests`.
+- **Platform-gated tests gate on the property relied on, not a proxy**
+  (review finding on #97): `.enabled(if:)` is a runtime autoclosure, so a
+  test needing "`/tmp` resolves to `/private/tmp`" gates on
+  `realpath("/tmp") == "/private/tmp"`, not `fileExists("/private/tmp")`.
+  `resolvingSymlinksInPath()` strips `/private` on Darwin;
+  `destinationOfSymbolicLink(atPath: "/tmp")` returns the *relative*
+  `"private/tmp"`. CLI-target `private static` helpers are widened to
+  `internal` for `@testable import cumulus_cli` rather than duplicated in
+  the test file — the existing idiom for `AppGenerator` statics.
 - **MongoKitten eager connect fails fast when refused:**
   `MongoDatabase.connect(to:)` → `MongoCluster(connectingTo:)` throws once
   TCP is refused (localhost with nothing listening); an *unroutable* host

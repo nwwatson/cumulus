@@ -134,6 +134,65 @@ struct NewCommandTests {
         #expect(relative == expected)
     }
 
+    @Test("relativizes template entries through a symlinked root")
+    func relativizesTemplateEntriesThroughASymlinkedRoot() throws {
+        try Self.withTemporaryDirectory { directory in
+            let realRoot = directory.appendingPathComponent("real/root")
+            let realConfig = realRoot.appendingPathComponent("app/config")
+            try FileManager.default.createDirectory(at: realConfig, withIntermediateDirectories: true)
+            try "".write(
+                to: realConfig.appendingPathComponent("c.swift"), atomically: true, encoding: .utf8)
+
+            let link = directory.appendingPathComponent("link")
+            try FileManager.default.createSymbolicLink(
+                at: link, withDestinationURL: directory.appendingPathComponent("real"))
+            let linkRoot = link.appendingPathComponent("root")
+
+            #expect(
+                AppGenerator.relativePath(of: realConfig, under: linkRoot) == "app/config")
+            #expect(
+                AppGenerator.relativePath(
+                    of: linkRoot.appendingPathComponent("app/config/c.swift"), under: realRoot)
+                    == "app/config/c.swift")
+            #expect(
+                AppGenerator.relativePath(
+                    of: realRoot.appendingPathComponent("app"), under: realRoot) == "app")
+        }
+    }
+
+    @Test(
+        "relativizes a /tmp root against /private/tmp entries",
+        .enabled(
+            if: AppGenerator.canonicalPath("/tmp") == "/private/tmp",
+            "only where /tmp resolves to /private/tmp (macOS)")
+    )
+    func relativizesATmpRootAgainstPrivateTmpEntries() throws {
+        let name = "cumulus-new-\(UUID().uuidString)"
+        let root = URL(fileURLWithPath: "/tmp/\(name)/root")
+        let config = root.appendingPathComponent("app/config")
+        try FileManager.default.createDirectory(at: config, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: "/tmp/\(name)")) }
+
+        let privateConfig = URL(fileURLWithPath: "/private/tmp/\(name)/root/app/config")
+        #expect(AppGenerator.relativePath(of: privateConfig, under: root) == "app/config")
+    }
+
+    @Test("returns nil for an entry outside the template root")
+    func returnsNilForAnEntryOutsideTheTemplateRoot() throws {
+        try Self.withTemporaryDirectory { directory in
+            let root = directory.appendingPathComponent("real/root")
+            let other = directory.appendingPathComponent("real/other")
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+
+            #expect(AppGenerator.relativePath(of: other, under: root) == nil)
+
+            let rootx = directory.appendingPathComponent("real/rootx")
+            try FileManager.default.createDirectory(at: rootx, withIntermediateDirectories: true)
+            #expect(AppGenerator.relativePath(of: rootx, under: root) == nil)
+        }
+    }
+
     @Test(
         "refuses a bad name",
         arguments: ["", ".", "..", "my app"]

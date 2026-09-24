@@ -108,13 +108,23 @@ a warning-producing construct to cumulus must remember the port builds
 cumulus too. SE-0480's text says `-Xswiftc -suppress-warnings` then
 errors ("conflicting options") — stated, not probed.
 
-**Scratchpad gotcha — `cumulus new` writes a flat tree from a checkout
-under `/private/tmp`** (found 2026-09-23; the #62 plan asks the implementer to file it):
-`Bundle.module.url(forResource:)` reports the root as `/tmp/...` while
-`FileManager.enumerator` yields `/private/tmp/...`, so
-`AppGenerator`'s `hasPrefix(root.path + "/")` fails and every entry drops
-to `lastPathComponent`. `NewCommandTests` never sees it (root is the
-checkout under `/Users`). For consumer probes from the scratchpad, copy
-`Sources/cumulus/AppTemplate` by hand and `sed` `__APP_NAME__` /
-`__CUMULUS_PATH__` instead of running the binary. Check whether the
-follow-up has landed before relying on this.
+**Foundation symlink facts (probed 2026-09-24 on Swift 6.4/macOS 26 and
+`swift:6.2-noble`, while planning #84 — the `/private/tmp` flat-tree
+bug; check whether #84 has landed before working around it):**
+- Darwin `FileManager.enumerator(at:)` yields entries **realpath-resolved**
+  whenever any *ancestor* of the root is a symlink (`/tmp`, `/var/folders`,
+  a generic `link → real`); Linux corelibs yields them under the root
+  spelling as given. So string-prefix tests against an unresolved root
+  break on macOS only.
+- Darwin `URL.resolvingSymlinksInPath()` **and** `standardizedFileURL`
+  *strip* `/private` (`/private/tmp/x` → `/tmp/x`); they never add it.
+  `realpath(3)` adds it on both spellings, on both platforms — it is the
+  only canonicaliser that makes both sides agree; `AppGenerator` already
+  wraps it (`canonicalPath`).
+- `enumerator(at:)` on a root whose **leaf** is a symlink yields **zero
+  entries** on both platforms — never build a test root that way.
+- `enumerator(atPath:)` yields relative strings directly (both platforms).
+- Until #84 lands, consumer probes from `/private/tmp` must hand-copy
+  `Sources/cumulus/AppTemplate` and `sed` `__APP_NAME__`/`__CUMULUS_PATH__`
+  rather than run the binary; the bug cannot be reproduced from a
+  worktree under `/Users` — use a `git archive` copy under `/private/tmp`.

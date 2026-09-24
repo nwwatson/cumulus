@@ -139,7 +139,7 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [x] #91 — `@children` after disagreeing `@switch` arms: name it in the skill and pin it (from #71)
 - [x] #95 — Placement diagnostics say `@if` arm only, and `CodegenComponentTests` has no `@switch` join pin (from #91)
 - [x] #74 — Goldens: move component companions under components/ and drop the Models.swift aliases (from #47; the last naming glue)
-- [ ] #84 — cumulus new: flat tree when the checkout lives under /private/tmp (from #62 probing)
+- [x] #84 — cumulus new: flat tree when the checkout lives under /private/tmp (from #62 probing)
 
 #29 (named slots / `yield :head`) is an M1 gap and is tracked there, not here.
 
