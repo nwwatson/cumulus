@@ -41,6 +41,10 @@ public struct TemplateProp: Equatable, Sendable {
     ///   inside a collection is invisible.
     /// - `User?.Type`, `Swift.Optional<User>.Type` — the text ends in `Type`,
     ///   neither `?` nor `>`.
+    /// - `(User?)`, `(Optional<User>)` — the text ends in `)`, neither `?`
+    ///   nor `>`. Peeling the parentheses would mean telling a one-element
+    ///   parenthesised type from a tuple (`(Int, User?)`) or a function
+    ///   type (`(Int) -> User?`), and that is a Swift type parser.
     /// - `Optional < User >` — the prefix test wants `Optional<` with no
     ///   space, and this compiler parses no Swift types.
     ///

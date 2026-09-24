@@ -36,3 +36,9 @@ cite it + an issue comment on the consumer naming the anchors — not a
 doc-reading test. Also: transcribe printed strings from `grep '\.print(\|say('`
 on the source, never from the issue body — issue bodies abbreviate
 suffixes and omit sibling lines.
+
+**Review-filed chores (added 2026-09-23):** an issue filed from a review
+nit often carries fewer shapes than the review line it cites (e.g. the
+issue names one spelling, the review names two). Open the cited
+`docs/reviews/…` line and plan against it, not the issue body; the reviewer
+will check the review line.

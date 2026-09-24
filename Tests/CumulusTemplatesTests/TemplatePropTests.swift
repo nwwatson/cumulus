@@ -101,6 +101,8 @@ struct TemplatePropTests {
             ("User?.Type", false),
             ("[Optional<User>]", false),
             ("Dictionary<String, User?>", false),
+            ("(User?)", false),
+            ("(Optional<User>)", false),
         ] as [(String, Bool)]
     )
     func optionalityIsDecidedTextually(_ row: (type: String, isOptional: Bool)) throws {
