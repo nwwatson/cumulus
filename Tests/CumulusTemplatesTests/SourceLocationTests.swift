@@ -165,6 +165,8 @@ struct SourceLocationTests {
     }
 
     // MARK: Reserved prop names (#43)
+    //
+    // #90 pins the refusals ADR 0008 leaves to swiftc.
 
     /// `render` is deliberately not reserved (`TemplatePropTests
     /// .splitsTheIssueExample`): the generated method's full name is
@@ -181,6 +183,83 @@ struct SourceLocationTests {
         let result = try Self.typecheck(
             "@template(render: String, children: Slot)\n<p>{ render }</p>@children"
         )
+        #expect(result.status == 0, "\(result.stderr)")
+    }
+
+    /// ADR 0008, "Deliberately not reserved": a keyword label such as `self`
+    /// is refused by `swiftc` itself, on the template's header line. The
+    /// secondary "property declaration does not bind any variables" error on
+    /// the same line is Swift's, not asserted.
+    @Test(
+        "a prop named after a keyword is refused by swiftc at the header line",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func aKeywordPropIsRefusedBySwiftcOnTheHeaderLine() throws {
+        try Self.expectTypeError(
+            in: "@template(self: String)\n<p>hi</p>",
+            reportedAt: "posts/show.html:1:",
+            naming: "keyword 'self' cannot be used as an identifier"
+        )
+    }
+
+    /// ADR 0008, "Deliberately not reserved": `Type` is not a keyword, so it
+    /// is a different diagnostic from the case above and is asserted
+    /// separately, still on the template's header line.
+    @Test(
+        "a prop named Type is refused by swiftc at the header line with the metatype message",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func aTypePropIsRefusedBySwiftcOnTheHeaderLine() throws {
+        try Self.expectTypeError(
+            in: "@template(Type: String)\n<p>hi</p>",
+            reportedAt: "posts/show.html:1:",
+            naming: "type member must not be named 'Type'"
+        )
+    }
+
+    /// ADR 0008, "Deliberately not reserved": `Slot` collides with the
+    /// layout's own `Slot` closure. `layout.children = Slot {` is emitted
+    /// after `#sourceLocation()`, so this is the one refusal in the suite
+    /// that lands in the generated file; the line is deliberately not
+    /// pinned (it is codegen layout, not the claim), and "instance method"
+    /// is swiftc's wording for a stored `let` — quote it, do not correct
+    /// it.
+    @Test(
+        "a Slot prop collides with the layout's Slot closure, reported in the generated file",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func aSlotPropCollidesWithTheLayoutSlotInTheGeneratedFile() throws {
+        try Self.expectTypeError(
+            in: "@template(Slot: String)\n@layout(Card(title: \"x\"))\n<p>hi</p>",
+            reportedAt: "generated.swift:",
+            naming: "use of 'Slot' refers to instance method rather than struct 'Slot'"
+        )
+    }
+
+    /// ADR 0008, "Deliberately not reserved": the same `Slot` collision, but
+    /// a component body sits inside the tag's pragma, so the message lands
+    /// on the template's tag line rather than the generated file.
+    @Test(
+        "a Slot prop collides with a component body's Slot closure at the tag's line",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func aSlotPropCollidesWithAComponentBodyAtTheTagsLine() throws {
+        try Self.expectTypeError(
+            in: "@template(Slot: String)\n<Card title=\"x\">\n  y\n</Card>",
+            reportedAt: "posts/show.html:2:",
+            naming: "use of 'Slot' refers to instance method rather than struct 'Slot'"
+        )
+    }
+
+    /// The honest half of the two cases above: the collision is
+    /// shape-dependent, as ADR 0008 says, not a blanket refusal — a `Slot`
+    /// prop compiles in a template that emits no `Slot` closure.
+    @Test(
+        "a Slot prop compiles in a template that emits no Slot closure",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func aSlotPropCompilesInABareTemplate() throws {
+        let result = try Self.typecheck("@template(Slot: String)\n<p>hi</p>")
         #expect(result.status == 0, "\(result.stderr)")
     }
 
