@@ -109,3 +109,18 @@ spurious early rebuild, harmless only because `wait_for_page` is the
 real assertion. Bash trap fact re-confirmed: `trap 'exit 130' INT TERM`
 is deferred behind a foreground `swift build` (minutes), so "SIGTERM
 mid-run exits 130" claims only hold mid-`sleep`.
+
+**#98 round 2 (3092e18, clean).** The fixed-string `ps -eo pid=,args= |
+NEEDLE="$APP/" awk 'index($0, ENVIRON["NEEDLE"])'` sweep was verified with
+five decoys (needle / `x-not-me` / unresolved `/tmp/…` form / no trailing
+slash / worker-like `.build/x`): exactly the two carrying the canonical
+needle died. Two probe traps that cost a retry: (1) on macOS `/bin/sh -c
+'sleep N' <arg>` **execs** the single command, so `$0` never reaches
+`ps` argv — the plan's decoy shape proves nothing; use `sh -c 'sleep N;
+:' <arg>` and redirect the decoy's stdout or the tool shell hangs on the
+orphaned pipe. (2) Never build a sweep probe with a heredoc in the tool
+shell: the harness's `zsh -c` wrapper carries the whole command in argv,
+the needle matches it, and the sweep TERMs your own session (exit 144).
+Write the probe file with the Write tool and run it by path. Remaining
+known gap, nit-grade: an ancestor shell whose argv literally contains
+`$APP/` (a `bash -c '… bin/demo-m0; ls $APP/'` wrapper) is swept.

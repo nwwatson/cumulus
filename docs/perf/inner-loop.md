@@ -176,6 +176,104 @@ Bench complete.
 
 </details>
 
+## M0 close re-run (2026-09-24)
+
+Epic #17's exit ritual: re-run on the development Mac and in
+`swift:6.2-noble` at M0 close (`master` @ 252d416, after #98), compared
+with the Baseline table above. The Baseline table stays the reference
+figure; these rows record where the inner loop stood when M0 closed.
+
+| Platform | Load average (before → after) | Clean | No-change warm-up | No-change (steady state) | Template edit (median / min) | Marginal cost (median − steady state) | Swift edit (median / min) |
+|---|---|---|---|---|---|---|---|
+| macOS (development Mac; same toolchain, build system and hardware as the Baseline row) | 4.73 11.78 11.74 → 9.93 12.13 11.92 | 71.912 s | 3.320 s | 3.025 s | 3.434 s / 3.387 s | 0.409 s | 3.4335 s / 3.356 s |
+| Linux (`swift:6.2-noble`, native filesystem, via the `git archive` recipe; same toolchain as the Baseline row) | host 4.69 9.42 10.87 → 31.77 23.91 16.73; Docker VM 0.08 2.49 4.54 before | 183.359 s | 5.669 s | 0.796 s | 1.231 s / 1.164 s | 0.435 s | 1.404 s / 1.327 s |
+
+Both platforms are well within the ≤ 10 s template-edit budget, and the
+marginal cost is within about a tenth of a second of the Baseline
+(0.487 s → 0.409 s on macOS; 0.393 s → 0.435 s on Linux). No `kind:risk`
+issue is filed. Each run started once the host's 1-minute load average had
+dropped below 5 after a `bin/check` run with MongoDB. The 5- and 15-minute
+figures had not settled yet, so these runs are less settled than the
+Baseline's. A first macOS pass started at load ~12.9, right after the
+Linux gate, and is discarded: it measured 109.919 s clean and a 4.685 s
+template-edit median. The macOS and Linux runs were sequential and never
+overlapped.
+
+<details>
+<summary>Raw script output — M0 close, macOS</summary>
+
+```
+== resolve (untimed) ==
+== clean build ==
+clean build (CumulusFixtures)              71.912s
+== no-op rebuild ==
+no-change rebuild (first, warm-up)          3.320s
+no-change rebuild                           3.025s
+== template edit ==
+one-char template edit -> rebuilt [1]       3.387s
+template restored -> rebuilt [1]            3.645s
+one-char template edit -> rebuilt [2]       3.438s
+template restored -> rebuilt [2]            3.430s
+one-char template edit -> rebuilt [3]       3.539s
+template restored -> rebuilt [3]            3.430s
+== swift edit ==
+one-char swift edit -> rebuilt [1]          3.671s
+swift restored -> rebuilt [1]               3.376s
+one-char swift edit -> rebuilt [2]          3.539s
+swift restored -> rebuilt [2]               3.450s
+one-char swift edit -> rebuilt [3]          3.417s
+swift restored -> rebuilt [3]               3.356s
+== summary ==
+template edit                  median    3.434s  min    3.387s
+swift edit                     median   3.4335s  min    3.356s
+== footer ==
+toolchain: swift-driver version: 1.168.6 Apple Swift version 6.4 (swiftlang-6.4.0.34.1 clang-2100.3.34.1)
+build system: swiftbuild (toolchain default)
+os: Darwin 27.0
+hardware: arm64, 10 cores, Apple M4
+Bench complete.
+```
+
+</details>
+
+<details>
+<summary>Raw script output — M0 close, Linux (<code>swift:6.2-noble</code> container, native filesystem)</summary>
+
+```
+docker vm load before: 0.08 2.49 4.54 6/426 7
+== resolve (untimed) ==
+== clean build ==
+clean build (CumulusFixtures)             183.359s
+== no-op rebuild ==
+no-change rebuild (first, warm-up)          5.669s
+no-change rebuild                           0.796s
+== template edit ==
+one-char template edit -> rebuilt [1]       1.232s
+template restored -> rebuilt [1]            1.164s
+one-char template edit -> rebuilt [2]       1.385s
+template restored -> rebuilt [2]            1.230s
+one-char template edit -> rebuilt [3]       1.281s
+template restored -> rebuilt [3]            1.205s
+== swift edit ==
+one-char swift edit -> rebuilt [1]          1.327s
+swift restored -> rebuilt [1]               1.341s
+one-char swift edit -> rebuilt [2]          1.552s
+swift restored -> rebuilt [2]               1.653s
+one-char swift edit -> rebuilt [3]          1.467s
+swift restored -> rebuilt [3]               1.337s
+== summary ==
+template edit                  median    1.231s  min    1.164s
+swift edit                     median    1.404s  min    1.327s
+== footer ==
+toolchain: Swift version 6.2.4 (swift-6.2.4-RELEASE)
+build system: native (toolchain default)
+os: Linux Ubuntu 24.04.5 LTS
+hardware: aarch64, 10 cores, unknown
+Bench complete.
+```
+
+</details>
+
 ## History
 
 Prior, hand-measured data points — not directly comparable to the table

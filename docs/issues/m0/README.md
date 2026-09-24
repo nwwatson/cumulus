@@ -110,8 +110,8 @@ Order is the dependency order; 01 unblocks the merge gate for everything.
 - [x] #13 — `cumulus dev`
 - [x] #15 — Chore: toolchain, golden CI, tidy
 - [x] #27 — M0 demo script (draft 04)
-- [ ] Run the demo end to end
-- [ ] Tick epic #17
+- [x] Run the demo end to end
+- [x] Tick epic #17
 - [ ] Expand M1 (`/expand-milestone M1`)
 
 ### Follow-ups filed during M0
