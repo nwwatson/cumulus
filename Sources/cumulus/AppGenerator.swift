@@ -34,6 +34,11 @@ enum GeneratorError: Error, CustomStringConvertible, Equatable {
     case templatesMissing(String)
     /// `--path` (as typed) has no `Package.swift` regular file at its root.
     case cumulusCheckoutMissing(String)
+    /// An entry yielded by the template walk's `FileManager.enumerator(at:)`
+    /// is not under the template root once both are canonicalized — an
+    /// enumerator rooted at `root` never produces this; it signals a
+    /// programming error rather than a recoverable condition.
+    case templateEntryOutsideRoot(entry: String, root: String)
 
     var description: String {
         switch self {
@@ -47,6 +52,8 @@ enum GeneratorError: Error, CustomStringConvertible, Equatable {
             return "could not find the application template at \(path)"
         case .cumulusCheckoutMissing(let path):
             return "no Cumulus checkout at \(path) (Package.swift not found)"
+        case .templateEntryOutsideRoot(let entry, let root):
+            return "template entry \(entry) is outside the template root \(root)"
         }
     }
 }
@@ -134,11 +141,28 @@ struct AppGenerator {
     }
 
     /// The real, symlink-resolved form of an existing path, via POSIX
-    /// `realpath(3)`. Falls back to the input path if `realpath` fails.
+    /// `realpath(3)`. Falls back to the input path if `realpath` fails. Used
+    /// by both the `--path` computation above and the template walk's
+    /// `relativePath(of:under:)` below.
     private static func canonicalPath(_ path: String) -> String {
         var buffer = [Int8](repeating: 0, count: Int(PATH_MAX))
         guard let result = realpath(path, &buffer) else { return path }
         return String(cString: result)
+    }
+
+    /// `entry`'s path relative to `root`, with both canonicalised by
+    /// `realpath(3)` first. `FileManager.enumerator(at:)` on Darwin
+    /// reports entries symlink-resolved (`/tmp/…` becomes
+    /// `/private/tmp/…`) while `Bundle.module` reports the root as
+    /// typed, and Linux Foundation does neither — so a plain string
+    /// prefix test on the two spellings is false on macOS for every
+    /// entry under `/private/*` (#84). `nil` when `entry` is not under
+    /// `root` at all, which an enumerator rooted at `root` never produces.
+    static func relativePath(of entry: URL, under root: URL) -> String? {
+        let rootPath = Self.canonicalPath(root.path)
+        let entryPath = Self.canonicalPath(entry.path)
+        guard entryPath.hasPrefix(rootPath + "/") else { return nil }
+        return String(entryPath.dropFirst(rootPath.count + 1))
     }
 
     /// Validates `name` and returns its last path component, the app name.
@@ -212,9 +236,9 @@ struct AppGenerator {
 
         var created: [String] = []
         for case let source as URL in enumerator {
-            let relative =
-                source.path.hasPrefix(root.path + "/")
-                ? String(source.path.dropFirst(root.path.count + 1)) : source.lastPathComponent
+            guard let relative = Self.relativePath(of: source, under: root) else {
+                throw GeneratorError.templateEntryOutsideRoot(entry: source.path, root: root.path)
+            }
             let target = destination.appendingPathComponent(relative)
             let resourceValues = try source.resourceValues(forKeys: [.isDirectoryKey])
 
