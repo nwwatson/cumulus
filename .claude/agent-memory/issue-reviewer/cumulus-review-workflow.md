@@ -47,5 +47,15 @@ Two process checks that have produced findings:
   issue's AC, grade it "not met as written, accepted deviation" and ask for
   the decision in the closing comment — never Blocking.
 
+- **Chores filed from a review line carry fewer shapes than the line.**
+  #66's body named `(User?)`; the cited review line (`issue-35-pr-63-round-2.md`
+  L132) named `(User?)` / `(Optional<User>)`. PR #88 (clean, 2026-09-23) did
+  both. Always open the cited `docs/reviews/…` line and grade against its
+  full set, not the issue body's abbreviation. When an AC says "document
+  the miss OR extend detection", the doc route is the one the "out of
+  scope: the contract itself" fence points at — do not push for the
+  extension, and the pinning test row must assert the *current* value so
+  a future "helpful" extension trips it.
+
 Related: [[golden-review-verification]], [[cumulus-lexer-fragile-areas]],
 [[cumulus-codegen-probes]].
