@@ -27,17 +27,29 @@ new message that is wrong in a subtler way as Blocking.
 - A stray `@else` carrying a clause is judged before its clause is read,
   so "has nothing to attach to" wins over `malformedElseClause` — true and
   not misleading, but confirm the sentence never mentions the clause.
-- `<Card>@if a {</Row>}</Card>` — still says `Unclosed <Card> — expected
-  '</Card>'` with `</Card>` on the line (pre-existing; the `component.name
-  == name` guard's comment claims truth "either way"). Raised Should Fix.
+- `<Card>@if a {</Row>}</Card>` — closed by #64 / PR #86 (2026-09-23):
+  the block arm now looks the closer up across the whole `openComponents`
+  stack; no match → `unexpectedComponentClose`, outer match →
+  `componentCloseCrossesBlockOpen` naming the outer one. Still feed the
+  neighbours (`<Outer><Card>@if a {</Outer>}…`, already-closed `<Row>`,
+  `@switch`/`@for` bodies) — all true at #86.
+- **Issue bodies can misquote their own repro.** #64 wrote the input
+  without the block's `}`; that spelling is `LexError.unclosedBlock`
+  (true, and out of scope), and the quoted parser message belongs to the
+  review's input. Probe the literal AC string first; if it never reaches
+  the branch the issue cites, grade the substituted input and ask for the
+  substitution to be stated in the closing comment — not Blocking.
 - Codegen messages need the same check (`interpolationInTextElement`, PR
   #40 pass 4, named a remedy already applied in its own fixture).
 
 **Probe recipe (verified):** scratch SwiftPM package in the scratchpad with
 `.package(name: "cumulus", path: "<worktree>")`, `platforms:
 [.macOS(.v15)]` — `.v14` fails resolution — and an executable that loops
-`TemplateCompiler(source:path:).compile()` printing `type(of: e) @
-e.position :: e.message` and `r.swift` for accepted inputs. `rm -rf .build`
+`TemplateCompiler(source:path:).compile()` — it *returns* a `Result`
+(`r.errors: [any TemplateDiagnostic]`, `r.swift`), it does not throw, so
+loop `r.errors` printing `type(of: e) @ e.position :: e.message`; the
+target needs `import Foundation` for `replacingOccurrences` (or escape
+newlines by hand). `// swift-tools-version:6.0` is enough. `rm -rf .build`
 first: a stale `probe` binary from an earlier session in the same
 scratchpad ran and printed *master's* messages after the build failed,
 which is a silent way to review the wrong tree. Diagnostic goldens are
