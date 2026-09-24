@@ -33,3 +33,22 @@ record names the toolchain it was re-probed on, per
 compiler but not wrong (a "comment" that also covers DOCTYPE/CDATA) get
 spelled out in the ADR, not filed. Related: [[cumulus-adr-nits-declined]],
 [[cumulus-project-shape]].
+
+**Correction from the #92 round-2 review (2026-09-24):** "state only what
+a test pins" does NOT mean leaving an enforced rule out of the record and
+deferring it to the follow-up. Accepted ADRs are never edited, so a rule
+the compiler enforces today (e.g. `@switch` arms join like `@if` for
+`@children`) goes in *now*, in the ADR's own "probe only … not yet pinned
+by a test; #N asks for the pin" form, with the probe transcript in the
+plan amendment. Only the test/skill work stays in the follow-up. Omitting
+the rule was a review finding, not a safe default.
+
+**Compiler-CLI probe recipe:** `.build/debug/cumulus-template-compiler
+<in.html> <out.swift> <view-path>` — refusal prints the `Diagnostic`
+render to stderr, exits 1, writes no output; success exits 0 silently
+and writes the file. Check freshness first (`find Sources/CumulusTemplates
+-newer .build/debug/cumulus-template-compiler -name '*.swift'` empty).
+Codegen diagnostics are string literals, so a Linux re-run is not needed
+for them (unlike swiftc wording). When an amendment promises a grep hit
+count for the implementer, dry-run the replacement in the scratchpad and
+`diff`/`grep` it — my first hand-count was off by one.

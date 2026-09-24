@@ -58,6 +58,19 @@ body before it leave the markup in element content". Concretely:
   `refusedAfterAnIfThatOpensAQuote`, `refusedAfterDisagreeingArms`,
   `refusedInsideAnArmInAQuotedValue`; agreeing arms are fine
   (`acceptedAfterAgreeingArms`).
+- **After a `@switch` whose `@case`s leave the markup in different
+  places** — `@case` and `@default` arms are scanned from the state the
+  `@switch` was entered in and joined exactly as `@if` arms are
+  (`TemplateCodegen`, `case .switch: context = body`); there is no
+  implicit empty arm to join, because Swift's `switch` is exhaustive and
+  the parser admits nothing but arms inside one. The join itself is
+  pinned for `{ expr }` by
+  `CodegenAttributeContextTests.switchArmsAreJoined`; for `@children` it
+  is probe only (`docs/plans/issue-71.md`, Amendment 2: a `@case` that
+  opens `<a title="` beside a `@default` that writes `<a>` is refused at
+  the `@children`, and arms that both return to element content compile),
+  not yet pinned by a test — #91 asks for the pin and for the skill
+  bullet to name `@switch`.
 - **After a loop whose body is not state-neutral** —
   `refusedAfterANonNeutralLoop`; a neutral loop is fine
   (`acceptedAfterANeutralLoop`).

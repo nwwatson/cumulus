@@ -635,3 +635,250 @@ If the orchestrator prefers a separate issue instead: title
 member refusal on the header line (from #71)", body = the quoted text,
 labels area:templates, kind:chore, complexity:low; add its box to
 `docs/issues/m0/README.md` beside #90 in the same commit.
+
+## Amendment 2 (from the #92 round-2 review)
+
+One finding against the ADR as it stands after Amendment 1
+(`docs/adr/0008-where-children-is-refused-and-reserved-prop-names.md`,
+commit `37332ae`). Everything earlier in this plan stands except where
+this section says otherwise; only the one ADR bullet named here changes.
+No source, test, golden or skill file changes. The ADR's `##` headings
+stay.
+
+### Finding — the join rule names `@if` and omits `@switch`
+
+**Verified.** The ADR's fifth placement bullet (lines 54–60) records that
+`@children` is refused after an `@if` whose arms leave the markup in
+different places. `TemplateCodegen.emit` joins `@switch` arms the same
+way: every `@case`/`@default` arm is scanned from the state the `@switch`
+was entered in (`var arm = insideSwitch ? switchEntry : context`, line
+494), the arms are unioned (`switchJoin = switchJoin?.union(arm) ?? arm`,
+line 510), and the directive takes the union as its exit state (`case
+.switch: context = body`, lines 706–708). So `@children` after a
+`@switch` whose `@case`s disagree is `CodegenError.childrenOutsideContent`
+today, and the record does not say so.
+
+The original plan (Understanding, bullet 4; Non-Goals, Follow-up B; Risks,
+"Over-claiming from the skill") deferred `@switch` to #91 on the grounds
+that "the record must state only what a test pins". That reasoning is
+withdrawn: ADRs are never edited after acceptance (`docs/adr/README.md`),
+and this ADR already has an established form for an enforced-but-unpinned
+rule — "probe only … not yet pinned by a test; #N asks for the pin" (the
+`Slot`, keyword and `Type` bullets). The `@switch` rule goes in now, in
+that form, pointing at #91. The **test** and the **skill wording** stay
+with #91 (Non-Goals unchanged on that point).
+
+**Probe (2026-09-24, Swift 6.4 `swiftlang-6.4.0.34.1`, macOS, the built
+`.build/debug/cumulus-template-compiler`; `find Sources/CumulusTemplates
+-newer` the binary returned nothing, so it is the current compiler).**
+Syntax follows the `codegen-switch` golden
+(`Tests/CumulusTemplatesTests/Goldens/codegen-switch/input.html`):
+`@switch expr {` / `@case pattern { … }` / `@default { … }` / `}`.
+
+`disagree.html` — one arm opens a quoted attribute value, the other
+closes its tag:
+
+```
+@template(status: Status, children: Slot)
+@switch status {
+@case .published {
+  <a title="
+}
+@default {
+  <a>
+}
+}
+@children
+```
+
+`agree.html` — both arms return to element content:
+
+```
+@template(status: Status, children: Slot)
+@switch status {
+@case .published {
+  <span class="badge">Published</span>
+}
+@default {
+  <em>Draft</em>
+}
+}
+@children
+```
+
+```
+$ for t in disagree agree; do echo "=== $t"; \
+    .build/debug/cumulus-template-compiler $S/$t.html $S/$t.swift layouts/$t.html; \
+    echo "exit: $?"; done
+=== disagree
+…/probe/disagree.html:10:1: error: '@children' renders markup, so it can only sit in element content — move it out of this attribute value, tag, comment, <script> or text element such as <title>, <textarea> or <style>, and make every @if arm and loop body before it leave the markup in element content
+   10 | @children
+      | ^
+exit: 1
+=== agree
+exit: 0
+```
+
+The refusal text is `CodegenError.childrenOutsideContent`'s
+(`CodegenError.swift:168-174`), reported at the `@children` (10:1); no
+`disagree.swift` was written. `agree.swift` was written and its `render`
+emits `switch status { case .published: … default: … }` followed by
+`children.render(into: &buffer, context: context)` under a `line: 10`
+pragma. Not re-run on `swift:6.2-noble`: the compiler is pure Swift with
+no toolchain-dependent diagnostic here (the message is a string literal),
+unlike Amendment 1's swiftc-wording probes.
+
+Two neighbouring facts the replacement must keep straight, both from the
+source, not inferred:
+
+- **There is no implicit empty arm.** Swift's `switch` is exhaustive and
+  the parser admits nothing but arms inside one, so unlike an `@if` with
+  no `@else` there is no "no arm ran" path joined in
+  (`TemplateCodegen.swift:517-521`). Pinned on the interpolation side by
+  `CodegenAttributeContextTests.switchArmsAreJoined` ("switch arms are
+  joined, and no empty arm is invented", `CodegenTests.swift:1765-1797`),
+  which refuses `{ y }` after a `@switch` whose cases leave ` href="` vs
+  ` href=` and accepts it when both leave ` href="`. That test is the
+  interpolation analogue; **no test does the same with `@children`** —
+  `grep -n '\.switch' Tests/CumulusTemplatesTests/CodegenTests.swift`
+  finds cases only in the warnings, directives, attribute-context suites.
+- **The message names `@if` only.** The remedy sentence "make every `@if`
+  arm and loop body before it…" is the compiler's literal wording; the ADR
+  quotes it in its intro (lines 17–20), and a quote is not edited to say
+  what the compiler does not. Message polish is not this issue's work
+  (Non-Goals, "known message polish, left for #8/#35's lineage") — the #91
+  comment below notes it so the maintainer can fold it in or not.
+
+### Replacement text
+
+**Replace ADR lines 54–60** — the whole bullet
+
+```
+- **After an `@if` whose arms leave the markup in different places**, or
+  an `@if` with no `@else` that leaves it somewhere else, and **inside an
+  arm that was entered in a quoted value** — the same join 0005 refuses as
+  `interpolationInAmbiguousContext`. Pinned by
+  `refusedAfterAnIfThatOpensAQuote`, `refusedAfterDisagreeingArms`,
+  `refusedInsideAnArmInAQuotedValue`; agreeing arms are fine
+  (`acceptedAfterAgreeingArms`).
+```
+
+**with these two bullets** (the first is the existing bullet verbatim;
+the second is new):
+
+```
+- **After an `@if` whose arms leave the markup in different places**, or
+  an `@if` with no `@else` that leaves it somewhere else, and **inside an
+  arm that was entered in a quoted value** — the same join 0005 refuses as
+  `interpolationInAmbiguousContext`. Pinned by
+  `refusedAfterAnIfThatOpensAQuote`, `refusedAfterDisagreeingArms`,
+  `refusedInsideAnArmInAQuotedValue`; agreeing arms are fine
+  (`acceptedAfterAgreeingArms`).
+- **After a `@switch` whose `@case`s leave the markup in different
+  places** — `@case` and `@default` arms are scanned from the state the
+  `@switch` was entered in and joined exactly as `@if` arms are
+  (`TemplateCodegen`, `case .switch: context = body`); there is no
+  implicit empty arm to join, because Swift's `switch` is exhaustive and
+  the parser admits nothing but arms inside one. The join itself is
+  pinned for `{ expr }` by
+  `CodegenAttributeContextTests.switchArmsAreJoined`; for `@children` it
+  is probe only (`docs/plans/issue-71.md`, Amendment 2: a `@case` that
+  opens `<a title="` beside a `@default` that writes `<a>` is refused at
+  the `@children`, and arms that both return to element content compile),
+  not yet pinned by a test — #91 asks for the pin and for the skill
+  bullet to name `@switch`.
+```
+
+Width: every line above is ≤ 76 columns, matching the file.
+
+**Other occurrences checked — no change.**
+
+- ADR line 19–20, "make every `@if` arm and loop body before it leave the
+  markup in element content" — a verbatim quote of the compiler's remedy
+  (see above). Keep.
+- ADR lines 64–76 (the loop-body bullet) mention `@if`/`@else` only as
+  nesting shapes of pinned tests (`…NestedInAnIf`, `…NestedInAnElse`).
+  Not a join claim. Keep.
+- The ADR's opening paragraph (lines 5–10) and the `## Where` intro list
+  no refusal by construct, so there is no summary sentence to extend.
+- `docs/plans/issue-71.md` line 179–185 (this plan's own draft of the
+  bullet) and the Risks bullet "Over-claiming from the skill" are
+  superseded by this amendment and left as written, per the amendment
+  convention.
+- `.claude/skills/cumulus-conventions/SKILL.md:153` ("not after an `@if`
+  whose arms…") — stays with #91, as the original plan filed it.
+- `docs/issues/m0/README.md:139` — #91's box already exists; its title
+  still describes the remaining work (skill + test). No change.
+
+### #91 — comment for the orchestrator to post (not posted)
+
+Decision: **yes, comment.** #91's body says the rule is unrecorded
+("no `CodegenChildrenTests` case uses `@switch`" and the skill bullet);
+after this amendment the ADR records it, and the issue's remaining scope
+should be legible without reading PR #92. Draft:
+
+> Scope note from the #92 round-2 review: ADR 0008 now records the
+> `@switch` join for `@children` (the bullet after "After an `@if` whose
+> arms…"), in its "probe only, not yet pinned by a test" form, pointing
+> here. The probe is in `docs/plans/issue-71.md`, Amendment 2 (a `@case`
+> that opens `<a title="` beside a `@default` that writes `<a>` → 
+> `childrenOutsideContent` at the `@children`; agreeing arms compile).
+>
+> What stays open here, unchanged: the skill bullet
+> (`.claude/skills/cumulus-conventions/SKILL.md:153`, "not after an `@if`
+> whose arms…") and one `CodegenChildrenTests` case beside
+> `refusedAfterDisagreeingArms` — the two-part shape of
+> `CodegenAttributeContextTests.switchArmsAreJoined` (refuse disagreeing
+> ` href="` / ` href=` arms, accept agreeing ones) with `.children` in
+> place of the interpolation is the natural pin. When the test lands, the
+> ADR's "not yet pinned" clause is left as is (accepted records are not
+> edited); the closing PR body says which test pins it.
+>
+> Observed, not in scope unless you want it: the
+> `childrenOutsideContent` remedy reads "make every `@if` arm and loop
+> body before it…" and does not say `@switch`; ADR 0008 quotes that
+> wording verbatim. If the message is ever polished (#8/#35 lineage),
+> the `diagnostic-children-outside-content` golden and the ADR's quote
+> diverge by design — the ADR is a dated quote.
+
+### Order of Operations (amendment)
+
+1. Apply the ADR replacement above (lines 54–60 → the two bullets).
+   Nothing else in the ADR moves; the `##` headings and every other
+   bullet are byte-identical.
+2. Verify each `@switch` mention landed, and nothing else changed:
+   ```
+   grep -n '@switch' docs/adr/0008-where-children-is-refused-and-reserved-prop-names.md
+   ```
+   Expected: exactly **three** lines, all inside the new bullet, at ADR
+   lines 61, 63 and 73 — the bold lead-in (`- **After a `@switch` whose
+   `@case`s …`), "`@switch` was entered in and joined exactly as `@if`
+   arms are", and the closing "bullet to name `@switch`." (Proven by a
+   scratch dry run of the replacement: `diff` against the current ADR is
+   a single `60a61,73` insertion, nothing removed.) Any other hit, or
+   fewer, means the edit went somewhere else. Then `git diff --stat`
+   shows only the ADR and this plan.
+3. `swift format lint` is not affected (no Swift changed); run
+   `bin/check` anyway and state the result in the PR body — it gates
+   the merge, and the rule is "run it before pushing to any PR".
+4. Post the #91 comment (orchestrator), citing the ADR line the bullet
+   lands on after the edit.
+
+### Test Strategy (amendment)
+
+No new or changed tests, goldens or fixtures — the pin is #91's, and
+adding it here would take work the issue filed as a follow-up on purpose
+(Non-Goals). Evidence for the record is the probe transcript above.
+
+### Non-Goals (amendment)
+
+- Do not add the `@switch` `@children` test or touch the skill bullet
+  (#91).
+- Do not edit the `childrenOutsideContent` message to say `@switch`
+  (message polish; would also move the `diagnostic-children-outside-
+  content` golden and the ADR's quote).
+- Do not restate this rule for component tags (`componentOutsideContent`
+  takes the same join, #7's record).
+- Do not renumber or restructure ADR bullets; the new bullet slots after
+  the `@if` bullet so the file's order (attribute → comment → script →
+  text element → `@if` → `@switch` → loops) reads in construct order.
