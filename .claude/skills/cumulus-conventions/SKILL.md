@@ -193,8 +193,8 @@ about a conflicting `#fileID` for every pair of views sharing a file name
 
 ## Controllers and routing (CumulusCore)
 
-- A controller is a `Sendable` struct conforming to the requirement-free
-  `Controller` protocol (ADR 0006). An action is a method
+- A controller is a `Sendable` struct conforming to `Controller` (ADR
+  0006; its one requirement, `init()`, is ADR 0010). An action is a method
   `func show(_ req: Request) async throws -> some AsyncResponseEncodable`
   that loads what it needs and returns `render(PostsShow(post: post))`
   (`render(_:status:)`, default `.ok`) — the Rails implicit render, made
@@ -202,17 +202,54 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   when Vapor encodes the response, with `Content-Type: text/html;
   charset=utf-8`, and builds the `RenderContext` there — the request never
   reaches a template.
-- Until the routes builder lands (M1 sibling ADR), routes are registered
-  with plain Vapor in the app's routes function by method reference:
-  `app.get(use: PagesController().home)`. No `@Sendable` annotation — a
-  method of a `Sendable` struct is inferred `@Sendable` (SE-0418).
-  Import `CumulusCore` and `Vapor` explicitly; `CumulusCore` does not
-  re-export Vapor.
+- Routes (ADR 0010; implemented by #112): `enum Routes: RouteDefinition`
+  in `app/config/routes.swift`, registered with
+  `try app.cumulus.routes(Routes.self)`. A route you link to is a
+  `static let` — `Root(PostsController.index)`,
+  `Resources(param: "slug", index: PostsController.index, show: PostsController.show)`,
+  `Get("feed.xml", FeedsController.index)`,
+  `Get(":slug", PagesController.show, constraint: .slug)` — and is listed
+  again in `static var body`; routes nobody links to (`/up`) are written
+  inline in `body` only. Forgetting the `body` line makes the helper link
+  to a 404 — keep the two lists adjacent.
+- `Resources` has no `only:`: the actions are the labelled method
+  references you pass (`index:`, `show:`; M2 adds the other five), so a
+  missing method is a compile error. The path segment is the controller
+  name minus `Controller`, snake-cased. No `PostsController.self` argument.
+- A member action takes its param as a typed second argument:
+  `func show(_ req: Request, slug: String) async throws -> some AsyncResponseEncodable`.
+  Collection actions keep ADR 0006's `(Request)` signature. A param that
+  fails to parse or fails its constraint is a 404 before any filter runs.
+  Never `req.parameters.require` in new code. Query strings stay Vapor's
+  (`req.query[Int.self, at: "page"]`).
+- `Controller` requires `init()` — the DSL instantiates it once at
+  registration. Controllers stay stateless structs.
+- Path helpers are methods on the route value: `Routes.posts.path()`,
+  `Routes.posts.path(post.slug)`, `Routes.page.path(slug)`,
+  `Routes.posts.path().query(["page": "2", "q": q])`. They return
+  `RoutePath` (origin-relative, `CustomStringConvertible`) — use them in
+  templates as `href={ … }`; never hand-write `"/posts/\(slug)"`. Absolute
+  URLs wait on #118.
+- No implicit `(.:format)`: write `Get("feed.xml", …)`. Literal segments beat
+  parameters at every position regardless of declaration order, and the
+  router never backtracks (`/categories` with no index 404s, it does not
+  reach the `:slug` catch-all).
+- Before filters: `struct X: BeforeFilter { func before(_ req: Request) async throws }`
+  attached by `Group(before: X()) { … }`, outer group first, then argument
+  order. A filter may throw (`Abort`) and set request locals; it cannot
+  render. No per-controller filters — call a helper in the action.
+- Request context: `enum Current { static let site = RequestLocal<SiteSetting>() }`,
+  set `Current.site.value = …` in a filter, read `Current.site.value` in
+  actions and templates. Not `@RequestLocal static var` — that is global
+  mutable state and does not compile in Swift 6 mode. One scope spans
+  filters → action → render.
+- Namespaces (M2): the prefix lives on the value
+  (`Resources(in: Namespace("admin"), …)`), filters live in `body`'s
+  `Group`. No `Namespace("admin") { … }` block form.
 - An action returns one kind of thing. Branching render-vs-redirect is an
   M2 gap, not something to hack with `Response`.
-- RESTful resources via the routes result builder (M1 sibling ADR, not yet
-  available); custom actions are a smell — prefer a new resource (Rails
-  doctrine holds here).
+- RESTful resources over ad-hoc `Get`s; custom actions are a smell —
+  prefer a new resource (Rails doctrine holds here).
 - Mass assignment is impossible: forms decode into generated `Draft` structs,
   never into models directly.
 - Anything request-scoped flows through the request context/TaskLocals, not

@@ -86,7 +86,7 @@ Order is the dependency order; the three design issues and #29 are
 parallel and unblock everything. Drafts appear by slug until filed.
 
 - [ ] #101 — design-odm-surface — via `/design-api` → ADR 0009
-- [ ] #111 — design-routes-dsl — via `/design-api` → ADR 0010
+- [x] #111 — design-routes-dsl — via `/design-api` → ADR 0010
 - [x] #115 — design-assets — via `/design-api` → ADR 0011
 - [ ] #29 — Gap: named slots (`yield :head`) — via `/design-api`
 - [ ] #118 — render-non-html — via `/design-api` → ADR 0012
