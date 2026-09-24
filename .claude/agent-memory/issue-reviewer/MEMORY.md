@@ -1,5 +1,5 @@
 - [Cumulus review workflow](cumulus-review-workflow.md) — worktree + issue criteria + report-only; scratch-test loop; PR-body follow-ups check; agent-memory in PRs expected; never nit an accepted ADR.
-- [Golden review verification](golden-review-verification.md) — prefix-strip diff for format churn; companion-move normalised diff + R100 check (#73/#75); over-broad "no Name*" AC reading; PENDING contract.
+- [Golden review verification](golden-review-verification.md) — prefix-strip diff for format churn; companion-move normalised diff + R100 check (#73/#75); over-broad "no Name*" AC reading; PENDING contract; wording-only reword sed-diff (#96 clean).
 - [Lexer fragile areas](cumulus-lexer-fragile-areas.md) — SwiftSourceScanner brace-hiders to probe; silent truncation is the failure mode; isNumber over-reaches Swift identifier-head; exhaustive scalar head-probe recipe.
 - [Position arithmetic](cumulus-position-arithmetic.md) — the recurring defect: positions recomposed by character count after an earlier stage trimmed the payload.
 - [Parser diagnostic wording](cumulus-parser-diagnostic-wording.md) — "wrong about the world" checks: double-@else and other-name-closer inputs to feed every parser PR; scratch-package probe recipe (.v15, rm -rf .build).

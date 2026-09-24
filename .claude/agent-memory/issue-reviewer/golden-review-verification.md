@@ -38,6 +38,18 @@ the companion-only reading explicitly in the AC checklist rather than
 failing or hand-waving it. Container (Linux) evidence for these moves lives
 only in the PR body; accept it as unverifiable-by-reviewer, as on #73.
 
+**Wording-only reword variant (PR #96 for #95, clean, 2026-09-24):** when
+an issue says "reword the message, keep the rest verbatim", prove it the
+same way — `git show origin/master:$f | sed 's/<old phrase>/<new phrase>/'`
+diffed against the new `expected.diagnostics` must be empty for every
+moved golden; the first line of each golden is the whole message, so this
+also covers the `CodegenError` literal without a scratch package. Then
+`git diff --stat` must list nothing else under `Goldens/`, and
+`grep -rnE '@if(\`)? arm'` (backticked spelling included) shows what the
+ADR still quotes. The #94 join-mutant recipe in [[cumulus-codegen-probes]]
+applied to the new two-order `refusedAfterDisagreeingSwitchArms`: first-,
+last-arm-wins and adopt-entry all fail it; sequential is equivalent.
+
 **Why:** the repo's own plans call this out ("golden churn hides real
 changes"); every `expected.tokens` moves in the same commit as the behaviour
 change, so the format diff must be separable from the behaviour diff.
