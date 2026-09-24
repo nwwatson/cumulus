@@ -219,14 +219,18 @@ changes.
    hand." (lines 259-265) with:
 
    > Stage files are never deleted by update mode, and check mode refuses
-   > any that sit beside a rejected fixture: an `expected.tokens`,
-   > `expected.ast` or `expected.swift` next to an `error:` fails the run
-   > with "a rejected fixture pins only `expected.diagnostics`" — whether or
-   > not it still matches what the lexer or parser make of the input — until
-   > you delete the file or fix the input (#68). So converting a passing
-   > fixture into a rejected one is: change the input, run update mode
-   > (which writes `expected.diagnostics`), delete the stage files check
-   > mode now names.
+   > any that sit beside a rejected fixture: any `expected.*` stage file
+   > next to an `error:` fails the run with "a rejected fixture pins only
+   > `expected.diagnostics`" — whether or not it still matches what the
+   > lexer or parser make of the input — until you delete the file or fix
+   > the input (#68). So converting a passing fixture into a rejected one
+   > is: change the input, run update mode (which writes
+   > `expected.diagnostics`), delete the stage files check mode now names.
+
+   *(Amended after PR #89 review: the original text enumerated
+   `expected.tokens`, `expected.ast` or `expected.swift`; the rule is "any
+   stage file" — it covers `expected.html` and any stage added later — so
+   the sentence says that instead of listing today's three.)*
 
    The preceding sentences of the paragraph ("Update mode writes what a
    fixture is allowed to pin … pins every stage beside its
@@ -271,27 +275,44 @@ removal). No corpus golden changes. No goldens are regenerated.
 the committed fixture is a valid diagnostics-only fixture, and this is also
 what validates the hand-written `expected.diagnostics` in step 1.
 
-**`@Test("check mode refuses a stale expected.tokens and expected.ast beside a codegen-rejected fixture") func checkModeRefusesStaleStagesBesideCodegenRejection()`**
+**`@Test("check mode refuses every stale stage file beside a codegen-rejected fixture") func checkModeRefusesStaleStagesBesideCodegenRejection()`**
+*(Amended after PR #89 review — see the Amendment section; the original
+version wrote only `tokens` and `ast` and expected two failures.)*
 Scratch-copy `rejected-at-codegen`. Take `let output = try
-GoldenRunner.compile(copy)` and `#expect(output.hasErrors)`. Write
-`expected.tokens` with *exactly* `output.stages[.tokens]` (the matching
-file — the case that was silent before), and `expected.ast` with
-`output.stages[.ast]! + "// DRIFT\n"` (the drifted file — the case that
-said "output changed." before). Then:
+GoldenRunner.compile(copy)` and `#expect(output.hasErrors)`. Write three
+stage files, one per row of the table in Understanding:
 
-- `let failures = GoldenRunner.check(copy)`; `#expect(failures.count == 2)`
-  — no "output changed." and no "no expected.diagnostics" (the copy keeps
-  its committed diagnostics, so `checkDiagnostics` is clean).
+- `expected.tokens` with *exactly* `output.stages[.tokens]` — the matching
+  file, the case that was silent before;
+- `expected.ast` with `output.stages[.ast]! + "\n// DRIFT\n"` — the drifted
+  file, the case that said "output changed." before;
+- `expected.swift` with any stale content (e.g. `"// stale\n"`) —
+  `#expect(output.stages[.swift] == nil)` first, because this is the
+  nil-stage path the deleted "produced nothing" branch used to handle, and
+  it is the only one of the three on which that branch could ever have
+  fired.
+
+Then:
+
+- `let failures = GoldenRunner.check(copy)`; `#expect(failures.count == 3)`
+  — no "output changed.", no "produced nothing", no "no
+  expected.diagnostics" (the copy keeps its committed diagnostics, so
+  `checkDiagnostics` is clean).
 - Each message contains `pins only expected.diagnostics`; one contains
-  `rejected-at-codegen/expected.tokens`, the other
-  `rejected-at-codegen/expected.ast`; none contains `output changed`;
-  none contains `produced nothing`.
-- `#expect(try GoldenRunner.update(copy).isEmpty)` and both files still
-  exist afterwards — update mode neither repairs nor deletes them (#36
-  contract re-asserted from the check-mode side, so the "only remedy is
-  `rm`" statement in the README is proven, not assumed).
-- Delete both files; `#expect(GoldenRunner.check(copy).isEmpty)` — the
-  named remedy works.
+  `rejected-at-codegen/expected.tokens`, one
+  `rejected-at-codegen/expected.ast`, one
+  `rejected-at-codegen/expected.swift`; none contains `output changed`;
+  none contains `produced nothing`. The count of exactly 3 together with
+  the `produced nothing` negative is what proves the two messages were
+  *reconciled*, not stacked: on master the `swift` file alone produced the
+  old message, so a stacked implementation would yield 4 failures or leak
+  the old string.
+- `#expect(try GoldenRunner.update(copy).isEmpty)` and all three files
+  still exist afterwards — update mode neither repairs nor deletes them
+  (#36 contract re-asserted from the check-mode side, so the "only remedy
+  is `rm`" statement in the README is proven, not assumed).
+- Delete all three files; `#expect(GoldenRunner.check(copy).isEmpty)` —
+  the named remedy works.
 
 **`@Test("check mode refuses a stale expected.tokens beside a parser-rejected fixture") func checkModeRefusesStaleTokensBesideParserRejection()`**
 Scratch-copy `rejected-at-parser`. `#expect(output.stages[.tokens] != nil)`
@@ -383,3 +404,114 @@ nothing; the new tests assert its absence so it cannot come back stacked.
 `else` in `GoldenRunner.check`, one two-file harness fixture, three
 scratch-copy tests in an existing idiom, and four prose edits; no source
 target, no corpus golden, no ADR moves.
+
+## Amendment (review of PR #89, 2026-09-23)
+
+**Status:** the plan above landed on
+`issue-68-check-mode-refuses-stage-file-beside-rejected` as commit
+`e49559d`. The check-mode branch, the `rejected-at-parser` fixture, the
+parser-row test, and the prose edits are correct and do not change. This
+amendment fixes one should-fix and one nit from the review; nothing else
+moves.
+
+### Finding 1 (should-fix): the `produced nothing` negative proves nothing
+
+`GoldenHarnessTests.swift:188`,
+`#expect(!failures.contains { $0.contains("produced nothing") })`, sits in
+a test that writes only `expected.tokens` and `expected.ast` beside
+`rejected-at-codegen`. On a codegen rejection `GoldenCompiler.produce`
+returns non-nil for both, so `output.stages[stage]` is never nil for either
+file and the deleted "the compiler reported errors, so the stage produced
+nothing" branch could not have fired for this input even on master. The
+negative assertion is vacuous, and the test therefore does not demonstrate
+acceptance criterion 2 (the two messages are reconciled, not stacked).
+
+**Fix — `checkModeRefusesStaleStagesBesideCodegenRejection`, same scratch
+copy, three concrete edits:**
+
+1. After the `ast` write, add the `swift` row — the nil-stage path the old
+   branch owned:
+
+   ```swift
+           // expected.swift is the one stage the old "produced nothing"
+           // branch could reach here: codegen refused the input, so
+           // `produce(.swift)` is nil. Writing it proves the two messages
+           // are reconciled into one, not stacked.
+           #expect(output.stages[.swift] == nil)
+           try "// stale\n".write(to: copy.url(for: .swift), atomically: true, encoding: .utf8)
+   ```
+
+2. Change the count and add the third file name:
+
+   ```swift
+           let failures = GoldenRunner.check(copy)
+           #expect(failures.count == 3)
+           #expect(failures.allSatisfy { $0.contains("pins only expected.diagnostics") })
+           #expect(failures.contains { $0.contains("rejected-at-codegen/expected.tokens") })
+           #expect(failures.contains { $0.contains("rejected-at-codegen/expected.ast") })
+           #expect(failures.contains { $0.contains("rejected-at-codegen/expected.swift") })
+           #expect(!failures.contains { $0.contains("output changed") })
+           #expect(!failures.contains { $0.contains("produced nothing") })
+   ```
+
+   Keep the two negatives. With the `swift` file present, `produced
+   nothing` is now a live regression guard: reinstating the old `hasErrors`
+   arm of the nil-guard (stacking) would either add a fourth failure or
+   leak the old string, and both assertions catch it.
+
+3. Extend the follow-up steps to the third file — update mode leaves it
+   alone, deleting all three makes check pass:
+
+   ```swift
+           #expect(try GoldenRunner.update(copy).isEmpty)
+           #expect(FileManager.default.fileExists(atPath: copy.url(for: .tokens).path))
+           #expect(FileManager.default.fileExists(atPath: copy.url(for: .ast).path))
+           #expect(FileManager.default.fileExists(atPath: copy.url(for: .swift).path))
+
+           try FileManager.default.removeItem(at: copy.url(for: .tokens))
+           try FileManager.default.removeItem(at: copy.url(for: .ast))
+           try FileManager.default.removeItem(at: copy.url(for: .swift))
+           #expect(GoldenRunner.check(copy).isEmpty)
+   ```
+
+Rename the display name to `"check mode refuses every stale stage file
+beside a codegen-rejected fixture"` and extend the doc comment's
+parenthetical to name the third copy: "… (the tokens copy below), has
+drifted (the ast copy), or was never producible at all (the swift copy —
+the one the old 'produced nothing' branch handled) …". The function name
+is unchanged. Test Strategy above has been rewritten to match.
+
+Why `expected.swift` and not `expected.html`: `.html` is also nil here, but
+it is nil for *every* fixture (never produced) and is the `unavailable-stage`
+case; writing it would prove the refusal precedes the "cannot run" arm, which
+is true but not the finding. The finding is about the arm that was deleted,
+and `swift` is the stage it handled. Do not add a fourth file.
+
+No other test changes. The parser-row test is unaffected: `expected.tokens`
+beside `rejected-at-parser` is the only file the parser row lets through,
+and the `ast`/`swift` rows for that fixture are the lexer-row shape already
+covered by `pinned-diagnostics`-style nil stages.
+
+### Finding 2 (nit): README enumerates three file names
+
+`Goldens/README.md:261` reads "an `expected.tokens`, `expected.ast` or
+`expected.swift` next to an `error:`". The rule the code implements is
+`for stage in GoldenStage.allCases`, i.e. any stage file — including
+`expected.html` today and any stage added later — so the enumeration
+understates it and will go stale the day a stage is added. Cheap and inside
+this issue: replace that clause with "any `expected.*` stage file next to
+an `error:`". Step 5 above now carries the corrected paragraph. Nothing
+else in the paragraph moves; `GoldenHarnessFixtures/README.md` and the
+`update` doc comment already say "any stage file" and need no edit.
+
+Not handled: the review's note that "44 `diagnostic-*` fixtures" is a
+stale count. That figure lives in the issue body, not in the repo, so there
+is nothing to edit here.
+
+### Gate for the amendment
+
+`swift format lint --recursive Tests`, then `bin/check` with
+`CUMULUS_UPDATE_GOLDENS` unset. Two files change:
+`Tests/CumulusTemplatesTests/GoldenHarnessTests.swift` and
+`Tests/CumulusTemplatesTests/Goldens/README.md`. Stage them explicitly.
+The commit body names M0 and cites the #89 review finding.
