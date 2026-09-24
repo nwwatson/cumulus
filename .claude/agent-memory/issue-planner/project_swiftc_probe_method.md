@@ -44,4 +44,21 @@ not an assumption.
   `keyword '…' cannot be used as an identifier here` message. Group
   keyword-class claims by diagnostic, never by intuition.
 
+- The CLI product names the pragma `posts.show.html`
+  (`PragmaFileName.derive`), but `SourceLocationTests` uses the in-process
+  `TemplateCompiler(source:path:)`, whose `pragmaFile` defaults to `path`
+  (`posts/show.html`). A probe transcript and the test's `reportedAt:`
+  prefix therefore differ in that one spelling — translate, don't copy.
+- The test's stub `CumulusView` (copied from `SourceLocationTests`)
+  reproduces the real module's swiftc messages byte-for-byte, module name
+  included (`… struct 'Slot' in module 'CumulusView'`), so probing against
+  the stub is enough when the pin will live in that suite (2026-09-24).
+- Probe shapes must compile *clean* through the template compiler: a
+  caller header with `children: Slot` that never writes `@children`
+  raises the compiler's unused-slot warning. A component-body shape does
+  not need `children: Slot` in the caller's header; leave it out.
+- `bin/check` runs `swift test` on the local toolchain only — no
+  container step — so the Linux half of any wording pin is always a
+  manual `docker run … swift:6.2-noble` probe recorded in the PR body.
+
 Related: [[probe-language-claims]], [[codegen-contract]].
