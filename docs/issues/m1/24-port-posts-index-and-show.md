@@ -1,7 +1,7 @@
 ---
 title: "Port: posts index (featured, infinite scroll, search) and show (SEO head, TOC, tags, related, prev/next, teaser for gated posts)"
 labels: [complexity:high, area:port, kind:feature]
-depends_on: [23-port-public-layout-and-components, 07-aggregation-pipeline, 08-text-search, 12-routes-dsl]
+depends_on: [23-port-public-layout-and-components, 04-query-builder, 08-text-search, 12-routes-dsl]
 ---
 ## Milestone & why now
 M1. The two pages that *are* the blog: `posts_controller.rb`,
@@ -36,7 +36,7 @@ struct PostsController: Controller {
     async let author   = Identity.find(\.id, post.authorID, on: req.db)
     async let category = post.category.first(on: req.db)
     async let tags     = post.tags.all(on: req.db)
-    async let related  = Post.related(to: post, limit: 3, on: req.db)       // 07's pipeline + back-fill
+    async let related  = Post.related(to: post, limit: 3, on: req.db)       // app code: .containsAny + Swift ranking + back-fill (ADR 0013 §9)
     async let previous = Post.live.where(\.publishedAt < post.publishedAt!).sort(\.publishedAt, .descending).first(on: req.db)
     async let next     = Post.live.where(\.publishedAt > post.publishedAt!).sort(\.publishedAt, .ascending).first(on: req.db)
     return render(PostsShow(post: post, author: try await author, …, canView: post.visibility == .public))
@@ -86,7 +86,8 @@ serially).
 - [ ] `GET /posts/:slug` renders title, subtitle, author link, date,
       reading time, category link, featured image (`featuredImagePath`),
       body, tags, related (three, ranked by shared tags then category then
-      recency — test data from 07), previous/next, and the `<head>` slot
+      recency — test data: five posts, three tags, two authors, one draft
+      that must be excluded), previous/next, and the `<head>` slot
       with `meta_tags_for_post` + `json_ld_for_post` +
       `json_ld_breadcrumb_list` equivalents (pinned HTML for a fixture
       post, compared field-by-field against Rails' helper output).

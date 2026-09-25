@@ -1,7 +1,7 @@
 ---
 title: "Port: authors index/show, categories show, tags show, pages catch-all"
 labels: [complexity:medium, area:port, kind:feature]
-depends_on: [23-port-public-layout-and-components, 12-routes-dsl, 07-aggregation-pipeline]
+depends_on: [23-port-public-layout-and-components, 12-routes-dsl, 04-query-builder]
 ---
 ## Milestone & why now
 M1. The remaining five public HTML routes: `authors#index`, `authors#show`
@@ -16,7 +16,7 @@ on established patterns.
 struct AuthorsController: Controller {
   func index(_ req: Request) async throws -> some AsyncResponseEncodable {
     let authors = try await Identity.authors.sort(\.name, .ascending).all(on: req.db)
-    let counts  = try await Post.liveCountsByAuthor(on: req.db)        // 07's $group — replaces the per-author N+1
+    let counts  = try await Post.live.count(groupedBy: \.authorID, on: req.db)   // one $group (04) — replaces the per-author N+1
     return render(AuthorsIndex(authors: authors, counts: counts))
   }
   func show(_ req: Request, handle: String) async throws -> some AsyncResponseEncodable { … offset pagination, "Load more" is a full link … }

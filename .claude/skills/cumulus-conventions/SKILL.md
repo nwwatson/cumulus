@@ -175,21 +175,42 @@ dotted view path (`posts.show.html:2:`), because a real path makes swiftc warn
 about a conflicting `#fileID` for every pair of views sharing a file name
 (`PragmaFileName`).
 
-## ODM idioms (CumulusData, see ADR 0001)
+## ODM idioms (CumulusData, see ADR 0001 and ADR 0013)
 
-- Models are structs with `@Model("collection")`; embedded documents via
-  `@Embedded` are PREFERRED over references when data is owned and read
-  together (document-native thinking, not normalized-SQL thinking).
-- Queries are KeyPath-typed: `Post.where(\.status == .published)`. Scopes are
-  static query-builder properties (`Post.published`). No string field names
-  anywhere in app code; the macro owns KeyPath→BSON path mapping.
-- Aggregations use the pipeline builder, not raw Documents, unless the
-  pipeline builder lacks a stage — then file the gap.
-- Writes go through model `save()` (dirty-tracked `$set`), not raw collection
-  updates, except in migrations.
-- Migrations: declarative indexes on the model + ordered data migrations.
-  Schema changes that Mongo doesn't need (new optional field) get no
-  migration at all.
+- Models are structs: `@Model("posts") struct Post { var id: ObjectID; … }`.
+  `id` maps to `_id` by convention — there is no `@ID`. Declared defaults
+  (`var featured = false`) apply when a stored document lacks the key, so a
+  new defaulted field needs no backfill.
+- Embedded documents: mark the *type* `@Embedded struct Typography { … }` and
+  hold it non-optionally (`var typography: Typography`); its fields query as
+  `\.typography.headingFont`. PREFER embedding over references when data is
+  owned and read together (document-native, not normalized-SQL thinking).
+- Queries are KeyPath-typed values: `Post.where(\.featured == true)`,
+  `.in(\.status, [.published, .scheduled])`, `.contains(\.tagIDs, id)`,
+  `.containsAny`, `.exists`, `.or(…)`. Never `\.status.in(…)` — a key-path
+  literal swallows the call and it does not compile. No string field names.
+- Scopes are computed `static var`s returning `Query<Self>` — never
+  `static let` (it would freeze `.now`). Write `Post.where(…)` inside them.
+- Terminals take the database explicitly: `all(on:)`, `first(on:)`,
+  `find(\.slug, slug, on:)` (throws `ModelNotFound` → 404), `count(on:)`,
+  `exists(on:)`, `count(groupedBy:on:)`. Controllers use `req.db`.
+- References are plain ids (`categoryID: ObjectID?`, `tagIDs: [ObjectID]`)
+  with a one-line hand-written accessor (`var tags: Query<Tag> {
+  Tag.where(.in(\.id, tagIDs)) }`). Nothing loads lazily; batch a listing's
+  references with one `where(.in(\.id, ids))` query and `.byID()`.
+- Timestamps are plain `createdAt`/`updatedAt: Date` fields, recognised by
+  name. M1 never writes them; M2's save maintains them.
+- Indexes: `static var indexes: [Index<Self>] { [Index(\.slug, unique:
+  true), …] }`; only `cumulus db prepare` creates them. Register models in
+  `app.cumulus.models`.
+- M1 writes are `insert(on:)` only. There is no aggregation builder in M1 —
+  rank in Swift or use `count(groupedBy:)`; if a page truly needs a
+  pipeline, file the gap.
+- Apps never `import MongoKitten`; `db.mongo` is the one documented escape
+  hatch.
+- Migrations: declarative indexes on the model + (later) ordered data
+  migrations. Schema changes Mongo doesn't need (a new optional or
+  defaulted field) get no migration at all.
 
 ## Controllers and routing (CumulusCore)
 

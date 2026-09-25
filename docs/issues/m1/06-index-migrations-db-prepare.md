@@ -1,6 +1,6 @@
 ---
 title: "Index migrations: declarative `static var indexes` diffed against the live database by `cumulus db prepare`"
-labels: [complexity:high, area:odm, area:cli, kind:feature, needs-adr]
+labels: [complexity:high, area:odm, area:cli, kind:feature]
 depends_on: [01-design-odm-surface, 02-model-macro, 03-database-boot-and-request-access]
 ---
 ## Milestone & why now
@@ -19,11 +19,8 @@ on the epic and `CLI.swift` has no `db` subcommand today.
 @Model("posts")
 struct Post {
   …
-  static var indexes: [Index] {
-    Index(\.slug, unique: true)
-    Index(\.status, \.publishedAt)
-    Index(\.categoryID)
-    Index(\.authorID)
+  static var indexes: [Index<Post>] {
+    [Index(\.slug, unique: true), Index(\.status, \.publishedAt), Index(\.categoryID), Index(\.authorID)]
   }
 }
 ```
@@ -35,8 +32,8 @@ cumulus db prepare --check    # exit 1 if anything would change (CI / deploy gat
 
 Model discovery: the app registers its models in one place —
 `app.cumulus.models = [Post.self, Category.self, …]` in `configure.swift`
-(there is no runtime class enumeration in Swift; ADR 0009 confirms this
-spelling). `cumulus db prepare` runs the app binary with a `db prepare`
+(there is no runtime class enumeration in Swift; ADR 0013 §8 confirms
+this spelling). `cumulus db prepare` runs the app binary with a `db prepare`
 subcommand the framework registers, the way `cumulus dev` runs `App serve`.
 
 ## Rails analogue / deliberate divergence
@@ -47,8 +44,12 @@ Mongo index creation is idempotent by name. Data migrations (ordered files)
 stay a separate, later mechanism (PRD §4.1); M1 has none.
 
 ## Acceptance Criteria
-- [ ] `Index(_ keys: KeyPath..., unique: Bool = false, sparse: Bool =
-      false)` compiles only with KeyPaths rooted at the declaring model; a
+- [ ] `Model.indexes` is `static var indexes: [Index<Self>]` (default
+      `[]`), an array literal — not a result builder (ADR 0013 §8: builder
+      inference through a macro-added conformance is unreliable).
+      `Index(_ keys: PartialKeyPath<M>..., unique: Bool = false, sparse:
+      Bool = false)` compiles only with KeyPaths rooted at the declaring
+      model and resolves them through 02's `fieldPath`; a
       compound index preserves key order; the generated index name is
       deterministic (`slug_1`, `status_1_publishedAt_1`) and stable across
       runs.

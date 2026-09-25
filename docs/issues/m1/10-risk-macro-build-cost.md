@@ -4,14 +4,17 @@ labels: [complexity:low, area:ci, kind:risk]
 depends_on: [01-design-odm-surface, 02-model-macro]
 ---
 ## Milestone & why now
-M1 is where macros arrive, if ADR 0009 (01) chooses them. PRD §6: "Swift
+M1 is where macros arrive: ADR 0013 §1 chose `@Model` as a macro. PRD §6: "Swift
 macros + a build plugin add compile time; budget for it in the fixture app
 and keep the plugin's dependency tracking correct, or the inner loop dies."
 #26 established the M0 baseline (`bin/bench-rebuild`, template-plugin
 rebuild times on macOS and Linux) — this issue extends the same bench to
 the first macro so the cost is a number next to that baseline, not a
-feeling. If 01 chose the registry, this closes with the spike measurement
-from 01 recorded and no bench change.
+feeling. ADR 0013 §1 records the spike this starts from (Apple M4, Swift
+6.4, swift-syntax 602.0.0): clean build ≈ +0–3 s with prebuilt swift-syntax,
+≈ +16 s compiled from source; no-change and model-edit rebuilds ≈ +2 s with
+prebuilts and ≈ +0 s from source — an unexplained difference this issue
+must explain or retire.
 
 ## App-developer API
 None.
@@ -31,6 +34,8 @@ None — Rails has no compile step to budget.
       edit may add before the design is revisited. The number is chosen by
       the user, not the implementer — the issue proposes one and the PR
       review confirms it.
+- [ ] The ≈ +2 s prebuilt-path rebuild overhead seen in the ADR 0013
+      spike is reproduced or refuted, with the cause named if reproduced.
 - [ ] If the clean-build delta from `swift-syntax` exceeds the budget, an
       issue is filed to evaluate the prebuilt swift-syntax binary
       (`swift-syntax` ≥ 600's `swiftSyntaxPrebuilts`, if the toolchain

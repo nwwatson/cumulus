@@ -37,13 +37,13 @@ needs-adr → `/design-api`). **#16** sanitizer is M5 and not pulled here
 
 | File | Title (short) | complexity | area | kind | needs-adr | depends on |
 |---|---|---|---|---|---|---|
-| 01-design-odm-surface | Design: the ODM surface (ADR 0009) | high | odm, core | api-design | **yes** | — |
-| 02-model-macro | `@Model`: Codable, field metadata, KeyPath→BSON, dirty storage | high | odm | feature | yes (until 01) | 01 |
+| 01-design-odm-surface | Design: the ODM surface (ADR 0013) | high | odm, core | api-design | **yes** | — |
+| 02-model-macro | `@Model` + `@Embedded` macros: default-aware Codable, KeyPath→BSON | high | odm | feature | ~~yes~~ (ADR 0013) | 01 |
 | 03-database-boot-and-request-access | `MONGO_URL`, connection lifecycle, `req.db` | medium | core, odm | feature | | 01 |
-| 04-query-builder | KeyPath predicates, sort/skip/limit, find/first/all/count/exists, scopes | high | odm | feature | yes (until 01) | 01, 02 |
-| 05-embedded-references-timestamps | `@Embedded`, `@References`, `@Timestamps` | high | odm | feature | yes (until 01) | 01, 02, 04 |
-| 06-index-migrations-db-prepare | `static var indexes` + `cumulus db prepare` | high | odm, cli | feature | yes (until 01) | 01, 02, 03 |
-| 07-aggregation-pipeline | `$match/$group/$sort/$limit/$project` → typed results | high | odm | feature | yes (until 01) | 01, 04 |
+| 04-query-builder | KeyPath predicates, sort/skip/limit, find/first/all/count/exists, scopes | high | odm | feature | ~~yes~~ (ADR 0013) | 01, 02 |
+| 05-embedded-references-timestamps | ~~`@Embedded`, `@References`, `@Timestamps`~~ closed by ADR 0013 | high | odm | feature | — | 01, 02, 04 |
+| 06-index-migrations-db-prepare | `static var indexes` + `cumulus db prepare` | high | odm, cli | feature | ~~yes~~ (ADR 0013) | 01, 02, 03 |
+| 07-aggregation-pipeline | ~~`$match/$group/$sort/$limit/$project` → typed results~~ closed for M1 by ADR 0013 §9 | high | odm | feature | — | 01, 04 |
 | 08-text-search | Text index + `$text` + score sort | medium | odm | feature | | 04, 06 |
 | 09-risk-mongokitten-isolation | Risk: what driver types leak | low | odm | risk | | 01 |
 | 10-risk-macro-build-cost | Risk: measure swift-syntax / macro cost vs #26 baseline | low | ci | risk | | 01, 02 |
@@ -69,7 +69,8 @@ Counts: high 15 · medium 9 · low 3. `needs-adr` on implementation drafts
 (02, 04–07, 12–13, 16–17) comes off when the design issue ahead of them
 lands; `/implement-issue` refuses them until then, which is the intent.
 Four fresh ADRs are expected: 0009 ODM, 0010 routes, 0011 assets, 0012
-non-HTML responses — plus #29's. Run the three `api-design` drafts and
+non-HTML responses — plus #29's. (As landed: #29 took 0009, so the ODM
+is ADR 0013.) Run the three `api-design` drafts and
 #29 through `/design-api` first; nothing else can start.
 
 Sizing notes: 03, 14, 17, 19 are medium because `cumulus dev` (#13) and
@@ -85,7 +86,7 @@ Tick a box in the same PR that closes the issue (CLAUDE.md → Workflow).
 Order is the dependency order; the three design issues and #29 are
 parallel and unblock everything. Drafts appear by slug until filed.
 
-- [ ] #101 — design-odm-surface — via `/design-api` → ADR 0009
+- [x] #101 — design-odm-surface — via `/design-api` → ADR 0013
 - [x] #111 — design-routes-dsl — via `/design-api` → ADR 0010
 - [x] #115 — design-assets — via `/design-api` → ADR 0011
 - [ ] #29 — Gap: named slots (`yield :head`) — via `/design-api`
@@ -96,9 +97,9 @@ parallel and unblock everything. Drafts appear by slug until filed.
 - [ ] #110 — risk-macro-build-cost
 - [ ] #103 — database-boot-and-request-access
 - [ ] #104 — query-builder
-- [ ] #105 — embedded-references-timestamps
+- [x] #105 — embedded-references-timestamps — closed by ADR 0013 (folded into #102/#104)
 - [ ] #106 — index-migrations-db-prepare
-- [ ] #107 — aggregation-pipeline
+- [x] #107 — aggregation-pipeline — closed for M1 by ADR 0013 §9
 - [ ] #108 — text-search
 - [ ] #112 — routes-dsl
 - [ ] #113 — request-context

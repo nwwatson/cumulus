@@ -28,7 +28,8 @@ that violate them, don't relitigate them silently.
   actors only for genuinely shared mutable state.
 - Public API is documented with `///` including the Rails analogue where one
   exists. Real types, no stringly-typed APIs; errors are typed structs/enums.
-- The dependency graph stays: Vapor, MongoKitten, swift-argument-parser.
+- The dependency graph stays: Vapor, MongoKitten, swift-argument-parser,
+  and swift-syntax (only for the CumulusDataMacros target, ADR 0013).
   Adding a dependency requires an ADR.
 - CumulusTemplates stays dependency-free (it runs inside the build plugin).
 - Formatting is swift-format with the repo's .swift-format; run it, don't
