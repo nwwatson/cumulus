@@ -35,3 +35,20 @@ public struct SafeHTML: Sendable, Equatable {
         self.value = value
     }
 }
+
+/// Stored as a bare string — the markup, not its trusted-ness (ADR 0013,
+/// Consequences). Decoding re-trusts it on purpose: a document store only
+/// ever holds markup the app itself wrote as `SafeHTML` or that the Rails
+/// side sanitized before export, so the value that comes back is the value
+/// that went in. Rails analogue: an `html_safe` column value read back and
+/// marked safe again by the model.
+extension SafeHTML: Codable {
+    public init(from decoder: any Decoder) throws {
+        self.init(trusted: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(value)
+    }
+}

@@ -1,4 +1,5 @@
 import CumulusCore
+import CumulusData
 import Vapor
 
 /// Renders the fixture's one page. Rails analogue: `PagesController#home`.
@@ -8,7 +9,8 @@ import Vapor
 struct PagesController: Controller {
     /// The note the home page renders. A `static let` so tests can assert
     /// against the same value the route serves.
-    static let note = Note(title: "Ada", body: "The first programmer.")
+    static let note = Note(
+        id: ObjectID(), title: "Ada", body: "The first programmer.", author: Author(name: "Ada Lovelace"))
 
     func home(_ request: Request) async throws -> some AsyncResponseEncodable {
         render(PagesHome(note: Self.note))

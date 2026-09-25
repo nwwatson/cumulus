@@ -1,4 +1,5 @@
 // swift-tools-version:6.2
+import CompilerPluginSupport
 import PackageDescription
 
 // Warnings are errors in every target this manifest defines (SE-0480,
@@ -29,6 +30,9 @@ let package = Package(
         .package(url: "https://github.com/vapor/vapor.git", from: "4.106.0"),
         .package(url: "https://github.com/orlandos-nl/MongoKitten.git", from: "7.2.0"),
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.3.0"),
+        // Exact, so SwiftPM serves its prebuilt swift-syntax for the toolchain
+        // instead of compiling it from source (ADR 0013 §1).
+        .package(url: "https://github.com/swiftlang/swift-syntax.git", exact: "602.0.0"),
     ],
     targets: [
         // MARK: Framework
@@ -40,8 +44,19 @@ let package = Package(
         .target(
             name: "CumulusData",
             dependencies: [
-                "CumulusCore",
+                "CumulusCore", "CumulusDataMacros",
                 .product(name: "MongoKitten", package: "MongoKitten"),
+            ],
+            swiftSettings: strictWarnings
+        ),
+        // `@Model` and `@Embedded` (ADR 0013). Host-only; apps reach the
+        // macros through CumulusData and never import this module.
+        .macro(
+            name: "CumulusDataMacros",
+            dependencies: [
+                .product(name: "SwiftSyntaxMacros", package: "swift-syntax"),
+                .product(name: "SwiftCompilerPlugin", package: "swift-syntax"),
+                .product(name: "SwiftDiagnostics", package: "swift-syntax"),
             ],
             swiftSettings: strictWarnings
         ),
@@ -119,7 +134,14 @@ let package = Package(
             exclude: ["Goldens", "GoldenHarnessFixtures"],
             swiftSettings: strictWarnings
         ),
-        .testTarget(name: "CumulusDataTests", dependencies: ["CumulusData"], swiftSettings: strictWarnings),
+        .testTarget(
+            name: "CumulusDataTests",
+            dependencies: [
+                "CumulusData", "CumulusView",
+                .product(name: "MongoKitten", package: "MongoKitten"),
+            ],
+            swiftSettings: strictWarnings
+        ),
         .testTarget(
             name: "CumulusFixturesTests",
             dependencies: [
@@ -137,3 +159,26 @@ let package = Package(
         .testTarget(name: "CumulusCLITests", dependencies: ["cumulus-cli"], swiftSettings: strictWarnings),
     ]
 )
+
+// Macro-expansion tests are macOS-only. A test target that depends directly
+// on a `.macro` target moves Linux's single test product to the host
+// ("tool") destination (`cumulusPackageTests-tool.build`), and that
+// destination emits no `cumulus_cli.swiftmodule`, so `CumulusCLITests`'
+// `@testable import cumulus_cli` fails with `no such module 'cumulus_cli'`;
+// macOS is unaffected. The expansion pins are platform-independent text, and
+// Linux still exercises the compiled expansion through `CumulusDataTests` and
+// the fixture. Swift Testing only: SwiftSyntaxMacrosTestSupport reports
+// through XCTest, so the generic support is bridged in MacroTesting.swift.
+#if !os(Linux)
+    package.targets.append(
+        .testTarget(
+            name: "CumulusDataMacrosTests",
+            dependencies: [
+                "CumulusDataMacros",
+                .product(name: "SwiftSyntaxMacrosGenericTestSupport", package: "swift-syntax"),
+                .product(name: "SwiftSyntaxMacroExpansion", package: "swift-syntax"),
+            ],
+            swiftSettings: strictWarnings
+        )
+    )
+#endif

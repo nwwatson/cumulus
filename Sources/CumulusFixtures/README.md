@@ -6,8 +6,9 @@ engine ships so its own test suite has something real to boot.
 
 ## Inventory
 
-- **One model** — `Note` (`Sources/CumulusFixtures/Models/Note.swift`), a bare
-  `Model` conformance.
+- **One model** — `Note` (`Sources/CumulusFixtures/Models/Note.swift`), a
+  `@Model("notes")` with a defaulted field and an `@Embedded` `Author` (#102,
+  ADR 0013) — the only place the macro is integration-tested against Mongo.
 - **One controller** — `PagesController`
   (`Sources/CumulusFixtures/Controllers/PagesController.swift`), a
   `Controller` (ADR 0006) whose `home` action renders `PagesHome` with

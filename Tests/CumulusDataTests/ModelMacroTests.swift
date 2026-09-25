@@ -1,0 +1,150 @@
+import CumulusData
+import CumulusView
+import Foundation
+import MongoKitten
+import Testing
+
+@Embedded
+private struct Nested: Equatable {
+    var depth = 0
+}
+
+@Embedded
+private struct Typography: Equatable {
+    var headingFont = "Playfair Display"
+    var headingFontSize = 2.25
+    var nested: Nested = Nested()
+}
+
+/// Every field type ADR 0013's models use, so one round trip covers them.
+@Model("kitchens")
+private struct Kitchen: Equatable {
+    var id: ObjectID
+    var name: String
+    var subtitle: String?
+    var servings: Int = 4
+    var rating: Double
+    var open: Bool = true
+    var openedAt: Date
+    var ownerID: ObjectID
+    var tagIDs: [ObjectID] = []
+    var status: Status = .draft
+    var typography: Typography
+    var optionalTypography: Typography?
+    var notes: SafeHTML
+
+    enum Status: String, Codable, Sendable { case draft, published }
+}
+
+/// BSON stores `Date` at millisecond precision, so fixtures use whole
+/// seconds — `Date()` would not come back equal.
+private let openedAt = Date(timeIntervalSince1970: 1_700_000_000)
+
+private func kitchen() -> Kitchen {
+    Kitchen(
+        id: ObjectID(), name: "Test Kitchen", subtitle: nil, servings: 6, rating: 4.5, open: false,
+        openedAt: openedAt, ownerID: ObjectID(), tagIDs: [ObjectID(), ObjectID()], status: .published,
+        typography: Typography(headingFont: "Inter", headingFontSize: 3, nested: Nested(depth: 2)),
+        optionalTypography: Typography(), notes: SafeHTML(trusted: "<em>x</em>"))
+}
+
+/// The smallest document `Kitchen` decodes from: every field without a
+/// default or an optional type.
+private func minimalDocument() -> Document {
+    [
+        "_id": ObjectID(), "name": "Bare", "rating": 1.0, "openedAt": openedAt, "ownerID": ObjectID(),
+        "typography": [:] as Document, "notes": "<p>hi</p>",
+    ]
+}
+
+@Suite("@Model at runtime")
+struct ModelMacroRuntimeTests {
+    @Test func memberwiseInitializerSurvives() {
+        let id = ObjectID()
+        let bare = Kitchen(
+            id: id, name: "n", rating: 1, openedAt: openedAt, ownerID: id, typography: Typography(),
+            notes: SafeHTML(trusted: ""))
+        #expect(bare.servings == 4)
+        #expect(bare.subtitle == nil)
+        #expect(bare.typography.headingFont == "Playfair Display")
+    }
+
+    @Test(
+        arguments: [
+            (\Kitchen.id, "_id"), (\Kitchen.name, "name"), (\Kitchen.subtitle, "subtitle"),
+            (\Kitchen.servings, "servings"), (\Kitchen.rating, "rating"), (\Kitchen.open, "open"),
+            (\Kitchen.openedAt, "openedAt"), (\Kitchen.ownerID, "ownerID"), (\Kitchen.tagIDs, "tagIDs"),
+            (\Kitchen.status, "status"), (\Kitchen.typography, "typography"),
+            (\Kitchen.optionalTypography, "optionalTypography"), (\Kitchen.notes, "notes"),
+            (\Kitchen.typography.headingFont, "typography.headingFont"),
+            (\Kitchen.typography.nested, "typography.nested"),
+            (\Kitchen.typography.nested.depth, "typography.nested.depth"),
+            // Array elements and optional chains have no path (ADR 0013 §2,
+            // §6); an optional `@Embedded` cannot be diagnosed at compile
+            // time, so this `nil` is the pinned behaviour.
+            (\Kitchen.tagIDs.count, nil), (\Kitchen.optionalTypography?.headingFont, nil),
+            (\Kitchen.name.count, nil),
+        ] as [(PartialKeyPath<Kitchen> & Sendable, String?)])
+    fileprivate func fieldPathTable(keyPath: PartialKeyPath<Kitchen> & Sendable, expected: String?) {
+        #expect(Kitchen.fieldPath(keyPath)?.string == expected)
+    }
+
+    @Test func roundTripsThroughBSON() throws {
+        let original = kitchen()
+        let document = try BSONEncoder().encode(original)
+
+        #expect(document["_id"] is ObjectId)
+        #expect(document["id"] == nil)
+        #expect(!document.keys.contains("subtitle"), "a nil optional leaves its key out")
+        #expect(document["notes"] as? String == "<em>x</em>")
+        #expect(document["status"] as? String == "published")
+        #expect(try BSONDecoder().decode(Kitchen.self, from: document) == original)
+    }
+
+    @Test func appliesDefaultsToMissingKeys() throws {
+        let decoded = try BSONDecoder().decode(Kitchen.self, from: minimalDocument())
+        #expect(decoded.servings == 4)
+        #expect(decoded.open == true)
+        #expect(decoded.tagIDs == [])
+        #expect(decoded.status == .draft)
+        #expect(decoded.typography == Typography())
+
+        var partial = minimalDocument()
+        partial["typography"] = ["headingFont": "Inter", "nested": [:] as Document] as Document
+        let embedded = try BSONDecoder().decode(Kitchen.self, from: partial)
+        #expect(embedded.typography.headingFont == "Inter")
+        #expect(embedded.typography.headingFontSize == 2.25)
+        #expect(embedded.typography.nested.depth == 0)
+    }
+
+    @Test func missingOptionalIsNil() throws {
+        let decoded = try BSONDecoder().decode(Kitchen.self, from: minimalDocument())
+        #expect(decoded.subtitle == nil)
+        #expect(decoded.optionalTypography == nil)
+    }
+
+    /// `BSONDecoder` throws its own `BSONValueNotFound`, not a
+    /// `DecodingError`, but names the key; the generated `init(from:)` is
+    /// decoder-agnostic, so `JSONDecoder` shows the `DecodingError` shape.
+    @Test func missingRequiredKeyNamesTheKey() throws {
+        var document = minimalDocument()
+        document["name"] = nil
+        let bsonError = #expect(throws: (any Error).self) {
+            try BSONDecoder().decode(Kitchen.self, from: document)
+        }
+        #expect(String(describing: bsonError).contains("\"name\""))
+
+        var json = try #require(
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(kitchen())) as? [String: Any])
+        json["name"] = nil
+        let data = try JSONSerialization.data(withJSONObject: json)
+        let jsonError = #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(Kitchen.self, from: data)
+        }
+        guard case .keyNotFound(let key, _) = jsonError else {
+            Issue.record("expected keyNotFound, got \(String(describing: jsonError))")
+            return
+        }
+        #expect(key.stringValue == "name")
+    }
+}

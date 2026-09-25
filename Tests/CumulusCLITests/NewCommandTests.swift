@@ -22,7 +22,7 @@ private let generatedTree: [String] = [
     "app/config/configure.swift",
     "app/config/routes.swift",
     "app/controllers/PagesController.swift",
-    "app/models/.keep",
+    "app/models/Note.swift",
     "app/views/layouts/application.html",
     "app/views/components/greeting.html",
     "app/views/pages/home.html",

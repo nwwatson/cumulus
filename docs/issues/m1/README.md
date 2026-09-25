@@ -92,7 +92,8 @@ parallel and unblock everything. Drafts appear by slug until filed.
 - [ ] #29 — Gap: named slots (`yield :head`) — via `/design-api`
 - [ ] #118 — render-non-html — via `/design-api` → ADR 0012
 - [ ] #120 — port-bootstrap-prose-swift
-- [ ] #102 — model-macro
+- [x] #102 — model-macro
+- [ ] #134 — Gap: optional `@Embedded` diagnostic (follow-up from #102)
 - [ ] #109 — risk-mongokitten-isolation
 - [ ] #110 — risk-macro-build-cost
 - [ ] #103 — database-boot-and-request-access

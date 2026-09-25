@@ -1,15 +1,17 @@
+import CumulusData
 import MongoKitten
 import Testing
 
 @testable import CumulusFixtures
 
-/// Proves the ODM seam a bare `Model` conformance contributes today —
-/// collection naming and `Codable` — meeting a real server. Not a test of
-/// query behaviour; that belongs to M1's ODM issues.
+/// The `@Model`/`@Embedded` expansion (#102, ADR 0013) meeting a real
+/// server: the declared collection, `id` stored as `_id`, and declared
+/// defaults applied to a document written without them. Not a test of query
+/// behaviour; that belongs to #104.
 @Suite("Fixture model")
 struct FixtureModelTests {
-    @Test("collection name is derived from the type")
-    func collectionNameIsDerivedFromTheType() {
+    @Test("collection name is declared")
+    func collectionNameIsDeclared() {
         #expect(Note.collection == "notes")
     }
 
@@ -21,11 +23,33 @@ struct FixtureModelTests {
         let db = try await MongoDatabase.connect(to: TestDatabase.url)
         let collection = db[Note.collection]
 
-        let note = Note(title: "Ada", body: "The first programmer.")
+        let note = Note(
+            id: ObjectID(), title: "Ada", body: "The first programmer.", pinned: true,
+            author: Author(name: "Ada Lovelace", handle: "ada"))
         try await collection.deleteAll(where: [:])
         _ = try await collection.insertEncoded(note)
 
-        let found = try await collection.findOne(["title": note.title], as: Note.self)
+        let found = try await collection.findOne(["_id": note.id], as: Note.self)
         #expect(found == note)
+    }
+
+    @Test(
+        "decodes a hand-inserted document missing defaulted fields",
+        .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() }
+    )
+    func decodesAHandInsertedDocumentMissingDefaultedFields() async throws {
+        let db = try await MongoDatabase.connect(to: TestDatabase.url)
+        let collection = db[Note.collection]
+
+        let id = ObjectID()
+        try await collection.deleteAll(where: [:])
+        _ = try await collection.insert([
+            "_id": id, "title": "Grace", "body": "Found a moth.", "author": ["name": "Grace Hopper"],
+        ])
+
+        let found = try #require(try await collection.findOne(["_id": id], as: Note.self))
+        #expect(found.pinned == false)
+        #expect(found.author.handle == nil)
+        #expect(found.author.name == "Grace Hopper")
     }
 }
