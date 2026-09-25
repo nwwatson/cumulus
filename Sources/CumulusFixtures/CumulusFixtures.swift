@@ -1,3 +1,5 @@
+import CumulusData
+import CumulusTesting
 import Vapor
 
 /// The miniature integration app the framework's own tests build against
@@ -9,10 +11,21 @@ import Vapor
 /// discovery, the compiler tool and the generated code on macOS and Linux
 /// alike; `CumulusFixturesTests` renders the result and boots the app.
 public enum CumulusFixtures {
-    /// Wires the fixture's routes into `app`. Rails analogue: a dummy app's
-    /// `config/application.rb` plus `routes.rb` — ADR 0006's "routes
-    /// function", plain Vapor routing until the M1 routes ADR lands.
-    public static func configure(_ app: Application) throws {
+    /// Connects the test database and wires the fixture's routes into
+    /// `app`. Rails analogue: a dummy app's `config/application.rb` plus
+    /// `routes.rb` — ADR 0006's "routes function", plain Vapor routing until
+    /// the M1 routes ADR lands.
+    ///
+    /// Connects to `CUMULUS_TEST_MONGO_URL` (#103) when it is reachable and
+    /// boots without a database otherwise, so the fixture's page tests run
+    /// on machines without MongoDB. Any other ``DatabaseError`` — a bad URL
+    /// — is a real failure and propagates.
+    public static func configure(_ app: Application) async throws {
+        do {
+            try await app.cumulus.database.connect(to: TestDatabase.url)
+        } catch DatabaseError.unreachable {
+            app.logger.notice("MongoDB unreachable at CUMULUS_TEST_MONGO_URL; booting without a database")
+        }
         app.get(use: PagesController().home)
     }
 }

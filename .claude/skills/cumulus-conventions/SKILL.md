@@ -191,6 +191,13 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   literal swallows the call and it does not compile. No string field names.
 - Scopes are computed `static var`s returning `Query<Self>` — never
   `static let` (it would freeze `.now`). Write `Post.where(…)` inside them.
+- Boot: `try await app.cumulus.database.connect()` first in `configure`
+  (#103). It reads `MONGO_URL`; development falls back to
+  `mongodb://localhost:27017/<app>_development`, testing reads
+  `CUMULUS_TEST_MONGO_URL` else `<app>_test` (never `MONGO_URL`), and every
+  other environment refuses to boot without it. Connecting twice throws
+  `DatabaseError.alreadyConnected`. `req.db` traps if `connect()` never ran;
+  boot code and tests read `app.cumulus.database.current`.
 - Terminals take the database explicitly: `all(on:)`, `first(on:)`,
   `find(\.slug, slug, on:)` (throws `ModelNotFound` → 404), `count(on:)`,
   `exists(on:)`, `count(groupedBy:on:)`. Controllers use `req.db`.
@@ -302,6 +309,9 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   cumulus's warnings suppressed instead (`-suppress-warnings`, SE-0480's
   remote-target behaviour). The app's own targets carry no setting unless
   the developer adds one (#62).
+- A new app ships `.env.example` naming `MONGO_URL` (copy it to the
+  git-ignored `.env`). The app connects at boot, so its tests need MongoDB
+  (`CUMULUS_TEST_MONGO_URL`); the generated macOS CI job is build-only.
 - `cumulus dev [dir]` (#13) builds `App` (`swift build --product App`),
   serves `<swift build --show-bin-path>/App serve`, polls `app/**` (minus
   `app/assets`) plus `Package.swift`/`Package.resolved` every 500 ms, and

@@ -7,6 +7,8 @@ import VaporTesting
 /// Boots the app the way it boots for real and proves a route reaches a
 /// compiled template through the `Controller` / `render(_:)` bridge
 /// (ADR 0006), and that `public/` is served on a case-sensitive filesystem.
+/// Booting through `configure` connects to the database, so these need the
+/// test database (`CUMULUS_TEST_MONGO_URL`, see `.env.example`).
 @Suite("App")
 struct AppTests {
     @Test("GET / renders the home page")

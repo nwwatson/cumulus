@@ -1,4 +1,5 @@
 import ArgumentParser
+import CumulusTesting
 import Foundation
 import Testing
 
@@ -13,6 +14,7 @@ private let generatedTree: [String] = [
     "Package.swift",
     "README.md",
     ".gitignore",
+    ".env.example",
     ".swift-format",
     ".github/workflows/ci.yml",
     "Dockerfile",
@@ -84,13 +86,31 @@ struct NewCommandTests {
                 let contents = try String(contentsOf: url, encoding: .utf8)
                 #expect(!contents.contains("__APP_NAME__"), "\(path) still contains __APP_NAME__")
                 #expect(!contents.contains("__CUMULUS_PATH__"), "\(path) still contains __CUMULUS_PATH__")
+                #expect(!contents.contains("__DATABASE_NAME__"), "\(path) still contains __DATABASE_NAME__")
             }
 
             let package = try String(
                 contentsOf: destination.appendingPathComponent("Package.swift"), encoding: .utf8)
             #expect(package.contains(#"name: "hello""#))
             #expect(package.contains(#".package(name: "cumulus", path: "../cumulus")"#))
+
+            let envExample = try String(
+                contentsOf: destination.appendingPathComponent(".env.example"), encoding: .utf8)
+            #expect(envExample.contains("MONGO_URL=mongodb://localhost:27017/hello_development"))
+            let gitignore = try String(
+                contentsOf: destination.appendingPathComponent(".gitignore"), encoding: .utf8)
+            #expect(gitignore.contains("!.env.example"))
         }
+    }
+
+    /// Mirrors `DatabaseURL.databaseName(for:)` in CumulusData — the
+    /// framework's development default and the generated `.env.example`
+    /// must name the same database.
+    @Test(
+        "database name table",
+        arguments: [("hello", "hello"), ("My-App", "my_app"), ("prose_swift", "prose_swift")])
+    func databaseNameTable(appName: String, expected: String) {
+        #expect(AppGenerator.databaseName(for: appName) == expected)
     }
 
     @Test("pins the git branch without --path")
@@ -315,7 +335,11 @@ struct NewCommandTests {
         ),
         .timeLimit(.minutes(30))
     )
-    func generatedAppBuildsAndServesThePage() throws {
+    func generatedAppBuildsAndServesThePage() async throws {
+        // The generated `configure` connects at boot (#103), so the app's own
+        // tests need the test database; the build, which is what catches
+        // generator breakage, always runs.
+        let databaseReachable = await TestDatabase.isReachable()
         try Self.withTemporaryDirectory { directory in
             let destination = directory.appendingPathComponent("hello")
             let dependency = CumulusDependency.path(
@@ -328,6 +352,7 @@ struct NewCommandTests {
                 ["swift", "build", "--build-tests", "--package-path", destination.path])
             #expect(build.status == 0, "swift build failed:\n\(build.output)")
 
+            guard databaseReachable else { return }
             let test = try Self.run(
                 ["swift", "test", "--skip-build", "--package-path", destination.path])
             #expect(test.status == 0, "swift test failed:\n\(test.output)")

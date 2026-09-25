@@ -1,9 +1,6 @@
 import CumulusCore
 import MongoKitten
 
-/// Cumulus speaks MongoKitten natively; no driver abstraction layer.
-public typealias Database = MongoDatabase
-
 /// A persistable document — what `@Model("collection")` conforms a struct
 /// to. Rails analogue: `ActiveRecord::Base` (ADR 0013).
 ///

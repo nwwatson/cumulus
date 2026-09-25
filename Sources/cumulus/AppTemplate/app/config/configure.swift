@@ -1,7 +1,12 @@
+import CumulusData
 import Vapor
 
 /// App-wide configuration. Rails analogue: `config/application.rb`.
 func configure(_ app: Application) async throws {
+    // Connects to MONGO_URL (see .env.example), or to
+    // mongodb://localhost:27017/__DATABASE_NAME___development in development.
+    try await app.cumulus.database.connect()
+
     // Lowercase `public/` is this app's convention (Rails' `public/`); Vapor's
     // `publicDirectory` would default to `Public/`, which only works on
     // case-insensitive filesystems.

@@ -95,7 +95,7 @@ parallel and unblock everything. Drafts appear by slug until filed.
 - [x] #102 — model-macro
 - [ ] #109 — risk-mongokitten-isolation
 - [ ] #110 — risk-macro-build-cost
-- [ ] #103 — database-boot-and-request-access
+- [x] #103 — database-boot-and-request-access
 - [ ] #104 — query-builder
 - [x] #105 — embedded-references-timestamps — closed by ADR 0013 (folded into #102/#104)
 - [ ] #106 — index-migrations-db-prepare

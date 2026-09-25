@@ -4,3 +4,4 @@
 public/tailwind.css
 .env
 .env.*
+!.env.example
