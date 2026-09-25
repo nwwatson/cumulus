@@ -70,8 +70,11 @@ public struct DatabaseConfiguration: Sendable {
             throw DatabaseError.alreadyConnected(url: existing.description)
         }
         let database = try await Database.connect(to: url, logger: application.logger)
-        // `configure` is sequential, so this only fires if two connects
-        // raced; never leave a second pool open.
+        // Best-effort re-check after the await: it catches a connect that
+        // stored its result while this one was connecting, but two calls
+        // that both finish `Database.connect` before either stores can
+        // still orphan a pool. `configure` is sequential, so that race
+        // cannot happen today.
         if let existing = current {
             await database.close()
             throw DatabaseError.alreadyConnected(url: existing.description)

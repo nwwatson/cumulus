@@ -484,3 +484,21 @@ seven targets change, a new `CumulusTesting` target and a moved helper touch
 `Package.swift` and three test targets, the generated app's test story
 changes (README, `bin/setup`, `ci.yml`), and the verification needs three
 environments (Mongo up, Mongo refused, the Linux container).
+
+## Amendment 1 — review of PR #137
+
+The review ([comment](https://github.com/nwwatson/cumulus/pull/137#issuecomment-5834167645)) found no Blocking items. Three Should Fix items are addressed here:
+
+1. **Race comment in `Sources/CumulusData/DatabaseConfiguration.swift` (~lines 73-78).**
+   - Reword the comment on the second `alreadyConnected` check after the await. It must not claim a second pool can "never" be left open.
+   - The check is best-effort only. Two `connect` calls that both finish `Database.connect` before either stores its result can still orphan a pool.
+   - Boot's `configure` is sequential, so this cannot happen today.
+   - Keep the check. Only the comment's claim changes; there is no behavioural change.
+2. **Unfiled follow-ups (PR body only, no code).**
+   - The MongoKitten empty-host parser crash and the duplicated `databaseName` rule are deliberately dropped, not filed.
+   - The PR body says so; no ledger box is added.
+3. **`TestDatabase.isReachable()` logs at `.info` on every `.enabled` trait evaluation.**
+   - `Sources/CumulusTesting/TestDatabase.swift` passes its own `Logger` with `logLevel = .warning` into `Database.connect`, so the reachability probe is silent in test output.
+   - `Database.connect`'s own `.info` line for app boot is unchanged.
+
+Nits from the review are out of scope for this amendment.

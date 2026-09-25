@@ -29,9 +29,12 @@ public enum TestDatabase {
     /// unreachable — point `CUMULUS_TEST_MONGO_URL` at a refusing host (or
     /// leave it unset) to keep the skip instant.
     public static func isReachable() async -> Bool {
+        // `.warning` silences `Database.connect`'s `.info` "Connecting to
+        // MongoDB" line, which would otherwise print on every trait check.
+        var logger = Logger(label: "cumulus.test-database")
+        logger.logLevel = .warning
         do {
-            let database = try await Database.connect(
-                to: url, logger: Logger(label: "cumulus.test-database"))
+            let database = try await Database.connect(to: url, logger: logger)
             await database.close()
             return true
         } catch {
