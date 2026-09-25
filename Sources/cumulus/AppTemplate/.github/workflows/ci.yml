@@ -46,8 +46,10 @@ jobs:
       - name: Run tests
         run: swift test --skip-build
 
+  # Build-only: the app connects to MongoDB at boot, so its tests need a
+  # server, and macOS runners have no MongoDB service. test-linux runs them.
   test-macos:
-    name: Build & test (macOS)
+    name: Build (macOS)
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -61,5 +63,3 @@ jobs:
           restore-keys: spm-macos-
       - name: Build (tests included)
         run: swift build --build-tests
-      - name: Run tests (unit only — no MongoDB service on macOS runners)
-        run: swift test --skip-build

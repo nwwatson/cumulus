@@ -46,6 +46,10 @@ let package = Package(
             dependencies: [
                 "CumulusCore", "CumulusDataMacros",
                 .product(name: "MongoKitten", package: "MongoKitten"),
+                // MongoKitten's own module for `MongoInvalidUriError`, which
+                // it does not re-export; the same package, not a new
+                // dependency.
+                .product(name: "MongoCore", package: "MongoKitten"),
             ],
             swiftSettings: strictWarnings
         ),
@@ -97,13 +101,18 @@ let package = Package(
         .target(
             name: "CumulusFixtures",
             dependencies: [
-                "CumulusCore", "CumulusView", "CumulusData",
+                "CumulusCore", "CumulusView", "CumulusData", "CumulusTesting",
                 .product(name: "Vapor", package: "vapor"),
             ],
             exclude: ["README.md"],
             swiftSettings: strictWarnings,
             plugins: ["CumulusTemplatePlugin"]
         ),
+
+        // MARK: Test support
+        // A library only test targets (and the fixture's `configure`) link —
+        // Vapor's `VaporTesting` is the precedent. Not in any product.
+        .target(name: "CumulusTesting", dependencies: ["CumulusData"], swiftSettings: strictWarnings),
 
         // MARK: CLI
         .executableTarget(
@@ -137,7 +146,8 @@ let package = Package(
         .testTarget(
             name: "CumulusDataTests",
             dependencies: [
-                "CumulusData", "CumulusView",
+                "CumulusData", "CumulusView", "CumulusTesting",
+                .product(name: "VaporTesting", package: "vapor"),
                 .product(name: "MongoKitten", package: "MongoKitten"),
             ],
             swiftSettings: strictWarnings
@@ -145,7 +155,7 @@ let package = Package(
         .testTarget(
             name: "CumulusFixturesTests",
             dependencies: [
-                "CumulusFixtures", "CumulusView", "CumulusData",
+                "CumulusFixtures", "CumulusView", "CumulusData", "CumulusTesting",
                 .product(name: "VaporTesting", package: "vapor"),
                 .product(name: "MongoKitten", package: "MongoKitten"),
             ],
@@ -156,7 +166,10 @@ let package = Package(
             dependencies: ["cumulus-template-compiler", "CumulusTemplates"],
             swiftSettings: strictWarnings
         ),
-        .testTarget(name: "CumulusCLITests", dependencies: ["cumulus-cli"], swiftSettings: strictWarnings),
+        .testTarget(
+            name: "CumulusCLITests", dependencies: ["cumulus-cli", "CumulusTesting"],
+            swiftSettings: strictWarnings
+        ),
     ]
 )
 

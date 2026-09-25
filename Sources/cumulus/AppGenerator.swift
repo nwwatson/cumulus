@@ -264,11 +264,22 @@ struct AppGenerator {
         return created.sorted()
     }
 
-    /// Applies the two template placeholders (Files to Touch, `New.swift`
-    /// doc): `__APP_NAME__`, and the exact dependency expression written for
-    /// `--path` or the git-branch form.
+    /// The app name as a MongoDB database name: lowercased, `-` → `_`.
+    /// Mirrors `DatabaseURL.databaseName(for:)` in CumulusData, which derives
+    /// the framework's development default from the app directory's name —
+    /// keep the two in step so `.env.example` names the database the
+    /// default connects to. (The CLI stays Foundation-only, so it cannot
+    /// call CumulusData's copy.)
+    static func databaseName(for appName: String) -> String {
+        appName.lowercased().replacingOccurrences(of: "-", with: "_")
+    }
+
+    /// Applies the template placeholders (Files to Touch, `New.swift` doc):
+    /// `__APP_NAME__`, `__DATABASE_NAME__` (#103), and the exact dependency
+    /// expression written for `--path` or the git-branch form.
     private func substitute(_ text: String) -> String {
         var result = text.replacingOccurrences(of: "__APP_NAME__", with: appName)
+        result = result.replacingOccurrences(of: "__DATABASE_NAME__", with: Self.databaseName(for: appName))
         switch cumulusDependency {
         case .path(let path):
             result = result.replacingOccurrences(of: "__CUMULUS_PATH__", with: path)

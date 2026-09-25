@@ -21,7 +21,10 @@ engine ships so its own test suite has something real to boot.
   both the layout and the component.
 
 `CumulusFixtures.configure(_:)` wires the controller into an `Application`,
-the way a dummy app's `config/application.rb` and `routes.rb` would.
+the way a dummy app's `config/application.rb` and `routes.rb` would. It
+connects `app.cumulus.database` to `CUMULUS_TEST_MONGO_URL` when that server
+is reachable and boots without a database otherwise (#103), so the page
+tests keep running on machines without MongoDB.
 
 ## Growth rule
 

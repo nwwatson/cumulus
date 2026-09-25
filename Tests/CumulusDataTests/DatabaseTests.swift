@@ -1,0 +1,105 @@
+import CumulusTesting
+import Foundation
+import Logging
+import MongoKitten
+import Testing
+import Vapor
+import VaporTesting
+
+@testable import CumulusData
+
+/// The connection lifecycle behind `app.cumulus.database.connect()` (#103,
+/// ADR 0013 §10).
+@Suite("Database lifecycle")
+struct DatabaseTests {
+    @Test("a refused host fails fast with the redacted URL")
+    func refusedHostFailsFast() async {
+        let start = ContinuousClock.now
+        let error = await #expect(throws: DatabaseError.self) {
+            try await Database.connect(
+                to: "mongodb://u:s3cret@localhost:1/x", logger: Logger(label: "test"))
+        }
+        let elapsed = ContinuousClock.now - start
+
+        guard case .unreachable = error else {
+            Issue.record("expected .unreachable, got \(String(describing: error))")
+            return
+        }
+        #expect(error?.description.contains("localhost:1/x") == true)
+        #expect(error?.description.contains("s3cret") == false)
+        // Observed 0.01 s; the bound is generous so the assertion cannot flake.
+        #expect(elapsed < .seconds(5))
+    }
+
+    @Test(
+        "connecting twice is a typed error",
+        .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() }
+    )
+    func connectingTwiceIsATypedError() async throws {
+        try await withApp { app in
+            let first = try await app.cumulus.database.connect(to: TestDatabase.url)
+            let error = await #expect(throws: DatabaseError.self) {
+                try await app.cumulus.database.connect(to: TestDatabase.url)
+            }
+            #expect(error == .alreadyConnected(url: first.description))
+            #expect(app.cumulus.database.current?.mongo === first.mongo)
+        }
+    }
+
+    @Test(
+        "a request sees the connected database",
+        .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() }
+    )
+    func requestSeesTheConnectedDatabase() async throws {
+        try await withApp { app in
+            try await app.cumulus.database.connect(to: TestDatabase.url)
+            let req = Request(application: app, on: app.eventLoopGroup.next())
+
+            #expect(req.db.mongo.name == "cumulus_test")
+            #expect(app.cumulus.database.current?.mongo === req.db.mongo)
+        }
+    }
+
+    @Test(
+        "round-trips a document through req.db",
+        .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() }
+    )
+    func roundTripsADocumentThroughReqDB() async throws {
+        struct Probe: Codable, Equatable {
+            var _id: ObjectID
+            var label: String
+        }
+        try await withApp { app in
+            try await app.cumulus.database.connect(to: TestDatabase.url)
+            let req = Request(application: app, on: app.eventLoopGroup.next())
+            let collection = req.db.mongo["database_probe"]
+
+            let probe = Probe(_id: ObjectID(), label: "req.db")
+            try await collection.deleteAll(where: [:])
+            _ = try await collection.insertEncoded(probe)
+
+            let found = try await collection.findOne(["_id": probe._id], as: Probe.self)
+            #expect(found == probe)
+        }
+    }
+
+    @Test(
+        "shutdown closes the cluster",
+        .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() }
+    )
+    func shutdownClosesTheCluster() async throws {
+        var connected: Database?
+        try await withApp { app in
+            connected = try await app.cumulus.database.connect(to: TestDatabase.url)
+        }
+        let cluster = try #require(connected?.mongo.pool as? MongoCluster)
+        guard case .closed = cluster.connectionState else {
+            Issue.record("expected .closed, got \(cluster.connectionState)")
+            return
+        }
+    }
+
+    // `req.db` before `connect()` is a `preconditionFailure` (a programmer
+    // error, like an unresolvable KeyPath, ADR 0013 §2). Swift Testing has no
+    // death tests, so it is documented on `Request.db`, not pinned here.
+}

@@ -82,5 +82,6 @@ that violate them, don't relitigate them silently.
 
 Targets: CumulusCore (boot/routing/controllers), CumulusData (ODM),
 CumulusView (render runtime), CumulusTemplates (+ CumulusTemplatePlugin),
-CumulusQueue, CumulusMail, CumulusAssets, cumulus-cli (Sources/cumulus).
+CumulusQueue, CumulusMail, CumulusAssets, CumulusTesting (test support),
+cumulus-cli (Sources/cumulus).
 Tests mirror targets. Template language spec: docs/adr/0002.

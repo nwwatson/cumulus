@@ -14,7 +14,11 @@ echo "== Checking MongoDB =="
 if command -v mongosh >/dev/null && mongosh --quiet --eval 'db.runCommand({ping:1}).ok' >/dev/null 2>&1; then
   echo "MongoDB reachable on localhost."
 else
-  echo "warning: no local MongoDB. Unit tests still run; database-backed tests will be skipped."
+  echo "warning: no local MongoDB found (mongosh ping failed)."
+  echo "  The app connects at boot, so 'cumulus dev' needs a server at MONGO_URL and"
+  echo "  'swift test' needs one at CUMULUS_TEST_MONGO_URL (default"
+  echo "  mongodb://localhost:27017/__DATABASE_NAME___test); bin/check will fail at its"
+  echo "  test step without one."
 fi
 
 echo "== Running the verification gate =="

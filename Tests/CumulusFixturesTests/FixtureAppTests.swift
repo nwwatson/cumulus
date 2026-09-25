@@ -1,3 +1,5 @@
+import CumulusData
+import CumulusTesting
 import Testing
 import Vapor
 import VaporTesting
@@ -37,6 +39,16 @@ struct FixtureAppTests {
                     #expect(response.status == .notFound)
                 }
             )
+        }
+    }
+
+    @Test(
+        "configure connects when the test server is reachable",
+        .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() }
+    )
+    func connectsWhenTheTestServerIsReachable() async throws {
+        try await withApp(configure: CumulusFixtures.configure) { app in
+            #expect(app.cumulus.database.current?.mongo.name == "cumulus_test")
         }
     }
 }
