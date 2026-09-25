@@ -9,11 +9,17 @@ engine ships so its own test suite has something real to boot.
 - **One model** — `Note` (`Sources/CumulusFixtures/Models/Note.swift`), a
   `@Model("notes")` with a defaulted field and an `@Embedded` `Author` (#102,
   ADR 0013) — the only place the macro is integration-tested against Mongo.
-- **One controller** — `PagesController`
-  (`Sources/CumulusFixtures/Controllers/PagesController.swift`), a
-  `Controller` (ADR 0006) whose `home` action renders `PagesHome` with
-  `render(_:)`; registered in `configure(_:)` with plain Vapor routing
-  until the M1 routes ADR.
+- **Two controllers**, registered in `configure(_:)` with plain Vapor
+  routing until the M1 routes DSL:
+  - `PagesController`
+    (`Sources/CumulusFixtures/Controllers/PagesController.swift`), a
+    `Controller` (ADR 0006) whose `home` action renders `PagesHome` with
+    `render(_:)`.
+  - `NotesController`
+    (`Sources/CumulusFixtures/Controllers/NotesController.swift`), whose
+    `show` action loads a stored `Note` with `Note.find(\.title, title, on:
+    req.db)` and renders it with the same page (#104, ADR 0013) — the route
+    that proves a `ModelNotFound` reaches Vapor's error middleware as a 404.
 - **One layout** — `views/layouts/public.html`, compiled to `Layouts.Public`.
 - **One component** — `views/components/greeting.html`, compiled to
   `Greeting`.

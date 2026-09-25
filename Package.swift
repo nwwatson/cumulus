@@ -150,6 +150,9 @@ let package = Package(
                 .product(name: "VaporTesting", package: "vapor"),
                 .product(name: "MongoKitten", package: "MongoKitten"),
             ],
+            // Compile-fail fixtures are handed to swiftc by CompileFailTests;
+            // compiling them into the target would fail the build on purpose.
+            exclude: ["CompileFail"],
             swiftSettings: strictWarnings
         ),
         .testTarget(

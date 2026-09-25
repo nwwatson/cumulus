@@ -90,13 +90,13 @@ parallel and unblock everything. Drafts appear by slug until filed.
 - [x] #111 — design-routes-dsl — via `/design-api` → ADR 0010
 - [x] #115 — design-assets — via `/design-api` → ADR 0011
 - [ ] #29 — Gap: named slots (`yield :head`) — via `/design-api`
-- [ ] #118 — render-non-html — via `/design-api` → ADR 0012
+- [x] #118 — render-non-html — via `/design-api` → ADR 0012
 - [ ] #120 — port-bootstrap-prose-swift
 - [x] #102 — model-macro
 - [ ] #109 — risk-mongokitten-isolation
 - [ ] #110 — risk-macro-build-cost
 - [x] #103 — database-boot-and-request-access
-- [ ] #104 — query-builder
+- [x] #104 — query-builder
 - [x] #105 — embedded-references-timestamps — closed by ADR 0013 (folded into #102/#104)
 - [ ] #106 — index-migrations-db-prepare
 - [x] #107 — aggregation-pipeline — closed for M1 by ADR 0013 §9
