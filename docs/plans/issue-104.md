@@ -547,3 +547,166 @@ requires a new `swiftc -typecheck` harness whose module-map recipe has
 been verified on one platform only. Each piece is individually small; the
 count and the two probe-gated decisions are what make it high rather than
 medium.
+
+## Amendment 1 — review of PR #138
+
+The review's one Blocking finding: `foundNoteRenders`
+(`Tests/CumulusFixturesTests/FixtureAppTests.swift:83-100`) inserts a
+`Note` and then `GET`s it, while `FixtureModelTests` (`:29` and `:49`)
+runs `collection.deleteAll(where: [:])` on the same `notes` collection.
+Swift Testing schedules the two suites — and the two cases inside
+`FixtureModelTests` — in parallel, so the wipe can land between the insert
+and the read (reproduced: 1 failure in 6 runs, 404 instead of 200).
+`bin/check:39` runs `swift test --skip-build` with no filter, so the flake
+would gate merges to `master`.
+
+Chosen direction: `FixtureModelTests` deletes only the documents it
+created, by `_id`. Not chosen: a `.serialized` parent over the fixture
+suites (slower, and it hides the real defect — a test that empties a
+shared collection).
+
+### Is delete-by-id alone sufficient?
+
+Yes. Audited every assertion in the two suites that touch `notes`:
+
+- `FixtureModelTests.roundTripsThroughItsCollection` — inserts a note
+  with a fresh `ObjectID()`, reads it back with
+  `findOne(["_id": note.id], as: Note.self)`, compares for equality.
+  Scoped to its own id.
+- `FixtureModelTests.decodesAHandInsertedDocumentMissingDefaultedFields`
+  — inserts a raw document under a fresh `ObjectID()`, reads it back with
+  `findOne(["_id": id], as: Note.self)`, asserts the defaulted fields.
+  Scoped to its own id.
+- `FixtureAppTests.missingNoteIs404` — requests
+  `/notes/absent-<UUID>`; a title no test ever inserts. Scoped by unique
+  title; already cleans up nothing because it inserts nothing.
+- `FixtureAppTests.foundNoteRenders` — inserts a note titled
+  `Ada-<UUID>`, requests it, then `deleteOne(where: ["_id": note.id])`.
+  Scoped by unique title and already deletes by id.
+
+No case counts, lists (`all`), or otherwise reads `notes` without an
+`_id` or unique-title filter, so nothing depends on the collection being
+empty. The `deleteAll` calls are pure housekeeping (they pre-date this PR
+— `git diff master` on the file is empty — and were harmless only while
+`FixtureModelTests` was the sole writer). Replacing each with a
+delete-by-id after the read is the whole fix; no assertion needs
+re-scoping. Leftovers from a case that fails between insert and delete are
+inert: every reader filters on an id or a per-run UUID title, and the
+fixture app's `GET /` renders `PagesController.note`, an in-memory value.
+
+### Other suites that touch a shared collection — audited, none need work
+
+`grep -rn 'deleteAll\|db\[\|mongo\[' Tests` finds three more users:
+
+- `Tests/CumulusDataTests/QueryIntegrationTests.swift:80-81` —
+  `deleteAll(where: [:])` on `articles`, but the `Article` model is
+  `private` to that file, the suite is `.serialized`, and no other suite
+  names the collection. Its assertions *do* depend on exactly ten
+  documents, which is why it must keep the wipe; safe because it is the
+  sole writer. No change.
+- `Tests/CumulusDataTests/DatabaseTests.swift:75-78` —
+  `deleteAll(where: [:])` on `database_probe`; the only case in the repo
+  that names that collection, and its read is by `_id`. No hazard today;
+  leave it (see Non-Goals).
+- `Tests/CumulusFixturesTests/FixtureTemplateTests.swift` — no Mongo.
+
+`Tests/CumulusDataTests/ModelMacroTests.swift` and
+`Tests/CumulusCLITests/NewCommandTests.swift` match `notes`/`Note` only as
+a field name and a generated file path; neither opens a collection.
+
+### Files to Touch
+
+- `Tests/CumulusFixturesTests/FixtureModelTests.swift` — in both Mongo
+  cases, remove `try await collection.deleteAll(where: [:])` and add
+  `_ = try await collection.deleteOne(where: ["_id": <id>])` after the
+  last assertion (`note.id` in the first case, `id` in the second), the
+  same shape `foundNoteRenders` already uses. Update the suite doc comment
+  if it still implies the collection is reset.
+- `Sources/CumulusData/Query.swift:56-58` — the review's repeated-`sort`-
+  key nit, accepted because it is one `///` clause on text this PR added:
+  state that sorting a key already present moves it to the end of the
+  sort (BSON `Document`'s subscript setter removes the old entry and
+  appends — verified in `.build/checkouts/BSON/Sources/BSON/Document/
+  Document+Subscripts.swift`, the remove-then-`appendValue` branch), so
+  `sort(\.a).sort(\.b).sort(\.a, .descending)` emits `["b": 1, "a": -1]`.
+  Doc comment only; no behaviour change, no new test (no Prose scope
+  re-sorts a key).
+- PR #138 body — delete the "Follow-ups (not filed yet)" bullet about
+  `FixtureModelTests`' `deleteAll`; it is fixed here, not deferred. No
+  ledger box: nothing is being filed.
+
+No source target other than the one doc comment changes. No golden, no
+ADR, no `docs/issues/m1/README.md` change.
+
+### Order of Operations
+
+1. Rebase/confirm the branch is at the reviewed head; `swift build
+   --build-tests` once so the loop below can use `--skip-build`.
+2. Edit `FixtureModelTests.swift`: swap each `deleteAll(where: [:])` for
+   a trailing `deleteOne(where: ["_id": …])`. Keep the insert-before-read
+   order; the delete goes *after* the `#expect`/`#require` lines so a
+   failure leaves the document for inspection (harmless, per above).
+3. Grep the Tests tree for `deleteAll(where: [:])` and confirm only the
+   two sole-writer sites (`QueryIntegrationTests`, `DatabaseTests`)
+   remain.
+4. Add the one-clause `///` note to `Query.sort` in `Query.swift`.
+5. `swift format lint --strict` on both files; rebuild.
+6. Run the verification loop in Test Strategy (Mongo up, then refused
+   port).
+7. Amend the PR body: remove the follow-up bullet, add the loop result
+   (runs × green) and the `bin/check` result. Commit as a review-response
+   commit on `issue-104-query-builder`; push.
+
+### Test Strategy
+
+No new test cases: the fix removes the cross-suite write, and every
+existing assertion is already id- or UUID-scoped. Proof is repetition,
+not a new pin.
+
+- **Race gone (Mongo up on :27017):** `for i in $(seq 1 10); do swift
+  test --skip-build --filter CumulusFixturesTests || echo "FAIL run $i";
+  done` — 10 consecutive runs (the review reproduced the flake within 6),
+  expect 12 tests green every run and no `FAIL` line. Then at least one
+  full `swift test --skip-build` (what `bin/check` runs) to prove the
+  fixture suites also coexist with `CumulusDataTests`' Mongo cases.
+- **Skip path unchanged:** `CUMULUS_TEST_MONGO_URL=mongodb://localhost:1/x
+  swift test --skip-build --filter CumulusFixturesTests` — the two
+  `FixtureModelTests` Mongo cases and the three gated `FixtureAppTests`
+  cases skip; `collectionNameIsDeclared`, `getRootRendersTheHomePage`,
+  `unknownRouteIs404` and the template cases still run; no trap.
+- **Existing tests/goldens:** none change. `QueryTests` sort cases
+  (`sortKeysKeepCallOrder`, `descendingSortsAreMinusOne`, the description
+  pin) are untouched because the `Query.swift` change is comment-only.
+- **Gate:** `bin/check` green, stated in the PR body.
+
+### Non-Goals
+
+- **`Predicate`/`SortOrder` vs Foundation ambiguity** (review
+  non-blocking 1): a rename is an ADR decision; the user files the issue
+  separately. Do not rename, alias, or add a `typealias` here.
+- **Direct `FindCommand` assertion** (non-blocking 2): do not make
+  `cursor(in:)` `package` or add `findCommand(on:)`.
+- **Nits other than the `sort` clause:** `Predicate` statics stay
+  internal; `samFieldPredicatesAreKept` keeps its spelling; the
+  `FixtureAppTests.swift:56-59` comment is left as written (after the fix
+  its one-way claim is simply true; rewording is optional and out of
+  scope).
+- **Do not `.serialized` the fixture suites** or add a shared parent
+  suite; the direction is delete-by-id.
+- **Do not touch `DatabaseTests`' `deleteAll` on `database_probe`** or
+  `QueryIntegrationTests`' wipe of `articles`; both are sole writers and
+  the latter's ten-document assertions require it.
+- **Do not add a shared "clean collection" helper to `CumulusTesting`**;
+  two `deleteOne` lines do not justify one.
+- **Do not add a `defer`/cleanup wrapper**; Swift `defer` cannot `await`,
+  and leaked rows are inert by construction.
+
+### Risks
+
+- The flake was reproduced at ~1 in 6; ten green runs is strong but not
+  proof. If it recurs after the fix, the remaining suspect is the two
+  `FixtureModelTests` cases racing *each other* (also fixed by this
+  change) — look for any new `deleteAll` before blaming scheduling.
+- `deleteOne` after the assertions means a failing case leaves a document;
+  `notes` in `cumulus_test` grows by one per failed run. Acceptable, and
+  matches what `foundNoteRenders` already does.

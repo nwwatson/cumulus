@@ -53,7 +53,8 @@ public struct Query<M: Model>: Sendable, CustomStringConvertible {
     }
 
     /// This query ordered by `keyPath`, after any sort keys already given —
-    /// the first `sort` call is the primary key. Rails analogue:
+    /// the first `sort` call is the primary key; sorting a key already
+    /// present moves it to the end. Rails analogue:
     /// `order(:position, :title)`, one call per key.
     public func sort<V>(_ keyPath: KeyPath<M, V>, _ order: SortOrder = .ascending) -> Query {
         var copy = self
