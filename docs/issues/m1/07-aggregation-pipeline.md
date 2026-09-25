@@ -3,6 +3,14 @@ title: "Aggregation pipeline builder: $match/$group/$sort/$limit/$project into t
 labels: [complexity:high, area:odm, kind:feature, needs-adr]
 depends_on: [01-design-odm-surface, 04-query-builder]
 ---
+> **Closed for M1 by ADR 0013 §9 (2026-09-25) — more magic than it's
+> worth.** The per-author count ships as `count(groupedBy:)` in 04; related
+> posts is one `.containsAny` query ranked by shared tags in Swift (24).
+> A result builder over one real pipeline — plus an expression DSL for
+> `$setIntersection` — is not pulled. It returns when a second pipeline
+> shape is, reusing `Query` as `Match`. The original draft follows for the
+> record.
+
 ## Milestone & why now
 M1. The epic seed says "the archive needs it" — **Prose has no archive
 page** (no route, controller, or view groups posts by date; verified in

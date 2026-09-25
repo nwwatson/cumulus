@@ -1,7 +1,7 @@
 ---
 title: "Port: public models — Post, Category, Tag, Identity, Page, SiteSetting with `live` scopes and indexes"
 labels: [complexity:medium, area:port, kind:feature]
-depends_on: [02-model-macro, 04-query-builder, 05-embedded-references-timestamps, 06-index-migrations-db-prepare, 20-port-bootstrap-prose-swift]
+depends_on: [02-model-macro, 04-query-builder, 06-index-migrations-db-prepare, 20-port-bootstrap-prose-swift]
 ---
 ## Milestone & why now
 M1. The six models every public page reads. Source of truth is
@@ -12,39 +12,41 @@ dropped `scheduled_at`). Use `/port` per model; each reveals gaps to file
 against 02–08 before continuing (CLAUDE.md → Porting Prose).
 
 ## App-developer API
-The models as the port writes them (spellings per ADR 0009):
+The models as the port writes them (spellings per ADR 0013):
 
 ```swift
 @Model("posts") struct Post {
-  @ID var id: ObjectID
+  var id: ObjectID
   var title: String; var subtitle: String?; var slug: String
-  var status: Status; var visibility: Visibility
-  var publishedAt: Date?; var featured: Bool
-  var readingTimeMinutes: Int; var lovesCount: Int
-  var metaDescription: String?; var showTOC: Bool
+  var status: Status = .draft; var visibility: Visibility = .public
+  var publishedAt: Date?; var featured = false
+  var readingTimeMinutes = 0; var lovesCount = 0
+  var metaDescription: String?; var showTOC = false
   var bodyHTML: SafeHTML; var bodyPlain: String
-  var tableOfContents: [TOCEntry]                      // computed at import (22); see 24
+  var tableOfContents: [TOCEntry] = []                 // computed at import (22); see 24
   var featuredImagePath: String?                       // /uploads/… copied by 22; variants are M5
-  @References(Category.self) var categoryID: ObjectID?
-  @References(Tag.self) var tagIDs: [ObjectID]
-  @References(Identity.self) var authorID: ObjectID
-  @Timestamps var timestamps
-  enum Status: String, Codable { case draft, scheduled, published }
-  enum Visibility: String, Codable { case `public`, membersOnly, paidOnly }
-  static var indexes: [Index] { Index(\.slug, unique: true); Index(\.status, \.publishedAt); Index(\.categoryID); Index(\.authorID); TextIndex(\.title, \.subtitle, \.bodyPlain, …) }
+  var categoryID: ObjectID?; var tagIDs: [ObjectID] = []; var authorID: ObjectID
+  var createdAt: Date; var updatedAt: Date             // carried over verbatim by 22
+  enum Status: String, Codable, Sendable { case draft, scheduled, published }
+  enum Visibility: String, Codable, Sendable { case `public`, membersOnly, paidOnly }
+  static var indexes: [Index<Post>] { [Index(\.slug, unique: true), Index(\.status, \.publishedAt), Index(\.categoryID), Index(\.authorID) /* + 08's text index */] }
   /// post/publishable.rb:5 — status in (published, scheduled) and publishedAt <= now
-  static var live: Query<Post> { … }
-  static var byPublicationDate: Query<Post> { … }
+  static var live: Query<Post> { Post.where(.in(\.status, [.published, .scheduled]), \.publishedAt <= .now) }
+  static var byPublicationDate: Query<Post> { live.sort(\.publishedAt, .descending) }
+  var category: Query<Category> { Category.where(\.id == categoryID) }
+  var tags: Query<Tag> { Tag.where(.in(\.id, tagIDs)) }
   var seoDescription: String { metaDescription ?? subtitle ?? String(bodyPlain.prefix(155)) }   // post.rb:30
 }
 @Model("categories") struct Category { … name, slug (unique), description, position }
 @Model("tags")       struct Tag      { … name, slug (unique) }
 @Model("identities") struct Identity { … name, handle (unique, sparse), bioHTML: SafeHTML?, websiteURL, twitterHandle, githubHandle, avatarPath: String?, isAuthor: Bool
-                                        static var authors: Query<Identity> { where(\.isAuthor == true, \.handle.exists) } }
+                                        static var authors: Query<Identity> { Identity.where(\.isAuthor == true, .exists(\.handle)) } }
 @Model("pages")      struct Page     { … title, slug (unique), status, metaDescription, showInNavigation, position, publishedAt, bodyHTML: SafeHTML
                                         static var live / navigation }
-@Model("site_settings") struct SiteSetting { … name, description, themeMode, @Embedded typography: Typography, @Embedded colors: Colors, blockCrawlers, defaultOGImagePath
+@Model("site_settings") struct SiteSetting { … name, description, themeMode, typography: Typography, colors: Colors, blockCrawlers, defaultOGImagePath
                                         static func single(on:) throws }
+@Embedded struct Typography { var headingFont = "Playfair Display"; … }   // structure.sql:76 defaults
+@Embedded struct Colors     { var background = "cream"; var darkTheme = "midnight"; … }
 ```
 
 Deliberate flattening: `users` collapses into `Identity.isAuthor` (the
@@ -59,7 +61,7 @@ explicitly; no `before_save` callbacks (M2) — `readingTimeMinutes` and
 `bodyPlain` are imported values until M2 recomputes them on save.
 
 ## Acceptance Criteria
-- [ ] All six models compile with the ADR 0009 surface; `cumulus db
+- [ ] All six models compile with the ADR 0013 surface; `cumulus db
       prepare` creates every index listed (unique slug ×4, unique sparse
       handle, `status+publishedAt`, the text index).
 - [ ] `Post.live` matches exactly the Rails predicate: a test seeds a

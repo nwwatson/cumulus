@@ -1,5 +1,5 @@
 ---
-title: "Design: the ODM surface — @Model, typed queries, scopes, relations, indexes, aggregation, database access (ADR 0009)"
+title: "Design: the ODM surface — @Model, typed queries, scopes, relations, indexes, aggregation, database access (ADR 0013)"
 labels: [complexity:high, area:odm, area:core, kind:api-design, needs-adr]
 depends_on: []
 ---
@@ -128,24 +128,30 @@ load explicitly — there is no lazy `post.category` that hides a query;
 embedded documents are first-class where Rails would join.
 
 ## Acceptance Criteria
-- [ ] `docs/adr/0009-….md` is accepted and settles decisions 1–12 above,
-      each with its rejected alternative and the reason.
-- [ ] The ADR contains the `Post` declaration and controller usage above
+- [x] `docs/adr/0013-odm-surface.md` is accepted and settles decisions
+      1–12 above, each with its rejected alternative and the reason.
+      (Numbered 0013: 0009–0012 were taken by the parallel design issues.)
+- [x] The ADR contains the `Post` declaration and controller usage above
       (or its corrected form) as the canonical example, and the generated
       or hand-written Swift it expands to for one model.
-- [ ] Decision 1 records a measured build-time cost (from a spike, before
+- [x] Decision 1 records a measured build-time cost (from a spike, before
       the ADR is accepted) of adding `swift-syntax` to a clean build of the
       generated app on this machine, and the verdict cites it.
-- [ ] If the verdict is a macro, `Package.swift`'s dependency list and
-      CLAUDE.md's "The dependency graph stays" line are updated in the
-      same PR, and draft 10 (build-cost risk) is unblocked.
-- [ ] Drafts 02, 04, 05, 06, 07 have `needs-adr` removed, cite the ADR,
-      and their acceptance criteria name the chosen spellings.
-- [ ] `.claude/skills/cumulus-conventions` "ODM idioms" is rewritten to
+- [x] If the verdict is a macro, CLAUDE.md's "The dependency graph
+      stays" line is updated in the same PR, and draft 10 (build-cost
+      risk) is unblocked. *Amended:* `Package.swift` gains `swift-syntax`
+      with the `CumulusDataMacros` target in #102 — a declared package
+      dependency no target uses is a SwiftPM manifest warning.
+- [x] Drafts 02, 04, 05, 06, 07 have `needs-adr` removed, cite the ADR,
+      and their acceptance criteria name the chosen spellings — 05 and 07
+      close instead (ADR 0013 §5, §7, §9).
+- [x] `.claude/skills/cumulus-conventions` "ODM idioms" is rewritten to
       match the ADR — it currently states `Post.where(\.status ==
       .published)` and `@Model("collection")` as fact.
-- [ ] `Sources/CumulusFixtures/Models/Note.swift` is rewritten in the
+- [x] `Sources/CumulusFixtures/Models/Note.swift` is rewritten in the
       chosen form as the fixture's live example (README growth rule).
+      *Amended:* moved to #102 — a `@Model` `Note` cannot compile before
+      the macro exists, and this issue writes no implementation.
 
 ## Tests
 None — design issue. Its outputs are the ADR, the spike measurement, and

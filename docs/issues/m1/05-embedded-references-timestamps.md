@@ -3,6 +3,15 @@ title: "@Embedded, @References, @Timestamps: nested documents, id references wit
 labels: [complexity:high, area:odm, kind:feature, needs-adr]
 depends_on: [01-design-odm-surface, 02-model-macro, 04-query-builder]
 ---
+> **Closed by ADR 0013 (2026-09-25) — not planned as a separate issue.**
+> `@Embedded` is type-level and ships with the macro in 02; hand-batching
+> references needs only `byID()`, which ships in 04. `@References` is more
+> magic than it's worth for a one-line hand-written accessor (§5), and
+> `@Timestamps` becomes plain `createdAt`/`updatedAt` fields recognised by
+> name, which M1 never writes (§7). The three Prose N+1s stay avoidable:
+> nothing loads lazily, and 24/25 batch by id. The original draft follows
+> for the record.
+
 ## Milestone & why now
 M1. From prose-rails:
 

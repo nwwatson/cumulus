@@ -10,8 +10,11 @@ official mongo-swift-driver is a fallback"). PLAN.md says the §6 risks get
 issues when their milestone is expanded. The mitigation only holds if the
 isolation is real — and today `public typealias Database = MongoDatabase`
 (`Sources/CumulusData/Model.swift:5`) re-exports the driver's type to every
-app, and the ADR 0009 sketch passes `ObjectID` (a BSON type) and
-`Document` (the aggregation escape hatch) through the public surface.
+app. ADR 0013 §12 fixed the intended boundary: `ObjectID` allowed (a
+CumulusData typealias of BSON's `ObjectId`), `MongoDatabase` wrapped by a
+CumulusData `Database` with one documented escape hatch (`db.mongo`), and
+no `Document` in M1's public API (07's raw stage is gone). This issue
+proves the code matches it.
 
 ## App-developer API
 None new. The output is a written boundary: which MongoKitten/BSON types an
@@ -24,13 +27,11 @@ abstraction layer (ADR 0001 rejects that), it is an inventory so a
 forced driver swap is a bounded job, not an unbounded one.
 
 ## Acceptance Criteria
-- [ ] A section in ADR 0009 (or a short `docs/adr/00xx-mongokitten-
-      boundary.md` if 01 has landed) lists every `public` declaration in
-      `CumulusData` whose signature mentions a MongoKitten or BSON type,
-      with one of: *allowed* (`ObjectID`, `Document` in the escape hatch —
-      BSON is the wire format, mongo-swift-driver has the same surface) or
-      *wrapped* (`MongoDatabase` behind a `Database` struct/protocol owned
-      by CumulusData).
+- [ ] Every `public` declaration in `CumulusData` whose signature
+      mentions a MongoKitten or BSON type is inventoried against ADR 0013
+      §12's list — *allowed* (`ObjectID`), *escape hatch* (`db.mongo`), or
+      a violation to fix. A declaration outside that list amends the ADR,
+      it is not waved through.
 - [ ] `grep -rn 'import MongoKitten' Sources/` matches only files under
       `Sources/CumulusData/` and `Sources/CumulusQueue/` after M1's ODM
       issues land; `CumulusFixtures` and `cumulus new`'s template import

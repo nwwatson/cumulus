@@ -8,8 +8,9 @@ M1. ADR 0006's Prose example writes `Category.find(slug: slug, on:
 req.db)`, and no `req.db` exists — nor does anything in `cumulus new`'s
 `configure.swift` connect to Mongo. Every public controller in the port
 needs a database on the request, and the production-shaped deploy (19)
-needs it configured from the environment, not a literal. ADR 0009 (01)
-decides `req.db` vs `@Inject`; this issue builds whichever it chose.
+needs it configured from the environment, not a literal. ADR 0013 §10
+chose `req.db` over `@Inject`, over a CumulusData-owned `Database` struct
+wrapping `MongoDatabase` (§12); this issue builds it.
 
 ## App-developer API
 ```swift
@@ -21,8 +22,8 @@ func configure(_ app: Application) async throws {
 
 // any controller
 struct CategoriesController: Controller {
-  func show(_ req: Request) async throws -> some AsyncResponseEncodable {
-    let category = try await Category.find(\.slug, req.parameters.require("slug"), on: req.db)
+  func show(_ req: Request, slug: String) async throws -> some AsyncResponseEncodable {
+    let category = try await Category.find(\.slug, slug, on: req.db)
     …
   }
 }
@@ -40,9 +41,13 @@ is reached through the request (or injected), so a template or job can't
 reach it by accident and tests pass a database explicitly.
 
 ## Acceptance Criteria
-- [ ] `app.cumulus.database.connect()` (or ADR 0009's spelling) connects
+- [ ] `app.cumulus.database.connect()` connects
       once at boot and closes on shutdown; connecting twice is a typed
       error, not a second pool.
+- [ ] `Database` is a `public struct … : Sendable` in CumulusData wrapping
+      `MongoDatabase`; `db.mongo` exposes the driver value as the one
+      documented escape hatch (ADR 0013 §12). `app.cumulus` is a
+      CumulusCore namespace that CumulusData extends.
 - [ ] `req.db` returns the app's `Database` on every request; in a test
       `Application` it is the database `connect()` was given.
 - [ ] Missing `MONGO_URL` in `.production` aborts boot with an error whose
