@@ -93,7 +93,6 @@ parallel and unblock everything. Drafts appear by slug until filed.
 - [ ] #118 — render-non-html — via `/design-api` → ADR 0012
 - [ ] #120 — port-bootstrap-prose-swift
 - [x] #102 — model-macro
-- [ ] #134 — Gap: optional `@Embedded` diagnostic (follow-up from #102)
 - [ ] #109 — risk-mongokitten-isolation
 - [ ] #110 — risk-macro-build-cost
 - [ ] #103 — database-boot-and-request-access
@@ -121,8 +120,11 @@ parallel and unblock everything. Drafts appear by slug until filed.
 
 ### Follow-ups filed during M1
 
-(none yet — add a box here for every `kind:gap` the port files, so the
-milestone's real cost is visible.)
+Add a box here for every `kind:gap` the port files, so the milestone's
+real cost is visible.
+
+- [ ] #134 — Gap: optional `@Embedded` diagnostic (follow-up from #102)
+- [ ] #136 — Chore: macro diagnostics from the #102 review (conformance, `id` forms, `let` defaults, multi-binding, container name)
 
 ## Filed — 2026-09-24 (`/expand-milestone M1 file`)
 
