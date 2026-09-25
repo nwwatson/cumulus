@@ -27,11 +27,11 @@ struct FixtureModelTests {
         let note = Note(
             id: ObjectID(), title: "Ada", body: "The first programmer.", pinned: true,
             author: Author(name: "Ada Lovelace", handle: "ada"))
-        try await collection.deleteAll(where: [:])
         _ = try await collection.insertEncoded(note)
 
         let found = try await collection.findOne(["_id": note.id], as: Note.self)
         #expect(found == note)
+        _ = try await collection.deleteOne(where: ["_id": note.id])
     }
 
     @Test(
@@ -43,7 +43,6 @@ struct FixtureModelTests {
         let collection = db[Note.collection]
 
         let id = ObjectID()
-        try await collection.deleteAll(where: [:])
         _ = try await collection.insert([
             "_id": id, "title": "Grace", "body": "Found a moth.", "author": ["name": "Grace Hopper"],
         ])
@@ -52,5 +51,6 @@ struct FixtureModelTests {
         #expect(found.pinned == false)
         #expect(found.author.handle == nil)
         #expect(found.author.name == "Grace Hopper")
+        _ = try await collection.deleteOne(where: ["_id": id])
     }
 }

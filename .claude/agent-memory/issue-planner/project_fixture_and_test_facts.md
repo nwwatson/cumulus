@@ -85,3 +85,37 @@ re-runs neither on `docker restart`. Probe shape: `docker run -d` the
 image with a scratch init dir and a second `/out` bind mount, poll
 `mongosh --eval countDocuments()`. Any plan touching `init/` or the
 compose comment should cite this rather than the binary grep.
+
+**After #103 (2026-09-25):** `CumulusTesting.TestDatabase` (a library
+target, not a test target) is the shared skip helper — do not plan a
+second one. A test gets a `Database` with `withApp { app in let db = try
+await app.cumulus.database.connect(to: TestDatabase.url) … }`
+(`DatabaseTests` is the idiom); `Database.connect(to:logger:)` is
+`package`, callable from any test target in the package. **`req.db` traps
+(`preconditionFailure`) when no database is connected**, and the fixture
+boots without one when Mongo is unreachable — so any fixture-route test
+that hits a `req.db` route without the Mongo `.enabled` gate crashes the
+whole test process rather than failing one case. Seed with
+`db.mongo[collection].insertEncoded`/`insert`; there is no ODM
+`insert(on:)` until the importer's issue.
+
+**Shared test collections — sole-writer rule (review of #138,
+2026-09-25):** Swift Testing runs suites *and* the cases inside a suite in
+parallel, so `deleteAll(where: [:])` on a collection any other case seeds
+is a race (reproduced ~1 in 6: `FixtureModelTests` wiped `notes` between
+`FixtureAppTests.foundNoteRenders`' insert and its GET). Rule for plans:
+a test may wipe a collection only if it is the sole writer (private model
+in a `.serialized` suite — `QueryIntegrationTests`/`articles`,
+`DatabaseTests`/`database_probe`); every test on a shared collection
+(`notes` from `CumulusFixtures`) inserts fresh `ObjectID`s / per-run UUID
+titles, reads by `_id` or that title, and cleans up with
+`deleteOne(where: ["_id": id])` after its assertions. Never propose
+`.serialized` as the fix — it hides the defect. Verify with a ≥10-run
+`swift test --skip-build --filter <suite>` loop plus the refused-port
+skip run. Related BSON fact: `Document`'s subscript setter removes an
+existing key's bytes and *appends* the new value
+(`BSON/Document/Document+Subscripts.swift`), so re-setting a key moves it
+to the end — sort-priority claims about repeated keys must say so.
+
+**Probe-shell gotchas (zsh):** `echo ======` fails (`=cmd` expansion);
+`grep --include=*.swift` fails with "no matches found" — quote the glob.

@@ -1,0 +1,138 @@
+import Foundation
+import Testing
+
+/// Compile-time guarantees of the query builder that no runtime test can
+/// pin (#104, ADR 0013 §3): each fixture under `CompileFail/` is handed to
+/// `swiftc -typecheck` against the `CumulusData` module `swift build` just
+/// produced, and must fail at its marked line.
+///
+/// The harness reads SwiftPM's build directory — `.build/debug` (a symlink
+/// under both build systems) and the clang module maps the real
+/// `CumulusData` import needs — which is an implementation detail a
+/// toolchain bump can move. Every negative therefore has a positive
+/// control: the same fixture with the marked line removed must typecheck
+/// cleanly. If the layout moves, the control fails loudly instead of the
+/// negative passing on a "missing module" error.
+@Suite("Compile-fail fixtures")
+struct CompileFailTests {
+    /// Whether a `swiftc` on `PATH` runs at all; the suite skips without one,
+    /// the courtesy `SourceLocationTests` extends.
+    static let swiftcRuns: Bool = {
+        (try? CompileFailTests.swiftc(["-version"]))?.status == 0
+    }()
+
+    @Test(
+        "a predicate on a KeyPath rooted at another model does not compile",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func wrongRootKeyPathDoesNotCompile() throws {
+        try Self.expectCompileFailure(
+            fixture: "wrong-root-keypath.swift",
+            naming: ["KeyPath<Category, String>", "KeyPath<Post, String>"]
+        )
+    }
+
+    // MARK: Harness
+
+    /// The marker a fixture puts on the one line that must not compile.
+    static let marker = "// COMPILE-FAIL"
+
+    static let packageRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+
+    /// Typechecks `fixture` (must fail at its marked line, and the message
+    /// must contain every one of `naming`), then the fixture without that
+    /// line (must succeed, with no warnings).
+    static func expectCompileFailure(
+        fixture: String, naming: [String], sourceLocation: SourceLocation = #_sourceLocation
+    ) throws {
+        let fixtureURL = packageRoot.appending(path: "Tests/CumulusDataTests/CompileFail/\(fixture)")
+        let source = try String(contentsOf: fixtureURL, encoding: .utf8)
+        let lines = source.components(separatedBy: "\n")
+        let marked = try #require(
+            lines.firstIndex { $0.contains(marker) }, "\(fixture) has no \(marker) line",
+            sourceLocation: sourceLocation)
+
+        let negative = try swiftc(typecheckArguments(for: fixtureURL))
+        #expect(negative.status != 0, "\(fixture) compiled", sourceLocation: sourceLocation)
+        #expect(
+            negative.stderr.contains("\(fixture):\(marked + 1):"),
+            "no error at \(fixture):\(marked + 1):\n\(negative.stderr)", sourceLocation: sourceLocation)
+        for name in naming {
+            #expect(
+                negative.stderr.contains(name), "the error does not name \(name):\n\(negative.stderr)",
+                sourceLocation: sourceLocation)
+        }
+
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "cumulus-compile-fail-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var controlLines = lines
+        controlLines.remove(at: marked)
+        let control = directory.appending(path: fixture)
+        try controlLines.joined(separator: "\n").write(to: control, atomically: true, encoding: .utf8)
+
+        let positive = try swiftc(typecheckArguments(for: control) + ["-warnings-as-errors"])
+        #expect(
+            positive.status == 0,
+            "the control (\(fixture) without its \(marker) line) did not typecheck — has the .build layout moved?\n\(positive.stderr)",
+            sourceLocation: sourceLocation)
+    }
+
+    /// `-typecheck` against the built modules: `-I` for the Swift modules,
+    /// `-fmodule-map-file` for every clang module map the import graph can
+    /// reach (SwiftPM's generated maps, the native build system's per-target
+    /// maps, and the checkouts' `include/` maps).
+    static func typecheckArguments(for file: URL) -> [String] {
+        let manager = FileManager.default
+        let build = packageRoot.appending(path: ".build")
+        let debug = build.appending(path: "debug").resolvingSymlinksInPath()
+
+        var moduleMaps: [String] = []
+        let generated = build.appending(path: "out/Intermediates.noindex/GeneratedModuleMaps")
+        for name in (try? manager.contentsOfDirectory(atPath: generated.path)) ?? []
+        where name.hasSuffix(".modulemap") {
+            moduleMaps.append(generated.appending(path: name).path)
+        }
+        for name in (try? manager.contentsOfDirectory(atPath: debug.path)) ?? []
+        where name.hasSuffix(".build") {
+            let map = debug.appending(path: "\(name)/module.modulemap")
+            if manager.fileExists(atPath: map.path) { moduleMaps.append(map.path) }
+        }
+        let checkouts = build.appending(path: "checkouts")
+        // `<checkout>/Sources/<target>/include/module.modulemap` only: a
+        // benchmark's or test's map would declare a module twice.
+        for checkout in (try? manager.contentsOfDirectory(atPath: checkouts.path)) ?? [] {
+            let sources = checkouts.appending(path: "\(checkout)/Sources")
+            for target in (try? manager.contentsOfDirectory(atPath: sources.path)) ?? [] {
+                let map = sources.appending(path: "\(target)/include/module.modulemap")
+                if manager.fileExists(atPath: map.path) { moduleMaps.append(map.path) }
+            }
+        }
+
+        return ["-typecheck", "-I", debug.path, "-I", debug.appending(path: "Modules").path]
+            + moduleMaps.flatMap { ["-Xcc", "-fmodule-map-file=\($0)"] }
+            + [file.path]
+    }
+
+    static func swiftc(_ arguments: [String]) throws -> (status: Int32, stderr: String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = ["swiftc"] + arguments
+        process.currentDirectoryURL = FileManager.default.temporaryDirectory
+        let errorPipe = Pipe()
+        process.standardError = errorPipe
+        process.standardOutput = FileHandle.nullDevice
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
+        try process.run()
+        // Drain while the child runs, so a chatty compiler cannot fill the
+        // pipe and block on it.
+        let data = errorPipe.fileHandleForReading.readDataToEndOfFile()
+        exited.wait()
+        process.waitUntilExit()
+        process.terminationHandler = nil
+        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+    }
+}

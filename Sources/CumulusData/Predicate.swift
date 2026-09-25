@@ -1,0 +1,224 @@
+import MongoKitten
+
+/// One condition on a model's stored fields — what `where(_:...)` takes.
+/// Build it with a comparison operator on a KeyPath (`\.featured == true`,
+/// `\.publishedAt <= .now`) or a static factory (`.in(\.status,
+/// [.published, .scheduled])`).
+///
+/// Rails analogue: the hash and range conditions of `where` (`where(featured:
+/// true)`, `where(published_at: ..Time.current)`) and `where.not`. The
+/// divergence (ADR 0013 §3): fields are KeyPaths resolved through the
+/// model's generated `fieldPath(_:)`, so a misspelt field or a value of the
+/// wrong type does not compile, and a KeyPath rooted at another model does
+/// not either.
+///
+/// The value is BSON-encoded when the predicate is built, so a `Predicate`
+/// is a plain `Sendable` value with no reference to the Swift value it was
+/// built from. A KeyPath that is not a stored field (a computed property, a
+/// path into an array element or through an optional) is a programmer error
+/// and traps naming the model (ADR 0013 §2).
+public struct Predicate<M: Model>: Sendable, CustomStringConvertible {
+    /// The filter fragment this predicate contributes, as Mongo reads it.
+    package let document: Document
+
+    package init(_ document: Document) {
+        self.document = document
+    }
+
+    /// The filter fragment, rendered for logs and test failures.
+    public var description: String { document.debugDescription }
+
+    /// The dotted BSON path of `keyPath`, or a trap naming the model.
+    static func path(_ keyPath: PartialKeyPath<M>) -> String {
+        guard let path = M.fieldPath(keyPath) else {
+            preconditionFailure(
+                "\(M.self) has no stored field for \(keyPath); paths into array elements and through optionals are not queryable (ADR 0013 §2)"
+            )
+        }
+        return path.string
+    }
+
+    /// `value` as BSON. Encoding failure is a programmer error, like an
+    /// unresolvable path; a value that encodes nothing is `null`.
+    static func bson(_ value: some Encodable, at path: String) -> Primitive {
+        do {
+            return try BSONEncoder().encodePrimitive(value) ?? Null()
+        } catch {
+            preconditionFailure(
+                "\(M.self).\(path): the query value \(value) does not encode as BSON: \(error)")
+        }
+    }
+
+    /// `{path: value}` for a KeyPath and an already-encoded value.
+    static func field(_ keyPath: PartialKeyPath<M>, _ value: Primitive) -> Predicate {
+        Predicate([path(keyPath): value])
+    }
+
+    /// `{path: {op: value}}`, encoding `value` at the path.
+    static func field(_ keyPath: PartialKeyPath<M>, _ op: String, _ value: some Encodable) -> Predicate {
+        let path = path(keyPath)
+        return Predicate([path: [op: bson(value, at: path)] as Document])
+    }
+}
+
+// MARK: - Factories
+
+extension Predicate {
+    /// The field's value is one of `values`. Rails analogue:
+    /// `where(status: [:published, :scheduled])`.
+    public static func `in`<V: Encodable>(_ keyPath: KeyPath<M, V>, _ values: [V]) -> Predicate {
+        field(keyPath, "$in", values)
+    }
+
+    /// The optional field's value is one of `values`; a missing or `nil`
+    /// field is never in the list.
+    public static func `in`<V: Encodable>(_ keyPath: KeyPath<M, V?>, _ values: [V]) -> Predicate {
+        field(keyPath, "$in", values)
+    }
+
+    /// The field's value is none of `values`. Rails analogue:
+    /// `where.not(status: [...])`. Like every Mongo negation, a document
+    /// lacking the field matches.
+    public static func notIn<V: Encodable>(_ keyPath: KeyPath<M, V>, _ values: [V]) -> Predicate {
+        field(keyPath, "$nin", values)
+    }
+
+    /// The optional field's value is none of `values`; a document lacking
+    /// the field (or holding `nil`) matches.
+    public static func notIn<V: Encodable>(_ keyPath: KeyPath<M, V?>, _ values: [V]) -> Predicate {
+        field(keyPath, "$nin", values)
+    }
+
+    /// The array field has `element` among its elements. Rails analogue: a
+    /// join through `post_tags` (`joins(:tags).where(tags: {id: tag})`).
+    public static func contains<E: Encodable>(_ keyPath: KeyPath<M, [E]>, _ element: E) -> Predicate {
+        let path = path(keyPath)
+        return Predicate([path: bson(element, at: path)])
+    }
+
+    /// The array field shares at least one element with `values`. Rails
+    /// analogue: `joins(:tags).where(tags: {id: ids}).distinct` — the
+    /// candidate set of `Post#related_posts` (ADR 0013 §9).
+    public static func containsAny<E: Encodable>(_ keyPath: KeyPath<M, [E]>, _ values: [E]) -> Predicate {
+        field(keyPath, "$in", values)
+    }
+
+    /// The document has the field at all (a stored `nil` counts, a missing
+    /// key does not). Rails has no analogue — a SQL column always exists;
+    /// Mongo's `$exists`.
+    public static func exists(_ keyPath: PartialKeyPath<M>) -> Predicate {
+        field(keyPath, "$exists", true)
+    }
+
+    /// Any one of `predicates` holds. Rails analogue: `a.or(b)`
+    /// (`published.where(...).or(scheduled.where(...))`).
+    public static func or(_ predicates: Predicate...) -> Predicate {
+        Predicate(["$or": bson(predicates.map(\.document), at: "$or")])
+    }
+}
+
+// MARK: - Equality
+
+/// The field equals `value`. Rails analogue: `where(title: value)`.
+public func == <M: Model, V: Encodable>(keyPath: KeyPath<M, V>, value: V) -> Predicate<M> {
+    let path = Predicate<M>.path(keyPath)
+    return Predicate([path: Predicate<M>.bson(value, at: path)])
+}
+
+/// The optional field holds `value`; a missing or `nil` field never does.
+/// Rails analogue: `where(published_at: value)`.
+public func == <M: Model, V: Encodable>(keyPath: KeyPath<M, V?>, value: V) -> Predicate<M> {
+    let path = Predicate<M>.path(keyPath)
+    return Predicate([path: Predicate<M>.bson(value, at: path)])
+}
+
+/// The optional field is `nil` or absent — `@Model` stores `nil` as an
+/// absent key, and `{field: null}` matches both. Rails analogue:
+/// `where(category_id: nil)`.
+public func == <M: Model, V>(keyPath: KeyPath<M, V?>, _: _OptionalNilComparisonType) -> Predicate<M> {
+    Predicate.field(keyPath, Null())
+}
+
+/// The field equals an optional value; a `nil` value matches nothing. The
+/// shape of a hand-written reference accessor (`var category:
+/// Query<Category> { Category.where(\.id == categoryID) }`, ADR 0013 §5).
+/// Rails analogue: `belongs_to :category, optional: true`.
+public func == <M: Model, V: Encodable>(keyPath: KeyPath<M, V>, value: V?) -> Predicate<M> {
+    guard let value else {
+        return Predicate.field(keyPath, "$in", [V]())
+    }
+    let path = Predicate<M>.path(keyPath)
+    return Predicate([path: Predicate<M>.bson(value, at: path)])
+}
+
+/// The field does not equal `value`. Rails analogue: `where.not(title:
+/// value)`. Mongo's `$ne` also matches a document that lacks the field, so
+/// on an optional field `\.handle != ""` matches a missing handle too —
+/// write `\.handle != nil, \.handle != ""` for Rails' `where.not(handle:
+/// [nil, ""])`.
+public func != <M: Model, V: Encodable>(keyPath: KeyPath<M, V>, value: V) -> Predicate<M> {
+    Predicate.field(keyPath, "$ne", value)
+}
+
+/// The optional field does not hold `value`; a missing or `nil` field
+/// matches (see the non-optional overload).
+public func != <M: Model, V: Encodable>(keyPath: KeyPath<M, V?>, value: V) -> Predicate<M> {
+    Predicate.field(keyPath, "$ne", value)
+}
+
+/// The optional field is present and not `nil`. Rails analogue:
+/// `where.not(category_id: nil)`.
+public func != <M: Model, V>(keyPath: KeyPath<M, V?>, _: _OptionalNilComparisonType) -> Predicate<M> {
+    Predicate.field(keyPath, "$ne", Null())
+}
+
+// MARK: - Ordering
+
+/// The field is less than `value`. Rails analogue: `where(position:
+/// ...value)`.
+public func < <M: Model, V: Encodable & Comparable>(keyPath: KeyPath<M, V>, value: V) -> Predicate<M> {
+    Predicate.field(keyPath, "$lt", value)
+}
+
+/// The optional field is less than `value`; a missing or `nil` field never
+/// is (Mongo's range semantics, the same as SQL's `NULL`).
+public func < <M: Model, V: Encodable & Comparable>(keyPath: KeyPath<M, V?>, value: V) -> Predicate<M> {
+    Predicate.field(keyPath, "$lt", value)
+}
+
+/// The field is at most `value`. Rails analogue: `where(published_at:
+/// ..Time.current)`.
+public func <= <M: Model, V: Encodable & Comparable>(keyPath: KeyPath<M, V>, value: V) -> Predicate<M> {
+    Predicate.field(keyPath, "$lte", value)
+}
+
+/// The optional field is at most `value`; a missing or `nil` field never
+/// is — `\.publishedAt <= .now` excludes unpublished drafts, as Rails'
+/// `where(published_at: ..Time.current)` does.
+public func <= <M: Model, V: Encodable & Comparable>(keyPath: KeyPath<M, V?>, value: V) -> Predicate<M> {
+    Predicate.field(keyPath, "$lte", value)
+}
+
+/// The field is greater than `value`. Rails analogue: `where(position:
+/// (value + 1)..)` / `where("published_at > ?", value)`.
+public func > <M: Model, V: Encodable & Comparable>(keyPath: KeyPath<M, V>, value: V) -> Predicate<M> {
+    Predicate.field(keyPath, "$gt", value)
+}
+
+/// The optional field is greater than `value`; a missing or `nil` field
+/// never is.
+public func > <M: Model, V: Encodable & Comparable>(keyPath: KeyPath<M, V?>, value: V) -> Predicate<M> {
+    Predicate.field(keyPath, "$gt", value)
+}
+
+/// The field is at least `value`. Rails analogue: `where(position:
+/// value..)`.
+public func >= <M: Model, V: Encodable & Comparable>(keyPath: KeyPath<M, V>, value: V) -> Predicate<M> {
+    Predicate.field(keyPath, "$gte", value)
+}
+
+/// The optional field is at least `value`; a missing or `nil` field never
+/// is.
+public func >= <M: Model, V: Encodable & Comparable>(keyPath: KeyPath<M, V?>, value: V) -> Predicate<M> {
+    Predicate.field(keyPath, "$gte", value)
+}

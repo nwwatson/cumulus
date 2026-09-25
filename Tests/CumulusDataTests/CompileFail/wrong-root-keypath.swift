@@ -1,0 +1,29 @@
+// Compile-fail fixture for CompileFailTests (#104, ADR 0013 §3): a
+// predicate on a KeyPath rooted at another model must not compile. The
+// line marked `COMPILE-FAIL` is the one error; the test also typechecks
+// this file with that line removed, which must succeed warning-free.
+// Excluded from the CumulusDataTests target in Package.swift.
+import CumulusData
+
+struct Post: Model {
+    var id: ObjectID
+    var title: String
+    static func fieldPath(_ keyPath: PartialKeyPath<Post>) -> FieldPath? {
+        keyPath == \Post.id ? "_id" : keyPath == \Post.title ? "title" : nil
+    }
+}
+
+struct Category: Model {
+    var id: ObjectID
+    var name: String
+    static func fieldPath(_ keyPath: PartialKeyPath<Category>) -> FieldPath? {
+        keyPath == \Category.id ? "_id" : keyPath == \Category.name ? "name" : nil
+    }
+}
+
+func queries() -> [Query<Post>] {
+    [
+        Post.where(\.title == "x"),
+        Post.where(\Category.name == "x"),  // COMPILE-FAIL
+    ]
+}

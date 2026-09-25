@@ -15,3 +15,4 @@
 - [Doc-contract review](cumulus-doc-contract-review.md) — #79/#57 literal diff; #92/#71 ADR transcription: resolve citations by suite, real-module swiftc probe recipe (-package-name), Slot collided r1 / clean r2, plan-deferred rule = permanent ADR hole, Closes ordering trap.
 - [Manifest setting probes](cumulus-manifest-setting-probes.md) — Package.swift swiftSettings PRs: dump-package count, plant-a-warning negative, zsh pipestatus, lint root manifest by hand; #85 clean.
 - [Database boot probes](cumulus-database-boot-probes.md) — #137 clean; refused-port suite recipe, malformed-URL scratch, MongoKitten eager one-attempt connect, accepted gaps for #104/#106/#119; zsh `echo =====` trap.
+- [Query builder probes](cumulus-query-builder-probes.md) — #138 r1 flake/r2 clean (12/12); sole-writer-or-id-scoped rule, "did the gated cases run?" check after any N/N loop, unfiltered 3x loop, swiftc typecheck recipe, Foundation Predicate/SortOrder clash.

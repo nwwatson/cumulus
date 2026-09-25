@@ -12,6 +12,12 @@ public protocol Model: Codable, Sendable {
     /// Collection name; defaults to the pluralized, lowercased type name.
     static var collection: String { get }
 
+    /// The document's `_id`. `@Model` satisfies this with the struct's own
+    /// `var id: ObjectID` (it refuses a struct without one), so the
+    /// requirement only names the convention ADR 0013 already states; it is
+    /// what `Array<M>.byID()` keys on.
+    var id: ObjectID { get }
+
     /// The BSON path of a stored property (`\.id` → `"_id"`,
     /// `\.typography.headingFont` → `"typography.headingFont"`), or `nil`
     /// when `keyPath` is not one — a computed property, an array element, or

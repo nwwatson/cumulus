@@ -27,5 +27,6 @@ public enum CumulusFixtures {
             app.logger.notice("MongoDB unreachable at CUMULUS_TEST_MONGO_URL; booting without a database")
         }
         app.get(use: PagesController().home)
+        app.get("notes", ":title", use: NotesController().show)
     }
 }

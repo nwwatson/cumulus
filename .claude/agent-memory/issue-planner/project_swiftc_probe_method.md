@@ -62,3 +62,22 @@ not an assumption.
   manual `docker run … swift:6.2-noble` probe recorded in the PR body.
 
 Related: [[probe-language-claims]], [[codegen-contract]].
+
+**Typechecking against the real `CumulusData` module (verified 2026-09-25,
+Swift 6.4, swiftbuild build system — the 6.4 default; `.build/debug` is a
+symlink to `.build/out/Products/Debug`):** `swiftc -typecheck -I .build/debug
+file.swift` alone fails with `missing required module '_NumericsShims'` /
+`'CNIOAtomics'` because the transitive NIO/BSON graph needs clang module
+maps. Pass `-Xcc -fmodule-map-file=<map>` for every
+`.build/out/Intermediates.noindex/GeneratedModuleMaps/*.modulemap` plus
+every `.build/checkouts/*/Sources/*/include/module.modulemap` (skip
+`Benchmarks`/`Tests` paths) and it typechecks in ~0.4 s. Under the native
+build system (likely the 6.2 container) the maps live at
+`.build/<triple>/debug/<CTarget>.build/module.modulemap` instead — probe
+there before pinning. Any compile-fail test built on this needs a
+positive control (same file minus the bad line exits 0) or a missing
+module makes the negative pass vacuously. zsh splits `$MAPS` badly — build
+the arg array in a bash script. Under swiftbuild there is no
+`cumulusPackageTests.xctest`; each test target has its own bundle, and
+`Bundle.main` under `swift test` is the xctest host, so locate the build
+dir from `#filePath` → repo root → `.build/debug` (realpath it).
