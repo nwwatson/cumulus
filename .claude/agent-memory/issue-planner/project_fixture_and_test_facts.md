@@ -85,3 +85,16 @@ re-runs neither on `docker restart`. Probe shape: `docker run -d` the
 image with a scratch init dir and a second `/out` bind mount, poll
 `mongosh --eval countDocuments()`. Any plan touching `init/` or the
 compose comment should cite this rather than the binary grep.
+
+**After #103 (2026-09-25):** `CumulusTesting.TestDatabase` (a library
+target, not a test target) is the shared skip helper — do not plan a
+second one. A test gets a `Database` with `withApp { app in let db = try
+await app.cumulus.database.connect(to: TestDatabase.url) … }`
+(`DatabaseTests` is the idiom); `Database.connect(to:logger:)` is
+`package`, callable from any test target in the package. **`req.db` traps
+(`preconditionFailure`) when no database is connected**, and the fixture
+boots without one when Mongo is unreachable — so any fixture-route test
+that hits a `req.db` route without the Mongo `.enabled` gate crashes the
+whole test process rather than failing one case. Seed with
+`db.mongo[collection].insertEncoded`/`insert` + `deleteAll(where: [:])`;
+there is no ODM `insert(on:)` until the importer's issue.

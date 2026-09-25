@@ -49,3 +49,12 @@ implementer to add the follow-up's `docs/issues/m<n>/README.md` box in
 that PR — so by the time the follow-up is planned, its box already exists
 (grep the number). The plan says "tick line N", never "add a box", or the
 checklist gets a duplicate.
+
+**Branch drift (added 2026-09-25, #104):** the automation cuts
+`automated/issue-N-*` branches from wherever master was at the time, and
+a sibling issue can merge while the planner runs (#103 landed four
+commits after #104's branch was cut, replacing the `Database` typealias
+the branch still had). Always `git fetch origin` and `git rev-list
+--left-right --count HEAD...origin/master` first; when behind, plan
+against `origin/master` (`git show origin/master:path`), quote master's
+ledger line numbers, and make "rebase onto origin/master" step 0.
