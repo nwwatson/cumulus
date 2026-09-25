@@ -1,3 +1,4 @@
+import CumulusData
 import CumulusView
 import Testing
 
@@ -11,7 +12,9 @@ import Testing
 struct FixtureTemplateTests {
     @Test("home page renders through its layout and component")
     func homePageRendersThroughItsLayoutAndComponent() {
-        let html = PagesHome(note: Note(title: "Ada", body: "Loves lace.")).renderedHTML()
+        let html = PagesHome(
+            note: Note(id: ObjectID(), title: "Ada", body: "Loves lace.", author: Author(name: "Ada"))
+        ).renderedHTML()
         #expect(
             html
                 == "\n<!DOCTYPE html>\n<html>\n  <head><title>Ada</title></head>\n  <body><main>\n\n"
@@ -23,7 +26,8 @@ struct FixtureTemplateTests {
 
     @Test("interpolation is escaped by the runtime")
     func interpolationIsEscapedByTheRuntime() {
-        let html = PagesHome(note: Note(title: "A<b", body: "x")).renderedHTML()
+        let html = PagesHome(note: Note(id: ObjectID(), title: "A<b", body: "x", author: Author(name: "A")))
+            .renderedHTML()
         #expect(html.contains("<title>A&lt;b</title>"))
         #expect(html.contains("<p>Hello, A&lt;b!</p>"))
     }
