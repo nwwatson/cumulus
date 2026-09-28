@@ -1,0 +1,9 @@
+diagnostic-children-named-in-slot.html:1:11: warning: This template declares children: Slot but never renders '@children', so the body its caller passes is discarded — add @children where the body belongs, or remove the declaration
+    1 | @template(children: Slot)
+      |           ^
+diagnostic-children-named-in-slot.html:3:1: error: '@fill(children)' is not how the default slot is filled — the markup below '@layout(…)' is the children
+    3 | @fill(children) { <p>x</p> }
+      | ^
+diagnostic-children-named-in-slot.html:4:7: error: '@slot(children)' is not how the default slot is rendered — write '@children'
+    4 | <main>@slot(children)</main>
+      |       ^

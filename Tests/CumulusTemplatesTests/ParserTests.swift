@@ -117,6 +117,14 @@ func attribute(_ name: String, _ value: ComponentAttributeValue) -> ComponentAtt
 
 let childrenNode = TemplateNode(kind: .children, position: anywhere)
 
+func slot(_ name: String) -> TemplateNode {
+    TemplateNode(kind: .slot(name: name), position: anywhere)
+}
+
+func fill(_ name: String, _ children: [TemplateNode]) -> TemplateNode {
+    TemplateNode(kind: .fill(name: name, children: children), position: anywhere)
+}
+
 extension TemplateNode {
     /// The same tree with every position flattened to `anywhere`, so a
     /// structural assertion compares structure only.
@@ -128,8 +136,10 @@ extension TemplateNode {
 extension NodeKind {
     var structure: NodeKind {
         switch self {
-        case .text, .interpolation, .layout, .children:
+        case .text, .interpolation, .layout, .children, .slot:
             return self
+        case .fill(let name, let children):
+            return .fill(name: name, children: children.map(\.structure))
         case .header(let props):
             return .header(
                 props: props.map {
@@ -365,6 +375,25 @@ struct ParserTests {
                         )
                     ]
                 )
+            ]
+        ),
+        ParseCase(
+            name: "a named slot inside an element",
+            source: "<head>@slot(head)</head>",
+            expected: [text("<head>"), slot("head"), text("</head>")]
+        ),
+        ParseCase(
+            name: "a fill holding a directive",
+            source: "@fill(head) {@if a {<p>x</p>}}",
+            expected: [fill("head", [directive(.if, "a", [text("<p>x</p>")])])]
+        ),
+        ParseCase(
+            name: "two fills",
+            source: "@fill(head) {<meta>}\n@fill(sidebar) {<p>x</p>}",
+            expected: [
+                fill("head", [text("<meta>")]),
+                text("\n"),
+                fill("sidebar", [text("<p>x</p>")]),
             ]
         ),
         ParseCase(
@@ -1052,6 +1081,92 @@ struct ParserErrorTests {
         )
     }
 
+    @Test func aMalformedSlotName() throws {
+        let dotted = try error("<main>@slot(head.x)</main>")
+        #expect(
+            dotted
+                == .malformedSlotName(
+                    construct: .slot,
+                    source: "head.x",
+                    position: SourcePosition(line: 1, column: 13, offset: 12)
+                )
+        )
+        #expect(
+            dotted.message
+                == "Malformed '@slot(head.x)' — write '@slot(name)' with one identifier naming a Slot? prop"
+        )
+        #expect(
+            try error("<main>@slot()</main>")
+                == .malformedSlotName(
+                    construct: .slot,
+                    source: "",
+                    position: SourcePosition(line: 1, column: 13, offset: 12)
+                )
+        )
+        let spaced = try error("@fill(a b) {}")
+        #expect(
+            spaced
+                == .malformedSlotName(
+                    construct: .fill,
+                    source: "a b",
+                    position: SourcePosition(line: 1, column: 7, offset: 6)
+                )
+        )
+        #expect(spaced.message.contains("'@fill(name)'"))
+    }
+
+    @Test func aHeaderOrLayoutInsideAFill() throws {
+        #expect(
+            try error("@fill(head) {\n  @template(b: B)\n}")
+                == .headerNotAtTopLevel(position: SourcePosition(line: 2, column: 3, offset: 16))
+        )
+        #expect(
+            try error("@fill(head) {\n  @layout(B())\n}")
+                == .layoutNotAtTopLevel(position: SourcePosition(line: 2, column: 3, offset: 16))
+        )
+    }
+
+    @Test func aFillOrSlotDirectlyInsideASwitch() throws {
+        #expect(
+            try error("@switch s {\n  @fill(head) {x}\n}")
+                == .contentOutsideSwitchCase(position: SourcePosition(line: 2, column: 3, offset: 14))
+        )
+        #expect(
+            try error("@switch s {\n  @slot(head)\n}")
+                == .contentOutsideSwitchCase(position: SourcePosition(line: 2, column: 3, offset: 14))
+        )
+    }
+
+    /// A fill is not an `@if`, so an `@else` after one attaches to nothing.
+    @Test func anElseAfterAFillIsDangling() throws {
+        #expect(
+            try error("@fill(x) {}\n@else {}")
+                == .danglingElse(position: SourcePosition(line: 2, column: 1, offset: 12))
+        )
+    }
+
+    /// `Lexer` never emits a `@fill` without its block, nor leaves one open
+    /// at the end of the stream; a hand-built stream gets a diagnostic.
+    @Test func aHandBuiltUnclosedFillIsDiagnosed() throws {
+        let at = SourcePosition(line: 2, column: 1, offset: 13)
+        let name = RawSwift(source: "head", position: SourcePosition(line: 2, column: 7, offset: 19))
+        #expect(
+            try error(tokens: [Token(kind: .fill(name), position: at)])
+                == .unclosedFill(name: "head", position: at)
+        )
+        #expect(
+            try error(tokens: [
+                Token(kind: .fill(name), position: at),
+                Token(kind: .blockOpen, position: at),
+                Token(kind: .text("x"), position: at),
+            ]) == .unclosedFill(name: "head", position: at)
+        )
+        #expect(
+            ParseError.unclosedFill(name: "head", position: at).message
+                == "Unclosed '@fill(head)' block — expected '}'"
+        )
+    }
+
     @Test func anEmptyStreamParsesToAnEmptyTree() throws {
         #expect(try Parser(tokens: []).parse() == TemplateAST(nodes: []))
     }
@@ -1059,9 +1174,10 @@ struct ParserErrorTests {
 
 /// The acceptance check: whole templates, not single constructs.
 ///
-/// `layout-basic` and `component-children` are full goldens, pinned end to
-/// end by the golden harness. These tests additionally assert the ADR 0004
-/// trees their inputs must produce by hand, so the shapes are checked
+/// `layout-basic`, `component-children` and `layout-named-slot-filled` are
+/// full goldens, pinned end to end by the golden harness. These tests
+/// additionally assert the ADR 0004 and ADR 0009 trees their inputs must
+/// produce by hand, so the shapes are checked
 /// independently of the golden files — a golden refresh cannot silently move
 /// them.
 @Suite("Parser full syntax")
@@ -1158,5 +1274,76 @@ struct ParserFullSyntaxTests {
                 childrenNode,
                 text("</div>\n</section>\n"),
             ])
+    }
+
+    @Test("layout-named-slot-filled/input.html — a page filling two named slots, pinned by ADR 0009")
+    func layoutNamedSlotFilledPage() throws {
+        let ast = try parse(golden: "layout-named-slot-filled/input.html")
+        #expect(
+            ast.nodes.map(\.structure) == [
+                header([prop("post", "Post")]),
+                text("\n"),
+                layout("Layouts.Page(title: post.title)"),
+                text("\n"),
+                fill(
+                    "head",
+                    [
+                        text(#"\#n  <meta name="description" content="#),
+                        interpolation("post.title"),
+                        text(
+                            #">\#n  <script type="application/ld+json">{"@type":"Article","headline":"static"}</script>\#n  <link rel="canonical" href="#
+                        ),
+                        interpolation("post.title"),
+                        text(">\n"),
+                    ]
+                ),
+                text("\n<!-- a comment may sit between fills -->\n"),
+                fill(
+                    "sidebar",
+                    [
+                        text(#"\#n  <p class="sidebar__title">"#),
+                        interpolation("post.title"),
+                        text("</p>\n"),
+                    ]
+                ),
+                text(#"\#n<article>\#n  <h1 class="post-detail__title">"#),
+                interpolation("post.title"),
+                text("</h1>\n</article>\n"),
+            ])
+    }
+
+    @Test(
+        "layout-named-slot-filled/layouts/page.html — a layout rendering two named slots, pinned by ADR 0009")
+    func layoutNamedSlotFilledLayout() throws {
+        let ast = try parse(golden: "layout-named-slot-filled/layouts/page.html")
+        #expect(
+            ast.nodes.map(\.structure) == [
+                header([
+                    prop("title", "String"),
+                    prop("head", "Slot?", optional: true),
+                    prop("sidebar", "Slot?", optional: true),
+                    prop("children", "Slot"),
+                ]),
+                text("\n<!DOCTYPE html>\n<html>\n  <head>\n    <title>"),
+                interpolation("title"),
+                text(
+                    #"</title>\#n    <meta name="viewport" content="width=device-width,initial-scale=1">\#n    "#
+                ),
+                slot("head"),
+                text("\n  </head>\n  <body>\n    "),
+                directive(
+                    .if,
+                    "let sidebar",
+                    [
+                        text(#"\#n      <aside class="layout__sidebar">"#),
+                        slot("sidebar"),
+                        text("</aside>\n    "),
+                    ]
+                ),
+                text(#"\#n    <main class="site-main">"#),
+                childrenNode,
+                text("</main>\n  </body>\n</html>\n"),
+            ])
+        #expect(ast.layout == nil)
     }
 }

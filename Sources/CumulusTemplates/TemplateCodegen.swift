@@ -100,6 +100,16 @@
 /// from element text as a bare page's is. A declared slot with no `@children`
 /// anywhere is a warning, not an error — see `warnings()`.
 ///
+/// A named slot (ADR 0009) is a prop typed exactly `Slot?`, emitted as
+/// `var head: Slot? = nil` in declaration order. `@slot(head)` takes
+/// `@children`'s placement rule and emits `(head as Slot?)?.render(into:
+/// &buffer, context: context)`, which reads the stored property or — inside
+/// `@if let head` — the unwrapped local, so the binding is used and Swift
+/// does not warn (ADR 0014). Each top-level `@fill(head) { … }` becomes
+/// `layout.head = Slot { buffer, context in … }` in the `@layout` preamble,
+/// in source order before `layout.children`, walked from a fresh context;
+/// `fillDiagnostics()` refuses a fill anywhere else.
+///
 /// ### Components
 ///
 /// A capitalized tag is a call on the component's generated struct:
@@ -182,7 +192,10 @@ public struct TemplateCodegen: Sendable {
 
     /// The complete generated Swift file, ending in exactly one newline.
     ///
-    /// - Throws: `CodegenError.componentOutsideContent` for a component call
+    /// - Throws: the named-slot refusals (`.undeclaredSlot`,
+    ///   `.childrenNamedInSlot`, `.slotOutsideContent`, `.fillWithoutLayout`,
+    ///   `.fillOutOfPlace`, `.duplicateFill`, `.fillInComponentBody`,
+    ///   ADR 0009); `CodegenError.componentOutsideContent` for a component call
     ///   anywhere but element content; `.slotPassedAsAttribute` for a
     ///   `children=` attribute on one; `.undeclaredChildren` for a `@children` in a
     ///   template that declares no `children: Slot`;
@@ -266,6 +279,7 @@ public struct TemplateCodegen: Sendable {
             lines.append(pragma(at: layout.position))
             lines.append("\(indentation(2))var layout = \(layout.swift)")
             lines.append("#sourceLocation()")
+            emitFills(into: &lines, errors: &errors)
             lines.append("\(indentation(2))layout.children = Slot { buffer, context in")
             emit(ast.nodes, indent: 3, context: &context, into: &lines, errors: &errors)
             lines.append("\(indentation(2))}")
@@ -273,6 +287,7 @@ public struct TemplateCodegen: Sendable {
         } else {
             emit(ast.nodes, indent: 2, context: &context, into: &lines, errors: &errors)
         }
+        errors.append(contentsOf: fillDiagnostics())
         lines.append("    }")
         lines.append("}")
         return (preamble + wrapped(lines), errors)
@@ -300,19 +315,112 @@ public struct TemplateCodegen: Sendable {
     /// Pure and non-throwing; `compile()` returns these beside the errors and
     /// the Swift.
     ///
-    /// Today the one warning is ADR 0004's: a header declaring
+    /// Two warnings, in header order. ADR 0004's: a header declaring
     /// `children: Slot` with no `@children` anywhere in the template —
-    /// counting every lexical occurrence, inside directive arms and component
-    /// bodies included — reported at the `children` prop.
+    /// counting every lexical occurrence, inside directive arms, component
+    /// bodies and fills included — reported at the `children` prop. And ADR
+    /// 0009's: a named slot `head: Slot?` with no `@slot(head)` anywhere and
+    /// no mention of `head` as a whole identifier in any Swift payload
+    /// (`@layout(…)`, `{ expr }`, a directive clause, a component attribute),
+    /// reported at the prop. The mention test is textual, so it can be fooled
+    /// into silence by a string literal holding the word — never into a false
+    /// warning.
     public func warnings() -> [CodegenWarning] {
-        guard let slot = ast.header?.first(where: { $0.label == Self.childrenLabel }) else {
-            return []
+        var warnings: [CodegenWarning] = []
+        for prop in ast.header ?? [] {
+            if prop.label == Self.childrenLabel {
+                if !Self.containsChildren(in: ast.nodes) {
+                    warnings.append(.unusedChildren(position: prop.position))
+                }
+            } else if Self.isNamedSlot(prop) {
+                let used =
+                    Self.containsSlot(named: prop.label, in: ast.nodes)
+                    || Self.swiftPayloads(in: ast.nodes).contains { Self.mentions(prop.label, in: $0) }
+                if !used {
+                    warnings.append(.unusedSlot(name: prop.label, position: prop.position))
+                }
+            }
         }
-        return Self.containsChildren(in: ast.nodes) ? [] : [.unusedChildren(position: slot.position)]
+        return warnings
+    }
+
+    /// Whether a subtree holds a `@slot(name)`, recursing through directives,
+    /// their arms, component bodies and fills — a nested layout forwarding
+    /// its own slot writes `@fill(head) { @slot(head) … }`.
+    private static func containsSlot(named name: String, in nodes: [TemplateNode]) -> Bool {
+        nodes.contains { node in
+            switch node.kind {
+            case .slot(let slot):
+                return slot == name
+            case .directive(_, _, let children, let elseBranch):
+                return containsSlot(named: name, in: children)
+                    || branchBodies(elseBranch).contains { containsSlot(named: name, in: $0) }
+            case .component(_, _, let children), .fill(_, let children):
+                return containsSlot(named: name, in: children)
+            case .text, .interpolation, .header, .layout, .children:
+                return false
+            }
+        }
+    }
+
+    /// Every Swift payload a developer wrote in a subtree: the `@layout`
+    /// expression, each `{ expr }`, each directive and `@else if` clause, and
+    /// each component attribute expression.
+    private static func swiftPayloads(in nodes: [TemplateNode]) -> [String] {
+        nodes.flatMap { node -> [String] in
+            switch node.kind {
+            case .layout(let swift), .interpolation(let swift):
+                return [swift]
+            case .directive(_, let condition, let children, let elseBranch):
+                return [condition] + swiftPayloads(in: children) + branchPayloads(elseBranch)
+            case .component(_, let attributes, let children):
+                let expressions = attributes.compactMap { attribute -> String? in
+                    if case .expression(let swift) = attribute.value { return swift }
+                    return nil
+                }
+                return expressions + swiftPayloads(in: children)
+            case .fill(_, let children):
+                return swiftPayloads(in: children)
+            case .text, .header, .children, .slot:
+                return []
+            }
+        }
+    }
+
+    private static func branchPayloads(_ branch: ElseBranch?) -> [String] {
+        switch branch {
+        case nil:
+            return []
+        case .elseIf(let condition, let children, let next, _):
+            return [condition] + swiftPayloads(in: children) + branchPayloads(next)
+        case .elseBlock(let children, _):
+            return swiftPayloads(in: children)
+        }
+    }
+
+    /// The bodies of an `@if` chain's arms after the first.
+    private static func branchBodies(_ branch: ElseBranch?) -> [[TemplateNode]] {
+        switch branch {
+        case nil:
+            return []
+        case .elseIf(_, let children, let next, _):
+            return [children] + branchBodies(next)
+        case .elseBlock(let children, _):
+            return [children]
+        }
+    }
+
+    /// Whether `name` occurs as a whole identifier in `swift`. The payload is
+    /// split on every character that cannot be part of an identifier and the
+    /// pieces compared, with no Swift parsing — so a string literal or a
+    /// comment holding the word counts too. That errs toward silence, never
+    /// toward a false warning.
+    private static func mentions(_ name: String, in swift: String) -> Bool {
+        swift.split { !($0.isLetter || $0.isNumber || $0 == "_") }.contains { $0 == name }
     }
 
     /// Whether a subtree holds a `@children`, recursing through directives,
-    /// their arms and component bodies.
+    /// their arms, component bodies and fills.
     private static func containsChildren(in nodes: [TemplateNode]) -> Bool {
         nodes.contains { node in
             switch node.kind {
@@ -320,9 +428,9 @@ public struct TemplateCodegen: Sendable {
                 return true
             case .directive(_, _, let children, let elseBranch):
                 return containsChildren(in: children) || containsChildren(in: elseBranch)
-            case .component(_, _, let children):
+            case .component(_, _, let children), .fill(_, let children):
                 return containsChildren(in: children)
-            case .text, .interpolation, .header, .layout:
+            case .text, .interpolation, .header, .layout, .slot:
                 return false
             }
         }
@@ -348,6 +456,161 @@ public struct TemplateCodegen: Sendable {
         return nil
     }
 
+    // MARK: Fills
+
+    /// Emits one `layout.<name> = Slot { buffer, context in … }` per
+    /// top-level `@fill`, in source order, between `var layout = …` and
+    /// `layout.children` (ADR 0009). The pragma precedes the assignment, so
+    /// Swift's "has no member" for a slot the layout does not declare — or
+    /// its complaint about filling a non-slot prop — lands on the `@fill`
+    /// line, as a component call's does on its tag.
+    ///
+    /// Each body is walked from a fresh `MarkupContext`, as a component body
+    /// is: it runs at the callee's `@slot`, which the callee's own
+    /// compilation proved is element text, and its exit state is discarded.
+    /// A fill named `children` or repeating an earlier name is skipped:
+    /// `fillDiagnostics` refuses both, so no Swift is produced anyway.
+    private func emitFills(into lines: inout [String], errors: inout [CodegenError]) {
+        var filled: Set<String> = []
+        for node in ast.nodes {
+            guard case .fill(let name, let children) = node.kind, name != Self.childrenLabel,
+                filled.insert(name).inserted
+            else { continue }
+            lines.append(pragma(at: node.position))
+            lines.append("\(indentation(2))layout.\(name) = Slot { buffer, context in")
+            lines.append("#sourceLocation()")
+            var body = MarkupContext()
+            emit(children, indent: 3, context: &body, into: &lines, errors: &errors)
+            lines.append("\(indentation(2))}")
+        }
+    }
+
+    /// Every `@fill` ADR 0009 does not allow where it is written. A fill
+    /// belongs at the top level, after the `@layout(…)` and before any body
+    /// content — whitespace and `<!-- … -->` comments may sit between fills
+    /// — and fills each name once. Checked for every fill, however deep:
+    ///
+    /// - `@fill(children)`, anywhere: `childrenNamedInSlot(.fill)`.
+    /// - A top-level fill in a file with no `@layout`: `fillWithoutLayout`.
+    /// - A top-level fill above the `@layout`, or after body content — text
+    ///   that is not interstitial, an interpolation, a component, a
+    ///   directive, `@children` or `@slot` — below it: `fillOutOfPlace`.
+    /// - A nested fill whose innermost enclosing construct is a directive arm,
+    ///   a loop body or another fill: `fillOutOfPlace`; a component body:
+    ///   `fillInComponentBody`.
+    /// - A second in-place top-level fill of one name: `duplicateFill`.
+    private func fillDiagnostics() -> [CodegenError] {
+        let layoutIndex = ast.nodes.firstIndex { node in
+            if case .layout = node.kind { return true }
+            return false
+        }
+        var errors: [CodegenError] = []
+        var filled: [String: SourcePosition] = [:]
+        var bodyStarted = false
+
+        for (index, node) in ast.nodes.enumerated() {
+            let belowLayout = layoutIndex.map { index > $0 } ?? false
+            switch node.kind {
+            case .fill(let name, let children):
+                if name == Self.childrenLabel {
+                    errors.append(.childrenNamedInSlot(construct: .fill, position: node.position))
+                } else if layoutIndex == nil {
+                    errors.append(.fillWithoutLayout(name: name, position: node.position))
+                } else if !belowLayout || bodyStarted {
+                    errors.append(.fillOutOfPlace(name: name, position: node.position))
+                } else if let first = filled[name] {
+                    errors.append(.duplicateFill(name: name, firstPosition: first, position: node.position))
+                } else {
+                    filled[name] = node.position
+                }
+                errors.append(contentsOf: Self.nestedFillDiagnostics(in: children, enclosing: .block))
+            case .text(let value):
+                if belowLayout && !Self.isInterstitial(value) { bodyStarted = true }
+            case .directive(_, _, let children, let elseBranch):
+                if belowLayout { bodyStarted = true }
+                for body in [children] + Self.branchBodies(elseBranch) {
+                    errors.append(contentsOf: Self.nestedFillDiagnostics(in: body, enclosing: .block))
+                }
+            case .component(let name, _, let children):
+                if belowLayout { bodyStarted = true }
+                errors.append(
+                    contentsOf: Self.nestedFillDiagnostics(in: children, enclosing: .component(name))
+                )
+            case .interpolation, .children, .slot:
+                if belowLayout { bodyStarted = true }
+            case .header, .layout:
+                continue
+            }
+        }
+        return errors
+    }
+
+    /// The innermost construct enclosing a nested `@fill`, which decides its
+    /// refusal.
+    private enum FillEnclosure {
+        /// A directive arm, a loop body or another fill's body.
+        case block
+        /// A component's children.
+        case component(String)
+    }
+
+    /// The refusals for every fill inside `nodes`, which sit inside
+    /// `enclosing` — none of them is at the top level.
+    private static func nestedFillDiagnostics(
+        in nodes: [TemplateNode],
+        enclosing: FillEnclosure
+    ) -> [CodegenError] {
+        nodes.flatMap { node -> [CodegenError] in
+            switch node.kind {
+            case .fill(let name, let children):
+                let refusal: CodegenError
+                if name == childrenLabel {
+                    refusal = .childrenNamedInSlot(construct: .fill, position: node.position)
+                } else if case .component(let component) = enclosing {
+                    refusal = .fillInComponentBody(name: name, component: component, position: node.position)
+                } else {
+                    refusal = .fillOutOfPlace(name: name, position: node.position)
+                }
+                return [refusal] + nestedFillDiagnostics(in: children, enclosing: .block)
+            case .directive(_, _, let children, let elseBranch):
+                return ([children] + branchBodies(elseBranch)).flatMap {
+                    nestedFillDiagnostics(in: $0, enclosing: .block)
+                }
+            case .component(let name, _, let children):
+                return nestedFillDiagnostics(in: children, enclosing: .component(name))
+            case .text, .interpolation, .header, .layout, .children, .slot:
+                return []
+            }
+        }
+    }
+
+    /// Whether top-level text may sit between fills: nothing but whitespace
+    /// once every `<!--` … `-->` span is removed. A comment closes at the
+    /// first `-->` from its `<!` + 2, so `<!-->` and `<!--->` close at once,
+    /// as they do in HTML; an unterminated `<!--` is not interstitial.
+    private static func isInterstitial(_ text: String) -> Bool {
+        let characters = Array(text)
+        func matches(_ literal: String, at index: Int) -> Bool {
+            let pattern = Array(literal)
+            guard index + pattern.count <= characters.count else { return false }
+            return Array(characters[index..<index + pattern.count]) == pattern
+        }
+
+        var index = 0
+        while index < characters.count {
+            if characters[index].isWhitespace {
+                index += 1
+                continue
+            }
+            guard matches("<!--", at: index) else { return false }
+            var close = index + 2
+            while close < characters.count, !matches("-->", at: close) { close += 1 }
+            guard close < characters.count else { return false }
+            index = close + 3
+        }
+        return true
+    }
+
     /// Whether the header declares the `children` slot. The parser already
     /// refuses a `children` prop of any type but `Slot`
     /// (`ParseError.reservedPropName`), so the label alone decides.
@@ -356,6 +619,19 @@ public struct TemplateCodegen: Sendable {
     }
 
     private static let childrenLabel = "children"
+
+    /// Whether a prop declares a named slot (ADR 0009): its type is exactly
+    /// `Slot?`. `children` can never be one — the parser requires it to be
+    /// `Slot` — and the comparison is textual, as `children`'s is, so
+    /// `Optional<Slot>` is an ordinary prop.
+    private static func isNamedSlot(_ prop: TemplateProp) -> Bool {
+        prop.type == "Slot?"
+    }
+
+    /// The labels of the header's named slots.
+    private var namedSlotLabels: Set<String> {
+        Set(ast.header?.filter(Self.isNamedSlot).map(\.label) ?? [])
+    }
 
     /// One `let` per prop, each under a pragma carrying that prop's own line,
     /// then a single reset so the `render` below maps to the generated file.
@@ -366,13 +642,21 @@ public struct TemplateCodegen: Sendable {
     /// after every other prop wherever the header declares it — so the init
     /// always ends in `children: Slot = .empty`, which a component call site
     /// compiled in another file can rely on without seeing the header.
+    ///
+    /// A named slot (`head: Slot?`, ADR 0009) is a `var` defaulted to `nil`
+    /// in its declaration position, so a layout expression that names no
+    /// slot compiles and a page's `@fill` can assign it afterwards.
     private func propertyLines() -> [String] {
         guard let props = ast.header, !props.isEmpty else { return [] }
 
         var lines: [String] = []
         for prop in props where prop.label != Self.childrenLabel {
             lines.append(pragma(at: prop.position))
-            lines.append("    let \(prop.label): \(prop.type)")
+            if Self.isNamedSlot(prop) {
+                lines.append("    var \(prop.label): \(prop.type) = nil")
+            } else {
+                lines.append("    let \(prop.label): \(prop.type)")
+            }
         }
         for prop in props where prop.label == Self.childrenLabel {
             lines.append(pragma(at: prop.position))
@@ -413,8 +697,37 @@ public struct TemplateCodegen: Sendable {
             case .text(let value):
                 pending += value
                 context.scan(value)
-            case .header, .layout:
+            case .header, .layout, .fill:
+                // A fill is emitted in the `@layout` preamble (`emitFills`),
+                // never where it is written; one written anywhere else is
+                // refused by `fillDiagnostics`. Like the header, it does not
+                // interrupt a text run.
                 continue
+            case .slot(let name):
+                guard name != Self.childrenLabel else {
+                    errors.append(.childrenNamedInSlot(construct: .slot, position: node.position))
+                    continue
+                }
+                guard namedSlotLabels.contains(name) else {
+                    errors.append(.undeclaredSlot(name: name, position: node.position))
+                    continue
+                }
+                // `@children`'s placement rule exactly (ADR 0009).
+                guard context.isElementText else {
+                    errors.append(.slotOutsideContent(name: name, position: node.position))
+                    continue
+                }
+                // No scan, as for `@children`. `(name as Slot?)` reads
+                // whatever `name` is in scope: the stored `Slot?`, or the
+                // unwrapped local an `@if let name` bound, promoted back —
+                // which uses that binding, so Swift reports no "defined but
+                // never used" warning (ADR 0014).
+                flush(&pending, indent: indent, into: &lines)
+                lines.append(pragma(at: node.position))
+                lines.append(
+                    "\(indentation(indent))(\(name) as Slot?)?.render(into: &buffer, context: context)"
+                )
+                lines.append("#sourceLocation()")
             case .children:
                 guard declaresChildren else {
                     errors.append(.undeclaredChildren(position: node.position))
@@ -723,6 +1036,8 @@ public struct TemplateCodegen: Sendable {
                         errors.append(.childrenOutsideContent(position: position))
                     case .component(let name, let position):
                         errors.append(.componentOutsideContent(name: name, position: position))
+                    case .slot(let name, let position):
+                        errors.append(.slotOutsideContent(name: name, position: position))
                     }
                     // Exactly what the branch below leaves: the states after a
                     // refused loop are no better known than after any other
@@ -767,9 +1082,11 @@ public struct TemplateCodegen: Sendable {
         case children(SourcePosition)
         /// `<Card …>` — refused as `componentOutsideContent`.
         case component(name: String, position: SourcePosition)
+        /// `@slot(name)` — refused as `slotOutsideContent`.
+        case slot(name: String, position: SourcePosition)
     }
 
-    /// The first interpolation, `@children` or component call in a subtree, in
+    /// The first interpolation, `@children`, `@slot` or component call in a subtree, in
     /// source order, recursing through nested directives and their arms. The
     /// loop rule reports there, because that is the node a second iteration
     /// would place differently. One walker for every kind, so the escaped-value
@@ -788,7 +1105,10 @@ public struct TemplateCodegen: Sendable {
                 if let found = firstHazard(in: elseBranch) { return found }
             case .component(let name, _, _):
                 return .component(name: name, position: node.position)
-            case .text, .header, .layout:
+            case .slot(let name):
+                return .slot(name: name, position: node.position)
+            case .text, .header, .layout, .fill:
+                // A fill is never emitted inline, so it is no hazard.
                 continue
             }
         }

@@ -21,7 +21,7 @@ struct CompiledGoldenParityTests {
     /// The number of mirrored copies, pinned so a discovery that resolves
     /// nothing reports red instead of running zero parameterised cases. Bump it
     /// when a copy is deliberately added or removed.
-    static let expectedMirroredCount = 25
+    static let expectedMirroredCount = 28
 
     static let testsRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // CumulusViewTests
@@ -381,6 +381,53 @@ struct CompiledGoldenRenderTests {
         #expect(bothHTML.contains("<footer><i>body</i></footer>"))
         #expect(bothHTML.components(separatedBy: "<i>body</i>").count - 1 == 2)
         #expect(once.renderedHTML().components(separatedBy: "<i>body</i>").count - 1 == 1)
+    }
+
+    // MARK: Named slots (#29, ADR 0009)
+
+    /// The `posts/show` shape: a meta tag and a canonical link filled into
+    /// the layout's `<head>`, a sidebar filled into an `@if let` wrapper. A
+    /// fill body goes through `buffer.text`, so its interpolations escape.
+    @Test("filled named slots render where the layout renders them, escaped")
+    func namedSlotsFilledRenderInTheirPositions() throws {
+        let html = LayoutNamedSlotFilled(post: Post(title: "A & B")).renderedHTML()
+
+        let head = try #require(html.range(of: "</head>"))
+        let meta = try #require(html.range(of: "<meta name=\"description\" content=\"A &amp; B\">"))
+        #expect(meta.upperBound <= head.lowerBound)
+        #expect(html.contains("<link rel=\"canonical\" href=\"A &amp; B\">"))
+        #expect(
+            html.contains(
+                "<aside class=\"layout__sidebar\">\n  <p class=\"sidebar__title\">A &amp; B</p>\n</aside>")
+        )
+        let main = try #require(html.range(of: "<main class=\"site-main\">"))
+        let article = try #require(html.range(of: "<h1 class=\"post-detail__title\">A &amp; B</h1>"))
+        #expect(main.upperBound <= article.lowerBound)
+        #expect(!html.contains("A & B"))
+
+        let document =
+            "\n<!DOCTYPE html>\n<html>\n  <head>\n    <title>A &amp; B</title>\n"
+            + "    <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n    "
+            + "\n  <meta name=\"description\" content=\"A &amp; B\">\n"
+            + "  <script type=\"application/ld+json\">{\"@type\":\"Article\",\"headline\":\"static\"}</script>\n"
+            + "  <link rel=\"canonical\" href=\"A &amp; B\">\n"
+            + "\n  </head>\n  <body>\n    "
+            + "\n      <aside class=\"layout__sidebar\">\n  <p class=\"sidebar__title\">A &amp; B</p>\n</aside>\n    "
+            + "\n    <main class=\"site-main\">"
+            + "\n\n\n<!-- a comment may sit between fills -->\n\n<article>\n"
+            + "  <h1 class=\"post-detail__title\">A &amp; B</h1>\n</article>\n"
+            + "</main>\n  </body>\n</html>\n"
+        #expect(html == document)
+    }
+
+    @Test("named slots left nil render nothing, wrapper included")
+    func namedSlotsLeftNilRenderNothing() {
+        let html = LayoutNamedSlotNil(post: Post(title: "A & B")).renderedHTML()
+
+        #expect(!html.contains("<meta name=\"description\""))
+        #expect(!html.contains("<aside"))
+        #expect(html.contains("<title>A &amp; B</title>"))
+        #expect(html.contains("<h1 class=\"post-detail__title\">A &amp; B</h1>"))
     }
 
     // MARK: Components (#7)

@@ -1,0 +1,3 @@
+diagnostic-fill-missing-block.html:2:1: error: '@fill(head)' is missing its '{' block
+    2 | @fill(head)
+      | ^

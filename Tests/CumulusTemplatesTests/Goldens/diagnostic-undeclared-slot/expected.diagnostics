@@ -1,0 +1,3 @@
+diagnostic-undeclared-slot.html:2:7: error: '@slot(head)' renders a slot this template does not declare — add head: Slot? to its @template header
+    2 | <main>@slot(head)</main>
+      |       ^

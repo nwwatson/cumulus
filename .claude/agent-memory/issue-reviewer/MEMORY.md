@@ -16,3 +16,4 @@
 - [Manifest setting probes](cumulus-manifest-setting-probes.md) — Package.swift swiftSettings PRs: dump-package count, plant-a-warning negative, zsh pipestatus, lint root manifest by hand; #85 clean.
 - [Database boot probes](cumulus-database-boot-probes.md) — #137 clean; refused-port suite recipe, malformed-URL scratch, MongoKitten eager one-attempt connect, accepted gaps for #104/#106/#119; zsh `echo =====` trap.
 - [Query builder probes](cumulus-query-builder-probes.md) — #138 r1 flake/r2 clean (12/12); sole-writer-or-id-scoped rule, "did the gated cases run?" check after any N/N loop, unfiltered 3x loop, swiftc typecheck recipe, Foundation Predicate/SortOrder clash.
+- [Named slot probes](cumulus-named-slot-probes.md) — #140 r1/r2 clean; scratch-test + real-module swiftc recipe, ADR 0014 mutants, neutral-remedy reword check, fill-in-@if message → #141.

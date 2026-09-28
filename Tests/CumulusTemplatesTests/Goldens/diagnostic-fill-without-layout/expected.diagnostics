@@ -1,0 +1,3 @@
+diagnostic-fill-without-layout.html:2:1: error: '@fill(head)' fills a slot of a layout, but this template declares no '@layout(…)' — add one above it, or remove the fill
+    2 | @fill(head) { <p>x</p> }
+      | ^

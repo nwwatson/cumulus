@@ -65,9 +65,10 @@ lexer and the parser report at most one error per file; codegen reports every
 refusal, and warnings are reported beside errors (`diagnostic-collected` pins
 all three at once). Every error case a template can reach has a `diagnostic-*`
 fixture; the parser's `unexpectedBlockOpen`, `unexpectedBlockClose`,
-`componentTagTokenOutsideTag` and `unclosedDirectiveBlock` (all unreachable
-from `Lexer`, which balances block tokens itself and rejects an unclosed block
-as `LexError.unclosedBlock`) and codegen's `unnameablePath` (a path, not an
+`componentTagTokenOutsideTag`, `unclosedDirectiveBlock` and `unclosedFill` (all
+unreachable from `Lexer`, which balances block tokens itself and rejects an
+unclosed block as `LexError.unclosedBlock` or `LexError.unclosedFill`) and
+codegen's `unnameablePath` (a path, not an
 input) are unit-tested only. That a Swift type error inside a template
 expression is reported at the `.html` line is proved by `SourceLocationTests`,
 which runs `swiftc` on generated code.
@@ -97,6 +98,9 @@ module is a compiler warning, and every fixture's input is `input.html`.
 | `template-header` | pins the shape of a layout that declares its own `@layout`; `layout-nested` pins the chain; `children` is emitted last | yes |
 | `layout-children-twice` | `@children` twice, once inside an `@if`, is two `children.render` statements | yes |
 | `layout-nested` | a page → inner layout → outer layout chain through real `@layout(…)` expressions: `input.html` names `Layouts.Inner`, the companion `layouts/inner.html` is `Layouts.Inner`, a `Layout` that names `Layouts.Outer`, and `layouts/outer.html` renders `@children` bare | yes (all three) |
+| `layout-named-slot-filled` | ADR 0009's named slots, in the shape of Prose's `posts/show` `content_for(:head)`: two top-level `@fill` blocks become `layout.head = Slot { … }` and `layout.sidebar = Slot { … }` under each `@fill`'s pragma, in source order before `layout.children`, with a comment between them; the companion `layouts/page.html` (`Layouts.Page`) declares `head: Slot?` and `sidebar: Slot?` as `var … = nil` in declaration order before `children`, and renders `@slot(head)` bare in `<head>` after a closed `<title>` and `@slot(sidebar)` inside `@if let sidebar` — both as `(name as Slot?)?.render(…)` (ADR 0014) | yes (both) |
+| `layout-named-slot-nil` | a page naming `layout-named-slot-filled`'s `Layouts.Page` with no fill: no `layout.head` line, the `nil` defaults carry it | yes |
+| `warning-unused-slot` | a `head: Slot?` that nothing renders or passes on still compiles, to `var head: Slot? = nil` on a `Template`, beside its `warning:` block | no — its warning is the point, and nothing about the emitted shape is new |
 | `component-call` | a component tag is an init call plus `.render(into:context:)`: expression and literal attributes in source order, a body as a trailing `children: Slot { buffer, context in … }`, a self-closing call with no arguments, and a multi-line tag as one statement under the open tag's line | no — headerless, and `comment` is free |
 | `component-children` | ADR 0004's pinned input: a `@for` compiled inside the card's slot closure, and `<Card title="Empty" />` passing no `children:` so the companion `components/card.html` (a `Layout`) renders its `.empty` default | yes (both) |
 | `component-nested` | components compose: `components/panel.html` calls `components/badge.html` in each arm of an `@if` and renders the caller's children with `@children`; the page passes a body holding another component call | yes (all three) |
@@ -125,6 +129,30 @@ the markup somewhere else, which the unit tests cover). A declared slot with no
 `expected.diagnostics` holds the one `warning:` block. A fixture that warns
 with no `expected.diagnostics` checked in fails, so the corpus cannot start
 warning unnoticed.
+
+Named slots (ADR 0009) are pinned the same way. `layout-named-slot-filled` and
+`layout-named-slot-nil` are the positive side (table above), and
+`warning-unused-slot` the warning: a `head: Slot?` that no `@slot(head)`
+renders and no Swift payload mentions compiles to `var head: Slot? = nil` and
+warns at the prop. Each refusal has its fixture:
+`diagnostic-plain-slot-prop` (a non-`children` prop typed plain `Slot`),
+`diagnostic-malformed-slot-name` (`@slot(head.x)` — not one identifier),
+`diagnostic-fill-missing-block` (`@fill(head)` with no `{`),
+`diagnostic-unclosed-fill` (a fill block open at the end of the file),
+`diagnostic-undeclared-slot` (`@slot(head)` with no `head: Slot?`),
+`diagnostic-children-named-in-slot` (`@fill(children)` and `@slot(children)`,
+collected, beside the true `unusedChildren` warning),
+`diagnostic-slot-outside-content` (`<a title="@slot(head)">` — `@children`'s
+placement rule), `diagnostic-fill-without-layout` (a fill with no
+`@layout(…)`), `diagnostic-fill-out-of-place` (a fill after body content and
+one inside an `@if` arm, collected), `diagnostic-duplicate-fill` (a second fill
+of one name, naming the first's position) and
+`diagnostic-fill-in-component-body` (`<Card>@fill(head) { … }</Card>`). Filling
+a slot the layout does not declare is Swift's error at the `@fill` line, not
+the template compiler's; `SourceLocationTests` proves it with `swiftc`, and
+proves that `@slot` inside `@if let` compiles without a warning (ADR 0014).
+`diagnostic-slot-passed-as-attribute` declares `body: Slot?` since ADR 0009
+made a plain-`Slot` non-`children` prop an error.
 
 ### Components
 

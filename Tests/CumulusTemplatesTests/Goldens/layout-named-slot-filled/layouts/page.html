@@ -1,0 +1,15 @@
+@template(title: String, head: Slot?, sidebar: Slot?, children: Slot)
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>{ title }</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    @slot(head)
+  </head>
+  <body>
+    @if let sidebar {
+      <aside class="layout__sidebar">@slot(sidebar)</aside>
+    }
+    <main class="site-main">@children</main>
+  </body>
+</html>

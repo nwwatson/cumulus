@@ -34,6 +34,8 @@ extension TokenKind {
         switch self {
         case .templateHeader(let raw): return .templateHeader(.unpinned(raw.source))
         case .layout(let raw): return .layout(.unpinned(raw.source))
+        case .slot(let raw): return .slot(.unpinned(raw.source))
+        case .fill(let raw): return .fill(.unpinned(raw.source))
         default: return self
         }
     }
@@ -81,6 +83,40 @@ struct LexerTests {
             name: "children directive",
             source: "<main>@children</main>",
             expected: [.text("<main>"), .children, .text("</main>")]
+        ),
+        LexCase(
+            name: "named slot",
+            source: "<head>@slot(head)</head>",
+            expected: [.text("<head>"), .slot(.unpinned("head")), .text("</head>")]
+        ),
+        LexCase(
+            name: "fill block",
+            source: "@fill(head) {\n<meta>\n}",
+            expected: [.fill(.unpinned("head")), .blockOpen, .text("\n<meta>\n"), .blockClose]
+        ),
+        LexCase(
+            name: "whitespace before a fill's brace is tolerated",
+            source: "@fill(head)\n{x}",
+            expected: [.fill(.unpinned("head")), .blockOpen, .text("x"), .blockClose]
+        ),
+        LexCase(
+            name: "slot and fill without a paren stay text",
+            source: "<p>@slot head, email @fill</p>",
+            expected: [.text("<p>@slot head, email @fill</p>")]
+        ),
+        LexCase(
+            name: "a brace inside a fill body closes the fill, not the enclosing block",
+            source: "@if a {@fill(head) {x}y}",
+            expected: [
+                .directive(keyword: .if, control: "a"),
+                .blockOpen,
+                .fill(.unpinned("head")),
+                .blockOpen,
+                .text("x"),
+                .blockClose,
+                .text("y"),
+                .blockClose,
+            ]
         ),
         LexCase(
             name: "an at-sign that is not a directive stays text",
@@ -623,6 +659,52 @@ struct LexerErrorTests {
         #expect(thrown.message.contains("title"))
     }
 
+    @Test func unterminatedSlotNamesTheConstruct() throws {
+        let thrown = try error("<head>@slot(head</head>")
+        #expect(
+            thrown
+                == .unterminatedArgumentList(
+                    construct: .slot,
+                    position: SourcePosition(line: 1, column: 7, offset: 6)
+                )
+        )
+        #expect(thrown.message.contains("@slot(…)"))
+    }
+
+    @Test func unterminatedFillNamesTheConstruct() throws {
+        #expect(
+            try error("@fill(head {")
+                == .unterminatedArgumentList(
+                    construct: .fill,
+                    position: SourcePosition(line: 1, column: 1, offset: 0)
+                )
+        )
+    }
+
+    @Test func aFillWithoutABlock() throws {
+        let thrown = try error("@layout(A())\n@fill(head)<p>x</p>")
+        #expect(
+            thrown
+                == .fillMissingBlock(
+                    name: "head",
+                    position: SourcePosition(line: 2, column: 1, offset: 13)
+                )
+        )
+        #expect(thrown.message == "'@fill(head)' is missing its '{' block")
+    }
+
+    @Test func anUnclosedFillPointsAtWhereItOpened() throws {
+        let thrown = try error("@layout(A())\n@fill(head) {\n<p>x</p>\n")
+        #expect(
+            thrown
+                == .unclosedFill(
+                    name: "head",
+                    position: SourcePosition(line: 2, column: 1, offset: 13)
+                )
+        )
+        #expect(thrown.message == "Unclosed '@fill(head)' block — expected '}'")
+    }
+
     @Test func unclosedBlockPointsAtWhereItOpened() throws {
         #expect(
             try error("<div>\n@for a in b {\n  <p>x</p>\n")
@@ -636,9 +718,10 @@ struct LexerErrorTests {
 
 /// The acceptance check: whole templates, not single constructs.
 ///
-/// `layout-basic` and `component-children` are full goldens, pinned end to
-/// end by the golden harness. These tests additionally assert the ADR 0004
-/// token kinds their inputs produce by hand, so the shapes are checked
+/// `layout-basic`, `component-children` and `layout-named-slot-filled` are
+/// full goldens, pinned end to end by the golden harness. These tests
+/// additionally assert the ADR 0004 and ADR 0009 token kinds their inputs
+/// produce by hand, so the shapes are checked
 /// independently of the golden files — a golden refresh cannot silently move
 /// them.
 @Suite("Lexer full syntax")
@@ -769,6 +852,63 @@ struct LexerFullSyntaxTests {
                 .text("</h2>\n  <div class=\"card__body\">"),
                 .children,
                 .text("</div>\n</section>\n"),
+            ]
+        )
+    }
+
+    @Test("the layout-named-slot-filled page, pinned by ADR 0009")
+    func layoutNamedSlotFilledPage() throws {
+        #expect(
+            try kinds(ofGolden: "layout-named-slot-filled/input.html") == [
+                .templateHeader(.unpinned("post: Post")),
+                .text("\n"),
+                .layout(.unpinned("Layouts.Page(title: post.title)")),
+                .text("\n"),
+                .fill(.unpinned("head")),
+                .blockOpen,
+                .text(#"\#n  <meta name="description" content="#),
+                .interpolation("post.title"),
+                .text(
+                    #">\#n  <script type="application/ld+json">{"@type":"Article","headline":"static"}</script>\#n  <link rel="canonical" href="#
+                ),
+                .interpolation("post.title"),
+                .text(">\n"),
+                .blockClose,
+                .text("\n<!-- a comment may sit between fills -->\n"),
+                .fill(.unpinned("sidebar")),
+                .blockOpen,
+                .text(#"\#n  <p class="sidebar__title">"#),
+                .interpolation("post.title"),
+                .text("</p>\n"),
+                .blockClose,
+                .text(#"\#n<article>\#n  <h1 class="post-detail__title">"#),
+                .interpolation("post.title"),
+                .text("</h1>\n</article>\n"),
+            ]
+        )
+    }
+
+    @Test("the layout-named-slot-filled layout, pinned by ADR 0009")
+    func layoutNamedSlotFilledLayout() throws {
+        #expect(
+            try kinds(ofGolden: "layout-named-slot-filled/layouts/page.html") == [
+                .templateHeader(.unpinned("title: String, head: Slot?, sidebar: Slot?, children: Slot")),
+                .text("\n<!DOCTYPE html>\n<html>\n  <head>\n    <title>"),
+                .interpolation("title"),
+                .text(
+                    #"</title>\#n    <meta name="viewport" content="width=device-width,initial-scale=1">\#n    "#
+                ),
+                .slot(.unpinned("head")),
+                .text("\n  </head>\n  <body>\n    "),
+                .directive(keyword: .if, control: "let sidebar"),
+                .blockOpen,
+                .text(#"\#n      <aside class="layout__sidebar">"#),
+                .slot(.unpinned("sidebar")),
+                .text("</aside>\n    "),
+                .blockClose,
+                .text(#"\#n    <main class="site-main">"#),
+                .children,
+                .text("</main>\n  </body>\n</html>\n"),
             ]
         )
     }

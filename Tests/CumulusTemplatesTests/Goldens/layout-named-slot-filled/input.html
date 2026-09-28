@@ -1,0 +1,14 @@
+@template(post: Post)
+@layout(Layouts.Page(title: post.title))
+@fill(head) {
+  <meta name="description" content={ post.title }>
+  <script type="application/ld+json">\{"@type":"Article","headline":"static"\}</script>
+  <link rel="canonical" href={ post.title }>
+}
+<!-- a comment may sit between fills -->
+@fill(sidebar) {
+  <p class="sidebar__title">{ post.title }</p>
+}
+<article>
+  <h1 class="post-detail__title">{ post.title }</h1>
+</article>

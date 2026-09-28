@@ -89,7 +89,7 @@ parallel and unblock everything. Drafts appear by slug until filed.
 - [x] #101 — design-odm-surface — via `/design-api` → ADR 0013
 - [x] #111 — design-routes-dsl — via `/design-api` → ADR 0010
 - [x] #115 — design-assets — via `/design-api` → ADR 0011
-- [ ] #29 — Gap: named slots (`yield :head`) — via `/design-api`
+- [x] #29 — Gap: named slots (`yield :head`) — via `/design-api` → ADR 0009 (+ ADR 0014)
 - [x] #118 — render-non-html — via `/design-api` → ADR 0012
 - [ ] #120 — port-bootstrap-prose-swift
 - [x] #102 — model-macro
@@ -126,6 +126,7 @@ real cost is visible.
 - [ ] #134 — Gap: optional `@Embedded` diagnostic (follow-up from #102)
 - [ ] #136 — Chore: macro diagnostics from the #102 review (conformance, `id` forms, `let` defaults, multi-binding, container name)
 - [ ] #139 — Gap: `Predicate`/`SortOrder` ambiguous with Foundation in Vapor-importing files — via `/design-api` (follow-up from #104)
+- [ ] #141 — Chore: an open component inside a nested `@fill` blames the enclosing directive (follow-up from #29)
 
 ## Filed — 2026-09-24 (`/expand-milestone M1 file`)
 

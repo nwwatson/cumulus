@@ -120,6 +120,26 @@ public enum ParseError: TemplateDiagnostic, Equatable, Sendable {
     /// confusing Swift one. Rails analogue: none — ERB locals shadow nothing,
     /// because `yield` is not a local. Position: the entry.
     case reservedPropName(label: String, position: SourcePosition)
+    /// A prop other than `children` typed plain `Slot`. A named slot is
+    /// declared `name: Slot?` (ADR 0009): the layout value is built before
+    /// any fill is assigned, so a required named slot would claim a
+    /// requirement nothing can enforce. Rails analogue: none — `yield :head`
+    /// needs no declaration. Position: the entry.
+    case plainSlotProp(label: String, position: SourcePosition)
+    /// `@slot(head.x)`, `@slot()` or `@fill(a b)` — a slot construct whose
+    /// argument is not one identifier naming a `Slot?` prop (ADR 0009).
+    /// Refused here so codegen never emits Swift built around a name that
+    /// is not one. Position: the argument's first character.
+    case malformedSlotName(construct: SlotConstruct, source: String, position: SourcePosition)
+    /// A `@fill(name)` whose block never opens or never closes in the token
+    /// stream. Position: the `@fill`'s `@`.
+    ///
+    /// Unreachable from `Lexer`, which rejects a fill with no `{`
+    /// (`LexError.fillMissingBlock`) and one left open at the end of the
+    /// file (`LexError.unclosedFill`) itself; the defence, like
+    /// `unclosedDirectiveBlock`, that a hand-built token stream gets a
+    /// diagnostic instead of an index crash.
+    case unclosedFill(name: String, position: SourcePosition)
     /// A second `@template(…)` in one file. Position: the second one.
     case duplicateHeader(position: SourcePosition)
     /// A second `@layout(…)` in one file. Position: the second one.
@@ -169,7 +189,11 @@ public enum ParseError: TemplateDiagnostic, Equatable, Sendable {
             .propMissingType(_, let position),
             .propDefaultValueUnsupported(_, let position),
             .reservedPropName(_, let position),
+            .plainSlotProp(_, let position),
+            .unclosedFill(_, let position),
             .caseOutsideSwitch(_, let position):
+            return position
+        case .malformedSlotName(_, _, let position):
             return position
         }
     }
@@ -248,6 +272,16 @@ public enum ParseError: TemplateDiagnostic, Equatable, Sendable {
             return
                 "'\(label)' is a reserved prop name — the generated template uses it for \(reason), "
                 + "so a prop of that name would be shadowed inside the body; rename the prop"
+        case .plainSlotProp(let label, _):
+            return
+                "Prop '\(label)' is typed 'Slot' — a named slot is optional, write \(label): Slot?; "
+                + "only 'children' is a plain Slot (ADR 0009)"
+        case .malformedSlotName(let construct, let source, _):
+            return
+                "Malformed '@\(construct.rawValue)(\(source))' — write '@\(construct.rawValue)(name)' "
+                + "with one identifier naming a Slot? prop"
+        case .unclosedFill(let name, _):
+            return "Unclosed '@fill(\(name))' block — expected '}'"
         case .duplicateHeader:
             return "A template declares at most one '@template(…)' header"
         case .duplicateLayout:

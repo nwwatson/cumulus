@@ -81,3 +81,12 @@ the arg array in a bash script. Under swiftbuild there is no
 `cumulusPackageTests.xctest`; each test target has its own bundle, and
 `Bundle.main` under `swift test` is the xctest host, so locate the build
 dir from `#filePath` → repo root → `.build/debug` (realpath it).
+
+**Warnings matter too (2026-09-28, #29):** add `-warnings-as-errors` to
+the `-typecheck` probe whenever the emitted shape will be copied into the
+compiled corpus; grep stderr for `warning:` as well as `error:`. Diagnostic
+*labels* differ across toolchains (`[#NoUsage]` on 6.4, `[#no-usage]` on
+6.2.4) — pin the absence of `warning:`, never the label. The
+`swift:6.2-noble` image is already pulled locally; a single-file typecheck
+works fine from a `-v "$PWD":/p` bind mount with the stub module built into
+`/tmp` inside the container (only repo *test runs* need a native clone).

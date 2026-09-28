@@ -264,6 +264,69 @@ struct SourceLocationTests {
         #expect(result.status == 0, "\(result.stderr)")
     }
 
+    // MARK: Named slots (#29, ADR 0009, ADR 0014)
+    //
+    // The template compiler cannot see a layout's header, so filling a slot
+    // the layout does not declare — or filling a prop that is not a slot —
+    // is Swift's error, reported at the `@fill` line through the pragma the
+    // assignment sits under.
+
+    @Test(
+        "filling a slot the layout does not declare is a Swift error at the @fill line",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func fillingAnUndeclaredSlotIsASwiftErrorAtTheFillLine() throws {
+        try Self.expectTypeError(
+            in:
+                "@template(post: Post)\n@layout(Card(title: post.title))\n@fill(sidebar) {\n<p>x</p>\n}\n<p>y</p>",
+            reportedAt: "posts/show.html:3:",
+            naming: "has no member 'sidebar'"
+        )
+    }
+
+    @Test(
+        "filling a prop that is not a slot is a Swift error at the @fill line",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func fillingANonSlotPropIsASwiftErrorAtTheFillLine() throws {
+        try Self.expectTypeError(
+            in:
+                "@template(post: Post)\n@layout(Card(title: post.title))\n@fill(title) {\n<p>x</p>\n}\n<p>y</p>",
+            reportedAt: "posts/show.html:3:",
+            naming: "is a 'let' constant"
+        )
+    }
+
+    @Test(
+        "a fill of a declared Slot? type-checks",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func aDeclaredFillTypechecks() throws {
+        let result = try Self.typecheck(
+            "@template(post: Post)\n@layout(Page(title: post.title))\n"
+                + "@fill(head) { <meta name=\"a\" content={ post.title }> }\n<p>y</p>"
+        )
+        #expect(result.status == 0, "\(result.stderr)")
+        #expect(!result.stderr.contains("warning:"), "\(result.stderr)")
+    }
+
+    /// The pin for ADR 0014's emission spelling: `self.sidebar?.render(…)`
+    /// inside `@if let sidebar` would leave the binding unused, which Swift
+    /// warns about. The warning's label differs between toolchains, so only
+    /// its absence is pinned.
+    @Test(
+        "a named slot renders bare and inside @if let without a warning",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func aNamedSlotRendersBareAndInsideIfLetWithoutAWarning() throws {
+        let result = try Self.typecheck(
+            "@template(head: Slot?, sidebar: Slot?)\n<head>@slot(head)</head>\n"
+                + "@if let sidebar { <aside>@slot(sidebar)</aside> }"
+        )
+        #expect(result.status == 0, "\(result.stderr)")
+        #expect(!result.stderr.contains("warning:"), "\(result.stderr)")
+    }
+
     // MARK: Pragma file names (#10)
     //
     // swiftc warns once per pragma when two `#sourceLocation(file:)` names in
@@ -415,6 +478,7 @@ struct SourceLocationTests {
 
     /// `Card` declares a slot and `Divider` does not; `Divider` declares
     /// `limit` before `title`, so its memberwise init takes them in that order.
+    /// `Page` declares a named slot, `head: Slot?` (ADR 0009).
     private static let models = """
         import CumulusView
 
@@ -424,6 +488,13 @@ struct SourceLocationTests {
 
         struct Card: Layout {
             let title: String
+            var children: Slot = .empty
+            func render(into buffer: inout HTMLBuffer, context: RenderContext) {}
+        }
+
+        struct Page: Layout {
+            let title: String
+            var head: Slot? = nil
             var children: Slot = .empty
             func render(into buffer: inout HTMLBuffer, context: RenderContext) {}
         }

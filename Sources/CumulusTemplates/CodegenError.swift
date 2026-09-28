@@ -9,7 +9,8 @@
 /// escaping alone cannot make safe (ADR 0002), and a `@children` with no
 /// `children: Slot` declaration behind it or outside element content, and a
 /// component call outside element content or passed `children` as an
-/// attribute (ADR 0004).
+/// attribute (ADR 0004), and a named slot rendered or filled where ADR 0009
+/// does not allow it.
 ///
 /// Nothing here is a *type* error. Wrong prop types, unknown members and
 /// mistyped conditions are the Swift compiler's job downstream, reached at the
@@ -96,6 +97,40 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
     /// passed through. Rails analogue: none — a partial's block is not a
     /// local either. Position: the attribute's name.
     case slotPassedAsAttribute(component: String, position: SourcePosition)
+    /// `@slot(head)` in a template whose header declares no `head: Slot?`
+    /// (ADR 0009) — the named-slot counterpart of `undeclaredChildren`. Rails
+    /// analogue: none — `yield :head` needs no declaration. Position: the
+    /// `@slot`.
+    case undeclaredSlot(name: String, position: SourcePosition)
+    /// `@slot(children)` or `@fill(children) { … }` — the default slot named
+    /// through a named-slot construct. One spelling per slot: `@children`
+    /// renders it, and a page's markup below `@layout(…)` fills it
+    /// (ADR 0009). Position: the `@`.
+    case childrenNamedInSlot(construct: SlotConstruct, position: SourcePosition)
+    /// `<a title="@slot(head)">` — a `@slot` anywhere but element content on
+    /// every path. It takes `@children`'s placement rule exactly, refusals
+    /// included (ADR 0009). Position: the `@slot`.
+    case slotOutsideContent(name: String, position: SourcePosition)
+    /// `@fill(head) { … }` in a template with no `@layout(…)`: there is no
+    /// layout whose slot it could fill. Position: the `@fill`.
+    case fillWithoutLayout(name: String, position: SourcePosition)
+    /// A `@fill` anywhere but the top level between `@layout(…)` and the
+    /// page's markup — above the `@layout`, after body content, or inside a
+    /// directive arm, a loop body or another fill. The layout renders its
+    /// `<head>` before the body runs, so every fill must be assigned before
+    /// `layout.render` (ADR 0009); Rails' `content_for` can sit anywhere only
+    /// because Rails renders the page to a string first. Position: the
+    /// `@fill`.
+    case fillOutOfPlace(name: String, position: SourcePosition)
+    /// A second top-level `@fill` of a slot already filled. Rails' second
+    /// `content_for` appends; here it is always a mistake (ADR 0009).
+    /// Position: the second `@fill`; `firstPosition`: the first.
+    case duplicateFill(name: String, firstPosition: SourcePosition, position: SourcePosition)
+    /// `<Card>@fill(head) { … }</Card>` — a fill whose innermost enclosing
+    /// construct is a component body. Refused until a Prose component needs
+    /// one (ADR 0009); a component's named slot is passed as a value
+    /// (`head={ … }`). Position: the `@fill`.
+    case fillInComponentBody(name: String, component: String, position: SourcePosition)
 
     /// Where to point the caret.
     public var position: SourcePosition {
@@ -108,6 +143,11 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
             .interpolationInScript(let position), .interpolationInTextElement(let position),
             .undeclaredChildren(let position), .childrenOutsideContent(let position),
             .componentOutsideContent(_, let position), .slotPassedAsAttribute(_, let position):
+            return position
+        case .undeclaredSlot(_, let position), .childrenNamedInSlot(_, let position),
+            .slotOutsideContent(_, let position), .fillWithoutLayout(_, let position),
+            .fillOutOfPlace(_, let position), .duplicateFill(_, _, let position),
+            .fillInComponentBody(_, _, let position):
             return position
         }
     }
@@ -185,6 +225,54 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
                 'children' is a component's slot, not an attribute — write the content between \
                 <\(component)> and </\(component)>
                 """
+        case .undeclaredSlot(let name, _):
+            return """
+                '@slot(\(name))' renders a slot this template does not declare — add \(name): Slot? \
+                to its @template header
+                """
+        case .childrenNamedInSlot(.slot, _):
+            return "'@slot(children)' is not how the default slot is rendered — write '@children'"
+        case .childrenNamedInSlot(.fill, _):
+            return """
+                '@fill(children)' is not how the default slot is filled — the markup below \
+                '@layout(…)' is the children
+                """
+        case .slotOutsideContent(let name, _):
+            return """
+                '@slot(\(name))' renders markup, so it can only sit in element content — move it out \
+                of this attribute value, tag, comment, <script> or text element such as <title>, \
+                <textarea> or <style>, and make every @if or @switch arm and loop body before it \
+                leave the markup in element content
+                """
+        case .fillWithoutLayout(let name, _):
+            return """
+                '@fill(\(name))' fills a slot of a layout, but this template declares no \
+                '@layout(…)' — add one above it, or remove the fill
+                """
+        case .fillOutOfPlace(let name, _):
+            return """
+                '@fill(\(name))' must sit at the top level of the file, after '@layout(…)' and before \
+                the page's markup — move it to just below '@layout(…)'; content that depends on a \
+                condition or a loop goes inside the fill
+                """
+        case .duplicateFill(let name, let firstPosition, _):
+            return """
+                '@fill(\(name))' fills a slot already filled at \(firstPosition) — a slot is filled \
+                once; merge the two blocks
+                """
+        case .fillInComponentBody(let name, let component, _):
+            return """
+                '@fill(\(name))' inside <\(component)> is not supported — pass a component's named \
+                slot as a value (\(name)={ … }) until a Prose component needs a fill block (ADR 0009)
+                """
         }
     }
+}
+
+/// Which named-slot construct a diagnostic is about — `@slot(name)`, which
+/// renders a slot, or `@fill(name) { … }`, which fills one (ADR 0009). The
+/// raw value is the keyword as written after `@`.
+public enum SlotConstruct: String, Equatable, Sendable {
+    case slot
+    case fill
 }

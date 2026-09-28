@@ -2491,3 +2491,509 @@ struct CodegenCollectedErrorsTests {
             sourceFile: "fixture.html")
     }
 }
+
+/// Named slots (#29, ADR 0009): `name: Slot?` declared, `@slot(name)`
+/// rendered, `@fill(name) { … }` filled from a page's `@layout(…)` preamble.
+/// Most cases compile template source so the positions are the lexer's own.
+@Suite("Codegen named slots")
+struct CodegenNamedSlotTests {
+    private static let position = SourcePosition(line: 3, column: 10, offset: 20)
+
+    // MARK: Declaration
+
+    @Test("a Slot? prop is a var defaulted to nil, in declaration order, before the hoisted children")
+    func namedSlotPropsAreDefaultedVarsInDeclarationOrder() throws {
+        let swift = try emit("@template(title: String, children: Slot, head: Slot?, count: Int)\n@children")
+
+        #expect(
+            swift.contains(
+                """
+                struct Page: Layout {
+                #sourceLocation(file: "page.html", line: 1)
+                    let title: String
+                #sourceLocation(file: "page.html", line: 1)
+                    var head: Slot? = nil
+                #sourceLocation(file: "page.html", line: 1)
+                    let count: Int
+                #sourceLocation(file: "page.html", line: 1)
+                    var children: Slot = .empty
+                #sourceLocation()
+                """
+            )
+        )
+    }
+
+    // MARK: @slot
+
+    @Test("@slot emits the optional-promoted render under its pragma")
+    func slotEmitsTheOptionalPromotedRender() throws {
+        let swift = try emit("@template(head: Slot?)\n<head>@slot(head)</head>")
+
+        #expect(
+            swift.contains(
+                """
+                        buffer.raw("\\n<head>")
+                #sourceLocation(file: "page.html", line: 2)
+                        (head as Slot?)?.render(into: &buffer, context: context)
+                #sourceLocation()
+                        buffer.raw("</head>")
+                """
+            )
+        )
+        #expect(!swift.contains("self.head"))
+    }
+
+    @Test("@slot of a name the header does not declare as Slot? is refused")
+    func slotOfAnUndeclaredNameIsRefused() throws {
+        let errors = try errors("@template(title: String)\n<main>@slot(head)</main>")
+
+        #expect(errors == [.undeclaredSlot(name: "head", position: at(2, 7, 31))])
+        #expect(
+            errors.first?.message
+                == "'@slot(head)' renders a slot this template does not declare — add head: Slot? "
+                + "to its @template header"
+        )
+        #expect(
+            try self.errors("<main>@slot(head)</main>") == [
+                .undeclaredSlot(name: "head", position: at(1, 7, 6))
+            ])
+    }
+
+    /// Text-exact, like `children: Slot`: `Optional<Slot>` is an ordinary prop.
+    @Test("Optional<Slot> does not declare a named slot")
+    func slotOfAnOptionalGenericSpellingIsNotANamedSlot() throws {
+        #expect(
+            try errors("@template(head: Optional<Slot>)\n<main>@slot(head)</main>")
+                == [.undeclaredSlot(name: "head", position: at(2, 7, 38))]
+        )
+        #expect(
+            try emit("@template(head: Optional<Slot>)\n<p>x</p>").contains("    let head: Optional<Slot>\n"))
+    }
+
+    @Test("@slot(children) is refused in favour of @children")
+    func slotNamedChildrenIsRefused() throws {
+        let errors = try errors("@template(children: Slot)\n<main>@slot(children)</main>")
+
+        #expect(errors == [.childrenNamedInSlot(construct: .slot, position: at(2, 7, 32))])
+        #expect(
+            errors.first?.message
+                == "'@slot(children)' is not how the default slot is rendered — write '@children'"
+        )
+    }
+
+    @Test(
+        "@slot anywhere but element content is refused",
+        arguments: ["<a title=\"", "<!-- ", "<title>", "<script>", "<div "]
+    )
+    func slotIsRefusedOutsideElementContent(prefix: String) {
+        #expect(throws: CodegenError.slotOutsideContent(name: "head", position: Self.position)) {
+            try emit([.text(prefix), .slot(name: "head")])
+        }
+    }
+
+    @Test("@slot after arms that leave the markup in different places is refused, in both orders")
+    func slotIsRefusedAfterDisagreeingArms() {
+        for (first, second) in [("<a>", "<a title=\""), ("<a title=\"", "<a>")] {
+            let chain = NodeKind.directive(
+                keyword: .if,
+                condition: "x",
+                children: [node(.text(first))],
+                elseBranch: .elseBlock(children: [node(.text(second))], position: Self.position)
+            )
+            #expect(throws: CodegenError.slotOutsideContent(name: "head", position: Self.position)) {
+                try emit([chain, .slot(name: "head")])
+            }
+        }
+    }
+
+    @Test("the slot-outside-content message names @slot, not @children")
+    func slotOutsideContentMessageNamesTheSlot() {
+        let message = CodegenError.slotOutsideContent(name: "head", position: Self.position).message
+        #expect(message.hasPrefix("'@slot(head)' renders markup, so it can only sit in element content"))
+        #expect(!message.contains("@children"))
+    }
+
+    @Test(
+        "@slot inside a loop body that is not state-neutral is refused",
+        arguments: [(DirectiveKeyword.for, "x in xs"), (.while, "more")]
+    )
+    func slotInsideANonNeutralLoopBodyIsRefused(keyword: DirectiveKeyword, condition: String) {
+        let loop = NodeKind.directive(
+            keyword: keyword,
+            condition: condition,
+            children: [node(.slot(name: "head")), node(.text("<a title=\""))],
+            elseBranch: nil
+        )
+        #expect(throws: CodegenError.slotOutsideContent(name: "head", position: Self.position)) {
+            try emit([loop])
+        }
+    }
+
+    @Test("@slot inside @if let of the same name reads the unwrapped local")
+    func slotInsideIfLetReadsTheLocal() throws {
+        let swift = try emit("@template(sidebar: Slot?)\n@if let sidebar {<aside>@slot(sidebar)</aside>}")
+
+        #expect(swift.contains("if let sidebar {"))
+        #expect(swift.contains("\n            (sidebar as Slot?)?.render(into: &buffer, context: context)\n"))
+    }
+
+    // MARK: @fill emission
+
+    @Test("fills are assigned in source order, each under its @fill's pragma, before children")
+    func fillsAreAssignedInSourceOrderBeforeChildren() throws {
+        let swift = try emit(
+            """
+            @template(post: Post)
+            @layout(Layouts.Page(title: post.title))
+            @fill(head) {<meta>}
+            @fill(sidebar) {<p>{ post.title }</p>}
+            <article></article>
+            """
+        )
+
+        #expect(
+            swift.contains(
+                """
+                #sourceLocation(file: "page.html", line: 2)
+                        var layout = Layouts.Page(title: post.title)
+                #sourceLocation()
+                #sourceLocation(file: "page.html", line: 3)
+                        layout.head = Slot { buffer, context in
+                #sourceLocation()
+                            buffer.raw("<meta>")
+                        }
+                #sourceLocation(file: "page.html", line: 4)
+                        layout.sidebar = Slot { buffer, context in
+                #sourceLocation()
+                            buffer.raw("<p>")
+                #sourceLocation(file: "page.html", line: 4)
+                            buffer.text(post.title)
+                #sourceLocation()
+                            buffer.raw("</p>")
+                        }
+                        layout.children = Slot { buffer, context in
+                            buffer.raw("\\n\\n\\n\\n<article></article>")
+                        }
+                        layout.render(into: &buffer, context: context)
+                """
+            )
+        )
+    }
+
+    @Test("a fill body is walked from a fresh context and its exit is discarded")
+    func fillBodyIsWalkedFromAFreshContext() throws {
+        let swift = try emit(
+            """
+            @template(post: Post)
+            @layout(Layouts.Page(title: post.title))
+            @fill(head) {<!-- unclosed}
+            <p>{ post.title }</p>
+            """
+        )
+
+        // Had the fill's open comment leaked into the page body, the
+        // interpolation would be refused as inside a comment.
+        #expect(swift.contains("buffer.raw(\"<!-- unclosed\")"))
+        #expect(swift.contains("buffer.raw(\"\\n\\n\\n<p>\")\n#sourceLocation(file: \"page.html\", line: 4)"))
+        #expect(swift.contains("buffer.text(post.title)"))
+    }
+
+    /// A nested layout adds to its own caller's slot: the `@slot` inside the
+    /// fill renders this template's `head`, then the fill's own markup.
+    @Test("@slot inside a fill body renders this template's slot")
+    func slotInsideAFillBodyRendersThisTemplatesSlot() throws {
+        let source = """
+            @template(head: Slot?, children: Slot)
+            @layout(Layouts.Outer())
+            @fill(head) {@slot(head)<meta>}
+            <main>@children</main>
+            """
+        let swift = try emit(source)
+
+        #expect(
+            swift.contains(
+                """
+                        layout.head = Slot { buffer, context in
+                #sourceLocation()
+                #sourceLocation(file: "page.html", line: 3)
+                            (head as Slot?)?.render(into: &buffer, context: context)
+                #sourceLocation()
+                            buffer.raw("<meta>")
+                        }
+                """
+            )
+        )
+        #expect(try codegen(source).warnings().isEmpty)
+    }
+
+    /// A fill nested in the body is never walked inline: nothing inside it
+    /// is judged or emitted where it is written, so the placement is the only
+    /// error. (A misplaced *top-level* fill is still emitted in the preamble,
+    /// so its body's own refusals are reported beside the placement.)
+    @Test("a misplaced fill is not emitted inline")
+    func fillsAreNotEmittedInline() throws {
+        #expect(
+            try errors("@layout(A())\n@if a {@fill(head) {@children}}")
+                == [.fillOutOfPlace(name: "head", position: at(2, 8, 20))]
+        )
+        #expect(
+            try errors("@template(t: String)\n@fill(head) {@children}")
+                == [.fillWithoutLayout(name: "head", position: at(2, 1, 21))]
+        )
+    }
+
+    // MARK: @fill placement
+
+    @Test("@fill(children) is refused — the body is the children")
+    func fillNamedChildrenIsRefused() throws {
+        let errors = try errors("@layout(A())\n@fill(children) {<p>x</p>}\n<p>y</p>")
+
+        #expect(errors == [.childrenNamedInSlot(construct: .fill, position: at(2, 1, 13))])
+        #expect(
+            errors.first?.message
+                == "'@fill(children)' is not how the default slot is filled — the markup below "
+                + "'@layout(…)' is the children"
+        )
+    }
+
+    @Test("a fill in a file with no @layout is refused")
+    func fillWithoutLayoutIsRefused() throws {
+        let errors = try errors("@template(title: String)\n@fill(head) {<p>x</p>}\n<p>y</p>")
+
+        #expect(errors == [.fillWithoutLayout(name: "head", position: at(2, 1, 25))])
+        #expect(
+            errors.first?.message
+                == "'@fill(head)' fills a slot of a layout, but this template declares no "
+                + "'@layout(…)' — add one above it, or remove the fill"
+        )
+    }
+
+    @Test("a fill above the @layout is out of place")
+    func fillBeforeLayoutIsOutOfPlace() throws {
+        let errors = try errors("@fill(head) {x}\n@layout(A())\n<p>y</p>")
+
+        #expect(errors == [.fillOutOfPlace(name: "head", position: at(1, 1, 0))])
+        #expect(
+            errors.first?.message
+                == "'@fill(head)' must sit at the top level of the file, after '@layout(…)' and before "
+                + "the page's markup — move it to just below '@layout(…)'; content that depends "
+                + "on a condition or a loop goes inside the fill"
+        )
+    }
+
+    @Test(
+        "a fill after body content is out of place",
+        arguments: ["<p>y</p>", "{ y }", "<Card />", "@if a {y}", "<!-- open"]
+    )
+    func fillAfterBodyContentIsOutOfPlace(content: String) throws {
+        let source = "@layout(A())\n\(content)\n@fill(head) {x}"
+        #expect(
+            try errors(source) == [.fillOutOfPlace(name: "head", position: position(of: "@fill", in: source))]
+        )
+    }
+
+    @Test("whitespace and comments between @layout and fills keep them in place")
+    func fillAfterWhitespaceAndACommentIsInPlace() throws {
+        let source = """
+            @layout(A())
+
+            <!-- the head -->
+            @fill(head) {x}
+              <!-- a --><!-- b -->\t
+            @fill(sidebar) {y}
+            <p>z</p>
+            """
+        #expect(try errors(source).isEmpty)
+        #expect(try emit(source).contains("layout.sidebar = Slot {"))
+    }
+
+    @Test(
+        "a fill inside a directive is out of place",
+        arguments: [
+            "@if a {@fill(head) {x}}",
+            "@if a {y} @else {@fill(head) {x}}",
+            "@if a {y} @else if b {@fill(head) {x}}",
+            "@for i in xs {@fill(head) {x}}",
+            "@while more {@fill(head) {x}}",
+            "@switch s {@case .a {@fill(head) {x}}}",
+        ]
+    )
+    func fillInsideADirectiveIsOutOfPlace(directive: String) throws {
+        let source = "@layout(A())\n\(directive)"
+        #expect(
+            try errors(source) == [.fillOutOfPlace(name: "head", position: position(of: "@fill", in: source))]
+        )
+    }
+
+    @Test("a fill inside a fill is out of place")
+    func fillInsideAFillIsOutOfPlace() throws {
+        let source = "@layout(A())\n@fill(head) {@fill(sidebar) {x}}"
+        #expect(
+            try errors(source)
+                == [.fillOutOfPlace(name: "sidebar", position: position(of: "@fill(sidebar)", in: source))]
+        )
+    }
+
+    @Test("a fill inside a component body is refused as a component fill")
+    func fillInsideAComponentBodyIsRefusedAsSuch() throws {
+        let source = "@layout(A())\n<Card>@fill(head) {x}</Card>"
+        let errors = try errors(source)
+
+        #expect(
+            errors == [
+                .fillInComponentBody(
+                    name: "head", component: "Card", position: position(of: "@fill", in: source))
+            ]
+        )
+        #expect(
+            errors.first?.message
+                == "'@fill(head)' inside <Card> is not supported — pass a component's named slot as a "
+                + "value (head={ … }) until a Prose component needs a fill block (ADR 0009)"
+        )
+    }
+
+    /// The innermost enclosing construct decides, in both nestings.
+    @Test("a fill's innermost enclosing construct decides which refusal it gets")
+    func fillInsideADirectiveInsideAComponentBodyIsOutOfPlace() throws {
+        let inArm = "@layout(A())\n<Card>@if a {@fill(head) {x}}</Card>"
+        #expect(
+            try errors(inArm) == [.fillOutOfPlace(name: "head", position: position(of: "@fill", in: inArm))])
+
+        let inCard = "@layout(A())\n@if a {<Card>@fill(head) {x}</Card>}"
+        #expect(
+            try errors(inCard) == [
+                .fillInComponentBody(
+                    name: "head", component: "Card", position: position(of: "@fill", in: inCard))
+            ]
+        )
+    }
+
+    @Test("a second fill of one name is refused, naming the first")
+    func duplicateFillNamesTheFirst() throws {
+        let errors = try errors("@layout(A())\n@fill(head) {a}\n@fill(head) {b}\n<p>x</p>")
+
+        #expect(
+            errors == [
+                .duplicateFill(name: "head", firstPosition: at(2, 1, 13), position: at(3, 1, 29))
+            ]
+        )
+        #expect(
+            errors.first?.message
+                == "'@fill(head)' fills a slot already filled at 2:1 — a slot is filled once; merge the "
+                + "two blocks"
+        )
+    }
+
+    // MARK: Warnings
+
+    @Test("a declared slot that is never rendered or passed on warns at its declaration")
+    func anUnrenderedSlotWarnsAtItsDeclaration() throws {
+        let warnings = try codegen("@template(title: String, head: Slot?)\n<h1>{ title }</h1>").warnings()
+
+        #expect(warnings == [.unusedSlot(name: "head", position: at(1, 26, 25))])
+        #expect(
+            warnings.first?.message
+                == "This template declares head: Slot? but never renders '@slot(head)' or passes it on, "
+                + "so a fill its caller writes is discarded — add @slot(head) where the content belongs, "
+                + "or remove the declaration"
+        )
+    }
+
+    @Test("a slot rendered only inside a fill does not warn")
+    func aSlotRenderedInsideAFillDoesNotWarn() throws {
+        #expect(
+            try codegen("@template(head: Slot?)\n@layout(Outer())\n@fill(head) {@slot(head)}\n<p>x</p>")
+                .warnings().isEmpty
+        )
+    }
+
+    @Test("a slot passed on in the @layout expression does not warn")
+    func aSlotPassedOnInTheLayoutExpressionDoesNotWarn() throws {
+        #expect(
+            try codegen(
+                "@template(title: String, head: Slot?)\n@layout(Layouts.Public(title: title, head: head))\n<p>x</p>"
+            )
+            .warnings().isEmpty
+        )
+    }
+
+    @Test("a slot passed as a component attribute does not warn")
+    func aSlotPassedAsAnAttributeDoesNotWarn() throws {
+        #expect(try codegen("@template(header: Slot?)\n<Card header={ header } />").warnings().isEmpty)
+    }
+
+    @Test("a slot tested with @if let does not warn")
+    func aSlotTestedWithIfLetDoesNotWarn() throws {
+        #expect(try codegen("@template(head: Slot?)\n@if let head {<p>x</p>}").warnings().isEmpty)
+    }
+
+    @Test("a name that merely contains the slot's name is not a use")
+    func aLongerIdentifierIsNotAUse() throws {
+        #expect(
+            try codegen("@template(head: Slot?, header: String)\n<p>{ header }</p>").warnings()
+                == [.unusedSlot(name: "head", position: at(1, 11, 10))]
+        )
+    }
+
+    // MARK: Helpers
+
+    private func at(_ line: Int, _ column: Int, _ offset: Int) -> SourcePosition {
+        SourcePosition(line: line, column: column, offset: offset)
+    }
+
+    /// Where the first occurrence of `needle` starts, counted in `Character`s
+    /// the way the lexer's cursor counts.
+    private func position(of needle: String, in source: String) -> SourcePosition {
+        let characters = Array(source)
+        let target = Array(needle)
+        var line = 1
+        var column = 1
+        for offset in characters.indices {
+            if Array(characters[offset..<min(offset + target.count, characters.count)]) == target {
+                return SourcePosition(line: line, column: column, offset: offset)
+            }
+            if characters[offset].isNewline {
+                line += 1
+                column = 1
+            } else {
+                column += 1
+            }
+        }
+        Issue.record("'\(needle)' is not in the source")
+        return SourcePosition(line: 0, column: 0, offset: 0)
+    }
+
+    private func codegen(_ source: String) throws -> TemplateCodegen {
+        TemplateCodegen(
+            ast: try Parser(tokens: Lexer(source: source).tokenize()).parse(),
+            typeName: TemplateTypeName(name: "Page"),
+            sourceFile: "page.html"
+        )
+    }
+
+    private func emit(_ source: String) throws -> String {
+        try codegen(source).emit()
+    }
+
+    private func errors(_ source: String) throws -> [CodegenError] {
+        try codegen(source).errors()
+    }
+
+    private func node(_ kind: NodeKind) -> TemplateNode {
+        TemplateNode(kind: kind, position: Self.position)
+    }
+
+    /// The nodes after a header declaring `head: Slot?`.
+    private func emit(_ kinds: [NodeKind]) throws -> String {
+        let header = node(
+            .header(props: [
+                TemplateProp(label: "head", type: "Slot?", isOptional: true, position: Self.position)
+            ])
+        )
+        return try TemplateCodegen(
+            ast: TemplateAST(nodes: [header] + kinds.map { node($0) }),
+            typeName: TemplateTypeName(name: "Page"),
+            sourceFile: "page.html"
+        ).emit()
+    }
+}

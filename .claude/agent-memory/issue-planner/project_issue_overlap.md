@@ -58,3 +58,11 @@ the branch still had). Always `git fetch origin` and `git rev-list
 --left-right --count HEAD...origin/master` first; when behind, plan
 against `origin/master` (`git show origin/master:path`), quote master's
 ledger line numbers, and make "rebase onto origin/master" step 0.
+
+**App-page criteria on framework issues (added 2026-09-28, #29):** a
+`kind:gap` criterion phrased as "the N Prose pages render X" cannot be met
+in this repo — there is no Prose port in-tree (prose-swift is #120; the
+pages are #123–#125). Say so in Understanding, name the port issue that
+owns it, and plan the golden + compiled-corpus render proof of the *shape*
+instead; never grow `Sources/CumulusFixtures` with Prose-shaped content
+(its README growth rule forbids it).
