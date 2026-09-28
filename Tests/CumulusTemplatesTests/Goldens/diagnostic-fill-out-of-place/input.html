@@ -1,4 +1,5 @@
 @template(post: Post)
+@fill(footer) { <p>x</p> }
 @layout(Layouts.Page(title: post.title))
 <article>{ post.title }</article>
 @fill(head) { <meta name="a" content="b"> }

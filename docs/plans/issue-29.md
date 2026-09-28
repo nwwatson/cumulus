@@ -799,3 +799,192 @@ and three documents. Each piece follows an existing pattern exactly
 `unusedSlot`), and every swiftc-facing claim was verified on both
 toolchains before planning, so the work is long and mechanical, not
 uncertain.
+
+## Amendment 1 — review round 1 (PR #140)
+
+The review found no Blocking issues. One Should-Fix is code; the other
+was housekeeping the orchestrator has already done and this round only
+commits. Original plan text above is not rewritten; where it quotes the
+old `fillOutOfPlace` sentence (§ Diagnostic messages line ~429, the
+fixture table line ~519) this amendment supersedes it.
+
+### Understanding
+
+`CodegenError.fillOutOfPlace`'s message
+(`Sources/CumulusTemplates/CodegenError.swift:252-257`) ends its rule
+clause with the remedy "move it up". The enum's own doc comment
+(`:117-124`) enumerates three shapes that reach the case — above the
+`@layout`, after body content, nested in an arm/loop/fill — and the
+remedy is false for the first: a fill written *above* `@layout(…)` must
+move **down**. Verified by reading `fillDiagnostics()`
+(`TemplateCodegen.swift:503-546`): `!belowLayout || bodyStarted` folds
+both top-level directions into one case, and the nested path
+(`nestedFillDiagnostics`, `:559-583`) is a `static` walk with no layout
+index at all — so a direction split would need either a new associated
+value on the case (touching every `case .fillOutOfPlace` pattern in
+`CodegenError.swift:149,252`, `CodegenTests.swift` ×7 sites, and the
+plan's truth table) or a new enum case (which the Goldens README rule
+"every error case has a `diagnostic-*` fixture" would turn into a new
+fixture). The direction-neutral reword is one literal, is true for all
+three shapes ("just below `@layout(…)`" is where every misplaced fill
+belongs), and keeps the enum shape. Chosen: reword.
+
+The review also claims `fillBeforeLayoutIsOutOfPlace` "asserts the enum
+case only"; in fact (`CodegenTests.swift:2772-2781`) it *does* pin the
+sentence — with the wrong remedy. So the sentence is pinned today for
+the above-layout direction only, and the golden
+`diagnostic-fill-out-of-place` pins it for after-body and in-arm. After
+this round one fixture pins all three shapes.
+
+Post-change sentence (lint-checked at the `CodegenError.swift` indent
+with `swift format lint --strict --configuration .swift-format`, longest
+line 105 cols):
+
+```
+'@fill(head)' must sit at the top level of the file, after '@layout(…)' and before the page's markup — move it to just below '@layout(…)'; content that depends on a condition or a loop goes inside the fill
+```
+
+Source literal (three `\`-continued lines, 16-space indent):
+
+```swift
+        case .fillOutOfPlace(let name, _):
+            return """
+                '@fill(\(name))' must sit at the top level of the file, after '@layout(…)' and before \
+                the page's markup — move it to just below '@layout(…)'; content that depends on a \
+                condition or a loop goes inside the fill
+                """
+```
+
+`grep -rn "move it up" Sources Tests docs .claude/skills` finds the
+phrase in exactly three places — the literal, the unit-test pin, and the
+golden's two lines — plus this plan's original text. ADR 0009, ADR 0014
+and `SKILL.md` do not quote the sentence; nothing else moves.
+
+### Housekeeping already done by the orchestrator (record, do not plan)
+
+- Follow-up **#141** filed for the `@if a { @fill(h) { <Card> } }`
+  parser-message edge (`componentCrossesBlockClose` blames the `@if`;
+  seam `Parser.swift:529-533`, a `.fill` context pushes nothing onto
+  `openBlocks`). Its box is already added to `docs/issues/m1/README.md`
+  (uncommitted in the working tree — the build round commits it).
+- **#124** and **#125** issue bodies re-spelled from the rejected
+  `@head { … }` sketch to `@fill(head) { … }` — GitHub-side, nothing in
+  the tree.
+
+### Files to Touch
+
+- `Sources/CumulusTemplates/CodegenError.swift:252-257` — replace the
+  `fillOutOfPlace` literal with the three-line form above. No enum
+  change; no doc-comment change (`:117-124` already enumerates the three
+  shapes correctly).
+- `Tests/CumulusTemplatesTests/CodegenTests.swift:2772-2781`
+  (`fillBeforeLayoutIsOutOfPlace`) — update the pinned string to the
+  new sentence. Keep the test; it remains the unit-level pin for the
+  above-layout direction.
+- `Tests/CumulusTemplatesTests/Goldens/diagnostic-fill-out-of-place/input.html`
+  — insert `@fill(footer) { <p>x</p> }` as line 2, between
+  `@template(post: Post)` and `@layout(…)`, so the one fixture covers all
+  three shapes the doc comment names (above; after body; in an arm).
+  The parser accepts a fill above `@layout` (the unit test already
+  reaches codegen with that shape); `fillDiagnostics` reports it at 2:1
+  via `!belowLayout`, and the fill does not set `bodyStarted`, so the
+  two existing refusals keep their meaning and shift to lines 5 and 6.
+- `Tests/CumulusTemplatesTests/Goldens/diagnostic-fill-out-of-place/expected.diagnostics`
+  — regenerated by update mode: three `error:` blocks, in node order —
+  `2:1` `'@fill(footer)'`, `5:1` `'@fill(head)'`, `6:22`
+  `'@fill(sidebar)'` — each carrying the new sentence. Still a rejected
+  fixture, so no stage files may appear beside it.
+- `docs/issues/m1/README.md` — already edited (the #141 box); commit it.
+- `.claude/agent-memory/issue-reviewer/MEMORY.md` and
+  `.claude/agent-memory/issue-reviewer/cumulus-named-slot-probes.md` —
+  reviewer's notes, uncommitted; commit them **separately** as
+  "Record reviewer notes from #29's review round" (repo convention;
+  stage the two explicit paths, never `git add -A`).
+- PR #140 body / closing comment — (a) one line stating that the issue's
+  "fills an undeclared slot" negative is pinned by
+  `SourceLocationTests.fillingAnUndeclaredSlotIsASwiftErrorAtTheFillLine`
+  (a `swiftc` type-check pin, `has no member 'sidebar'` at the fill
+  line) rather than a `diagnostic-*` golden, which is the substitution
+  ADR 0009 itself specifies ("pinned by a type-checking test, not a
+  template-compiler golden"); (b) the review-round summary and the fresh
+  `bin/check` result. Prose, not code.
+
+### Order of Operations
+
+1. Confirm the branch is at the reviewed head (`5c8fdf3` or later) and
+   the working tree holds only the three uncommitted housekeeping files
+   named above.
+2. Commit the reviewer memory files alone: "Record reviewer notes from
+   #29's review round".
+3. Edit the `CodegenError.swift` literal; edit the
+   `fillBeforeLayoutIsOutOfPlace` pin; insert line 2 of the fixture
+   `input.html`.
+4. `CUMULUS_UPDATE_GOLDENS=1 swift test --filter
+   CumulusTemplatesTests.GoldenTests` (type-name filter — a display-name
+   filter matches nothing and exits 0). Read the rewritten
+   `expected.diagnostics`: exactly three blocks, positions `2:1`, `5:1`,
+   `6:22`, new sentence in each; `ls` the fixture dir and confirm no
+   stage file appeared. `git status` must show only that one golden
+   changed under `Goldens/`.
+5. `swift format lint --strict` on the two Swift files; `swift build`.
+6. Run Test Strategy below without the env var set.
+7. Commit the reword + pins + the README box (one review-response commit
+   on `issue-29-named-slots`, body naming M1). Run `bin/check`; push;
+   amend the PR body per Files to Touch.
+
+### Test Strategy
+
+- `swift test --filter 'CumulusTemplatesTests|CompiledGolden'` — the
+  385-test baseline from the review plus zero new cases; the golden
+  suite passes only if `expected.diagnostics` matches byte-for-byte, so
+  the three post-change lines are the pin for after-body, in-arm and
+  above-layout in one fixture. `fillBeforeLayoutIsOutOfPlace` stays the
+  unit-level sentence pin.
+- Negative check that the pins bite: with the literal reverted (or the
+  golden's old line restored) `CodegenTests.fillBeforeLayoutIsOutOfPlace`
+  and `GoldenTests` for `diagnostic-fill-out-of-place` must fail. Run
+  once, then restore.
+- `swift test --filter SourceLocationTests` — unchanged, 22 tests, none
+  skipped; nothing here touches emission.
+- **Existing goldens that change and why it is not a regression:** only
+  `diagnostic-fill-out-of-place/expected.diagnostics` (wording + one
+  added shape). No stage file gains or loses; no other fixture quotes
+  the sentence; `GoldenHarnessFixtures/` does not quote a codegen
+  placement message.
+- `bin/check` green, stated in the PR body.
+
+### Non-Goals
+
+- **No `belowLayout` split, no new enum case, no associated value** on
+  `fillOutOfPlace`; the neutral remedy is the whole fix.
+- **No new `diagnostic-*` fixture** for the above-layout shape; it
+  joins the existing fixture (the README rule is per enum case, and
+  the case already has one).
+- **Do not fix #141** (`componentCrossesBlockClose` blaming the
+  enclosing `@if` for an open component inside a nested fill); it is
+  filed and boxed, and touches `Parser.swift`'s `openBlocks`, not this
+  message.
+- **Do not touch the `@fill (head) {` space nit**: `@fill` followed by
+  whitespace is prose and `{ … }` an interpolation — the lexer's
+  pre-existing text-brace behaviour shared with `@if (x) {`, not a
+  regression; no issue is filed and none is asked for.
+- **Do not edit ADR 0009 or 0014** (neither quotes the sentence; ADR
+  nits are declined by policy anyway) or `SKILL.md`.
+- **Do not rewrite the original plan's quoted sentence** at lines ~429
+  and ~519; this amendment supersedes it.
+- **Do not re-run the update mode with a broad filter** or commit any
+  other golden diff it may produce; if `git status` shows more than the
+  one file under `Goldens/`, stop and investigate.
+
+### Risks
+
+- Update mode is all-or-nothing per run: read the rewritten file before
+  committing (Goldens README "Working on these"); `bin/check` refuses to
+  run with `CUMULUS_UPDATE_GOLDENS` set, so unset it before the gate.
+- Line numbers cited above were read at `5c8fdf3`; re-grep for
+  `fillOutOfPlace` if the branch moved.
+
+### Complexity Assessment
+
+**low** — one string literal, one test-string update, one fixture line
+and its regenerated golden, plus commits of files already edited.

@@ -252,8 +252,8 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
         case .fillOutOfPlace(let name, _):
             return """
                 '@fill(\(name))' must sit at the top level of the file, after '@layout(…)' and before \
-                the page's markup — move it up; content that depends on a condition or a loop goes \
-                inside the fill
+                the page's markup — move it to just below '@layout(…)'; content that depends on a \
+                condition or a loop goes inside the fill
                 """
         case .duplicateFill(let name, let firstPosition, _):
             return """

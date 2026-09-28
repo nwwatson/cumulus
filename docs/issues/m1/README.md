@@ -126,6 +126,7 @@ real cost is visible.
 - [ ] #134 — Gap: optional `@Embedded` diagnostic (follow-up from #102)
 - [ ] #136 — Chore: macro diagnostics from the #102 review (conformance, `id` forms, `let` defaults, multi-binding, container name)
 - [ ] #139 — Gap: `Predicate`/`SortOrder` ambiguous with Foundation in Vapor-importing files — via `/design-api` (follow-up from #104)
+- [ ] #141 — Chore: an open component inside a nested `@fill` blames the enclosing directive (follow-up from #29)
 
 ## Filed — 2026-09-24 (`/expand-milestone M1 file`)
 
