@@ -131,3 +131,25 @@ end-to-end `#sourceLocation` test), #10 (the plugin writes what
 first — the implementer may have amended the plan. Related:
 [[cumulus-view-runtime-contract]], [[cumulus-golden-harness-contract]],
 [[spec-anchored-grammar]].
+
+- **Probe every ADR "Generated Swift" sketch under `-warnings-as-errors`
+  before planning against it (learned planning #29, 2026-09-28).** The
+  compiled-golden corpus (`Tests/CumulusViewTests/CompiledGoldens`) is a
+  root-package target, so a *warning* in an emitted shape is a red build.
+  ADR 0009's `self.head?.render(…)` for `@slot` inside `@if let head { }`
+  warns "value 'head' was defined but never used" on 6.4 and 6.2.4; the
+  warning-free spelling is `(head as Slot?)?.render(into: &buffer,
+  context: context)` (reads the shadowing local when there is one, the
+  stored `Slot?` otherwise; a non-Slot shadow is a hard error at the
+  template line). Planned as an extends-record (0014) rather than an edit
+  to 0009. Verify against `TemplateCodegen.swift` — the implementer may
+  have amended the spelling.
+- **Named-slot diagnostic placement (decided in the #29 plan):** header
+  shape (`head: Slot` → `plainSlotProp`, `@slot(a b)` → `malformedSlotName`)
+  is the parser's; `@fill` block shape (`fillMissingBlock`, `unclosedFill`)
+  is the lexer's; every *placement* rule that needs whole-file knowledge or
+  benefits from collection (`fillWithoutLayout`, `fillOutOfPlace`,
+  `duplicateFill`, `fillInComponentBody`, `undeclaredSlot`,
+  `slotOutsideContent`) is codegen's. `.fill` nodes do not interrupt a
+  text run, so newlines around fills coalesce into `children`'s first
+  `raw` — the same rule as text around `@layout`; do not flush at fills.
