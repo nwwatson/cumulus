@@ -22,7 +22,7 @@ Slot?)?.render` → `self.head?.render` / `head?.render`); both must fail.
 
 **Inputs worth keeping for the next slot/fill PR:** fill above `@layout`
 (remedy wording), `@if a { @fill(h) { <Card> } }` (parser names the `@if`,
-not the fill — PR #140 disclosed it, no issue filed at review time), fill
+not the fill — filed as #141 after round 1), fill
 inside fill, `@fill(head)\n{`, empty `@fill(head) {}`, nested forwarding
 `@fill(head) { @slot(head) … }`, `@slot` in a component body and a `@switch`
 arm, `@for head in heads { @slot(head) }`, `@fill (head) {` (space → prose +
@@ -34,6 +34,14 @@ a neighbour (message remedy for one of three enumerated cases; a parse
 error whose sentence names the wrong closer). `fillDiagnostics` runs after
 the whole walk and the parser's `.fill` context pushes no `openBlocks`
 entry, so parser messages near fills are the fragile area.
+
+**Round 2 (9e50a83) was clean.** The fix was a direction-neutral remedy
+("move it to just below '@layout(…)'") rather than a `belowLayout` split —
+the right call when one enum case folds several placements, since a split
+costs a new fixture by the Goldens README rule. Verifying a reword round
+takes three things: grep the old phrase outside `docs/plans`, run the
+golden suite with `CUMULUS_UPDATE_GOLDENS` unset (byte-for-byte proves the
+regenerated file), and `ls` the fixture dir for stray stage files.
 
 **How to apply:** on any PR touching `@slot`/`@fill`, `fillDiagnostics`,
 `emitFills`, or `Parser.blockBody(opening:unclosed:)`. Receiving issues
