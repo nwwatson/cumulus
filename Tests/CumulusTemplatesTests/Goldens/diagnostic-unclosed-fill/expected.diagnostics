@@ -1,0 +1,3 @@
+diagnostic-unclosed-fill.html:2:1: error: Unclosed '@fill(head)' block — expected '}'
+    2 | @fill(head) {
+      | ^

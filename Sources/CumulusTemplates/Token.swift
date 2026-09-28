@@ -24,12 +24,21 @@ public enum TokenKind: Equatable, Sendable {
     /// `@children` — renders the slot this template declared (ADR 0004). The
     /// Rails analogue is `yield`.
     case children
+    /// `@slot(head)` — renders the named slot a `head: Slot?` prop declares
+    /// (ADR 0009): the raw name, plus where it starts. The Rails analogue is
+    /// `yield :head`.
+    case slot(RawSwift)
+    /// `@fill(head)` — the opening of a block that fills a layout's named
+    /// slot (ADR 0009): the raw name, plus where it starts. The lexer emits
+    /// `blockOpen` after it, and the block's `}` is a `blockClose`. The Rails
+    /// analogue is `content_for :head do`.
+    case fill(RawSwift)
     /// `@if let user = currentUser` — the keyword and the literal Swift
     /// between it and the block's `{`, whitespace-trimmed. `@else` alone
     /// carries an empty control clause, `@else if x` carries `if x`.
     /// The ERB analogue is `<% if … %>`; Swift itself type-checks the clause.
     case directive(keyword: DirectiveKeyword, control: String)
-    /// The `{` that opens a directive's block.
+    /// The `{` that opens a directive's block, or a `@fill`'s.
     case blockOpen
     /// The `}` that closes a directive's block. The ERB analogue is `<% end %>`.
     case blockClose

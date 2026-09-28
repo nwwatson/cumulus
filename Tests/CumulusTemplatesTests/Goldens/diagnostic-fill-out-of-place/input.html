@@ -1,0 +1,5 @@
+@template(post: Post)
+@layout(Layouts.Page(title: post.title))
+<article>{ post.title }</article>
+@fill(head) { <meta name="a" content="b"> }
+@if post.isVisible { @fill(sidebar) { <p>x</p> } }

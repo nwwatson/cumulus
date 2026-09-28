@@ -62,6 +62,8 @@ private struct TokenReader {
         /// appear — the one rule Swift itself forces.
         case switchBody(keyword: DirectiveKeyword, position: SourcePosition)
         case componentChildren(name: String, position: SourcePosition)
+        /// The body of a `@fill(name) { … }` (ADR 0009).
+        case fill(name: String, position: SourcePosition)
 
         var isSwitchBody: Bool {
             if case .switchBody = self { return true }
@@ -102,6 +104,22 @@ private struct TokenReader {
                 try rejectInsideSwitch(context, at: token.position)
                 advance()
                 nodes.append(TemplateNode(kind: .children, position: token.position))
+            case .slot(let raw):
+                try rejectInsideSwitch(context, at: token.position)
+                advance()
+                let name = try Self.slotName(raw, construct: .slot)
+                nodes.append(TemplateNode(kind: .slot(name: name), position: token.position))
+            case .fill(let raw):
+                try rejectInsideSwitch(context, at: token.position)
+                let name = try Self.slotName(raw, construct: .fill)
+                advance()  // '@fill(name)'
+                let children = try blockBody(
+                    opening: .fill(name: name, position: token.position),
+                    unclosed: .unclosedFill(name: name, position: token.position)
+                )
+                nodes.append(
+                    TemplateNode(kind: .fill(name: name, children: children), position: token.position)
+                )
             case .templateHeader(let raw):
                 try rejectInsideSwitch(context, at: token.position)
                 advance()
@@ -122,13 +140,16 @@ private struct TokenReader {
                 )
             case .blockClose:
                 switch context {
-                case .block, .switchBody:
+                case .block, .switchBody, .fill:
                     return nodes  // the caller consumes its own '}'
                 case .componentChildren(let name, let position):
                     // The component opened inside the block and is still open
                     // where the block's `}` is written: the `}` is right
                     // there, so the fault is the crossing, not a missing
-                    // brace.
+                    // brace. With no directive block open, the `}` closes a
+                    // `@fill` the component opened inside
+                    // (`@fill(head) { <Card> }`), and the component is simply
+                    // unclosed.
                     if let block = openBlocks.last {
                         throw ParseError.componentCrossesBlockClose(
                             name: name,
@@ -158,11 +179,11 @@ private struct TokenReader {
                 // component closes nothing, whatever follows — including a
                 // still-open `<Card>`, which is the next compile's fault
                 // under first-error-wins. The `unclosedComponent` fall-through
-                // is unreachable: a `.block`/`.switchBody` context is only
-                // ever created by `blockBody`, which pushes `openBlocks`
-                // before it does, so a component open here always finds a
-                // block; it is kept as the hand-built-stream defence, in the
-                // same spirit as `unclosedDirectiveBlock`.
+                // is reached from a `.fill` context, which pushes no
+                // `openBlocks` entry (`<Card>@fill(head) { </Card> }`): the
+                // component is still open where the fill's body ends. A
+                // `.block`/`.switchBody` context always finds a block, since
+                // `blockBody` pushes `openBlocks` before creating one.
                 if let component = openComponents.last(where: { $0.name == name }) {
                     if let block = openBlocks.last {
                         throw ParseError.componentCloseCrossesBlockOpen(
@@ -193,7 +214,23 @@ private struct TokenReader {
             throw ParseError.unclosedDirectiveBlock(keyword: keyword, position: position)
         case .componentChildren(let name, let position):
             throw ParseError.unclosedComponent(name: name, position: position)
+        case .fill(let name, let position):
+            throw ParseError.unclosedFill(name: name, position: position)
         }
+    }
+
+    /// The name inside `@slot(…)` / `@fill(…)`, which must be one identifier
+    /// (ADR 0009): anything else would reach codegen as Swift built around a
+    /// name that is not one.
+    private static func slotName(_ raw: RawSwift, construct: SlotConstruct) throws(ParseError) -> String {
+        guard TemplateProp.isIdentifier(raw.source) else {
+            throw ParseError.malformedSlotName(
+                construct: construct,
+                source: raw.source,
+                position: raw.position
+            )
+        }
+        return raw.source
     }
 
     private func rejectInsideSwitch(_ context: Context, at position: SourcePosition) throws(ParseError) {
@@ -262,7 +299,7 @@ private struct TokenReader {
     ) -> ParseError {
         for node in nodes.reversed() {
             switch node.kind {
-            case .text, .interpolation, .component, .children:
+            case .text, .interpolation, .component, .children, .slot:
                 continue
             case .directive(.if, _, _, let elseBranch):
                 guard let terminal = Self.terminalElsePosition(elseBranch) else {
@@ -293,30 +330,48 @@ private struct TokenReader {
         }
     }
 
-    /// Consumes `{ … }` and returns the body. The cursor is on the block's
-    /// `{`; on return it is past the matching `}`.
+    /// Consumes a directive's `{ … }` and returns the body. The cursor is on
+    /// the block's `{`; on return it is past the matching `}`.
     private mutating func blockBody(
         keyword: DirectiveKeyword,
         at position: SourcePosition
     ) throws(ParseError) -> [TemplateNode] {
-        guard case .blockOpen = current?.kind else {
-            throw ParseError.unclosedDirectiveBlock(keyword: keyword, position: position)
-        }
-        advance()  // '{'
-
-        depth += 1
-        openBlocks.append((keyword: keyword, position: position))
         let context: Context =
             keyword == .switch
             ? .switchBody(keyword: keyword, position: position)
             : .block(keyword: keyword, position: position)
+        return try blockBody(
+            opening: context,
+            unclosed: .unclosedDirectiveBlock(keyword: keyword, position: position)
+        )
+    }
+
+    /// Consumes `{ … }` as the body of `context` — a directive's block, a
+    /// `@switch`'s, or a `@fill`'s — and returns it; `unclosed` is the error
+    /// when the stream holds no `{` or no matching `}`. A directive's block
+    /// is pushed onto `openBlocks` so a crossing closer can name it; a
+    /// fill's is not, because `openBlocks` names directives.
+    private mutating func blockBody(
+        opening context: Context,
+        unclosed: ParseError
+    ) throws(ParseError) -> [TemplateNode] {
+        guard case .blockOpen = current?.kind else { throw unclosed }
+        advance()  // '{'
+
+        depth += 1
+        let directive: (keyword: DirectiveKeyword, position: SourcePosition)?
+        switch context {
+        case .block(let keyword, let position), .switchBody(let keyword, let position):
+            directive = (keyword: keyword, position: position)
+        case .topLevel, .componentChildren, .fill:
+            directive = nil
+        }
+        if let directive { openBlocks.append(directive) }
         let children = try parseNodes(in: context)
-        openBlocks.removeLast()
+        if directive != nil { openBlocks.removeLast() }
         depth -= 1
 
-        guard case .blockClose = current?.kind else {
-            throw ParseError.unclosedDirectiveBlock(keyword: keyword, position: position)
-        }
+        guard case .blockClose = current?.kind else { throw unclosed }
         advance()  // '}'
         return children
     }

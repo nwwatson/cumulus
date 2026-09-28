@@ -84,9 +84,10 @@ enum GoldenCompiler {
 
     /// One token per line, led by `line:col` and `String(reflecting:)`-quoted
     /// so newlines and tabs stay visible in a PR diff. A raw-Swift payload
-    /// (`@template`, `@layout`) shows a second `line:col` before its source:
-    /// that is where the payload itself starts, which is what prop positions
-    /// are measured from and need not be on the token's own line.
+    /// (`@template`, `@layout`, `@slot`, `@fill`) shows a second `line:col`
+    /// before its source: that is where the payload itself starts, which is
+    /// what prop positions are measured from and need not be on the token's
+    /// own line.
     static func describe(_ tokens: [Token]) -> String {
         let lines = tokens.map { token -> String in
             "\(token.position.line):\(token.position.column) \(describe(token.kind))"
@@ -106,6 +107,10 @@ enum GoldenCompiler {
             return "layout        \(raw.position) \(String(reflecting: raw.source))"
         case .children:
             return "children"
+        case .slot(let raw):
+            return "slot          \(raw.position) \(String(reflecting: raw.source))"
+        case .fill(let raw):
+            return "fill          \(raw.position) \(String(reflecting: raw.source))"
         case .directive(let keyword, let control):
             return "directive     @\(keyword.rawValue) \(String(reflecting: control))"
         case .blockOpen:
@@ -148,6 +153,11 @@ enum GoldenCompiler {
                 lines.append(line(node.position, depth, "layout", String(reflecting: swift)))
             case .children:
                 lines.append(line(node.position, depth, "children", ""))
+            case .slot(let name):
+                lines.append(line(node.position, depth, "slot", name))
+            case .fill(let name, let children):
+                lines.append(line(node.position, depth, "fill", name))
+                describe(children, depth: depth + 1, into: &lines)
             case .header(let props):
                 lines.append(line(node.position, depth, "template", ""))
                 for prop in props {

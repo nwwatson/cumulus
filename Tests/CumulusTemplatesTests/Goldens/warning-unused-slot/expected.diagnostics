@@ -1,0 +1,3 @@
+warning-unused-slot.html:1:26: warning: This template declares head: Slot? but never renders '@slot(head)' or passes it on, so a fill its caller writes is discarded — add @slot(head) where the content belongs, or remove the declaration
+    1 | @template(title: String, head: Slot?)
+      |                          ^

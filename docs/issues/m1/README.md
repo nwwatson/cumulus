@@ -89,7 +89,7 @@ parallel and unblock everything. Drafts appear by slug until filed.
 - [x] #101 — design-odm-surface — via `/design-api` → ADR 0013
 - [x] #111 — design-routes-dsl — via `/design-api` → ADR 0010
 - [x] #115 — design-assets — via `/design-api` → ADR 0011
-- [ ] #29 — Gap: named slots (`yield :head`) — via `/design-api`
+- [x] #29 — Gap: named slots (`yield :head`) — via `/design-api` → ADR 0009 (+ ADR 0014)
 - [x] #118 — render-non-html — via `/design-api` → ADR 0012
 - [ ] #120 — port-bootstrap-prose-swift
 - [x] #102 — model-macro

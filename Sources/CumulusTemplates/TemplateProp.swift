@@ -16,6 +16,12 @@
 /// analogue: none — ERB locals shadow nothing, because `yield` is not a
 /// local.
 ///
+/// A prop typed exactly `Slot?` is a named slot (ADR 0009) — the Rails
+/// analogue is `yield :head` / `content_for :head`. Any other label typed
+/// plain `Slot` is refused (`ParseError.plainSlotProp`): a named slot is
+/// optional, and only `children` is a plain `Slot`. Both rules compare the
+/// text, so `Optional<Slot>` and `CumulusView.Slot` are ordinary props.
+///
 /// `type` is the raw source the developer wrote, captured verbatim like every
 /// other Swift payload in this compiler — `"User?"`, `"[Post]"`,
 /// `"Dictionary<String, [Int]>"`. Codegen emits it unchanged into the
@@ -196,6 +202,11 @@ extension TemplateProp {
         guard !reservedLabels.contains(label) else {
             throw ParseError.reservedPropName(label: label, position: position)
         }
+        // ADR 0009: a named slot is `Slot?`; only `children` is a plain
+        // `Slot`. Text-exact, like the `children` rule above.
+        guard label == "children" || type != "Slot" else {
+            throw ParseError.plainSlotProp(label: label, position: position)
+        }
         return TemplateProp(
             label: label,
             type: type,
@@ -234,7 +245,10 @@ extension TemplateProp {
         return nil
     }
 
-    private static func isIdentifier(_ label: String) -> Bool {
+    /// Whether `label` is one Swift identifier as this compiler spells one:
+    /// a letter or `_`, then letters, digits and `_`. The parser uses it for
+    /// a `@slot(…)` / `@fill(…)` name too.
+    static func isIdentifier(_ label: String) -> Bool {
         guard let first = label.first, first.isLetter || first == "_" else { return false }
         return label.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" }
     }

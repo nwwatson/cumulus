@@ -1,0 +1,3 @@
+diagnostic-malformed-slot-name.html:2:13: error: Malformed '@slot(head.x)' — write '@slot(name)' with one identifier naming a Slot? prop
+    2 | <main>@slot(head.x)</main>
+      |             ^

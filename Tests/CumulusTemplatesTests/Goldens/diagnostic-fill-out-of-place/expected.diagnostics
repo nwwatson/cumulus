@@ -1,0 +1,6 @@
+diagnostic-fill-out-of-place.html:4:1: error: '@fill(head)' must sit at the top level of the file, after '@layout(…)' and before the page's markup — move it up; content that depends on a condition or a loop goes inside the fill
+    4 | @fill(head) { <meta name="a" content="b"> }
+      | ^
+diagnostic-fill-out-of-place.html:5:22: error: '@fill(sidebar)' must sit at the top level of the file, after '@layout(…)' and before the page's markup — move it up; content that depends on a condition or a loop goes inside the fill
+    5 | @if post.isVisible { @fill(sidebar) { <p>x</p> } }
+      |                      ^

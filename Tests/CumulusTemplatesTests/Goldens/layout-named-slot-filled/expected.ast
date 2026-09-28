@@ -1,0 +1,19 @@
+1:1 template
+1:11   prop          post: Post
+1:22 text          "\n"
+2:1 layout        "Layouts.Page(title: post.title)"
+2:41 text          "\n"
+3:1 fill          head
+3:14   text          "\n  <meta name=\"description\" content="
+4:36   interpolation "post.title"
+4:50   text          ">\n  <script type=\"application/ld+json\">{\"@type\":\"Article\",\"headline\":\"static\"}</script>\n  <link rel=\"canonical\" href="
+6:30   interpolation "post.title"
+6:44   text          ">\n"
+7:2 text          "\n<!-- a comment may sit between fills -->\n"
+9:1 fill          sidebar
+9:17   text          "\n  <p class=\"sidebar__title\">"
+10:29   interpolation "post.title"
+10:43   text          "</p>\n"
+11:2 text          "\n<article>\n  <h1 class=\"post-detail__title\">"
+13:34 interpolation "post.title"
+13:48 text          "</h1>\n</article>\n"

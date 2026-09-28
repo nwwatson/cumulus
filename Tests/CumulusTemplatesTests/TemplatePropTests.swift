@@ -165,6 +165,20 @@ struct TemplatePropTests {
         )
     }
 
+    /// ADR 0009: a named slot is optional, so a plain `Slot` on any label but
+    /// `children` is refused with a message that suggests `Slot?`.
+    @Test func aPlainSlotPropIsRefused() throws {
+        let thrown = try error("head: Slot")
+        #expect(thrown == .plainSlotProp(label: "head", position: Self.origin))
+        #expect(thrown.message.contains("head: Slot?"))
+    }
+
+    @Test func anOptionalSlotPropParses() throws {
+        let parsed = try props("head: Slot?")
+        #expect(parsed.map(\.type) == ["Slot?"])
+        #expect(parsed.first?.isOptional == true)
+    }
+
     /// The generated `render` declares `var layout = …` for `@layout(…)`, so a
     /// prop of that name would be shadowed; unlike `children`, no type rescues
     /// it.

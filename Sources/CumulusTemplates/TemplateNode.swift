@@ -63,6 +63,16 @@ public indirect enum NodeKind: Equatable, Sendable {
     /// `@children` — renders the slot this template declared (ADR 0004). The
     /// Rails analogue is `yield`.
     case children
+    /// `@slot(head)` — renders the named slot a `head: Slot?` prop declares
+    /// (ADR 0009); an unfilled slot renders nothing. The Rails analogue is
+    /// `yield :head`; the divergence is that the name is a declared, typed
+    /// member, not a symbol key.
+    case slot(name: String)
+    /// `@fill(head) { … }` — fills a layout's named slot from a page: the
+    /// slot's name and the markup it renders (ADR 0009). Legal only at the
+    /// top level, between `@layout(…)` and the body — codegen enforces the
+    /// placement. The Rails analogue is `content_for :head do … end`.
+    case fill(name: String, children: [TemplateNode])
 }
 
 /// The tail of an `@if` chain, modelled so illegal states cannot be built.

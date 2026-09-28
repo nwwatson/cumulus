@@ -9,7 +9,7 @@ Authoritative sources: docs/PRD.md (scope, subsystem specs), docs/adr/
 (settled decisions), CLAUDE.md (workflow). This skill is the quick idiom
 reference so generated code matches the house style.
 
-## Template language (see ADR 0002 for syntax, ADR 0004 for slots)
+## Template language (see ADR 0002 for syntax, ADR 0004 and ADR 0009 for slots)
 
 Files are HTML-first, compiled to Swift. Anatomy:
 
@@ -51,6 +51,36 @@ Calling them: `@layout(Layouts.Public(title: post.title))` in the page header
 supplies the body; `<Card title="Recent">…</Card>` supplies the children.
 `<Card title="Empty" />` is legal and renders an empty slot. Passing children
 to a component that declares none is a compile error.
+
+A layout can also take *named* slots — Rails' `yield :head` /
+`content_for :head` (ADR 0009). The layout declares each as `name: Slot?` and
+renders it with `@slot(name)`; the page fills it with `@fill(name) { … }`
+between its `@layout(…)` and its markup:
+
+```html
+<!-- app/views/layouts/public.html -->
+@template(title: String, head: Slot?, sidebar: Slot?, children: Slot)
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>{ title }</title>
+    @slot(head)                                     <!-- renders nothing when unfilled -->
+  </head>
+  <body>
+    @if let sidebar { <aside>@slot(sidebar)</aside> }   <!-- content_for?(:sidebar) -->
+    <main class="site-main">@children</main>
+  </body>
+</html>
+
+<!-- app/views/posts/show.html -->
+@template(post: Post)
+@layout(Layouts.Public(title: post.title))
+@fill(head) {
+  <meta name="description" content={ post.summary }>
+  <link rel="canonical" href={ post.url }>
+}
+<article><h1>{ post.title }</h1></article>
+```
 
 Rules that must hold in every template you write:
 - `{ expr }` is Swift, HTML-escaped unless the value is `SafeHTML`. There is
@@ -145,8 +175,7 @@ Rules that must hold in every template you write:
   method's full name, `render(into:context:)`, does not collide with a prop
   named `render`. Every other Swift keyword (`self`, `Self`, `init`, …) is
   refused by `swiftc` itself, on the template's header line, not by the
-  template compiler. Named slots do not exist yet; file a gap. The full
-  rule is ADR 0008.
+  template compiler. The full rule is ADR 0008.
 - `@children` sits in element content only — not in an attribute value (even
   a quoted one, where `{ expr }` is fine), a tag, a comment, `<script>`, or a
   text element such as `<title>`, `<textarea>`, `<style>` or `<noscript>`, and
@@ -158,6 +187,25 @@ Rules that must hold in every template you write:
   `@layout(…)` — including markup written above the `@layout` line — renders
   inside the layout's `@children`, as ERB's `yield` does. The full rule is
   ADR 0008.
+- A named slot is a prop typed exactly `Slot?` (`head: Slot?` — never plain
+  `Slot`, which only `children` may be, and not `Optional<Slot>`). Render it
+  with `@slot(head)` wherever `@children` may sit (same placement rule); an
+  unfilled slot renders nothing, and `@if let head { … @slot(head) … }` wraps
+  it only when filled. Fill it with `@fill(head) { … }` at the top level of
+  the page, after `@layout(…)` and before any markup — whitespace and
+  `<!-- -->` comments between fills are fine. Content that depends on a
+  condition goes *inside* the fill (`@fill(actions) { @if post.isPersisted {
+  … } }`), never a fill inside an `@if`, a loop or the body. Filling a slot
+  twice, `@fill(children)`, `@slot(children)` (write `@children`), a fill in a
+  file with no `@layout`, and a fill inside a component body are
+  template-compiler errors; filling a slot the layout does not declare is a
+  Swift error at the `@fill` line. A slot is also an ordinary value: pass it
+  on as `@layout(Layouts.Public(title: t, head: head))` or
+  `<Card header={ header } />`. A nested layout adds to its caller's slot with
+  `@fill(head) { @slot(head) <meta …> }`. A declared slot that is never
+  rendered or passed on is a warning. `@slot(head)` compiles to
+  `(head as Slot?)?.render(…)`, which reads an `@if let head` binding when one
+  is in scope (ADR 0014). The full rule is ADR 0009.
 
 ### How templates get compiled
 

@@ -8,7 +8,8 @@
 public enum LexError: TemplateDiagnostic, Equatable, Sendable {
     /// A `{ … }` interpolation that never closes. Position: the opening `{`.
     case unterminatedInterpolation(position: SourcePosition)
-    /// `@template(` or `@layout(` whose argument list never closes.
+    /// `@template(`, `@layout(`, `@slot(` or `@fill(` whose argument list
+    /// never closes.
     /// Position: the `@`.
     case unterminatedArgumentList(construct: HeaderConstruct, position: SourcePosition)
     /// A Swift string literal inside a captured expression that never closes.
@@ -25,6 +26,13 @@ public enum LexError: TemplateDiagnostic, Equatable, Sendable {
     /// A block still open at the end of the template. Position: the `@` of
     /// the directive that opened it, which is the line a developer must edit.
     case unclosedBlock(keyword: DirectiveKeyword, position: SourcePosition)
+    /// A `@fill(name)` not followed by the `{` that opens its block.
+    /// Position: the `@`.
+    case fillMissingBlock(name: String, position: SourcePosition)
+    /// A `@fill(name) {` block still open at the end of the template.
+    /// Position: the `@` of the `@fill`, which is the line a developer must
+    /// edit.
+    case unclosedFill(name: String, position: SourcePosition)
     /// A component attribute with no value. Props are typed, so there are no
     /// boolean bare attributes. Position: the attribute name.
     case componentAttributeMissingValue(
@@ -50,10 +58,13 @@ public enum LexError: TemplateDiagnostic, Equatable, Sendable {
     /// A component tag that never reaches `>` or `/>`. Position: the `<`.
     case unterminatedComponentTag(name: String, position: SourcePosition)
 
-    /// Which paren-delimited header construct failed.
+    /// Which paren-delimited construct failed: a header, or a named-slot
+    /// construct (ADR 0009).
     public enum HeaderConstruct: String, Equatable, Sendable {
         case template
         case layout
+        case slot
+        case fill
 
         /// How the construct is written in a template.
         public var syntax: String { "@\(rawValue)(…)" }
@@ -70,6 +81,8 @@ public enum LexError: TemplateDiagnostic, Equatable, Sendable {
         case .unterminatedArgumentList(_, let position),
             .directiveMissingBlock(_, let position),
             .unclosedBlock(_, let position),
+            .fillMissingBlock(_, let position),
+            .unclosedFill(_, let position),
             .unterminatedComponentTag(_, let position):
             return position
         case .componentAttributeMissingValue(_, _, let position),
@@ -97,6 +110,10 @@ public enum LexError: TemplateDiagnostic, Equatable, Sendable {
             return "'@\(keyword.rawValue)' is missing its '{' block"
         case .unclosedBlock(let keyword, _):
             return "Unclosed '@\(keyword.rawValue)' block — expected '}'"
+        case .fillMissingBlock(let name, _):
+            return "'@fill(\(name))' is missing its '{' block"
+        case .unclosedFill(let name, _):
+            return "Unclosed '@fill(\(name))' block — expected '}'"
         case .componentAttributeMissingValue(let attribute, let component, _):
             return
                 "Attribute '\(attribute)' on <\(component)> has no value — component props are "

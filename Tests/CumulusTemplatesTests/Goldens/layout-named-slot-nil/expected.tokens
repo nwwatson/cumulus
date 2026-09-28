@@ -1,0 +1,6 @@
+1:1 template      1:11 "post: Post"
+1:22 text          "\n"
+2:1 layout        2:9 "Layouts.Page(title: post.title)"
+2:41 text          "\n<article>\n  <h1 class=\"post-detail__title\">"
+4:34 interpolation "post.title"
+4:48 text          "</h1>\n</article>\n"

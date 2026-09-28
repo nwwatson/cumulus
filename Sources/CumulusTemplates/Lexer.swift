@@ -59,7 +59,12 @@ private struct TemplateScanner {
             }
         }
         if let unclosed = openBlocks.last {
-            throw LexError.unclosedBlock(keyword: unclosed.keyword, position: unclosed.position)
+            switch unclosed.opener {
+            case .directive(let keyword):
+                throw LexError.unclosedBlock(keyword: keyword, position: unclosed.position)
+            case .fill(let name):
+                throw LexError.unclosedFill(name: name, position: unclosed.position)
+            }
         }
         flushText()
         return tokens
@@ -125,16 +130,23 @@ private struct TemplateScanner {
     }
 
     private static let knownWords: Set<String> =
-        Set(["template", "layout", "children"]).union(DirectiveKeyword.allCases.map(\.rawValue))
+        Set(["template", "layout", "children", "slot", "fill"]).union(
+            DirectiveKeyword.allCases.map(\.rawValue))
 
     private static func isIdentifier(_ character: Character) -> Bool {
         character.isLetter || character.isNumber || character == "_"
     }
 
-    /// Directive blocks currently open, so a `}` in text can be told from the
-    /// one that closes an `@if`. Matching `@else` to its `@if` is the
-    /// parser's job (#3), not this stack's.
-    private var openBlocks: [(keyword: DirectiveKeyword, position: SourcePosition)] = []
+    /// Blocks currently open — a directive's or a `@fill`'s — so a `}` in
+    /// text can be told from the one that closes an `@if`. Matching `@else`
+    /// to its `@if` is the parser's job (#3), not this stack's.
+    private var openBlocks: [(opener: BlockOpener, position: SourcePosition)] = []
+
+    /// What opened a block, so an unclosed one is reported by its own name.
+    private enum BlockOpener {
+        case directive(DirectiveKeyword)
+        case fill(name: String)
+    }
 
     private mutating func closeBlock() throws(LexError) {
         guard openBlocks.popLast() != nil else {
@@ -151,9 +163,14 @@ private struct TemplateScanner {
         let at = cursor.position
 
         switch word {
-        case "template", "layout":
-            let construct: LexError.HeaderConstruct = word == "template" ? .template : .layout
-            // Only a `(` makes it a header; `@layout` alone is prose.
+        case "template", "layout", "slot", "fill":
+            // The word table is closed, so the raw value always matches.
+            guard let construct = LexError.HeaderConstruct(rawValue: word) else {
+                cursor.advance()
+                return
+            }
+            // Only a `(` makes it a construct; `@layout` or `@slot` alone is
+            // prose.
             guard cursor.peek(1 + word.count) == "(" else {
                 cursor.advance()
                 return
@@ -172,7 +189,17 @@ private struct TemplateScanner {
             }
             cursor.advance()  // ')'
             let raw = RawSwift(source: Self.trim(arguments), position: payload)
-            emit(construct == .template ? .templateHeader(raw) : .layout(raw), at: at)
+            switch construct {
+            case .template:
+                emit(.templateHeader(raw), at: at)
+            case .layout:
+                emit(.layout(raw), at: at)
+            case .slot:
+                emit(.slot(raw), at: at)
+            case .fill:
+                emit(.fill(raw), at: at)
+                try openFillBlock(name: raw.source, at: at)
+            }
         case "children":
             flushText()
             cursor.advance(1 + word.count)
@@ -192,8 +219,23 @@ private struct TemplateScanner {
             let brace = cursor.position
             cursor.advance()  // '{'
             emit(.blockOpen, at: brace)
-            openBlocks.append((keyword: keyword, position: at))
+            openBlocks.append((opener: .directive(keyword), position: at))
         }
+    }
+
+    /// Consumes the `{` that must follow `@fill(name)`, across whitespace,
+    /// and opens the block it starts (ADR 0009). The whitespace is skipped,
+    /// not kept: it sits between the construct and its block, as a
+    /// directive's clause does.
+    private mutating func openFillBlock(name: String, at: SourcePosition) throws(LexError) {
+        skipWhitespace()
+        guard cursor.peek() == "{" else {
+            throw LexError.fillMissingBlock(name: name, position: at)
+        }
+        let brace = cursor.position
+        cursor.advance()  // '{'
+        emit(.blockOpen, at: brace)
+        openBlocks.append((opener: .fill(name: name), position: at))
     }
 
     // MARK: Components

@@ -1,0 +1,3 @@
+diagnostic-fill-in-component-body.html:2:7: error: '@fill(head)' inside <Card> is not supported — pass a component's named slot as a value (head={ … }) until a Prose component needs a fill block (ADR 0009)
+    2 | <Card>@fill(head) { <p>x</p> }</Card>
+      |       ^

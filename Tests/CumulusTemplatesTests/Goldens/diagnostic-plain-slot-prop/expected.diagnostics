@@ -1,0 +1,3 @@
+diagnostic-plain-slot-prop.html:1:11: error: Prop 'head' is typed 'Slot' — a named slot is optional, write head: Slot?; only 'children' is a plain Slot (ADR 0009)
+    1 | @template(head: Slot)
+      |           ^
