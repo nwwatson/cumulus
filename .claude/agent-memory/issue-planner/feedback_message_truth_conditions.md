@@ -1,6 +1,6 @@
 ---
 name: message-truth-conditions
-description: A diagnostic that names another construct must have its truth conditions enumerated in the plan — a specific-but-false sentence is a blocking review finding, worse than the vague-but-true one it replaced
+description: A diagnostic that names another construct or a direction ("move it up") must have its truth conditions enumerated per shape — a specific-but-false sentence or remedy is a review finding; prefer a destination-neutral remedy over a case split
 metadata:
   type: feedback
 ---
@@ -34,3 +34,15 @@ copies it, and if only one section holds what the sentence attributes to
 both, the doc over-cites. Before naming a section as the source of a fact,
 open it and confirm the fact is there; also say *who produced* a number
 (a PR's manual run vs an issue body's quoted range) rather than "N's runs".
+
+**Direction words are remedies too (PR #140 review, Should-Fix 1):** a
+message ending "move it up" / "add one above it" is a remedy claim per
+shape. When one enum case folds several placements (above / after / nested)
+into one message, run the doc comment's own list of shapes against the
+direction word; if any shape needs the opposite direction, prefer a
+destination-neutral remedy ("move it to just below '@layout(…)'") over
+splitting the case — a split adds an associated value or a new case, and a
+new case costs a new `diagnostic-*` fixture by the Goldens README rule.
+Also: verify a reviewer's "nothing pins the sentence" against the test
+file before planning a new pin — the pin may exist and simply hold the
+wrong string, which changes the step from "add" to "update".
