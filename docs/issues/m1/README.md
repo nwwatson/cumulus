@@ -93,7 +93,7 @@ parallel and unblock everything. Drafts appear by slug until filed.
 - [x] #118 — render-non-html — via `/design-api` → ADR 0012
 - [x] #120 — port-bootstrap-prose-swift
 - [x] #102 — model-macro
-- [ ] #109 — risk-mongokitten-isolation
+- [x] #109 — risk-mongokitten-isolation
 - [ ] #110 — risk-macro-build-cost
 - [x] #103 — database-boot-and-request-access
 - [x] #104 — query-builder

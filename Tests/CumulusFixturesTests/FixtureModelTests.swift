@@ -2,6 +2,7 @@ import CumulusData
 import CumulusTesting
 import MongoKitten
 import Testing
+import VaporTesting
 
 @testable import CumulusFixtures
 
@@ -21,17 +22,19 @@ struct FixtureModelTests {
         .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() }
     )
     func roundTripsThroughItsCollection() async throws {
-        let db = try await MongoDatabase.connect(to: TestDatabase.url)
-        let collection = db[Note.collection]
+        try await withApp { app in
+            let db = try await app.cumulus.database.connect(to: TestDatabase.url)
+            let collection = db.mongo[Note.collection]
 
-        let note = Note(
-            id: ObjectID(), title: "Ada", body: "The first programmer.", pinned: true,
-            author: Author(name: "Ada Lovelace", handle: "ada"))
-        _ = try await collection.insertEncoded(note)
+            let note = Note(
+                id: ObjectID(), title: "Ada", body: "The first programmer.", pinned: true,
+                author: Author(name: "Ada Lovelace", handle: "ada"))
+            _ = try await collection.insertEncoded(note)
 
-        let found = try await collection.findOne(["_id": note.id], as: Note.self)
-        #expect(found == note)
-        _ = try await collection.deleteOne(where: ["_id": note.id])
+            let found = try await collection.findOne(["_id": note.id], as: Note.self)
+            #expect(found == note)
+            _ = try await collection.deleteOne(where: ["_id": note.id])
+        }
     }
 
     @Test(
@@ -39,18 +42,20 @@ struct FixtureModelTests {
         .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() }
     )
     func decodesAHandInsertedDocumentMissingDefaultedFields() async throws {
-        let db = try await MongoDatabase.connect(to: TestDatabase.url)
-        let collection = db[Note.collection]
+        try await withApp { app in
+            let db = try await app.cumulus.database.connect(to: TestDatabase.url)
+            let collection = db.mongo[Note.collection]
 
-        let id = ObjectID()
-        _ = try await collection.insert([
-            "_id": id, "title": "Grace", "body": "Found a moth.", "author": ["name": "Grace Hopper"],
-        ])
+            let id = ObjectID()
+            _ = try await collection.insert([
+                "_id": id, "title": "Grace", "body": "Found a moth.", "author": ["name": "Grace Hopper"],
+            ])
 
-        let found = try #require(try await collection.findOne(["_id": id], as: Note.self))
-        #expect(found.pinned == false)
-        #expect(found.author.handle == nil)
-        #expect(found.author.name == "Grace Hopper")
-        _ = try await collection.deleteOne(where: ["_id": id])
+            let found = try #require(try await collection.findOne(["_id": id], as: Note.self))
+            #expect(found.pinned == false)
+            #expect(found.author.handle == nil)
+            #expect(found.author.name == "Grace Hopper")
+            _ = try await collection.deleteOne(where: ["_id": id])
+        }
     }
 }
