@@ -1,6 +1,6 @@
 ---
 name: cumulus-source-scan-policy-probes
-description: How to review source-scanning policy tests (PR #145 / issue #109 DriverBoundaryTests pattern) — --skip-build mutant loop with non-compiling mutants, the evasive shapes swift-format lint accepts, the gaps found in rounds 1 and 2 of the driver-boundary scan, and the xctest vacuity-probe recipe
+description: How to review source-scanning policy tests (PR #145 / issue #109 DriverBoundaryTests pattern, rounds 1-4) — --skip-build mutant loop with non-compiling mutants, the evasive shapes swift-format lint accepts, whole-file-scan boundary probes, the accepted gaps, and the xctest vacuity-probe recipe
 metadata:
   type: project
 ---
@@ -71,6 +71,23 @@ derived driver-name set has generic words (`Out`, `Count`, `Match`,
 with — nit only. Oracle cleanup must also `rm -rf
 .build/out/Products/Debug/*/CumulusData.symbolgraphs` (verified path on
 arm64) or a stale `CumulusData@BSON.symbols.json` survives.
+
+**Round 4 (commit 9caf500, clean, 2026-09-29):** the wrapped-receiver
+gap is closed by scanning `strippedSource` whole-file with
+`matches(of:)` and counting `\n` before `match.range.lowerBound`; the
+bare-`(` alternative uses `[ \t]*` so it stays same-line (a `(` on the
+next line is not a Swift call). 21 mutants in `<scratchpad>/r4-mutants.sh`
+shape: wrapped `.connect`/`.lazyConnect`/dot-alone red at the receiver's
+line, blank lines and line/block comments between receiver and dot still
+red, name-only-in-comment/string green, two hits per file and per line
+both reported, mid-file insert at 27 reports 27, other scan root
+(`Sources/CumulusTesting`) covered. Only residual: line counting compares
+`Character == "\n"`, so CRLF files undercount (pre-existing, no CRLF in
+repo, nit-not-fix). Full gate re-run on the prebuilt tree takes ~2 min
+with `swift test --skip-build` and is worth doing to verify a PR-body
+"bin/check passed" line without the 10-min rebuild. PR #145 is done after
+four rounds; the pattern to reuse for the next policy test is the same
+`run label` loop plus the boundary probes above.
 
 **Grading rule used both rounds:** the AC's "inventoried" criterion is
 met by the hand inventory (verify it yourself with `grep -rn -B1 -A2
