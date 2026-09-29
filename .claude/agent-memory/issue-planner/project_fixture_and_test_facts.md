@@ -119,3 +119,14 @@ to the end — sort-priority claims about repeated keys must say so.
 
 **Probe-shell gotchas (zsh):** `echo ======` fails (`=cmd` expansion);
 `grep --include=*.swift` fails with "no matches found" — quote the glob.
+
+**Source-scanning policy tests (added 2026-09-29, #109):** the repo's
+"policy test" idiom is `CompileFailTests.packageRoot` in
+`Tests/CumulusDataTests` — `URL(fileURLWithPath: #filePath)` with three
+`deletingLastPathComponent()` — then a Foundation walk. Use
+`FileManager.enumerator(atPath:)` (relative strings) rather than
+`enumerator(at:)` (Darwin realpaths entries) when comparing path prefixes,
+skip `//` lines, and always add a vacuity guard (`#expect` the walk visited
+a named file) plus mutant probes in the PR body. `Sources/cumulus/AppTemplate`
+sits under `Sources/`, so a `Sources/**` walk covers the `cumulus new`
+template for free.
