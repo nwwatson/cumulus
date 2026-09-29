@@ -3,7 +3,8 @@ import Testing
 
 /// ADR 0013 §12's driver boundary, kept true by scanning the source tree
 /// (ADR 0015). Pure file walks: no MongoDB, no compilation. Every scan runs
-/// on text with comments and string literals blanked (`strip(_:)`).
+/// on text with comments and string-literal contents blanked, delimiters
+/// kept (`strip(_:)`).
 ///
 /// Every regex here that uses `\b` sets `.wordBoundaryKind(.simple)`: the
 /// default `\b` is a Unicode (UAX #29) word boundary, under which
@@ -41,7 +42,7 @@ struct DriverBoundaryTests {
             .sorted()
     }
 
-    /// A package-relative file's source with comments and string literals blanked.
+    /// A package-relative file's source after `strip(_:)`.
     static func strippedSource(_ path: String) throws -> String {
         strip(try String(contentsOf: packageRoot.appending(path: path), encoding: .utf8))
     }
@@ -54,9 +55,11 @@ struct DriverBoundaryTests {
 
     // MARK: Stripper
 
-    /// `source` with every `//` comment, `/* … */` comment (nested) and string
-    /// literal (`"…"`, `"""…"""`, raw `#"…"#`, interpolations included)
-    /// replaced by spaces. Newlines are kept so line numbers survive.
+    /// `source` with every `//` comment and `/* … */` comment (nested)
+    /// replaced by spaces, and every string literal's contents (`"…"`,
+    /// `"""…"""`, raw `#"…"#`, interpolations included) replaced by spaces
+    /// with its delimiters kept, so `= "x"` still ends a statement rather than
+    /// leaving a trailing `=` joiner. Newlines are kept so line numbers survive.
     static func strip(_ source: String) -> String {
         let scalars = Array(source.unicodeScalars)
         var out = scalars
@@ -76,7 +79,8 @@ struct DriverBoundaryTests {
                 blank(index..<end)
                 index = end
             } else if let end = stringLiteralEnd(scalars, from: index) {
-                blank(index..<end)
+                let (open, close) = stringDelimiters(scalars, from: index, to: end)
+                blank((index + open)..<(end - close))
                 index = end
             } else {
                 index += 1
@@ -141,6 +145,30 @@ struct DriverBoundaryTests {
         return s.count
     }
 
+    /// Lengths of the opening and closing delimiters of the literal that
+    /// spans `start..<end` — `#`s plus `"` or `"""`. `close` is 0 when the
+    /// literal ran to a newline or end of input without closing.
+    static func stringDelimiters(
+        _ s: [Unicode.Scalar], from start: Int, to end: Int
+    ) -> (open: Int, close: Int) {
+        var hashes = 0
+        while start + hashes < s.count, s[start + hashes] == "#" { hashes += 1 }
+        let tripleQuote: [Unicode.Scalar] = ["\"", "\"", "\""]
+        let quoteStart = start + hashes
+        let isMultiline =
+            quoteStart + 3 <= s.count && Array(s[quoteStart..<(quoteStart + 3)]) == tripleQuote
+        let quotes = isMultiline ? 3 : 1
+        let open = hashes + quotes
+        let closing =
+            [Unicode.Scalar](repeating: "\"", count: quotes)
+            + [Unicode.Scalar](repeating: "#", count: hashes)
+        let closeStart = end - closing.count
+        guard closeStart >= start + open, Array(s[closeStart..<end]) == closing else {
+            return (open, 0)
+        }
+        return (open, closing.count)
+    }
+
     /// The index just past the `)` closing an interpolation whose body starts at `start`.
     static func interpolationEnd(_ s: [Unicode.Scalar], from start: Int) -> Int {
         var depth = 1
@@ -166,10 +194,12 @@ struct DriverBoundaryTests {
 
     /// The compiled patterns and the scans that use them. `Regex` is not
     /// `Sendable`, so the patterns live in a value each test builds once
-    /// rather than in static storage.
-    struct Scanner {
+    /// rather than in static storage. (Not `Scanner`, which would shadow
+    /// Foundation's.)
+    struct DriverScanner {
         let driverImport = DriverBoundaryTests.regex(
-            #"^(@testable\s+)?import\s+((struct|class|enum|protocol|typealias|func|var|let|actor|macro)\s+)?"#
+            #"^(?:(?:@\w+(?:\([^)]*\))?|public|package|internal|fileprivate|private)\s+)*import\s+"#
+                + #"((struct|class|enum|protocol|typealias|func|var|let|actor|macro)\s+)?"#
                 + #"(MongoKitten|MongoKittenCore|MongoCore|MongoClient|BSON|Meow)\b"#)
 
         let directConnect = DriverBoundaryTests.regex(
@@ -357,7 +387,7 @@ struct DriverBoundaryTests {
         #expect(files.contains("Sources/CumulusData/Database.swift"))
         #expect(files.contains("Sources/cumulus/AppTemplate/app/models/Note.swift"))
 
-        let driverImport = Scanner().driverImport
+        let driverImport = DriverScanner().driverImport
         var violations: [String] = []
         for file in files
         where !file.hasPrefix("Sources/CumulusData/") && !file.hasPrefix("Sources/CumulusQueue/") {
@@ -370,8 +400,11 @@ struct DriverBoundaryTests {
 
     @Test("nothing re-exports the driver")
     func nothingReExportsTheDriver() throws {
+        let files = Self.swiftFiles(under: "Sources")
+        #expect(files.contains("Sources/CumulusData/Database.swift"))
+
         var violations: [String] = []
-        for file in Self.swiftFiles(under: "Sources") {
+        for file in files {
             for line in try Self.strippedLines(file) where line.text.contains("@_exported") {
                 violations.append("\(file):\(line.number)")
             }
@@ -393,12 +426,14 @@ struct DriverBoundaryTests {
                 FileManager.default.fileExists(atPath: Self.packageRoot.appending(path: directory).path),
                 "\(directory): \(layoutMoved)")
         }
-        let scanner = Scanner()
+        let scanner = DriverScanner()
         let names = try scanner.driverTypeNames()
         try #require(
             names.isSuperset(of: ["Document", "ObjectId", "MongoDatabase", "FindQueryBuilder"])
                 && names.count >= 100,
             "\(names.count) driver type names derived: \(layoutMoved)")
+        // Built after the `#require` above: an empty name set would make an
+        // empty alternative that matches everywhere.
         let driverIdentifier = Self.regex(
             #"\b(Mongo\w*|BSON\w*|"# + names.sorted().joined(separator: "|") + #")\b"#)
 
@@ -429,7 +464,7 @@ struct DriverBoundaryTests {
             Self.swiftFiles(under:))
         #expect(files.contains("Tests/CumulusDataTests/DatabaseTests.swift"))
 
-        let directConnect = Scanner().directConnect
+        let directConnect = DriverScanner().directConnect
         var violations: [String] = []
         for file in files where file != "Tests/CumulusDataTests/DriverBoundaryTests.swift" {
             for line in try Self.strippedLines(file) where line.text.firstMatch(of: directConnect) != nil {

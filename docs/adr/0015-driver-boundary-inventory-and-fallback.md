@@ -32,8 +32,10 @@ connection through `Database.connect` / `app.cumulus.database.connect`, never
 Pinned by `DriverBoundaryTests` (`Tests/CumulusDataTests/
 DriverBoundaryTests.swift`), a textual scan of the source tree with
 comments and string literals blanked: the import scan (any `import`
-form, any driver module — `MongoKitten`, `MongoKittenCore`, `MongoCore`,
-`MongoClient`, `BSON`, `Meow`), the `@_exported` scan, the test-connect
+form — `import <kind> Module.Symbol`, `@testable`, `@preconcurrency`,
+`@_spi(…)`, `public`/`package import` — any driver module — `MongoKitten`,
+`MongoKittenCore`, `MongoCore`, `MongoClient`, `BSON`, `Meow`), the
+`@_exported` scan, the test-connect
 scan (`connect`/`lazyConnect` on `MongoDatabase`, `MongoCluster`,
 `MongoConnection`, `MongoSingleConnectionPool`), and the public-surface
 allowlist — exactly the two rows above. The surface scan bounds every
@@ -48,14 +50,34 @@ edit.
 
 What the scan does not see, stated so nobody relies on it: (1) it is
 textual — a declaration wrapped at a point that is neither inside brackets
-nor at one of the joiner tokens the test lists is scanned only up to the
-wrap; (2) macro-generated members are not source text — `@Model`/
-`@Embedded` are covered by the hand inventory of `Sources/CumulusDataMacros`
-above and by `CumulusDataMacrosTests`' expansion pins, not by this scan;
-(3) types reached through MongoKitten's `@_exported import NIO`
-(`EventLoopGroup`, `ByteBuffer`) are not driver types and are not scanned;
-(4) it over-approximates — a `public` member of an internal type is
-reported although unreachable, and the fix is to drop the modifier.
+nor at one of the joiner tokens the test lists (a bare `public` on a line
+of its own included) is scanned only up to the wrap, and a type nested in
+a `public extension` without its own modifier (`public extension Query {
+enum Raw { case d(Document) } }`) is bounded at its header, so its cases
+are not walked; (2) macro-generated members are not source text —
+`@Model`/`@Embedded` are covered by the hand inventory of
+`Sources/CumulusDataMacros` above and by `CumulusDataMacrosTests`'
+expansion pins, not by this scan; (3) types reached through MongoKitten's
+`@_exported import NIO` (`EventLoopGroup`, `ByteBuffer`) are not driver
+types and are not scanned; (4) it over-approximates — a `public` member of
+an internal type is reported although unreachable, and the fix is to drop
+the modifier; (5) extension headers are not consulted, only the
+declarations inside them — a public member added to a driver type
+(`extension Document { public func … }`) bounds to `public func …`, which
+names no driver type, and a conformance of a Cumulus type to a driver
+protocol (`extension Database: Primitive {}`) carries no access modifier
+at all, so neither is reported. Neither exists in the tree today, and
+both are visible to the compiler-backed oracle #145 records: `swift
+package dump-symbol-graph` emits a `CumulusData@BSON` (or `@MongoKitten`)
+symbol file for the former and a `conformsTo` relationship whose target
+is a mangled driver name (`s:4BSON…`, `s:11MongoKitten…`) for the latter.
+The oracle, re-run at the next audit, is the backstop for this gap;
+(6) the test-connect scan matches the call spellings — `MongoDatabase
+.connect(`, `.lazyConnect(`, `MongoCluster(` and the two lower-level
+types — but not the explicit `MongoCluster.init(connectingTo:)` spelling.
+Accepted because that spelling is not one anyone writes for a top-level
+call, and a bare driver connection-type name in a test file other than
+`DatabaseTests`' pool cast is what the audit's grep looks for.
 Laundering a driver type through an alias is closed by the compiler, not
 the scan: swiftc refuses a public declaration whose signature uses an
 internal or package typealias ("function cannot be declared public because
