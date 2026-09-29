@@ -23,16 +23,44 @@ visibility (`Query`'s filter/sort documents, `Predicate`'s document,
 `@Model`/`@Embedded` emit no driver type into the app's module. Nothing in
 `Sources/` re-exports the driver (`@_exported` is absent), and `import
 MongoKitten` occurs only under `Sources/CumulusData/` (and is permitted
-under `Sources/CumulusQueue/`, ADR 0003). `CumulusFixtures`, `CumulusTesting`
-and the `cumulus new` template import `CumulusData` only. Tests obtain a
+under `Sources/CumulusQueue/` by #109's criterion 2 — ADR 0003 makes the queue
+Mongo-backed but does not name the driver). `CumulusFixtures`, `CumulusTesting`
+and the `cumulus new` template import no driver module. Tests obtain a
 connection through `Database.connect` / `app.cumulus.database.connect`, never
 `MongoDatabase.connect`.
 
 Pinned by `DriverBoundaryTests` (`Tests/CumulusDataTests/
-DriverBoundaryTests.swift`): the import scan, the `@_exported` scan, the
-public-surface allowlist (exactly the two rows above — a new hit fails the
+DriverBoundaryTests.swift`), a textual scan of the source tree with
+comments and string literals blanked: the import scan (any `import`
+form, any driver module — `MongoKitten`, `MongoKittenCore`, `MongoCore`,
+`MongoClient`, `BSON`, `Meow`), the `@_exported` scan, the test-connect
+scan (`connect`/`lazyConnect` on `MongoDatabase`, `MongoCluster`,
+`MongoConnection`, `MongoSingleConnectionPool`), and the public-surface
+allowlist — exactly the two rows above. The surface scan bounds every
+`public`/`open` declaration wherever it starts on a line, joins wrapped
+signatures, and walks `public protocol` requirements, `public enum` cases
+and `public extension` members; the driver identifiers it looks for are
+derived at test time from the top-level public types of the driver
+modules checked out under `.build/checkouts` (plus the `Mongo*`/`BSON*`
+families), so a driver upgrade cannot stale the list. A new hit fails the
 test and requires a further record extending 0013 §12, not an allowlist
-edit), and the test-connect scan.
+edit.
+
+What the scan does not see, stated so nobody relies on it: (1) it is
+textual — a declaration wrapped at a point that is neither inside brackets
+nor at one of the joiner tokens the test lists is scanned only up to the
+wrap; (2) macro-generated members are not source text — `@Model`/
+`@Embedded` are covered by the hand inventory of `Sources/CumulusDataMacros`
+above and by `CumulusDataMacrosTests`' expansion pins, not by this scan;
+(3) types reached through MongoKitten's `@_exported import NIO`
+(`EventLoopGroup`, `ByteBuffer`) are not driver types and are not scanned;
+(4) it over-approximates — a `public` member of an internal type is
+reported although unreachable, and the fix is to drop the modifier.
+Laundering a driver type through an alias is closed by the compiler, not
+the scan: swiftc refuses a public declaration whose signature uses an
+internal or package typealias ("function cannot be declared public because
+its result uses an internal type", 6.4), and a `public typealias` of a
+driver type is itself a hit.
 
 ## The fallback
 
