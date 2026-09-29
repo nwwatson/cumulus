@@ -359,3 +359,396 @@ driver, one datastore, an inventory rather than an abstraction layer.
 Foundation-only test file, a two-line test fix, a transcribed ADR and a
 one-line PRD correction; every finding is already established in this plan,
 so the implementer verifies rather than discovers.
+
+---
+
+# Amendment (review round 1, PR #145)
+
+The first build round is **committed on this branch** (`1f1ec7b` "Pin
+CumulusData's driver boundary and record the dead fallback"): the four-case
+`DriverBoundaryTests`, the `FixtureModelTests` connect fix, ADR 0015, the
+PRD §6 line and the m1 tick all exist. **Do not redo them.** This amendment
+is a delta on that commit, addressing the review's two Should Fix items and
+its two ADR nits (`/private/tmp/.../scratchpad/review-pr-145.md`, also at
+PR #145's review comment). Everything above this line stays as the record
+of round 1; where a section below restates an earlier one, the amendment
+wins.
+
+## Understanding (delta)
+
+The review ran nine mutants against the committed public-surface scan and
+seven passed silently: **A** single-line `extension X { public func … }`
+(disclosed in the PR body); **B** attribute-prefixed `@discardableResult
+public …` and `open` declarations; **C** `case raw(Document)` payloads in a
+`public enum`; **D** driver types outside the hand-picked identifier list
+(`FindQueryBuilder`, `MongoServerError`); **E** files in subdirectories of
+`Sources/CumulusData/`; **F** `import struct MongoKitten.Document`;
+**G** `MongoDatabase.lazyConnect(` / `MongoCluster(lazyConnectingTo:`;
+**I** a wrapped signature whose `async throws -> Document` sits on a
+continuation line. The PR body's "swift-format never produces that layout"
+is false as a *gate* claim: `.swift-format` sets
+`respectsExistingLineBreaks: true`, so `swift format lint` accepts every one
+of these and they survive `bin/check`. ADR 0015's "a new hit fails the
+test" therefore overstates what the committed scan guarantees.
+
+Planning probes (this round, macOS 6.4) found two more shapes the committed
+test misses, which the amendment also closes:
+
+- **M — module-qualified and colon-adjacent mentions.** Swift `Regex`'s
+  `\b` is a *Unicode (UAX #29) word boundary* by default, under which `.`
+  and `:` between letters do not break a word: `"MongoKitten.Document"`
+  and `"x:MongoDatabase"` contain **no** `\b` match for `Document` /
+  `MongoDatabase`. The committed `driverIdentifier` and `driverImport`
+  regexes both rely on `\b`, so `-> MongoKitten.Document` and `import
+  struct MongoKitten.Document` are invisible to them. `Regex
+  .wordBoundaryKind(.simple)` restores ASCII `\b` semantics (probed:
+  `MongoKitten.Document` → matches `MongoKitten`; `x:MongoDatabase` →
+  matches; `ADocument`/`Documents` → no match). Lookbehind is **not**
+  supported by Swift Regex on 6.4 ("lookbehind is not currently
+  supported"), so `(?<!\w)` is not an alternative.
+- **J — `public extension Query { func raw() -> Document }`.** Members of a
+  `public extension` are public without their own modifier. Not in the
+  review's list; the obvious sibling of A.
+
+### Approach chosen: harden the scanner; derive the driver's type names from the checkout
+
+Three options were weighed:
+
+1. **`swift package dump-symbol-graph`** (the review's suggestion). Exact
+   and layout-proof, but measured on this branch's *warm* `.build` it took
+   **54 s wall** (`Build complete! (49.01 sec)` — it recompiles every
+   target with symbol-graph emission, ~1 120 build steps), has **no
+   `--target` flag** (all ten root targets are extracted), writes
+   `.build/out/symbolgraph/`, and inside `swift test --skip-build` it would
+   be a nested SwiftPM invocation on the same `.build` (lock contention;
+   the repo's only nested-build precedent, the `cumulus new` generator
+   build, is opt-in via `CUMULUS_GENERATOR_BUILD=1` precisely because of the
+   cost). Linux would pay the same. Rejected for the test; **adopted as the
+   one-off oracle** the implementer runs once and pastes in the PR body
+   (recipe in Test Strategy). On this branch the oracle agrees with the
+   hardened scanner exactly: two symbols, `typealias ObjectID = ObjectId`
+   and `let mongo: MongoDatabase`.
+2. **SwiftParser (swift-syntax) in the test target.** Layout-proof and fast,
+   but CLAUDE.md fixes swift-syntax to "only the CumulusDataMacros target,
+   ADR 0013", `CumulusDataMacrosTests` is `#if !os(Linux)`, and linking a
+   swift-syntax product into `CumulusDataTests` would need an ADR. Rejected.
+3. **Harden the line scanner into a stripped-text declaration scanner and
+   derive the driver identifier set from `.build/checkouts`.** Pure
+   Foundation + Swift Regex, ~0.4 s for the whole scan including reading
+   the driver's sources (prototyped this round; numbers below), no new
+   dependency, same idiom as the committed suite and as `CompileFailTests`
+   (which already reads `.build/debug` and fails loudly when the layout
+   moves). **Chosen.** Every shape A–M is caught by the prototype (results
+   in Test Strategy); the residual gaps are textual-scan gaps that ADR 0015
+   states honestly.
+
+Why derive the identifier list rather than widen it by hand: the linked
+driver modules (`MongoKitten`, `MongoClient`, `MongoKittenCore`,
+`MongoCore`, `BSON`) declare **157** top-level public nominal types at
+7.16.3 after subtracting Cumulus's own names, and most are unprefixed
+(`Binary`, `Timestamp`, `Decimal128`, `AggregateBuilderPipeline`,
+`ChangeStream`, `QueryCursor`, `Collation`, …). A hand list is stale on the
+next driver bump; a prefix family (`Mongo*`/`BSON*`) plus "the named few"
+is exactly the hand-picked gap the review flagged. The checkout is present
+whenever `swift test` runs from the package root (it is what `swift build`
+compiled against), and `CompileFailTests` already makes the same
+assumption with a loud failure.
+
+## ADR Coverage (delta)
+
+Unchanged: no new app-developer API. **ADR 0015 is edited in place** —
+it is new on this unmerged branch, so the "never edited after acceptance"
+rule (`docs/adr/README.md`) does not yet apply; it becomes frozen on merge.
+Its status date stays the merge date (the review's third nit).
+
+## Files to Touch (delta)
+
+- `Tests/CumulusDataTests/DriverBoundaryTests.swift` — **rewrite the
+  helpers, keep the four `@Test` names and the two-row allowlist.** Add a
+  comment/string stripper, a declaration bounder that works on the stripped
+  text (not on line prefixes), body walks for `protocol`/`enum`/`public
+  extension`, a recursive walk of `Sources/CumulusData`, the
+  checkout-derived driver identifier set, `.wordBoundaryKind(.simple)` on
+  every regex, and the widened import/connect regexes. Details in Order of
+  Operations step A1–A6.
+- `docs/adr/0015-driver-boundary-inventory-and-fallback.md` — replace the
+  "Pinned by `DriverBoundaryTests`" paragraph (lines 31–35) with the
+  qualified guarantee + residual gaps (verbatim text in step A8); fix the
+  ADR 0003 citation (line 26) and "import `CumulusData` only" (line 27).
+- PR #145 body — delete the "Known blind spot … swift-format never produces
+  that layout" bullet; replace with the mutant table and the residual-gap
+  sentence (step A9).
+
+**Not touched:** `Sources/**` (still no source change), `Package.swift`
+(no new product link — Foundation and Testing only),
+`Tests/CumulusFixturesTests/FixtureModelTests.swift` (round 1's fix
+stands), `docs/PRD.md`, `docs/issues/m1/README.md` (already ticked), ADR
+0013.
+
+## Order of Operations (delta — steps A1–A10 are new; steps 0–6 above are done)
+
+**A1. Stripper.** `static func strip(_ source: String) -> String` returns
+the source with every `//` comment, `/* … */` comment (nested), and string
+literal (`"…"`, `"""…"""`, raw `#"…"#` with any hash count, escapes inside
+non-multiline strings skipped) replaced by spaces, **newlines preserved**
+so line numbers survive. Every scan in the file runs on stripped text;
+`codeLines` goes away (its `//`-prefix filter was the only comment
+handling, and it did not blank trailing or block comments or strings).
+
+**A2. Regex hygiene.** Every regex in the file that uses `\b` gets
+`.wordBoundaryKind(.simple)` (shape M). A one-line comment on the
+`driverIdentifier` builder records why: default `\b` is UAX #29, under
+which `MongoKitten.Document` is one word.
+
+**A3. Declaration bounder** (`publicDeclarations(in stripped: String) ->
+[String]`), replacing the `hasPrefix("public")` walk:
+
+- *Start* — every match of
+  `\b(public|open)\b(?=\s+(?:@\w+|class|struct|enum|actor|protocol|extension|func|var|let|subscript|init|typealias|associatedtype|static|final|override|convenience|required|dynamic|lazy|weak|unowned|indirect|nonisolated|mutating|nonmutating|prefix|postfix|infix|operator|macro|private|fileprivate|internal|package|distributed|consuming|borrowing)\b)`
+  anywhere in the text (not line-leading: catches A, B). The lookahead
+  keeps `func open()`, `.open`, `case open` and `f(open: x)` from starting
+  a declaration (negative control N below).
+- *Extent* — from the keyword to the first `{` at paren/bracket depth 0
+  (`(`/`[` vs `)`/`]`; angle brackets are handled by the joiners, not
+  counted), further bounded by the *statement rules*: split at `;`, and at
+  a newline at depth 0 **unless** the text so far ends with a trailing
+  joiner `(,|:|=|->|\(|\[|<|&|\bwhere|\bthrows|\brethrows|\basync|\bsome|\bany)$`
+  **or** the next non-empty trimmed line begins with a leading joiner
+  `^(->|where\b|throws\b|rethrows\b|async\b|,|:|\)|\]|>|<|&|=|\.|\{)`.
+  This catches I (`async throws -> Document` continuation) and I2
+  (`public var x:` / `Document` on the next line). Whitespace-collapse the
+  result; the two allowlist strings come out unchanged
+  (`public typealias ObjectID = ObjectId`, `public let mongo:
+  MongoDatabase` — verified on the prototype).
+- *Bodies* — when the bounded declaration ran all the way to a `{` and its
+  header (after stripping leading attributes and the access keyword) starts
+  with `protocol`, `(indirect )?enum`, or `extension`, take the text
+  between that `{` and its matching `}` with **every nested brace region
+  blanked including its braces** (so `var x: Document { get }` becomes
+  `var x: Document`, and a single-line `{ filter }` body does not leave a
+  stray `}`), split it into statements by the same statement rules, and
+  append: for `protocol`, every non-empty statement (as today); for
+  `enum`, statements matching `^(indirect\s+)?case\b` (C); for a
+  `public extension`, statements that do not start with
+  `^(?:@\w+(?:\([^)]*\))?\s+)*(private|fileprivate|internal|package)\b`
+  (J). Members of those bodies that carry their own `public` are also
+  found by the start rule; the whitespace-collapsed strings coincide and
+  the `Set<Hit>` dedups them.
+
+**A4. Walk every `.swift` under `Sources/CumulusData` recursively** (drop
+the `!contains("/")` filter, shape E). `FileManager.enumerator(atPath:)`
+is already recursive. Keep the `Database.swift` vacuity guard.
+
+**A5. Derive the driver identifier set.**
+
+```swift
+static let driverSourceDirectories = [
+    ".build/checkouts/MongoKitten/Sources/MongoKitten",
+    ".build/checkouts/MongoKitten/Sources/MongoClient",
+    ".build/checkouts/MongoKitten/Sources/MongoKittenCore",
+    ".build/checkouts/MongoKitten/Sources/MongoCore",
+    ".build/checkouts/BSON/Sources/BSON",
+]
+```
+
+These are the targets the `MongoKitten` and `MongoCore` products
+`Package.swift` links close over (`MongoKitten` re-exports `BSON`,
+`MongoKittenCore`, and named `MongoClient`/`MongoCore` symbols via
+`Sources/MongoKitten/Exports.swift`; `Meow` is a separate product Cumulus
+does not link, so its `Model`/`Reference`/`Field` names are deliberately
+excluded; `_MongoKittenCrypto` is underscored and not exported). For each
+`.swift` file there, on the stripped text, every line **starting at column
+0** matching
+`^(?:@\w+(?:\([^)]*\))?\s+)*(?:public|open)\s+(?:final\s+|indirect\s+)?(?:struct|class|enum|protocol|typealias|actor)\s+([A-Za-z_][A-Za-z0-9_]*)`
+contributes its name (top-level only — nested driver types are always
+spelled through their top-level owner, which the set already contains).
+Subtract every public nominal name `Sources/CumulusData` itself declares
+(same regex, any nesting, plus `macro`; today: `Database`,
+`DatabaseConfiguration`, `DatabaseError`, `Embedded`, `FieldPath`, `Model`,
+`ModelNotFound`, `ObjectID`, `Predicate`, `Query`, `SortOrder` — `FieldPath`
+and `Model` collide with driver names, and inside CumulusData the
+unqualified spelling means Cumulus's own type; a qualified
+`MongoKitten.FieldPath` is still caught by the `Mongo\w*` family). Build
+`driverIdentifier` as `\b(Mongo\w*|BSON\w*|<sorted names joined by |>)\b`
+with `.wordBoundaryKind(.simple)`; the two families also make module
+qualifiers (`MongoKitten.`, `BSON.`) hits on their own.
+
+*Gate on the relied-on fact* (CompileFailTests idiom): `#require` that
+both checkout directories exist, that the set contains `Document`,
+`ObjectId`, `MongoDatabase`, `FindQueryBuilder`, and that `count >= 100`
+(157 at MongoKitten 7.16.3 / BSON 8.x per `Package.resolved`), with the
+message "driver sources not found under .build/checkouts — has the .build
+layout moved, or is this running outside `swift test`?". A missing checkout
+is a red test, never a skip and never a silent fallback to a hand list.
+
+**A6. Import and connect regexes** (F, G), both with `.simple` boundaries,
+both run on stripped text:
+
+- `driverImport`:
+  `^(@testable\s+)?import\s+((struct|class|enum|protocol|typealias|func|var|let|actor|macro)\s+)?(MongoKitten|MongoKittenCore|MongoCore|MongoClient|BSON|Meow)\b`
+  (adds the `import <kind> Module.Symbol` form and `MongoKittenCore`,
+  which the committed list omitted).
+- `directConnect`:
+  `\b(MongoDatabase|MongoCluster|MongoConnection|MongoSingleConnectionPool)\b\s*(\.\s*(lazyC|c)onnect\b|\()`
+  — matches `MongoDatabase.connect(`, `.lazyConnect(`, `MongoCluster(` on
+  its own line with `connectingTo:`/`lazyConnectingTo:` wrapped below, and
+  the two lower-level entry points. Keep the self-exclusion of
+  `DriverBoundaryTests.swift` (its regex literals are not string literals,
+  so the stripper does not blank them).
+
+**A7. Run the mutant table** (Test Strategy) with `swift test --skip-build
+--filter DriverBoundaryTests` after one `swift build --build-tests`;
+revert each with `git checkout -- Sources Tests && rm -rf
+Sources/CumulusData/Sub`. Then run the symbol-graph oracle once.
+
+**A8. Edit ADR 0015.** Line 26: replace "(and is permitted under
+`Sources/CumulusQueue/`, ADR 0003)" with "(and is permitted under
+`Sources/CumulusQueue/` by #109's criterion 2 — ADR 0003 makes the queue
+Mongo-backed but does not name the driver)". Line 27: replace "import
+`CumulusData` only" with "import no driver module". Replace lines 31–35
+verbatim with:
+
+```markdown
+Pinned by `DriverBoundaryTests` (`Tests/CumulusDataTests/
+DriverBoundaryTests.swift`), a textual scan of the source tree with
+comments and string literals blanked: the import scan (any `import`
+form, any driver module — `MongoKitten`, `MongoKittenCore`, `MongoCore`,
+`MongoClient`, `BSON`, `Meow`), the `@_exported` scan, the test-connect
+scan (`connect`/`lazyConnect` on `MongoDatabase`, `MongoCluster`,
+`MongoConnection`, `MongoSingleConnectionPool`), and the public-surface
+allowlist — exactly the two rows above. The surface scan bounds every
+`public`/`open` declaration wherever it starts on a line, joins wrapped
+signatures, and walks `public protocol` requirements, `public enum` cases
+and `public extension` members; the driver identifiers it looks for are
+derived at test time from the top-level public types of the driver
+modules checked out under `.build/checkouts` (plus the `Mongo*`/`BSON*`
+families), so a driver upgrade cannot stale the list. A new hit fails the
+test and requires a further record extending 0013 §12, not an allowlist
+edit.
+
+What the scan does not see, stated so nobody relies on it: (1) it is
+textual — a declaration wrapped at a point that is neither inside brackets
+nor at one of the joiner tokens the test lists is scanned only up to the
+wrap; (2) macro-generated members are not source text — `@Model`/
+`@Embedded` are covered by the hand inventory of `Sources/CumulusDataMacros`
+above and by `CumulusDataMacrosTests`' expansion pins, not by this scan;
+(3) types reached through MongoKitten's `@_exported import NIO`
+(`EventLoopGroup`, `ByteBuffer`) are not driver types and are not scanned;
+(4) it over-approximates — a `public` member of an internal type is
+reported although unreachable, and the fix is to drop the modifier.
+Laundering a driver type through an alias is closed by the compiler, not
+the scan: swiftc refuses a public declaration whose signature uses an
+internal or package typealias ("function cannot be declared public because
+its result uses an internal type", 6.4), and a `public typealias` of a
+driver type is itself a hit.
+```
+
+**A9. PR body.** Delete the "Known blind spot" bullet. Add under "What this
+does": the review-round table (shape → mutant → red), the sentence
+"`.swift-format` has `respectsExistingLineBreaks: true`, so no layout claim
+is made; the mutant table is the evidence", the oracle output, and the
+step-A7 revert commands. State the `bin/check` result again.
+
+**A10.** Re-run `bin/check`. Optionally re-run `swift test --filter
+DriverBoundaryTests` in a `swift:6.2-noble` container (the stripper and
+`.wordBoundaryKind(.simple)` are pure `_StringProcessing`; the checkout
+path is the same on both platforms) — the one platform difference is
+case-sensitive path prefixes, already covered in round 1.
+
+## Test Strategy (delta)
+
+The four `@Test` names are unchanged; `bin/check` runs them as before
+(~0.4 s wall for the surface case on the prototype, including reading the
+driver's ~150 source files). All probes below were run this round against
+a scratch prototype of the A1–A6 rules (planner's probe, not committed);
+the implementer re-runs them against the real suite and pastes the table
+in the PR body. "Expected" is the *extra* hit beyond the two allowlisted
+rows (the assertion is set equality, so any extra row is red).
+
+| Shape | Mutant (append to `Sources/CumulusData/Query.swift` unless noted) | Expected extra hit |
+|---|---|---|
+| A | `extension Query { public func rawA() -> Document { filter } }` | `Query.swift: public func rawA() -> Document` |
+| B1 | `extension Query {`/`    @discardableResult public func rawB() -> Document { filter }`/`}` | `public func rawB() -> Document` |
+| B2 | `open class LeakB {`/`    open func doc() -> Document? { nil }`/`}` | `open func doc() -> Document?` |
+| C | in `DatabaseError.swift`, after `case unreachable(…)`: `case rawC(Document)` | `DatabaseError.swift: case rawC(Document)` |
+| D | `extension Query {`/`    public func builderD() -> FindQueryBuilder { fatalError() }`/`    public var serverErrorD: MongoServerError? { nil }`/`}` | both lines, two hits |
+| E | new file `Sources/CumulusData/Sub/Leak.swift`: `import MongoKitten` / `public func leakE() -> Document { [:] }` | `Leak.swift: public func leakE() -> Document` |
+| F | in `Sources/CumulusFixtures/CumulusFixtures.swift`: `import struct MongoKitten.Document` | case 1 red naming that path (and a second run with `import MongoKittenCore`) |
+| G | in `FixtureModelTests.swift`: `_ = try MongoDatabase.lazyConnect(to: TestDatabase.url)`; second run: `_ = try MongoCluster(` / `    lazyConnectingTo: ConnectionSettings(TestDatabase.url))` | case 4 red naming `FixtureModelTests.swift:<line>` both times |
+| I | `extension Query {`/`    public func findI()`/`        async throws -> Document`/`    {`/`        filter`/`    }`/`}` | `public func findI() async throws -> Document` |
+| I2 | `extension Query {`/`    public var docI2:`/`        Document { filter }`/`}` | `public var docI2: Document` |
+| J | `public extension Query { func rawJ() -> Document { filter } }` | `func rawJ() -> Document` |
+| K | in `Model.swift`, first line of `public protocol Model … {`: `func rawK() -> Document` | `Model.swift: func rawK() -> Document` |
+| L | `extension Query { public subscript(rawL key: String) -> Primitive? { nil } }` | `public subscript(rawL key: String) -> Primitive?` |
+| M | `extension Query { public func qualified() -> MongoKitten.Document { filter } }` | `public func qualified() -> MongoKitten.Document` — **this one is missed if any regex still uses default `\b`** |
+| N (negative control — must stay **green**) | `extension Query {`/`    func open() -> Document { filter }`/`    public func bodyOnly() -> Int { let d: Document = [:]; return d.count }`/`    public static let word = "Document"`/`    /// A doc comment mentioning Document and MongoDatabase.`/`    public func commented() -> Int { 1 }`/`    /* block Document */ public func blocked() -> Int { 2 }`/`    enum Inner { case raw(Document) }`/`}` | no extra hit (four new public declarations scanned, zero hits) |
+
+Round 1's three probes (a, b, c) stay in the table as A, F-plain and K.
+Also run the vacuity probe once: temporarily rename
+`.build/checkouts/MongoKitten` → the surface case must fail with the
+"has the .build layout moved" message, not pass; rename it back.
+
+**Oracle (once, PR body):** `swift package dump-symbol-graph
+--minimum-access-level public` (≈ 55 s, writes `.build/out/symbolgraph/`),
+then list every `CumulusData.symbols.json` symbol whose
+`declarationFragments[].preciseIdentifier` starts with `s:11MongoKitten`,
+`s:4BSON`, `s:9MongoCore`, `s:11MongoClient` or `s:15MongoKittenCore`
+(mangled module names are length-prefixed — `MongoKitten` is 11
+characters; a wrong length silently drops `mongo`). Expected: exactly
+`typealias ObjectID = ObjectId` and `let mongo: MongoDatabase`, i.e. the
+scanner and the compiler agree. Delete `.build/out` afterwards or leave it
+— it is untracked.
+
+**Existing tests/goldens:** none change. `FixtureModelTests` is untouched
+this round. Not a regression: the four test names and the allowlist are
+identical; only the helpers behind them widen.
+
+## Non-Goals (delta)
+
+- **Running `dump-symbol-graph` inside the test or `bin/check`** — 54 s,
+  whole-package, no per-target flag (numbers above). It is the oracle, not
+  the gate.
+- **SwiftParser/swift-syntax in `CumulusDataTests`** — needs an ADR;
+  CLAUDE.md pins swift-syntax to the macro target.
+- **A hand-maintained identifier list** as the primary mechanism — the
+  derived set replaces it; do not add "just these few" names on top.
+- **Scanning NIO types** reachable through MongoKitten's re-export — not
+  driver types under §12.
+- **Skipping (rather than failing) when `.build/checkouts` is absent** —
+  a skip is a vacuous pass for a policy test.
+- **Extending the connect scan to `Sources/CumulusData`** — that is where
+  the framework's own connect lives.
+- **Editing ADR 0013** or the PRD line again.
+- **Making the scanner a general Swift tokenizer** (backtick identifiers,
+  `#if` blocks, interpolations inside strings are blanked wholesale) — the
+  mutant table is the contract; new shapes get new mutants, not a parser.
+
+## Risks (delta)
+
+- **`.build/checkouts` layout.** Same assumption `CompileFailTests` makes
+  about `.build/debug`; guarded by `#require` with a message. Running the
+  suite from Xcode (DerivedData) fails loudly rather than silently, exactly
+  as `CompileFailTests` does today.
+- **Driver-name collisions with future Cumulus API.** The derived set
+  contains generic names (`Sort`, `Count`, `Limit`, `Projection`,
+  `Binary`, `Timestamp`, …). Cumulus's *own* public nominals are subtracted
+  automatically, so declaring `public struct Projection` is safe; a
+  third-party or stdlib type with one of these names in a public CumulusData
+  signature would be a false hit that fails loudly and needs a decision
+  (there is none today).
+- **Regex `\b` semantics** — shape M. Any new regex added later without
+  `.wordBoundaryKind(.simple)` reopens it; the comment in A2 is the
+  tripwire.
+- **swift-format on the new helper code** — the joiner regexes are long;
+  keep them as `#/…/#` literals or `try! Regex(String)` built from a
+  joined array so the 110-column limit holds without hand-alignment.
+
+## Complexity Assessment (delta)
+
+**medium — disagrees with the `complexity:low` label.** Round 1 was low
+and is done. The delta is a ~150-line rewrite of the scanner's helpers
+(stripper, declaration bounder with body walks, checkout-derived identifier
+set), fifteen mutant runs plus a vacuity probe and an oracle run, and two
+ADR paragraphs. Every rule is specified and prototype-verified above, so
+the implementer verifies rather than designs, but it is no longer a
+one-file, one-afternoon change.
