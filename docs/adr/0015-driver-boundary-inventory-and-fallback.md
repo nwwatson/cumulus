@@ -37,7 +37,9 @@ form — `import <kind> Module.Symbol`, `@testable`, `@preconcurrency`,
 `MongoKittenCore`, `MongoCore`, `MongoClient`, `BSON`, `Meow`), the
 `@_exported` scan, the test-connect
 scan (`connect`/`lazyConnect` on `MongoDatabase`, `MongoCluster`,
-`MongoConnection`, `MongoSingleConnectionPool`), and the public-surface
+`MongoConnection`, `MongoSingleConnectionPool`, run over whole-file text
+so a receiver wrapped onto the line above `.connect` is still seen), and the
+public-surface
 allowlist — exactly the two rows above. The surface scan bounds every
 `public`/`open` declaration wherever it starts on a line, joins wrapped
 signatures, and walks `public protocol` requirements, `public enum` cases

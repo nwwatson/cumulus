@@ -202,9 +202,14 @@ struct DriverBoundaryTests {
                 + #"((struct|class|enum|protocol|typealias|func|var|let|actor|macro)\s+)?"#
                 + #"(MongoKitten|MongoKittenCore|MongoCore|MongoClient|BSON|Meow)\b"#)
 
+        /// A driver connect entry point reached directly — `MongoDatabase` /
+        /// `MongoCluster` / `MongoConnection` / `MongoSingleConnectionPool`
+        /// followed by `.connect`/`.lazyConnect` (the dot may sit on the next
+        /// line, as swift-format wraps it) or by a same-line `(` (a `(` on the
+        /// next line is not a call in Swift). Run over whole-file text.
         let directConnect = DriverBoundaryTests.regex(
             #"\b(MongoDatabase|MongoCluster|MongoConnection|MongoSingleConnectionPool)\b"#
-                + #"\s*(\.\s*(lazyC|c)onnect\b|\()"#)
+                + #"(\s*\.\s*(lazyC|c)onnect\b|[ \t]*\()"#)
 
         /// Where a `public`/`open` declaration starts, wherever it sits on a line.
         /// The lookahead keeps `func open()`, `.open`, `case open` and
@@ -467,8 +472,12 @@ struct DriverBoundaryTests {
         let directConnect = DriverScanner().directConnect
         var violations: [String] = []
         for file in files where file != "Tests/CumulusDataTests/DriverBoundaryTests.swift" {
-            for line in try Self.strippedLines(file) where line.text.firstMatch(of: directConnect) != nil {
-                violations.append("\(file):\(line.number)")
+            let source = try Self.strippedSource(file)
+            for match in source.matches(of: directConnect) {
+                // Whole-text scan so a receiver wrapped above `.connect` is seen;
+                // the reported line is the type name's.
+                let line = source[..<match.range.lowerBound].count(where: { $0 == "\n" }) + 1
+                violations.append("\(file):\(line)")
             }
         }
         #expect(violations.isEmpty, "direct driver connect: \(violations)")
