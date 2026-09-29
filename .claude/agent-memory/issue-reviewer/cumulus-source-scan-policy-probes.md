@@ -56,6 +56,22 @@ member fails the gate. When an implementer says a quirk "only
 over-reports", write the mutant: in a set-equality policy test an
 over-report is a red build on legal code.
 
+**Round 3 (commit 0fe5528, clean, 2026-09-29):** prefixed imports and
+the trailing-`=` false positive are fixed (eight import prefixes red,
+string shapes incl. escaped quote / `//` inside a string / nested
+literal in interpolation / unterminated literal all green); extension
+headers and `.init(connectingTo:)` are ADR 0015 gaps (5)/(6) by the
+user's decision — **do not re-raise them**. Remaining gap found: the
+connect scan runs per *line*, so `MongoDatabase`⏎`.connect(` (the wrap
+swift-format produces for a long chain) is green even though the regex's
+`\s*\.\s*` intends to match it — Should Fix, fix by matching over
+`strippedSource` and counting newlines for the line number. Also: the
+derived driver-name set has generic words (`Out`, `Count`, `Match`,
+`Limit`, `Skip`, `Sort`) that a Cumulus generic parameter could collide
+with — nit only. Oracle cleanup must also `rm -rf
+.build/out/Products/Debug/*/CumulusData.symbolgraphs` (verified path on
+arm64) or a stale `CumulusData@BSON.symbols.json` survives.
+
 **Grading rule used both rounds:** the AC's "inventoried" criterion is
 met by the hand inventory (verify it yourself with `grep -rn -B1 -A2
 '^\s*\(public\|open\)'` over the module and eyeball every driver type),
