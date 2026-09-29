@@ -63,6 +63,12 @@ stay a separate, later mechanism (PRD §4.1); M1 has none.
       silently; `--force` does the drop and is documented as data-affecting.
 - [ ] Indexes present on the collection but not declared are *reported*,
       never dropped, without `--prune`.
+- [ ] `--prune` and `--force` are never used in generated startup paths:
+      the `cumulus new` Dockerfile entrypoint and `bin/setup` run plain
+      `db prepare` only, so two app versions can share a database during
+      a deploy (#119 runs it at container start). `db prepare --help`
+      notes that `--prune` belongs after the old version is fully drained.
+      Generator test asserts neither flag appears in generated files.
 - [ ] `--check` exits 1 with the plan when anything would change, 0
       otherwise, and performs no writes.
 - [ ] A unique index that cannot be built because duplicates exist
