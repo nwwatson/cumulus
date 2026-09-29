@@ -91,7 +91,7 @@ parallel and unblock everything. Drafts appear by slug until filed.
 - [x] #115 — design-assets — via `/design-api` → ADR 0011
 - [x] #29 — Gap: named slots (`yield :head`) — via `/design-api` → ADR 0009 (+ ADR 0014)
 - [x] #118 — render-non-html — via `/design-api` → ADR 0012
-- [ ] #120 — port-bootstrap-prose-swift
+- [x] #120 — port-bootstrap-prose-swift
 - [x] #102 — model-macro
 - [ ] #109 — risk-mongokitten-isolation
 - [ ] #110 — risk-macro-build-cost
@@ -127,6 +127,7 @@ real cost is visible.
 - [ ] #136 — Chore: macro diagnostics from the #102 review (conformance, `id` forms, `let` defaults, multi-binding, container name)
 - [ ] #139 — Gap: `Predicate`/`SortOrder` ambiguous with Foundation in Vapor-importing files — via `/design-api` (follow-up from #104)
 - [ ] #141 — Chore: an open component inside a nested `@fill` blames the enclosing directive (follow-up from #29)
+- [ ] #142 — Bug: `cumulus new` copies untracked `.build/` from `AppTemplate` into generated apps (follow-up from #120)
 
 ## Filed — 2026-09-24 (`/expand-milestone M1 file`)
 

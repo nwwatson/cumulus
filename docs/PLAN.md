@@ -80,7 +80,12 @@ Tracked as issues rather than prose, so they cannot be forgotten:
 
 ## The Prose port
 
-The port lives in its own repo, created by `cumulus new prose`
-([#12](https://github.com/nwwatson/cumulus/issues/12)) and consuming Cumulus as
-a local path dependency. Until that repo exists, port tasks are filed here with
-`area:port`. App code never enters framework targets.
+The port lives in its own repo, `../prose-swift` (a sibling of this
+checkout, bootstrapped by
+[#120](https://github.com/nwwatson/cumulus/issues/120) with
+`cumulus new prose-swift --path <cumulus checkout>`,
+[#12](https://github.com/nwwatson/cumulus/issues/12)), consuming Cumulus
+as a local path dependency. Port tasks are filed here with `area:port`
+and indexed in the milestone ledger (`docs/issues/m<n>/README.md`);
+the port's own `CLAUDE.md` names this repo as the home of every
+framework gap. App code never enters framework targets.
