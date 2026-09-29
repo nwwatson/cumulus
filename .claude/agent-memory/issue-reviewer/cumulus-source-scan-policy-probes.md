@@ -1,6 +1,6 @@
 ---
 name: cumulus-source-scan-policy-probes
-description: How to review source-scanning policy tests (PR #145 / issue #109 DriverBoundaryTests pattern) — --skip-build mutant loop with non-compiling mutants, the evasive shapes swift-format lint accepts, and the gaps found in the first driver-boundary scan
+description: How to review source-scanning policy tests (PR #145 / issue #109 DriverBoundaryTests pattern) — --skip-build mutant loop with non-compiling mutants, the evasive shapes swift-format lint accepts, the gaps found in rounds 1 and 2 of the driver-boundary scan, and the xctest vacuity-probe recipe
 metadata:
   type: project
 ---
@@ -8,41 +8,62 @@ metadata:
 PR #145 (issue #109, 2026-09-29) added `Tests/CumulusDataTests/
 DriverBoundaryTests.swift`, a pure file-walk policy suite. The pattern
 ("grep the tree, assert an allowlist") will recur for every boundary rule.
+Round 2 (commit 48aa636) grew it into a ~440-line hand-rolled lexer
+(stripper + declaration bounder + body walks + checkout-derived driver
+name set); the user chose that over `dump-symbol-graph` on purpose, so
+proportionality is commentary, not a finding.
 
 **Mutant loop costs seconds, not minutes.** The suite reads files and
-never compiles them, so build once, then for each mutant: edit a source,
-`swift test --skip-build --filter DriverBoundaryTests`, `git checkout --
-Sources Tests` (+ `rm -rf` any added dir). Mutants do not need to compile.
-Sanity-check with the implementer's own probes first (they must go red) so
-a green run means "missed", not "did not run".
+never compiles them, so build once (`swift build --build-tests`), then
+for each mutant: edit a source, `swift test --skip-build --filter
+DriverBoundaryTests`, `git checkout -- Sources Tests` (+ `rm -rf` any
+added dir). Mutants do not need to compile. A zsh script in the
+scratchpad with a `run label` helper that greps for `Test run with 4
+tests in 1 suite passed` does ~20 mutants in under a minute. Sanity-check
+with the implementer's own probes first (they must go red). To see
+internal helpers' output (derived name set, bounded declarations), drop a
+`ZZScratchProbe.swift` into `Tests/CumulusDataTests` that calls
+`DriverBoundaryTests.Scanner()` and prints — delete it afterwards.
+
+**Vacuity probe recipe.** `swift test --skip-build` re-clones a missing
+`.build/checkouts/<pkg>` before running, so hide the checkout and run the
+bundle directly: `mv .build/checkouts/BSON .build/checkouts/BSON.probe;
+xcrun xctest .build/debug/CumulusDataTests.xctest; mv … back`. Swift
+Testing suites do run under `xcrun xctest`. macOS has no `timeout(1)` —
+wrapping the call in it silently runs nothing (exit 127); use the tool
+timeout instead.
 
 **`swift format lint` does not close layout blind spots.** The repo's
-`.swift-format` has `respectsExistingLineBreaks: true`; lint exits 0 and
-`format` leaves unchanged `extension X { public func f() -> Document … }`,
-`@discardableResult public func`, and one-line enums. "swift-format never
-produces that layout" is true of *formatting*, not of the gate — a
-hand-written line survives `bin/check`.
+`.swift-format` has `respectsExistingLineBreaks: true`; lint exits 0 on
+every evasive layout below, so a hand-written line survives `bin/check`.
 
-**Evasions the first scan missed (all silent green), for the next
-boundary test to pin:** attribute-prefixed `public`/`open` (line does not
-start with `public`); `case x(Document)` inside a `public enum` (only
-`public protocol` bodies are walked); driver types outside a hand-picked
-identifier list (`MongoServerError`, `FindQueryBuilder` — prefer
-`\bMongo[A-Za-z]*\b` + `BSON*` + the named few); subdirectories of
-`Sources/CumulusData/` (the walk filtered to top-level files with no
-vacuity guard for the exclusion); `import struct MongoKitten.Document`
-(regex was `import\s+Module`); `MongoDatabase.lazyConnect(` /
-`MongoCluster(lazyConnectingTo:` (only `connect(`/`connectingTo` scanned);
-a signature wrapped after a balanced `)` onto an `async throws -> T` line
-(joiner only follows `->`/`where` continuations).
+**Shapes the round-2 scanner still misses (all green, 2026-09-29), to
+re-feed any successor boundary test:** access-level / attributed imports
+— `@preconcurrency import MongoKitten`, `public import MongoKitten`,
+`@_spi(X) import MongoKitten` (regex anchored `^(@testable\s+)?import`;
+the AC's literal `grep 'import MongoKitten'` catches these, so the test
+is narrower than the grep it replaces); `extension Document { public
+func … }` (enclosing extension header never consulted); `extension
+Database: Primitive {}` (conformances carry no `public`); `public
+extension Q { enum E { case d(Document) } }` (nested body blanked);
+`public`⏎`func …` (bounds to `public`); `MongoCluster.init(connectingTo:)`
+(connect regex wants `.connect`/`.lazyConnect`/bare `(`).
 
-**Grading rule used:** the AC's "inventoried" criterion is met by the
-hand inventory (verify it yourself with a broader `grep -A1 '^\s*public'`
-over the module and eyeball every type), so scan gaps are Should Fix, not
-Blocking, as long as the ADR describes *what* is pinned rather than the
-mechanism — widening the test later keeps the ADR true. Fallback evidence
-(archived repo, last release, last commit) re-takes in one unauthenticated
-`curl` batch; `gh api` is SAML-blocked on the `mongodb` org.
+**False-positive trap:** blanking string literals to spaces leaves
+`public static let x =` with a trailing `=` joiner, so the next statement
+is glued on — a public string constant above an internal `Document`
+member fails the gate. When an implementer says a quirk "only
+over-reports", write the mutant: in a set-equality policy test an
+over-report is a red build on legal code.
+
+**Grading rule used both rounds:** the AC's "inventoried" criterion is
+met by the hand inventory (verify it yourself with `grep -rn -B1 -A2
+'^\s*\(public\|open\)'` over the module and eyeball every driver type),
+so scan gaps are Should Fix, not Blocking, as long as the ADR describes
+*what* is pinned rather than the mechanism — widening the test later
+keeps the ADR true. Fallback evidence (archived repo, last release, last
+commit) re-takes in one unauthenticated `curl` batch; `gh api` is
+SAML-blocked on the `mongodb` org.
 
 Related: [[cumulus-review-workflow]], [[cumulus-database-boot-probes]],
 [[cumulus-doc-contract-review]].
