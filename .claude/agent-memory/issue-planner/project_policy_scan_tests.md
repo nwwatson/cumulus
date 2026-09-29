@@ -1,6 +1,6 @@
 ---
 name: cumulus-policy-scan-tests
-description: How to plan a source-scanning policy test (DriverBoundaryTests pattern) so it survives review — strip comments/strings (keep string delimiters), bound declarations by keyword not line prefix, attribute/access-prefixed imports, derive identifier sets from .build/checkouts, why dump-symbol-graph is an oracle not a gate (and how it sees extensions/conformances), the empty-alternation hazard, and the Swift Regex \b trap
+description: How to plan a source-scanning policy test (DriverBoundaryTests pattern) so it survives review — strip comments/strings (keep string delimiters), bound declarations by keyword not line prefix, attribute/access-prefixed imports, derive identifier sets from .build/checkouts, why dump-symbol-graph is an oracle not a gate (and how it sees extensions/conformances), the empty-alternation hazard, whole-file (never per-line) scans for `\s*` patterns, and the Swift Regex \b trap
 metadata:
   type: project
 ---
@@ -58,6 +58,19 @@ three rounds established:
   conformance to a requirement-less protocol. Oracle mutants must
   compile (`extension Database: Primitive {}` does not; `PrimitiveEncodable`
   with `encodePrimitive()` does).
+- **Never run a `\s*`-containing regex per line.** A per-line loop makes
+  every `\s*` in the pattern unable to cross a newline, so a swift-format
+  wrap (`MongoDatabase`⏎`.connect(`) goes green even though the pattern
+  "intends" to match it (#109 round 3, lost a round for it). Run such
+  regexes over the whole stripped file (`matches(of:)`) and derive the
+  line as `source[..<match.range.lowerBound].count(where: { $0 == "\n" }) + 1`
+  (the stripper keeps newlines; `count(where:)` verified on 6.2-noble).
+  Give each alternative the whitespace it deserves: a member `.x` may
+  wrap onto the next line, but a call `(` on the next line is **not a
+  call** in Swift (probed 6.4: `let a = Cluster`⏎`(connectingTo: 1)` →
+  "expected member name or initializer call after type name"), so keep
+  `[ \t]*\(` same-line to avoid a `let c: T`⏎`(a, b) = …` false positive.
+  Per-line scans are only right for line-anchored patterns (`^import`).
 - **Alias laundering is closed by swiftc, not the scan** (probed 6.4): a
   public decl whose signature uses an internal or package typealias is
   refused ("function cannot be declared public because its result uses an

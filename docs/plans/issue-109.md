@@ -961,7 +961,12 @@ make an empty alternative that matches everywhere").
 re-run the full A–N table from round 1 (same commands; expected hits are
 unchanged) and paste both tables in the PR body. Then the oracle probe for
 R4/R5 (script the planner used is at `<scratchpad>/oracle-probe.sh`:
-append the two mutants to `Query.swift`, `rm -rf .build/out/symbolgraph`,
+append the two mutants to `Query.swift`, `rm -rf .build/out/symbolgraph`
+(**round-3 correction:** that command is incomplete — SwiftPM copies the
+graph from the per-target `.build/out/Products/Debug/*/CumulusData.symbolgraphs/`,
+where a stale extension file survives; run `rm -rf .build/out/symbolgraph
+.build/out/Products/Debug/*/CumulusData.symbolgraphs` as the PR body's
+"Oracle" section records),
 `swift package dump-symbol-graph --minimum-access-level public`, revert,
 list `CumulusData@*.symbols.json`, then `jq` the `conformsTo`
 relationships whose `.target` matches
@@ -1165,3 +1170,311 @@ edits and a PR-body rewrite, with every rule prototype-verified above
 (13 red shapes and 4 green shapes re-run). The label describes the whole
 issue, and round 1's amendment — the scanner rewrite — is what made it
 medium; nothing here changes that verdict, so no relabel.
+
+---
+
+# Amendment (review round 3, PR #145)
+
+Rounds 1 and 2 are **committed on this branch** (`1f1ec7b` round 1's
+suite, `48aa636` the hardened scanner, `0fe5528` the round-2 fixes;
+reviewer notes in `87bc35a`/`88918e3`/`f9e5498`). **Do not redo them.**
+This amendment is a delta on `0fe5528`, addressing round 3's single Should
+Fix (`<scratchpad>/review-pr-145-round3.md`, also PR #145's third review
+comment; verdict ready-to-merge, nothing blocking). Everything above this
+line stays as the record of rounds 1–3; where a section below restates an
+earlier one, this amendment wins.
+
+The user's decision is settled: **fix** the Should Fix. The two nits are
+acknowledged, not fixed (Non-Goals). No residual gap ADR 0015 already lists
+is reopened.
+
+## Understanding (delta)
+
+The test-connect scan (`testsConnectThroughTheFrameworkPath`,
+`DriverBoundaryTests.swift:461–475`) runs `directConnect` (`:205–207`)
+**per trimmed line** via `strippedLines` (`:470`). The regex already allows
+`\s*` around the `.` — the intent to match `MongoDatabase`⏎`.connect(` is
+in the pattern — but the receiver and `.connect(` land on different lines,
+so the reviewer's mutant C2
+
+```swift
+let zzProbe = try? MongoDatabase
+    .connect(to: "x")
+```
+
+appended to `Tests/CumulusFixturesTests/FixtureModelTests.swift` is
+**green**. Its `.lazyConnect(` sibling is green for the same reason. This is
+the layout swift-format produces when a long connect chain breaks before
+the member, so it is a real evasion, not a curiosity, and it is not one of
+ADR 0015's listed gaps (gap (1) is the *surface* bounder, gap (6) is the
+`.init(connectingTo:)` spelling).
+
+**Fix chosen: run `directConnect` over the whole stripped file and derive
+the line from the match offset** (the reviewer's suggestion), with one
+token of the regex tightened so the change alters *only* the `.connect`
+form's behaviour:
+
+- The `.connect`/`.lazyConnect` alternative keeps `\s*` on both sides of
+  the dot and may now cross newlines — that is the wrap swift-format
+  emits and Swift parses as member access.
+- The bare-call alternative `\(` gets `[ \t]*` instead of sharing the
+  leading `\s*`, so it stays **same-line** exactly as the committed per-line
+  scan already required. Reason, probed this round on swiftc 6.4: a `(` on
+  the line after a type name is **not** a call — `let a = Cluster`⏎
+  `(connectingTo: 1)` fails with "expected member name or initializer call
+  after type name" — so letting `\(` cross a newline would add nothing but
+  a false positive (`let c: MongoDatabase`⏎`(a, b) = (1, 2)` was red in the
+  prototype with a bare `\s*\(`, green with `[ \t]*\(`).
+
+Prototype (`<scratchpad>/r4/proto2.swift`, the committed helpers
+`:18–193` extracted verbatim plus the new loop) on the clean tree: 119
+files visited, **zero** violations under both the old and the new scan;
+C2 and C2-lazy red at the `MongoDatabase` line; G and G2 red at line 27
+as before; C1 and C3 red as before; R9 still green (still gap (6)); the
+negative shapes (driver name in a string, in a comment, in an `as?` cast,
+in a type annotation) green.
+
+What else this changes, checked:
+
+- **G2 (`MongoCluster(`⏎`lazyConnectingTo: …`) is not redundant and does
+  not change.** G2 was never a cross-line match: the `(` sits on the
+  `MongoCluster` line and only the *arguments* wrap. Same hit, same line
+  under the whole-text scan. There is no "split-across-lines handling" in
+  the regex to remove; `\s*` was simply never exercised across a newline
+  before now.
+- **Self-exclusion of `DriverBoundaryTests.swift` still holds and is still
+  wanted.** The prototype's whole-text scan of the test file itself finds
+  nothing (its regex sources are raw string literals, which the stripper
+  blanks — the round-1 A6 rationale "its regex literals are not string
+  literals" is stale, the *exclusion* is not). Keep the `where file != …`
+  clause unchanged; it costs nothing and protects against a future
+  non-literal mention (e.g. a `///` example is blanked, an identifier is
+  not).
+- **Vacuity guard unchanged.** `#expect(files.contains(
+  "Tests/CumulusDataTests/DatabaseTests.swift"))` at `:465` stays; the
+  file list is not touched.
+- **`strippedLines` stays** — the import scan (`:394`) and the `@_exported`
+  scan (`:408`) still use it; only the connect loop moves to
+  `strippedSource`, which is what the surface scan already uses (`:446`).
+- **Reported line = the line of the type name**, not of `.connect`. That is
+  the match start and the more useful of the two (it is the line the
+  bare-name grep in ADR 0015 gap (6) finds too). State it in the doc
+  comment.
+
+## ADR Coverage (delta)
+
+Unchanged: no new app-developer API. ADR 0015 is still new on this
+unmerged branch and is edited in place (round 1's reasoning). One clause
+is added to the "Pinned by" paragraph so it describes the whole-text scan;
+gap (6) is **not** edited — it never said the scan was per-line and never
+listed the wrap as a gap, so it stays accurate as written.
+
+## Files to Touch (delta)
+
+- `Tests/CumulusDataTests/DriverBoundaryTests.swift` — two edits, no new
+  cases, the four `@Test` names unchanged: (1) `directConnect` (`:205–207`)
+  regroups so `\s*` belongs to the dot alternative and `[ \t]*` to the
+  `\(` alternative; (2) `testsConnectThroughTheFrameworkPath` (`:467–473`)
+  scans `strippedSource(file)` with `matches(of:)` and computes the line
+  from the newline count before `match.range.lowerBound`. Plus the doc
+  comment on `directConnect` (new; it has none today).
+- `docs/adr/0015-driver-boundary-inventory-and-fallback.md` — "Pinned by"
+  paragraph, lines 38–40: one clause (step C3).
+- `<scratchpad>/pr-145-body.md` — **outside the repo**: the PR body with
+  the step-C4 edits applied, for the orchestrator to put on GitHub. The
+  implementer does not touch GitHub.
+- `docs/plans/issue-109.md` — this amendment (already written) and the
+  round-3 correction note beside the round-2 oracle cleanup command
+  (already written).
+
+**Not touched:** `Sources/**`, `Package.swift`,
+`Tests/CumulusFixturesTests/FixtureModelTests.swift` (mutants only, always
+reverted), `docs/PRD.md`, `docs/issues/m1/README.md` (already ticked; no
+follow-up issue is filed), ADR 0013, `stringDelimiters`/`stringLiteralEnd`,
+the derived name set.
+
+## Order of Operations (delta — steps C1–C6 are new; 0–6, A1–A10 and B1–B8 are done in `1f1ec7b`/`48aa636`/`0fe5528`)
+
+**C1. Regroup `directConnect`** (`:205–207`) and give it a doc comment:
+
+```swift
+/// A driver connect entry point reached directly — `MongoDatabase` /
+/// `MongoCluster` / `MongoConnection` / `MongoSingleConnectionPool`
+/// followed by `.connect`/`.lazyConnect` (the dot may sit on the next
+/// line, as swift-format wraps it) or by a same-line `(` (a `(` on the
+/// next line is not a call in Swift). Run over whole-file text.
+let directConnect = DriverBoundaryTests.regex(
+    #"\b(MongoDatabase|MongoCluster|MongoConnection|MongoSingleConnectionPool)\b"#
+        + #"(\s*\.\s*(lazyC|c)onnect\b|[ \t]*\()"#)
+```
+
+Only the second line's grouping changes (`\s*(\.\s*…|\()` →
+`(\s*\.\s*…|[ \t]*\()`). `.wordBoundaryKind(.simple)` is still applied by
+`regex(_:)`; do not add `^`/`$` anchors (the pattern has none today and
+whole-text mode would make them line-insensitive).
+
+**C2. Scan whole-file text in `testsConnectThroughTheFrameworkPath`**
+(`:467–473`). Replace the inner loop with
+
+```swift
+let directConnect = DriverScanner().directConnect
+var violations: [String] = []
+for file in files where file != "Tests/CumulusDataTests/DriverBoundaryTests.swift" {
+    let source = try Self.strippedSource(file)
+    for match in source.matches(of: directConnect) {
+        // Whole-text scan so a receiver wrapped above `.connect` is seen;
+        // the reported line is the type name's.
+        let line = source[..<match.range.lowerBound].count(where: { $0 == "\n" }) + 1
+        violations.append("\(file):\(line)")
+    }
+}
+#expect(violations.isEmpty, "direct driver connect: \(violations)")
+```
+
+`strip` keeps every newline (`blank` skips `\n`, `:67`), so the count is
+the source line. `count(where:)` is stdlib since Swift 6.0 (tools-version
+6.2 here) and was run in the `swift:6.2-noble` container this round;
+`.filter { $0 == "\n" }.count` is an equivalent spelling, not needed. Nothing else in the case
+changes: the `files` list, the `DatabaseTests.swift` guard, the
+self-exclusion and the message are as committed.
+
+**C3. Edit ADR 0015** "Pinned by" paragraph (`:38–40`). Replace
+
+> the test-connect
+> scan (`connect`/`lazyConnect` on `MongoDatabase`, `MongoCluster`,
+> `MongoConnection`, `MongoSingleConnectionPool`), and
+
+with
+
+> the test-connect
+> scan (`connect`/`lazyConnect` on `MongoDatabase`, `MongoCluster`,
+> `MongoConnection`, `MongoSingleConnectionPool`, run over whole-file text
+> so a receiver wrapped onto the line above `.connect` is still seen), and
+
+Leave gap (6) (`:75–80`) and every other line as is.
+
+**C4. Write `<scratchpad>/pr-145-body.md`** from the current body
+(`gh pr view 145 --json body -q .body`; a copy is at
+`<scratchpad>/pr-145-body-current.md`) with exactly these edits:
+
+1. "What this does", the connect bullet (currently "No test connects
+   through the driver directly. The scan covers `connect` and
+   `lazyConnect` on …"): append "The connect scan runs over whole-file
+   text, so a receiver wrapped onto the line above `.connect` (the
+   swift-format layout) is caught (round 3)."
+2. After the "### Mutant table (review round 2)" block and before
+   "### Residual gaps accepted (review round 2)", add:
+
+   ```markdown
+   ### Mutant table (review round 3)
+   Same procedure. Connect mutants are appended to `Tests/CumulusFixturesTests/FixtureModelTests.swift`.
+
+   | Shape | Mutant | Result |
+   |---|---|---|
+   | C2: wrapped `.connect` (the reviewer's) | `let zzProbe = try? MongoDatabase` / `    .connect(to: "x")` | red (connect case): `Tests/CumulusFixturesTests/FixtureModelTests.swift:<n>` — the `MongoDatabase` line (before the fix: **green**) |
+   | C2-lazy | the same with `.lazyConnect(to: "x")` | red, same line |
+   | C2-dot | `MongoDatabase` / `    .` / `    connect(to: "x")` | red, same line |
+   | C1, C3 (regression) | `MongoDatabase.lazyConnect(to: "x")`; `MongoSingleConnectionPool(x)` | red as in round 3's review |
+   | G, G2 (regression) | the round-1 rows | red: `FixtureModelTests.swift:27` both, unchanged |
+   | N-conn: negative control | `let a = "MongoDatabase\n.connect(x)"` (string), `// MongoDatabase` / `// .connect(x)` (comments), `let b = x as? MongoCluster`, `let c: MongoDatabase` / `(a, b) = (1, 2)` | **green** |
+   | R9 (still gap (6)) | `MongoCluster.init(connectingTo: …)` | **green**, unchanged |
+   | R7, R7-pub, A–M, N (regression) | the round-1 and round-2 rows | identical results |
+   ```
+
+   Fill `<n>` with the number the run prints.
+3. "Gate" section: "round 3" → "round 4" (or whatever `bin/check` run this
+   is), stating the result as before.
+
+Nothing in "Residual gaps accepted" changes; R9's row and backstop stay.
+
+**C5. Run the mutants** (Test Strategy) with `swift build --build-tests`
+once, then `swift test --skip-build --filter DriverBoundaryTests` per
+mutant, reverting with `git checkout -- Sources Tests`. The reviewer's
+`<scratchpad>/mutants.sh` already scripts C1–C3 with the append-and-revert
+loop; extend it with the C2-lazy, C2-dot and N-conn rows and re-run its
+import/surface sections for the A–M regression. `git status --short` must
+be clean afterwards.
+
+**C6. Gate**: `swift format lint --strict
+Tests/CumulusDataTests/DriverBoundaryTests.swift`, then `bin/check`;
+record the result in the PR body's Gate section. Commit with an
+imperative subject ("Scan whole-file text for direct driver connects"),
+body naming M1 and the round-3 finding, the attribution trailer from the
+session, and stage explicit paths (the plan, the test, the ADR).
+
+## Test Strategy (delta)
+
+Same four `@Test` cases, same allowlist, no measurable cost change (the
+connect scan reads the same 119 files; `matches(of:)` over a whole file
+replaces 119 per-line loops). Rows below were run this round against the
+prototype (`<scratchpad>/r4/proto2.swift`, committed helpers extracted
+verbatim); the implementer re-runs them against the real suite and pastes
+the round-3 table in the PR body.
+
+| Shape | Mutant (appended to `FixtureModelTests.swift` unless noted) | Expected |
+|---|---|---|
+| C2 | `let zzProbe = try? MongoDatabase` / `    .connect(to: "x")` | connect case **red**, `…/FixtureModelTests.swift:<line of MongoDatabase>` (63 when appended with a leading blank line) — was green |
+| C2-lazy | same with `.lazyConnect(to: "x")` | red, same line — was green |
+| C2-dot | `MongoDatabase` / `    .` / `    connect(to: "x")` | red, same line |
+| C2-paren (documented, **green**) | `let zzProbe = try? MongoCluster` / `    (lazyConnectingTo: x)` | green — not a Swift call (swiftc 6.4: "expected member name or initializer call after type name"); the `[ \t]*\(` grouping is what keeps it green |
+| G (regression) | insert at line 27: `_ = try MongoDatabase.lazyConnect(to: TestDatabase.url)` | red, `FixtureModelTests.swift:27` |
+| G2 (regression) | insert at line 27: `_ = try MongoCluster(` / `    lazyConnectingTo: ConnectionSettings(TestDatabase.url))` | red, `FixtureModelTests.swift:27` |
+| C1, C3 (regression) | `MongoDatabase.lazyConnect(to: "x")`; `MongoSingleConnectionPool(x)` | red, the appended line |
+| N-conn (negative control, must stay **green**) | `let a = "MongoDatabase\n.connect(x)"` / `// MongoDatabase` / `// .connect(x)` / `let b = x as? MongoCluster` / `let c: MongoDatabase` / `(a, b) = (1, 2)` / `let d = 1` | green |
+| R9 (gap (6), **green**) | `let c = try? MongoCluster.init(connectingTo: ConnectionSettings(TestDatabase.url))` | green, unchanged |
+| R7 / R7-multi / R7-raw (green), R7-pub (red, one hit) | round-2 rows | unchanged |
+| A–M (red), N (green) | round-1 rows | identical hit strings |
+| Vacuity | change the connect case's `"Tests"` root to `"Test"` | red on `files.contains("Tests/CumulusDataTests/DatabaseTests.swift")` (rebuild needed; revert) |
+
+Clean tree: 4/4 green. **Existing tests/goldens:** none change;
+`FixtureModelTests` untouched. Not a regression: the four names, the
+allowlist, and every earlier mutant result are identical; only the connect
+loop's unit of text (file instead of line) and one regex grouping change.
+No Mongo, no goldens, no generator involved.
+
+## Non-Goals (delta)
+
+- **The two round-3 nits — acknowledged, not fixed:** (a) `stringDelimiters`
+  (`:151–170`) re-deriving the `#` count and `"""` test that
+  `stringLiteralEnd` (`:122–127`) already computed; (b) generic words
+  (`Out`, `Count`, `Match`, `Sort`, `Limit`, `Binary`, `Timestamp`, …) in
+  the checkout-derived name set. Both are recorded here as accepted; the
+  reviewer rated neither worth another round, ADR 0015 gap (4) already
+  says the surface scan over-approximates, and the assertion message names
+  the offending declaration. Do not refactor the literal helpers or filter
+  the name set in this round.
+- **Widening `directConnect`** to `.init(connectingTo:)` (gap (6), round-2
+  decision stands), to `MongoCluster`⏎`(` (not a call), or to other driver
+  entry points.
+- **Extending the connect scan** to `Sources/CumulusData` (round-1
+  Non-Goal) or dropping the self-exclusion of the test file.
+- **Editing ADR 0015 gap (6)**, ADR 0013, the PRD line, or the m1 ledger.
+- **Reopening any residual gap** ADR 0015 lists (1)–(6).
+- **A fifth `@Test`** for wrapped connects — the mutant rows are the proof.
+
+## Risks (delta)
+
+- **Line numbers are the type name's line.** Round 1's PR-body rows
+  reported the line of the whole single-line call, which is the same line;
+  for wrapped calls the number points at `MongoDatabase`, not `.connect`.
+  The doc comment in C2 says so; the implementer must not "correct" it to
+  the dot's line, which would need a capture group and gains nothing.
+- **`count(where:)` on Linux 6.2.** Verified this round in the
+  `swift:6.2-noble` container (`swift -e` with the same expression prints
+  the expected count), so no platform risk; the `filter` spelling in C2 is
+  only there if a future toolchain pin drops below 6.0.
+- **Regex grouping typo.** The regroup moves the outer `\s*` inside the
+  first alternative; leaving it outside *and* adding `[ \t]*` would let
+  `\(` cross a newline again (the N-conn2 false positive returns). The
+  C2-paren row (must be green) is the tripwire.
+- **swift-format on the new loop.** The `count(where:)` line is 85
+  columns at its indentation — inside the 110 limit; `swift format lint
+  --strict` is C6's first command.
+
+## Complexity Assessment (delta)
+
+**low for this delta; the issue-level `complexity:medium` label stays
+correct.** One regex regrouping, a ~7-line loop change, a doc comment, one
+ADR clause, a PR-body section and a dozen mutant re-runs, all
+prototype-verified above. The label describes the whole issue, and round
+1's scanner rewrite is what made it medium; nothing here changes that.
