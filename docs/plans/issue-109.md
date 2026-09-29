@@ -752,3 +752,416 @@ set), fifteen mutant runs plus a vacuity probe and an oracle run, and two
 ADR paragraphs. Every rule is specified and prototype-verified above, so
 the implementer verifies rather than designs, but it is no longer a
 one-file, one-afternoon change.
+
+---
+
+# Amendment (review round 2, PR #145)
+
+Round 1's amendment is **committed on this branch** (`48aa636` "Harden the
+driver-boundary scan against review round 1's evasions"; reviewer notes in
+`88918e3`): the stripper, the declaration bounder with body walks, the
+checkout-derived identifier set, `.wordBoundaryKind(.simple)` everywhere,
+the widened import/connect regexes, the ADR 0015 paragraphs and the PR-body
+mutant table all exist. **Do not redo them.** This amendment is a delta on
+`48aa636`, addressing round 2's four Should Fix items and its nits
+(`/private/tmp/…/scratchpad/review-pr-145-round2.md`, also PR #145's
+second review comment). Everything above this line stays as the record of
+rounds 1–2; where a section below restates an earlier one, this amendment
+wins.
+
+The user's decision on the findings is settled: **fix** Should Fix 1 and 2;
+**document, do not fix** Should Fix 3 and 4 (they become named residual
+gaps in ADR 0015 and the PR body); fold in the cheap nits; document the
+two scanner-shape nits as residual rather than widening the scanner.
+
+## Understanding (delta)
+
+Four findings, no blocking item, all four acceptance criteria re-verified
+by the reviewer as met on the tree. What each one is, and what this plan
+does with it:
+
+1. **Import scan is narrower than criterion 2's own grep.** `driverImport`
+   is anchored `^(@testable\s+)?import\s+` (`DriverBoundaryTests.swift:172`),
+   so `@preconcurrency import MongoKitten`, `public import MongoKitten`
+   and `@_spi(Foo) import MongoKitten` in `CumulusFixtures` pass. The
+   first is the shape a strict-concurrency codebase is most likely to
+   write. **Fixed** by replacing the optional `@testable` group with the
+   attribute-or-access-modifier prefix group `restrictedMember` already
+   uses (`:220`), repeated zero or more times.
+
+2. **String blanking leaves a trailing `=` joiner — a confirmed false
+   positive.** `strip` blanks a whole literal to spaces, so
+   `public static let probeName = "x"` becomes `public static let probeName
+   =`, which ends in a trailing joiner, so the *next* statement (`static
+   let probeDoc: Document = [:]`) is glued on and the set-equality assertion
+   goes red on legal, boundary-respecting code. **Fixed** by blanking a
+   literal's *contents* only and keeping its delimiters, so the stripped
+   line reads `= " "` and the statement ends at the newline. Prototyped
+   this round (planner's scratch copy of the committed scanner, same code
+   path): the reviewer's pair goes green; the multi-line `"""` and raw
+   `#"…"#` / `##"…"##` variants of the same pair also go green (before the
+   patch a multi-line literal's opening line ended in `=` too, so it had
+   the same defect); an unterminated single-line literal leaves a lone `"`
+   that no regex reacts to; every shape A–M plus the reviewer's R10/R17
+   still goes red with the identical hit string; the negative control N
+   stays green; the real tree still yields exactly the two allowlist rows;
+   the import and connect scans are unaffected (`let s = "import
+   MongoKitten"` stays green — contents are still blanked). The only
+   visible change: a hit whose declaration contains a string literal now
+   prints it as `" "` (contents collapsed to one space) instead of the
+   text before the literal — cosmetic, and neither allowlist row has one.
+
+3. **Extension headers and conformances are never consulted** (`extension
+   Document { public func … }` bounds to `public func …`, which names no
+   driver type; `extension Database: Primitive {}` carries no access
+   modifier at all). **Documented, not fixed**: neither exists in the tree
+   today (grepped: no `extension <driver type>` header and no conformance
+   to a `Primitive`/`PrimitiveEncodable`/`Mongo*`/`BSON*` protocol under
+   `Sources/CumulusData`), and both are visible to the compiler-backed
+   oracle the PR records — probed this round with both mutants appended to
+   `Query.swift` (48 s, reverted, tree clean): `dump-symbol-graph` wrote a
+   `CumulusData@BSON.symbols.json` that does not exist on the clean tree
+   (containing `swift.extension | Document` and `Document.cumulusProbeR4()`
+   — `Document` is a BSON type, so the file is `@BSON`, not
+   `@MongoKitten`), and `CumulusData.symbols.json` gained the relationship
+   `conformsTo: s:11CumulusData8DatabaseV -> s:4BSON18PrimitiveEncodableP`.
+   Note the PR body's current oracle recipe (declaration fragments with a
+   driver `preciseIdentifier`) sees the extension (`extension Document`
+   has a BSON fragment) but would **not** see a conformance to a
+   requirement-less protocol such as `Primitive`; the recipe needs the
+   relationship query as well (step B7).
+
+4. **`MongoCluster.init(connectingTo:)` evades the connect scan** (`.init(`
+   is neither `.connect` nor a bare `(`). **Documented, not fixed**: the
+   backstop is a bare-name grep — under `Tests/`, `Sources/CumulusTesting`
+   and `Sources/CumulusFixtures` the only mention of `MongoDatabase`,
+   `MongoCluster`, `MongoConnection` or `MongoSingleConnectionPool` outside
+   the scanner itself is the pool cast at `DatabaseTests.swift:95`
+   (`as? MongoCluster`), which is not a connect.
+
+Nits: (a) the PR body says every scan has a vacuity guard, but
+`nothingReExportsTheDriver` (`:372–380`) has none — **add the guard** (one
+`#expect(files.contains(…))` line, the same idiom the other three cases
+use; cheaper and more honest than softening a true-for-three-of-four
+sentence, and it is the memory rule "gate on the relied-on fact");
+(b) `struct Scanner` shadows `Foundation.Scanner` — **rename to
+`DriverScanner`** (three call sites, no behaviour change); (c) R6 (a
+nested `enum` inside a `public extension` without its own modifier is
+bounded at its header, so its cases are not walked) and R8 (`public` on a
+line by itself, `func … -> Document` on the next) — **documented as
+residual** in ADR 0015 gap (1); the reviewer's "add `public|open` to
+`trailingJoiner`" is not taken (user's decision: do not expand the
+scanner for them). The proportionality nit is acknowledged in the PR
+body, not acted on: the mutant table stays the contract, and residual
+gaps are recorded rather than chased with a fifth pass.
+
+One harness observation worth a line in the test (not a code change): if
+the derived name set were ever empty, `\b(Mongo\w*|BSON\w*|)\b` has an
+empty alternative and matches *everywhere* — the planner's scratch harness
+hit exactly this when its package root was wrong. The committed test is
+protected only because the `#require(names.count >= 100)` gate runs
+**before** the regex is built (`:398–403`). Keep that order; add the
+comment.
+
+## ADR Coverage (delta)
+
+Unchanged: no new app-developer API. ADR 0015 is still new on this
+unmerged branch and is edited in place (round 1's reasoning); its status
+date stays the merge date. Gaps (5) and (6) below are the only additions
+to what it promises, and both narrow the guarantee rather than widen the
+API.
+
+## Files to Touch (delta)
+
+- `Tests/CumulusDataTests/DriverBoundaryTests.swift` — four edits, no new
+  cases, the four `@Test` names and the two-row allowlist unchanged:
+  (1) `strip` keeps string-literal delimiters (new static helper
+  `stringDelimiters(_:from:to:)`, one changed `blank` range); (2)
+  `driverImport` gains the attribute/access-modifier prefix group; (3)
+  `struct Scanner` → `struct DriverScanner` (declaration + the three
+  `Scanner()` call sites at `:360`, `:396`, `:432`); (4)
+  `nothingReExportsTheDriver` gets the `files.contains` guard. Plus the
+  two doc-comment touches (file header line 6 "string literals blanked" →
+  "string-literal contents blanked, delimiters kept"; the gate-order
+  comment above the `driverIdentifier` build).
+- `docs/adr/0015-driver-boundary-inventory-and-fallback.md` — the
+  "Pinned by" paragraph (lines 32–47): one clause on import forms; the
+  "What the scan does not see" paragraph (lines 49–63): replaced verbatim
+  (step B6) to add gaps (5) and (6) and the R6/R8 parenthetical to (1).
+- `<scratchpad>/pr-145-body.md` — **new, outside the repo**: the full
+  proposed PR body with the edits in step B7 applied, for the orchestrator
+  to put on GitHub. The implementer does not touch GitHub.
+- `docs/plans/issue-109.md` — this amendment (already written).
+
+**Not touched:** `Sources/**`, `Package.swift`,
+`Tests/CumulusFixturesTests/FixtureModelTests.swift`, `docs/PRD.md`,
+`docs/issues/m1/README.md` (already ticked, no new box — no follow-up
+issue is filed for the residual gaps; they are recorded, not scheduled),
+ADR 0013.
+
+## Order of Operations (delta — steps B1–B8 are new; 0–6 and A1–A10 are done in `1f1ec7b`/`48aa636`)
+
+**B1. Keep string delimiters when blanking** (`strip`, `:78–80`). Replace
+`blank(index..<end)` in the string-literal branch with
+
+```swift
+let (open, close) = Self.stringDelimiters(scalars, from: index, to: end)
+blank((index + open)..<(end - close))
+```
+
+and add, next to `stringLiteralEnd`:
+
+```swift
+/// Lengths of the opening and closing delimiters of the literal that
+/// spans `start..<end` — `#`s plus `"` or `"""`. `close` is 0 when the
+/// literal ran to a newline or end of input without closing.
+static func stringDelimiters(
+    _ s: [Unicode.Scalar], from start: Int, to end: Int
+) -> (open: Int, close: Int)
+```
+
+Logic (prototype-verified): count leading `#`s from `start`; `quotes` is 3
+if the next three scalars are `"""`, else 1; `open = hashes + quotes`;
+`closing = "\"" × quotes + "#" × hashes`; `close = closing.count` iff
+`end - closing.count >= start + open` and the scalars in
+`(end - closing.count)..<end` equal `closing`, else 0. Update the `strip`
+doc comment (`:57–59`) and the file header (`:6`) to say contents are
+blanked and delimiters kept. Do **not** touch `stringLiteralEnd` or
+`interpolationEnd` — interpolations are still blanked wholesale as part of
+the contents.
+
+**B2. Widen `driverImport`** (`:171–173`):
+
+```swift
+let driverImport = DriverBoundaryTests.regex(
+    #"^(?:(?:@\w+(?:\([^)]*\))?|public|package|internal|fileprivate|private)\s+)*import\s+"#
+        + #"((struct|class|enum|protocol|typealias|func|var|let|actor|macro)\s+)?"#
+        + #"(MongoKitten|MongoKittenCore|MongoCore|MongoClient|BSON|Meow)\b"#)
+```
+
+`@testable` is covered by `@\w+`; `@_spi(Foo)` by the optional `(…)`
+group; `@_exported import` is now also an import-scan hit outside
+CumulusData/Queue (the `@_exported` scan still covers it inside). The scan
+still runs on trimmed stripped lines, so `^` is the trimmed line start.
+
+**B3. Rename** `struct Scanner` → `struct DriverScanner`; update the doc
+comment and the three `Scanner()` call sites. Nothing else refers to it.
+
+**B4. Guard `nothingReExportsTheDriver`**: bind `let files =
+Self.swiftFiles(under: "Sources")` and add
+`#expect(files.contains("Sources/CumulusData/Database.swift"))` before
+the loop, exactly as `driverImportsStayInsideCumulusDataAndQueue` does.
+Add the one-line gate-order comment above `let driverIdentifier` in the
+surface case ("built after the `#require` above: an empty name set would
+make an empty alternative that matches everywhere").
+
+**B5. Run the round-2 mutant table** (Test Strategy) with `swift test
+--skip-build --filter DriverBoundaryTests` after one `swift build
+--build-tests`; revert each with `git checkout -- Sources Tests`. Then
+re-run the full A–N table from round 1 (same commands; expected hits are
+unchanged) and paste both tables in the PR body. Then the oracle probe for
+R4/R5 (script the planner used is at `<scratchpad>/oracle-probe.sh`:
+append the two mutants to `Query.swift`, `rm -rf .build/out/symbolgraph`,
+`swift package dump-symbol-graph --minimum-access-level public`, revert,
+list `CumulusData@*.symbols.json`, then `jq` the `conformsTo`
+relationships whose `.target` matches
+`^s:(4BSON|11MongoKitten|9MongoCore|11MongoClient|15MongoKittenCore)`).
+Expected: `CumulusData@BSON.symbols.json` appears with `extension
+Document` / `Document.cumulusProbeR4()`, and the relationship
+`s:11CumulusData8DatabaseV -> s:4BSON18PrimitiveEncodableP`. (R5 as the
+reviewer wrote it — `extension Database: Primitive {}` — does not compile,
+which is fine for the scan mutant but not for the oracle; the oracle
+mutant is `extension Database: PrimitiveEncodable { public func
+encodePrimitive() throws -> Primitive { "r5" } }`.) `git status --short`
+must be clean afterwards; `.build/out` is untracked.
+
+**B6. Edit ADR 0015.** In the "Pinned by" paragraph, replace "the import
+scan (any `import` form, any driver module —" with "the import scan (any
+`import` form — `import <kind> Module.Symbol`, `@testable`,
+`@preconcurrency`, `@_spi(…)`, `public`/`package import` — any driver
+module —". Replace the whole "What the scan does not see …" paragraph
+(from "What the scan does not see" through "is itself a hit.") verbatim
+with:
+
+```markdown
+What the scan does not see, stated so nobody relies on it: (1) it is
+textual — a declaration wrapped at a point that is neither inside brackets
+nor at one of the joiner tokens the test lists (a bare `public` on a line
+of its own included) is scanned only up to the wrap, and a type nested in
+a `public extension` without its own modifier (`public extension Query {
+enum Raw { case d(Document) } }`) is bounded at its header, so its cases
+are not walked; (2) macro-generated members are not source text —
+`@Model`/`@Embedded` are covered by the hand inventory of
+`Sources/CumulusDataMacros` above and by `CumulusDataMacrosTests`'
+expansion pins, not by this scan; (3) types reached through MongoKitten's
+`@_exported import NIO` (`EventLoopGroup`, `ByteBuffer`) are not driver
+types and are not scanned; (4) it over-approximates — a `public` member of
+an internal type is reported although unreachable, and the fix is to drop
+the modifier; (5) extension headers are not consulted, only the
+declarations inside them — a public member added to a driver type
+(`extension Document { public func … }`) bounds to `public func …`, which
+names no driver type, and a conformance of a Cumulus type to a driver
+protocol (`extension Database: Primitive {}`) carries no access modifier
+at all, so neither is reported. Neither exists in the tree today, and
+both are visible to the compiler-backed oracle #145 records: `swift
+package dump-symbol-graph` emits a `CumulusData@BSON` (or `@MongoKitten`)
+symbol file for the former and a `conformsTo` relationship whose target
+is a mangled driver name (`s:4BSON…`, `s:11MongoKitten…`) for the latter.
+The oracle, re-run at the next audit, is the backstop for this gap;
+(6) the test-connect scan matches the call spellings — `MongoDatabase
+.connect(`, `.lazyConnect(`, `MongoCluster(` and the two lower-level
+types — but not the explicit `MongoCluster.init(connectingTo:)` spelling.
+Accepted because that spelling is not one anyone writes for a top-level
+call, and a bare driver connection-type name in a test file other than
+`DatabaseTests`' pool cast is what the audit's grep looks for.
+Laundering a driver type through an alias is closed by the compiler, not
+the scan: swiftc refuses a public declaration whose signature uses an
+internal or package typealias ("function cannot be declared public because
+its result uses an internal type", 6.4), and a `public typealias` of a
+driver type is itself a hit.
+```
+
+**B7. Write the proposed PR body** to `<scratchpad>/pr-145-body.md`
+(start from the current body, `gh pr view 145 --json body -q .body`),
+applying exactly these edits — the orchestrator applies the file to
+GitHub:
+
+1. First "What this does" bullet, the import sentence: after "That covers
+   every `import` form (`import struct MongoKitten.Document` included)"
+   add ", attributed and access-level imports (`@preconcurrency`,
+   `@testable`, `@_spi(…)`, `public`/`package import`) included (round
+   2)".
+2. Keep "Each scan checks that it actually visited known files …" — it is
+   true after B4; append "(round 2: the `@_exported` scan gained its
+   guard)".
+3. Under "How the scan works", add a bullet: "String literals are blanked
+   to their delimiters (`"x"` → `" "`), not to whitespace, so a public
+   string constant directly above an internal `Document`-typed member is
+   no longer joined onto it by the trailing `=` (round 2; was a false
+   positive)."
+4. ADR 0015 bullet "lists what it does not see": extend to "… it
+   over-reports `public` members of internal types, it does not consult
+   extension headers (public members added to a driver type, conformances
+   of Cumulus types to driver protocols), and the connect scan does not
+   match the `.init(connectingTo:)` spelling."
+5. New section `### Mutant table (review round 2)` with the rows from
+   Test Strategy below (R1–R3 plus the compound and `package` forms red;
+   R7 and its multi-line/raw variants green; the eight import negatives
+   green), followed by one line: "A–M and N from the round-1 table were
+   re-run unchanged after the string-delimiter change: identical hit
+   strings, N still green."
+6. New section `### Residual gaps accepted (review round 2)` — a table:
+   R4 `extension Document { public func … }` and R5 `extension Database:
+   Primitive {}` → not reported; backstop: the symbol-graph oracle (paste
+   the B5 probe output: the `@BSON` file and the `conformsTo` line); R6
+   nested `enum` in a `public extension` → ADR 0015 gap (1); R8 `public`⏎
+   `func` → ADR 0015 gap (1); R9 `MongoCluster.init(connectingTo:)` → ADR
+   0015 gap (6), backstop: bare-name grep (paste the grep and its single
+   `DatabaseTests.swift:95` hit). One sentence acknowledging the
+   proportionality nit: the mutant table is the contract and residual
+   gaps are recorded here and in ADR 0015 rather than chased with more
+   scanner passes.
+7. "### Oracle": extend the recipe with "also list every
+   `CumulusData@<driver module>.symbols.json` file (none on the clean tree)
+   and every `conformsTo` relationship whose target starts with a driver
+   module's mangled prefix (none on the clean tree)". Keep the existing
+   two-symbol output.
+8. "## Gate": replace the round-2 sentence with the round-3 `bin/check`
+   result (and keep the earlier rounds' results in the same sentence).
+   Keep the attribution footer.
+
+**B8.** `swift format lint --strict Tests/CumulusDataTests/DriverBoundaryTests.swift`,
+then `bin/check`; state the result in the PR body (edit 8). No container
+run needed this round: the changes are pure `_StringProcessing`/Foundation
+and touch nothing platform-sensitive.
+
+## Test Strategy (delta)
+
+Same four `@Test` cases, same allowlist, same `bin/check` cost (the
+delimiter change adds no pass; the prototype's whole-tree scan is
+unchanged in speed). Run with `swift test --skip-build --filter
+DriverBoundaryTests` after one `swift build --build-tests`; revert each
+mutant with `git checkout -- Sources Tests`. All rows below were run this
+round against the prototype (planner's scratch copy of the committed
+scanner with B1–B3 applied); the implementer re-runs them against the real
+suite and pastes the table in the PR body.
+
+| Shape | Mutant (in `Sources/CumulusFixtures/CumulusFixtures.swift` unless noted) | Expected |
+|---|---|---|
+| R1 | `@preconcurrency import MongoKitten` | import case **red** naming `Sources/CumulusFixtures/CumulusFixtures.swift:<line>` |
+| R2 | `public import MongoKitten` | red, same path |
+| R2b | `package import MongoKittenCore` | red, same path |
+| R3 | `@_spi(Foo) import MongoKitten` | red, same path |
+| R3b | `@preconcurrency @_spi(X) import MongoKitten` | red, same path |
+| R3c | `public import struct MongoKitten.Document` | red, same path (access-level + kind form together) |
+| N-imp (negative control, must stay **green**) | in the same file: `import CumulusData` / `@preconcurrency import Vapor` / `public import Foundation` / `public import struct Foundation.Date` / `let s = "import MongoKitten"` (a string) / `// import MongoKitten` (a comment) | import case green — no violation |
+| R7 (negative control, must stay **green**) | append to `Query.swift`: `extension Query {` / `    public static let probeName = "x"` / `    static let probeDoc: Document = [:]` / `}` | surface case green: hits == allowlist (the hit `public static let probeName = static let probeDoc: Document = [:]` from round 2 is gone) |
+| R7-multi (green) | same, with `= """` / `  Document \(MongoDatabase.connect(x))` / `  """` as the first member's value | green |
+| R7-raw (green) | same, with `= #"Document \#(x) "quoted""#` as the value; second run with `##"a"#b"##` | green both times |
+| R7-pub (must be **red**, one hit) | `public extension Query {` / `    static let probeName = "x"` / `    static let probeDoc: Document = [:]` / `}` | exactly one extra hit, `static let probeDoc: Document = [:]` — proves the second member is still seen on its own when it *is* public |
+| A–M, R10, R17 (regression) | the round-1 rows, unchanged | identical hit strings to the round-1 table |
+| N (regression) | the round-1 negative control | green |
+| Vacuity, `@_exported` case | temporarily change its `swiftFiles(under: "Sources")` to `"Source"` | red on the new `#expect(files.contains(…))`, not green |
+
+**Documented-gap probes** (run once, results in the PR body, expected
+**green** — these are the gaps ADR 0015 now names, not regressions):
+R4 `extension Document { public func cumulusProbe() -> Int { 1 } }`,
+R5 `extension Database: Primitive {}`, R6 `public extension Query { enum
+RawX { case d(Document) } }`, R8 `public`⏎`func rawR8() -> Document {
+filter }` in an extension, R9 `let c = try? MongoCluster.init(connectingTo:
+ConnectionSettings(TestDatabase.url))` in `FixtureModelTests.swift`. Then
+the B5 oracle probe for R4/R5.
+
+**Existing tests/goldens:** none change; `FixtureModelTests` untouched.
+Not a regression: the four names, the allowlist, and every round-1 mutant
+result are identical; only the string-blanking shape, one regex prefix, a
+type name and one guard line change.
+
+## Non-Goals (delta)
+
+- **Fixing Should Fix 3** (scanning `extension` headers for driver
+  receivers or conformances) or **Should Fix 4** (matching
+  `.init(connectingTo:)`) — user's decision: both are recorded as residual
+  gaps (5) and (6) with the oracle / bare-name grep as backstops. Do not
+  add the reviewer's "cheapest fix" header pass or the `|\.\s*init\s*\(`
+  alternative.
+- **Widening `trailingJoiner` with `public|open`** (R8) or **recursing
+  into nested `enum` bodies of a `public extension`** (R6) — documented
+  under gap (1) instead.
+- **Blanking literals to a placeholder token** (`_`) instead of keeping
+  delimiters — the delimiter form was the one prototyped; do not do both.
+- **A fifth `@Test`** for string handling — the R7 rows in the mutant
+  table are the proof; the suite's four cases are the contract.
+- **Making the oracle a gate**, adding swift-syntax, or a hand identifier
+  list — round-1 Non-Goals stand.
+- **Filing a follow-up issue for the residual gaps** — they are accepted
+  and recorded; a future driver-boundary change re-runs the oracle.
+- **Editing ADR 0013**, the PRD line, or the m1 ledger again.
+
+## Risks (delta)
+
+- **`stringDelimiters` and the 110-column limit.** The closing-delimiter
+  construction is one long expression; split it across `let` bindings
+  rather than letting swift-format wrap a ternary. `swift format lint
+  --strict` on the file is step B8's first command.
+- **Empty-alternation hazard.** If anyone reorders the surface case so
+  `driverIdentifier` is built before the `#require` on the name set, an
+  empty set makes a regex that matches everything and every declaration
+  becomes a hit. The B4 comment is the tripwire.
+- **Oracle mutant compiles only in the `PrimitiveEncodable` form.** The
+  reviewer's `extension Database: Primitive {}` does not build (that is
+  fine for the scan probe, red/green is decided textually), so the B5
+  oracle run uses the compiling form spelled out there.
+- **`.build/out/symbolgraph` from the mutant run** contains the mutants'
+  symbols until the next oracle run; it is untracked and never read by a
+  test, but do not paste from a stale file — regenerate before quoting.
+
+## Complexity Assessment (delta)
+
+**low for this delta; the issue-level `complexity:medium` label stays
+correct.** The round-2 delta is one ~15-line helper plus a changed blank
+range, one regex prefix, a rename, a one-line guard, two ADR paragraph
+edits and a PR-body rewrite, with every rule prototype-verified above
+(13 red shapes and 4 green shapes re-run). The label describes the whole
+issue, and round 1's amendment — the scanner rewrite — is what made it
+medium; nothing here changes that verdict, so no relabel.
