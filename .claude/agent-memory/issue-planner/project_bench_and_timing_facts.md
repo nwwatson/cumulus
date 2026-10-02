@@ -105,3 +105,21 @@ native)`; the Linux help wraps long descriptions and can split
 `tr '\n' ' '` before a `default:[[:space:]]*\([[:alnum:]]*\)` sed.
 Planner-probe gotcha: in the Bash tool's zsh, `echo =====` fails
 (`==== not found`, equals-expansion) — quote it.
+
+**Macro-cost bench facts (probed 2026-09-29, #110 planning):**
+`--enable-experimental-prebuilts/--disable-experimental-prebuilts` is a
+`swift build` flag (default enable) with identical spelling on Apple
+Swift 6.4 and 6.2.4-noble; `swift package resolve` ALSO accepts it (and
+`--build-system`), and SwiftPM decides prebuilt use at resolve time, so a
+"from-source swift-syntax" bench needs the flag on resolve AND build
+(corrected in #110's PR review) plus a separate scratch path. Proof prebuilts were honoured
+is `grep -c 'Compiling SwiftSyntax'` = 0 on a `-v` clean log. The Linux
+prebuilt tarball downloads during resolve, so it never enters a timed
+clean build. "With vs without a target" that today's master cannot
+toggle is measured on the two adjacent first-parent master commits
+around the merge that added it (`git log --first-parent`, then
+`git archive <sha> | tar -x` into a scratch dir per commit) — each
+commit's own `bin/bench-rebuild` and own CLI, so the only diff is that
+PR. Issue bodies that say `docs/bench/` mean `docs/perf/inner-loop.md`
+(the directory never existed). `swiftc -help-hidden` on 6.4 still lists
+`-driver-time-compilation` and `-stats-output-dir` for per-job timing.
