@@ -85,6 +85,56 @@ private struct OrderB {
     static var indexes: [Index<OrderB>] { [Index(\.slug)] }
 }
 
+@Model("index_partial")
+private struct Partial {
+    var id: ObjectID
+    var slug: String
+
+    static var indexes: [Index<Partial>] { [Index(\.slug, unique: true)] }
+}
+
+@Model("index_ttl")
+private struct Expiring {
+    var id: ObjectID
+    var createdAt: Date
+
+    static var indexes: [Index<Expiring>] { [Index(\.createdAt)] }
+}
+
+// Two models on one collection is legal — the macro only records the
+// string — so these pairs exercise the merge of their declarations.
+@Model("index_shared")
+private struct SharedA {
+    var id: ObjectID
+    var slug: String
+
+    static var indexes: [Index<SharedA>] { [Index(\.slug)] }
+}
+
+@Model("index_shared")
+private struct SharedB {
+    var id: ObjectID
+    var slug: String
+
+    static var indexes: [Index<SharedB>] { [Index(\.slug, unique: true)] }
+}
+
+@Model("index_shared_same")
+private struct SharedC {
+    var id: ObjectID
+    var slug: String
+
+    static var indexes: [Index<SharedC>] { [Index(\.slug)] }
+}
+
+@Model("index_shared_same")
+private struct SharedD {
+    var id: ObjectID
+    var slug: String
+
+    static var indexes: [Index<SharedD>] { [Index(\.slug)] }
+}
+
 /// One listed index, flattened for comparison.
 private struct Listed: Equatable, CustomStringConvertible {
     var name: String
@@ -289,6 +339,122 @@ struct IndexIntegrationTests {
                     "create     index_order_a.slug_1  { slug: 1 }",
                 ])
             try? await db.mongo[OrderB.collection].drop()
+        }
+    }
+
+    @Test("an option the declaration cannot express is a conflict")
+    func anOptionTheDeclarationCannotExpressIsAConflict() async throws {
+        try await withCollection(Partial.collection) { db in
+            #expect(try await listed(Partial.collection, on: db) == nil)
+            var partial = CreateIndexes.Index(named: "slug_1", keys: ["slug": 1])
+            partial.unique = true
+            partial.partialFilterExpression = ["status": "live"]
+            try await db.mongo[Partial.collection].createIndexes([partial])
+            let before = try await listed(Partial.collection, on: db)
+
+            let checked = try await IndexPreparer.prepare(
+                models: [Partial.self], on: db, options: .init(check: true))
+
+            #expect(checked.exitStatus(check: true) == 1)
+            let lines = checked.lines(check: true)
+            #expect(
+                lines.contains(
+                    "conflict   index_partial.slug_1  declared { slug: 1 } unique, live { slug: 1 } unique with partialFilterExpression"
+                ), "\(lines)")
+            #expect(lines.contains("1 conflict; rerun with --force to drop and recreate (data-affecting)"))
+            #expect(!lines.contains("nothing to do"))
+            #expect(try await listed(Partial.collection, on: db) == before)
+
+            let plain = try await IndexPreparer.prepare(models: [Partial.self], on: db, options: .init())
+            #expect(plain.exitStatus(check: false) == 1)
+            #expect(try await listed(Partial.collection, on: db) == before)
+
+            let forced = try await IndexPreparer.prepare(
+                models: [Partial.self], on: db, options: .init(force: true))
+
+            let forcedLines = forced.lines(check: false)
+            #expect(
+                forcedLines.contains(
+                    "drop       index_partial.slug_1  { slug: 1 } unique with partialFilterExpression"))
+            #expect(forcedLines.contains("create     index_partial.slug_1  { slug: 1 } unique"))
+            #expect(forced.exitStatus(check: false) == 0)
+            let live = try #require(try await IndexPreparer.liveIndexes(of: Partial.collection, on: db))
+            let slug = try #require(live.first { $0.name == "slug_1" })
+            #expect(slug.options == [])
+            #expect(slug.unique)
+            #expect(try await listed(Partial.collection, on: db)?.map(\.name) == ["_id_", "slug_1"])
+        }
+    }
+
+    @Test("a TTL index of the declared name is a conflict")
+    func aTTLIndexOfTheDeclaredNameIsAConflict() async throws {
+        try await withCollection(Expiring.collection) { db in
+            #expect(try await listed(Expiring.collection, on: db) == nil)
+            var ttl = CreateIndexes.Index(named: "createdAt_1", keys: ["createdAt": 1])
+            ttl.expireAfterSeconds = 3600
+            try await db.mongo[Expiring.collection].createIndexes([ttl])
+            let before = try await listed(Expiring.collection, on: db)
+
+            let checked = try await IndexPreparer.prepare(
+                models: [Expiring.self], on: db, options: .init(check: true))
+
+            #expect(checked.exitStatus(check: true) == 1)
+            let lines = checked.lines(check: true)
+            #expect(
+                lines.contains(
+                    "conflict   index_ttl.createdAt_1  declared { createdAt: 1 }, live { createdAt: 1 } with expireAfterSeconds"
+                ), "\(lines)")
+            #expect(!lines.contains("nothing to do"))
+            #expect(try await listed(Expiring.collection, on: db) == before)
+        }
+    }
+
+    @Test("two models declaring one name differently write nothing")
+    func twoModelsDeclaringOneNameDifferentlyWriteNothing() async throws {
+        try await withCollection(SharedA.collection) { db in
+            #expect(try await listed(SharedA.collection, on: db) == nil)
+
+            for options in [IndexPrepareOptions(), .init(force: true), .init(check: true)] {
+                let report = try await IndexPreparer.prepare(
+                    models: [SharedA.self, SharedB.self], on: db, options: options)
+
+                #expect(report.exitStatus(check: options.check) == 1)
+                let lines = report.lines(check: options.check)
+                #expect(
+                    lines.contains(
+                        "conflict   index_shared.slug_1  declared { slug: 1 } by SharedA, declared { slug: 1 } unique by SharedB"
+                    ), "\(lines)")
+                #expect(
+                    lines.contains(
+                        "1 declaration conflict; two models declare the same index differently — fix the models (no flag resolves it); nothing was written"
+                    ))
+                // Not even the collection was created.
+                #expect(try await listed(SharedA.collection, on: db) == nil)
+            }
+        }
+    }
+
+    @Test("a duplicate declaration is created once")
+    func aDuplicateDeclarationIsCreatedOnce() async throws {
+        try await withCollection(SharedC.collection) { db in
+            #expect(try await listed(SharedC.collection, on: db) == nil)
+
+            let report = try await IndexPreparer.prepare(
+                models: [SharedC.self, SharedD.self], on: db, options: .init())
+
+            let lines = report.lines(check: false)
+            #expect(
+                lines.filter { $0.hasPrefix("create ") } == [
+                    "create     index_shared_same.slug_1  { slug: 1 }"
+                ],
+                "\(lines)")
+            #expect(lines.contains("created 1 index"))
+            #expect(report.exitStatus(check: false) == 0)
+            #expect(try await listed(SharedC.collection, on: db)?.map(\.name) == ["_id_", "slug_1"])
+
+            let second = try await IndexPreparer.prepare(
+                models: [SharedC.self, SharedD.self], on: db, options: .init())
+            #expect(second.lines(check: false) == ["nothing to do"])
         }
     }
 }

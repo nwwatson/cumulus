@@ -33,9 +33,10 @@ public struct Index<M: Model>: Sendable, Equatable, CustomStringConvertible {
     ///
     /// Each KeyPath is resolved when the index is built. A KeyPath that is
     /// not a stored field (a computed property, a path into an array
-    /// element or through an optional) traps naming the model (ADR 0013
-    /// §2), and so do an empty key list and a field named twice — all three
-    /// are programmer errors in a declaration.
+    /// element or through an optional — a KeyPath *to* an optional field,
+    /// like the `\.publishedAt` above, is fine) traps naming the model
+    /// (ADR 0013 §2), and so do an empty key list and a field named twice —
+    /// all three are programmer errors in a declaration.
     public init(_ keys: PartialKeyPath<M>..., unique: Bool = false, sparse: Bool = false) {
         guard !keys.isEmpty else {
             preconditionFailure("\(M.self).indexes: an Index needs at least one key")

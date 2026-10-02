@@ -33,7 +33,7 @@ package struct IndexSpecification: Hashable, Sendable {
 
     /// `{ status: 1, publishedAt: 1 } unique sparse`.
     package var definition: String {
-        indexDefinition(keys: keys, unique: unique, sparse: sparse)
+        indexDefinition(keys: keys, unique: unique, sparse: sparse, options: [])
     }
 }
 
@@ -46,41 +46,89 @@ package struct LiveIndex: Hashable, Sendable {
     package var keys: [IndexKey]
     package var unique: Bool
     package var sparse: Bool
+    /// The sorted names of the listed keys outside `neutralKeys` — options
+    /// a declaration cannot express (`partialFilterExpression`,
+    /// `expireAfterSeconds`, `collation`, `hidden`, text or geo settings).
+    /// Names only: their values are never compared or printed.
+    package var options: [String]
 
-    package init(collection: String, name: String, keys: [IndexKey], unique: Bool, sparse: Bool) {
+    /// The listed keys that never make a live index differ from a
+    /// declaration. `background` is among them because the server persists
+    /// it (older servers and apps sent it) yet answers a plain create over
+    /// it with "all indexes already exist" — probed against MongoDB 8.0.
+    /// Every other listed key is one the server refuses to reconcile with a
+    /// plain declaration (code 85 or 86), so it is a conflict.
+    package static let neutralKeys: Set<String> = [
+        "v", "key", "name", "ns", "unique", "sparse", "background",
+    ]
+
+    package init(
+        collection: String, name: String, keys: [IndexKey], unique: Bool, sparse: Bool, options: [String] = []
+    ) {
         self.collection = collection
         self.name = name
         self.keys = keys
         self.unique = unique
         self.sparse = sparse
+        self.options = options
     }
 
-    /// `{ legacy: 1 }`, as `IndexSpecification.definition`.
+    /// `{ legacy: 1 }`, as `IndexSpecification.definition`, then
+    /// ` with <option>, …` when the index carries options.
     package var definition: String {
-        indexDefinition(keys: keys, unique: unique, sparse: sparse)
+        indexDefinition(keys: keys, unique: unique, sparse: sparse, options: options)
     }
 
     /// Whether this live index is exactly `declared`: same keys in the same
-    /// order, same options.
+    /// order, same options, and nothing a declaration cannot express.
     package func matches(_ declared: IndexSpecification) -> Bool {
-        keys == declared.keys && unique == declared.unique && sparse == declared.sparse
+        keys == declared.keys && unique == declared.unique && sparse == declared.sparse && options.isEmpty
     }
 }
 
-private func indexDefinition(keys: [IndexKey], unique: Bool, sparse: Bool) -> String {
+private func indexDefinition(keys: [IndexKey], unique: Bool, sparse: Bool, options: [String]) -> String {
     var text = "{ " + keys.map { "\($0.path): \($0.order)" }.joined(separator: ", ") + " }"
     if unique { text += " unique" }
     if sparse { text += " sparse" }
+    if !options.isEmpty { text += " with " + options.joined(separator: ", ") }
     return text
+}
+
+/// One model's declaration of an index — what the merge of every model on
+/// a collection keeps or rejects, with the model named for the report.
+package struct IndexDeclaration: Hashable, Sendable {
+    /// The declaring model's type name (`Note`).
+    package var model: String
+    package var index: IndexSpecification
+
+    package init(model: String, index: IndexSpecification) {
+        self.model = model
+        self.index = index
+    }
+}
+
+/// The declarations of every model on a collection, merged: what to plan,
+/// and the declaration conflicts that stop the run before any write.
+package struct MergedDeclarations: Hashable, Sendable {
+    /// The distinct declared indexes, in declaration order.
+    package var specifications: [IndexSpecification]
+    /// Same collection and name, different spec — one per offending
+    /// declaration.
+    package var conflicts: [IndexPlan.DeclarationConflict]
+
+    package init(specifications: [IndexSpecification], conflicts: [IndexPlan.DeclarationConflict]) {
+        self.specifications = specifications
+        self.conflicts = conflicts
+    }
 }
 
 /// What `db prepare` will do to one collection: the pure diff of its
 /// declared indexes against the live ones.
 package struct IndexPlan: Hashable, Sendable {
     /// A declared index the live collection cannot simply gain: an index of
-    /// the same name with other keys or options (Mongo's code 86), or one
-    /// with the same keys under another name (code 85). The server refuses
-    /// to create either, so it is reported before anything is sent.
+    /// the same name with other keys or options, or one with the same keys
+    /// under another name. The server refuses either shape (codes 85/86),
+    /// so it is reported before anything is sent.
     package struct Conflict: Hashable, Sendable {
         package var declared: IndexSpecification
         package var live: LiveIndex
@@ -88,6 +136,20 @@ package struct IndexPlan: Hashable, Sendable {
         package init(declared: IndexSpecification, live: LiveIndex) {
             self.declared = declared
             self.live = live
+        }
+    }
+
+    /// Two registered models declaring the same index name on one
+    /// collection with different specs. `first` is the earliest
+    /// declaration of that name in registration order, `second` the
+    /// offending one. No flag resolves it: the fix is in the models.
+    package struct DeclarationConflict: Hashable, Sendable {
+        package var first: IndexDeclaration
+        package var second: IndexDeclaration
+
+        package init(first: IndexDeclaration, second: IndexDeclaration) {
+            self.first = first
+            self.second = second
         }
     }
 
@@ -158,5 +220,28 @@ package struct IndexPlan: Hashable, Sendable {
             plan.conflicts = kept
         }
         return plan
+    }
+
+    /// Merges the declarations of every model on one collection, in order:
+    /// an index identical to one already kept is dropped (the first
+    /// declaration wins), and one with a kept index's collection and name
+    /// but another spec is a conflict, not kept. Names are derived from
+    /// keys, so "same keys, other name" cannot arise between declarations —
+    /// only same name, other spec.
+    package static func merge(_ declarations: [IndexDeclaration]) -> MergedDeclarations {
+        var kept: [IndexDeclaration] = []
+        var conflicts: [DeclarationConflict] = []
+        for declaration in declarations {
+            if let first = kept.first(where: {
+                $0.index.collection == declaration.index.collection && $0.index.name == declaration.index.name
+            }) {
+                if first.index != declaration.index {
+                    conflicts.append(DeclarationConflict(first: first, second: declaration))
+                }
+            } else {
+                kept.append(declaration)
+            }
+        }
+        return MergedDeclarations(specifications: kept.map(\.index), conflicts: conflicts)
     }
 }

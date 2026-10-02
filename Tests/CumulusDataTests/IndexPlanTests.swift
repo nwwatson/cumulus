@@ -19,9 +19,10 @@ private func declared(
 
 private func live(
     _ name: String, _ keys: [IndexKey], unique: Bool = false, sparse: Bool = false,
-    collection: String = "posts"
+    collection: String = "posts", options: [String] = []
 ) -> LiveIndex {
-    LiveIndex(collection: collection, name: name, keys: keys, unique: unique, sparse: sparse)
+    LiveIndex(
+        collection: collection, name: name, keys: keys, unique: unique, sparse: sparse, options: options)
 }
 
 private let idIndex = live("_id_", [key("_id")])
@@ -97,6 +98,44 @@ struct IndexPlanTests {
         #expect(plan.conflicts == [IndexPlan.Conflict(declared: compound, live: reordered)])
     }
 
+    @Test("an option the declaration cannot express is a conflict")
+    func anOptionTheDeclarationCannotExpressIsAConflict() {
+        let partial = live("slug_1", [key("slug")], unique: true, options: ["partialFilterExpression"])
+        let plan = IndexPlan.diff(
+            declared: [slugUnique], live: [idIndex, partial], prune: false, force: false)
+        #expect(plan.conflicts == [IndexPlan.Conflict(declared: slugUnique, live: partial)])
+        #expect(plan.creates.isEmpty)
+        #expect(!plan.isEmpty)
+
+        let forced = IndexPlan.diff(
+            declared: [slugUnique], live: [idIndex, partial], prune: false, force: true)
+        #expect(forced.conflicts.isEmpty)
+        #expect(forced.drops == [partial])
+        #expect(forced.creates == [slugUnique])
+
+        let createdAt = declared("createdAt_1", [key("createdAt")])
+        let ttl = live("createdAt_1", [key("createdAt")], options: ["expireAfterSeconds"])
+        let ttlPlan = IndexPlan.diff(declared: [createdAt], live: [idIndex, ttl], prune: false, force: false)
+        #expect(ttlPlan.conflicts == [IndexPlan.Conflict(declared: createdAt, live: ttl)])
+
+        // Negative control: the same flags and no option match.
+        let plain = live("slug_1", [key("slug")], unique: true, options: [])
+        #expect(
+            IndexPlan.diff(declared: [slugUnique], live: [idIndex, plain], prune: false, force: false).isEmpty
+        )
+    }
+
+    @Test("a live definition names the options it carries")
+    func definitionNamesTheOptions() {
+        #expect(
+            live("slug_1", [key("slug")], unique: true, options: ["partialFilterExpression"]).definition
+                == "{ slug: 1 } unique with partialFilterExpression")
+        #expect(
+            live("createdAt_1", [key("createdAt")], options: ["expireAfterSeconds", "hidden"]).definition
+                == "{ createdAt: 1 } with expireAfterSeconds, hidden")
+        #expect(live("slug_1", [key("slug")], unique: true).definition == "{ slug: 1 } unique")
+    }
+
     @Test("an undeclared index is reported, and dropped only with --prune")
     func reportsUndeclaredWithoutDropping() {
         let legacy = live("legacy_1", [key("legacy")])
@@ -126,6 +165,42 @@ struct IndexPlanTests {
         #expect(forced.conflicts == [IndexPlan.Conflict(declared: byID, live: idIndex)])
         #expect(forced.drops.isEmpty)
         #expect(forced.creates.isEmpty)
+    }
+
+    @Test("identical declarations merge once")
+    func identicalDeclarationsMergeOnce() {
+        let slug = declared("slug_1", [key("slug")])
+        let merged = IndexPlan.merge([
+            IndexDeclaration(model: "DupC", index: slug), IndexDeclaration(model: "DupD", index: slug),
+        ])
+        #expect(merged.specifications == [slug])
+        #expect(merged.conflicts.isEmpty)
+    }
+
+    @Test("conflicting declarations name both models")
+    func conflictingDeclarationsNameBothModels() {
+        let a = IndexDeclaration(model: "DupA", index: declared("slug_1", [key("slug")]))
+        let b = IndexDeclaration(model: "DupB", index: declared("slug_1", [key("slug")], unique: true))
+        let merged = IndexPlan.merge([a, b])
+        // The first declaration is kept; the differing one is not. `prepare`
+        // writes nothing when any conflict exists, so this is never planned.
+        #expect(merged.specifications == [a.index])
+        #expect(merged.conflicts == [IndexPlan.DeclarationConflict(first: a, second: b)])
+
+        let c = IndexDeclaration(model: "DupC", index: declared("slug_1", [key("slug")], sparse: true))
+        let three = IndexPlan.merge([a, b, c])
+        #expect(
+            three.conflicts == [
+                IndexPlan.DeclarationConflict(first: a, second: b),
+                IndexPlan.DeclarationConflict(first: a, second: c),
+            ])
+
+        // The same name on another collection is another index.
+        let elsewhere = IndexDeclaration(
+            model: "Other", index: declared("slug_1", [key("slug")], unique: true, collection: "pages"))
+        let separate = IndexPlan.merge([a, elsewhere])
+        #expect(separate.specifications == [a.index, elsewhere.index])
+        #expect(separate.conflicts.isEmpty)
     }
 
     // MARK: Report
@@ -160,6 +235,15 @@ struct IndexPlanTests {
         let authorIndex = declared("authorID_1", [key("authorID")])
         let twoCreates = IndexPlan.diff(
             declared: [authorIndex, slugUnique], live: [idIndex], prune: false, force: false)
+        let optionConflict = IndexPlan.diff(
+            declared: [slugUnique],
+            live: [
+                idIndex, live("slug_1", [key("slug")], unique: true, options: ["partialFilterExpression"]),
+            ],
+            prune: false, force: false)
+        let declarationConflict = IndexPlan.DeclarationConflict(
+            first: IndexDeclaration(model: "DupA", index: declared("slug_1", [key("slug")])),
+            second: IndexDeclaration(model: "DupB", index: slugUnique))
         let refused = IndexPrepareError.serverRefused(
             collection: "posts", index: "slug_1", code: 11000, codeName: "DuplicateKey",
             message: "E11000 duplicate key error")
@@ -230,6 +314,30 @@ struct IndexPlanTests {
                     "error      posts.slug_1  E11000 duplicate key error (DuplicateKey, code 11000)",
                     "stopped at the error; created before it: posts.authorID_1",
                 ], excludes: ["nothing to do", "create     posts.slug_1"], exit: 1),
+            ReportCase(
+                label: "declaration conflict",
+                report: IndexReport(collections: [], declarationConflicts: [declarationConflict]),
+                check: false,
+                contains: [
+                    "conflict   posts.slug_1  declared { slug: 1 } by DupA, declared { slug: 1 } unique by DupB",
+                    "1 declaration conflict; two models declare the same index differently — fix the models (no flag resolves it); nothing was written",
+                ], excludes: ["nothing to do", "no models registered", "created", "would"], exit: 1),
+            ReportCase(
+                label: "declaration conflict",
+                report: IndexReport(collections: [], declarationConflicts: [declarationConflict]),
+                check: true,
+                contains: [
+                    "conflict   posts.slug_1  declared { slug: 1 } by DupA, declared { slug: 1 } unique by DupB",
+                    "1 declaration conflict; two models declare the same index differently — fix the models (no flag resolves it); nothing was written",
+                ], excludes: ["nothing to do", "no models registered", "created", "would"], exit: 1),
+            ReportCase(
+                label: "conflict on an option",
+                report: IndexReport(collections: [collection(optionConflict)]),
+                check: true,
+                contains: [
+                    "conflict   posts.slug_1  declared { slug: 1 } unique, live { slug: 1 } unique with partialFilterExpression",
+                    "1 conflict; rerun with --force to drop and recreate (data-affecting)",
+                ], excludes: ["nothing to do"], exit: 1),
         ]
     }()
 

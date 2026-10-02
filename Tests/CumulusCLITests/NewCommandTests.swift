@@ -2,7 +2,6 @@ import ArgumentParser
 import CumulusData
 import CumulusTesting
 import Foundation
-import Logging
 import MongoKitten
 import Testing
 
@@ -450,9 +449,7 @@ struct NewCommandTests {
     /// Drops the database at `url`, connecting through the framework's own
     /// path (`DriverBoundaryTests` forbids a direct driver connect).
     private static func dropDatabase(_ url: String) async {
-        var logger = Logger(label: "cumulus.test-generated-database")
-        logger.logLevel = .warning
-        guard let database = try? await Database.connect(to: url, logger: logger) else { return }
+        guard let database = try? await TestDatabase.connect(to: url) else { return }
         try? await database.mongo.drop()
         await database.close()
     }

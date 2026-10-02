@@ -175,7 +175,13 @@ let package = Package(
             swiftSettings: strictWarnings
         ),
         .testTarget(
-            name: "CumulusCLITests", dependencies: ["cumulus-cli", "CumulusTesting"],
+            name: "CumulusCLITests",
+            // `Logging` is reached through `CumulusTesting` on purpose:
+            // swift-log is not a declared package of this manifest.
+            dependencies: [
+                "cumulus-cli", "CumulusData", "CumulusTesting",
+                .product(name: "MongoKitten", package: "MongoKitten"),
+            ],
             swiftSettings: strictWarnings
         ),
     ]

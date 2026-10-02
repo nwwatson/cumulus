@@ -28,6 +28,11 @@ Declare a model's indexes on the model (`static var indexes` in
 
 ```
 "$(cd <cumulus> && swift build --show-bin-path)/cumulus" db prepare
+```
+
+or, with the app's own binary:
+
+```
 swift run App db prepare
 ```
 

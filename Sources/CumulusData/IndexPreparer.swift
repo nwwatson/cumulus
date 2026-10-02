@@ -15,8 +15,12 @@ package struct IndexPreparer {
     /// Plans every registered model's collection, in registration order,
     /// and — unless `options.check` — drops then creates what the plan
     /// says, one index per call so each creation is reported on its own
-    /// line. Models sharing a collection are planned together, so neither
-    /// sees the other's indexes as undeclared.
+    /// line. Models sharing a collection are merged first: a duplicate
+    /// declaration counts once, and two models declaring the same index
+    /// name differently is a declaration conflict — reported with both
+    /// model names, and nothing is written to any collection (no flag
+    /// resolves it; fix the models). Within one merged collection neither
+    /// model's indexes are undeclared to the other.
     ///
     /// A server refusal while dropping or creating stops the run and is
     /// carried in the report (`IndexReport.error`) rather than thrown;
@@ -27,20 +31,28 @@ package struct IndexPreparer {
         models: [any Model.Type], on db: Database, options: IndexPrepareOptions
     ) async throws -> IndexReport {
         var collections: [String] = []
-        var declared: [String: [IndexSpecification]] = [:]
+        var declared: [String: [IndexDeclaration]] = [:]
         for model in models {
             if declared[model.collection] == nil {
                 collections.append(model.collection)
                 declared[model.collection] = []
             }
-            declared[model.collection, default: []] += specifications(of: model)
+            declared[model.collection, default: []] += declarations(of: model)
+        }
+
+        // Every collection is merged before the server is touched: a
+        // declaration conflict anywhere stops the run with nothing written.
+        let merged = collections.map { IndexPlan.merge(declared[$0] ?? []) }
+        let declarationConflicts = merged.flatMap(\.conflicts)
+        if !declarationConflicts.isEmpty {
+            return IndexReport(collections: [], declarationConflicts: declarationConflicts)
         }
 
         var report = IndexReport(collections: [])
-        for collection in collections {
+        for (collection, merged) in zip(collections, merged) {
             let live = try await liveIndexes(of: collection, on: db) ?? []
             let plan = IndexPlan.diff(
-                declared: declared[collection] ?? [], live: live, prune: options.prune, force: options.force)
+                declared: merged.specifications, live: live, prune: options.prune, force: options.force)
             var entry = IndexReport.CollectionReport(collection: collection, plan: plan)
             if !options.check {
                 do {
@@ -71,21 +83,29 @@ package struct IndexPreparer {
     /// not exist (Mongo answers `listIndexes` with `NamespaceNotFound`;
     /// `createIndexes` creates the collection).
     ///
-    /// `MongoIndex` is not `Sendable`, so the cursor is drained and
-    /// converted here, never held across another suspension.
+    /// The `listIndexes` command is run here and its raw documents read,
+    /// because MongoKitten's decoded index drops the options a declaration
+    /// cannot express (`partialFilterExpression`, `collation`, `hidden`,
+    /// text settings), and those must be seen to be reported. Only the
+    /// first batch is read: a collection holds at most 64 indexes, and the
+    /// server answers all 64 in `firstBatch` with `cursor.id == 0` (probed).
     package static func liveIndexes(of collection: String, on db: Database) async throws -> [LiveIndex]? {
-        let indexes: [MongoIndex]
+        let reply: MongoCursorResponse
         do {
-            indexes = try await db.mongo[collection].listIndexes().drain()
+            let connection = try await db.mongo.pool.next(for: .basic)
+            reply = try await connection.executeCodable(
+                ListIndexes(listIndexes: collection), decodeAs: MongoCursorResponse.self,
+                namespace: db.mongo.commandNamespace, sessionId: nil, logMetadata: db.mongo.logMetadata,
+                traceLabel: "ListIndexes<\(collection)>")
         } catch  where isNamespaceNotFound(error) {
             return nil
         }
-        return indexes.map { index in
-            LiveIndex(
-                collection: collection, name: index.name,
-                keys: index.key.map { path, value in IndexKey(path: path, order: order(value)) },
-                unique: index.unique ?? false, sparse: index.sparse ?? false)
-        }
+        return try reply.cursor.firstBatch.map { try LiveIndex(listed: $0, collection: collection) }
+    }
+
+    /// The `listIndexes` command document.
+    private struct ListIndexes: Encodable {
+        let listIndexes: String
     }
 
     /// Whether `error` is the server saying the collection does not exist.
@@ -115,7 +135,7 @@ package struct IndexPreparer {
     /// `Int` or `Double` depending on who created the index). A non-numeric
     /// key — `"text"`, `"2dsphere"`, `"hashed"` — reads as `0`, which no
     /// declaration produces, so such an index is reported, never matched.
-    private static func order(_ value: Primitive) -> Int32 {
+    fileprivate static func order(_ value: Primitive) -> Int32 {
         switch value {
         case let value as Int32: return value
         case let value as Int: return Int32(clamping: value)
@@ -136,8 +156,8 @@ package struct IndexPreparer {
         return command
     }
 
-    private static func specifications<M: Model>(of model: M.Type) -> [IndexSpecification] {
-        M.indexes.map(\.specification)
+    private static func declarations<M: Model>(of model: M.Type) -> [IndexDeclaration] {
+        M.indexes.map { IndexDeclaration(model: String(describing: M.self), index: $0.specification) }
     }
 
     /// Runs `body`, turning a server refusal into `IndexPrepareError`.
@@ -151,6 +171,38 @@ package struct IndexPreparer {
                 collection: collection, index: index, code: reply.code, codeName: reply.codeName,
                 message: reply.errorMessage ?? "the server refused the command")
         }
+    }
+}
+
+extension LiveIndex {
+    /// The index a raw `listIndexes` document describes: its name, its
+    /// keys in listed (spec) order, `unique`/`sparse` (absent reads as
+    /// `false`), and every other non-neutral key as an option.
+    package init(listed document: Document, collection: String) throws {
+        guard let name = document["name"] as? String, let key = document["key"] as? Document else {
+            throw UnreadableIndexError(collection: collection, document: String(describing: document))
+        }
+        self.init(
+            collection: collection, name: name,
+            keys: key.map { path, value in IndexKey(path: path, order: IndexPreparer.order(value)) },
+            unique: document["unique"] as? Bool ?? false, sparse: document["sparse"] as? Bool ?? false,
+            options: document.keys.filter { !LiveIndex.neutralKeys.contains($0) }.sorted())
+    }
+}
+
+/// A `listIndexes` entry without a `String` name or a `key` document — not
+/// an index the planner can compare, so `db prepare` stops on it.
+package struct UnreadableIndexError: Error, Hashable, Sendable, CustomStringConvertible {
+    package var collection: String
+    package var document: String
+
+    package init(collection: String, document: String) {
+        self.collection = collection
+        self.document = document
+    }
+
+    package var description: String {
+        "\(collection): the server listed an index without a name or key: \(document)"
     }
 }
 
@@ -211,17 +263,25 @@ package struct IndexReport: Hashable, Sendable {
     package var collections: [CollectionReport]
     /// The refusal that stopped the run; collections after it are absent.
     package var error: IndexPrepareError?
+    /// Two models declaring one index name differently, in collection then
+    /// declaration order. When any exists, nothing was planned or written
+    /// and `collections` is empty.
+    package var declarationConflicts: [IndexPlan.DeclarationConflict]
 
-    package init(collections: [CollectionReport], error: IndexPrepareError? = nil) {
+    package init(
+        collections: [CollectionReport], error: IndexPrepareError? = nil,
+        declarationConflicts: [IndexPlan.DeclarationConflict] = []
+    ) {
         self.collections = collections
         self.error = error
+        self.declarationConflicts = declarationConflicts
     }
 
     /// The report as printed, one line per index touched or noticed, then a
     /// summary — the contract in `docs/cli/db-prepare-output.md`.
     package func lines(check: Bool) -> [String] {
         var lines: [String] = []
-        if collections.isEmpty, error == nil {
+        if collections.isEmpty, error == nil, declarationConflicts.isEmpty {
             lines.append("no models registered in app.cumulus.models")
         }
         for report in collections {
@@ -255,6 +315,19 @@ package struct IndexReport: Hashable, Sendable {
             }
         }
 
+        for conflict in declarationConflicts {
+            lines.append(
+                Self.line(
+                    "conflict", "\(conflict.first.index.collection).\(conflict.first.index.name)",
+                    "declared \(conflict.first.index.definition) by \(conflict.first.model), "
+                        + "declared \(conflict.second.index.definition) by \(conflict.second.model)"))
+        }
+        if !declarationConflicts.isEmpty {
+            lines.append(
+                "\(Self.count(declarationConflicts.count, "declaration conflict")); two models declare the same "
+                    + "index differently — fix the models (no flag resolves it); nothing was written")
+        }
+
         if case .serverRefused(let collection, let index, let code, let codeName, let message) = error {
             let detail = [codeName, code.map { "code \($0)" }].compactMap { $0 }.joined(separator: ", ")
             lines.append(
@@ -285,16 +358,17 @@ package struct IndexReport: Hashable, Sendable {
             if dropped > 0 { lines.append("dropped \(Self.count(dropped, "index", plural: "indexes"))") }
             if created > 0 { lines.append("created \(Self.count(created, "index", plural: "indexes"))") }
         }
-        if error == nil, collections.allSatisfy(\.plan.isEmpty) {
+        if error == nil, declarationConflicts.isEmpty, collections.allSatisfy(\.plan.isEmpty) {
             lines.append("nothing to do")
         }
         return lines
     }
 
     /// `0` when the declared indexes are in place (or were just created);
-    /// `1` for a server error, an unresolved conflict, or — under
-    /// `--check` — any pending change.
+    /// `1` for a declaration conflict, a server error, an unresolved
+    /// conflict, or — under `--check` — any pending change.
     package func exitStatus(check: Bool) -> Int32 {
+        if !declarationConflicts.isEmpty { return 1 }
         if error != nil { return 1 }
         if collections.contains(where: { !$0.plan.conflicts.isEmpty }) { return 1 }
         if check, collections.contains(where: { !$0.plan.isEmpty }) { return 1 }
