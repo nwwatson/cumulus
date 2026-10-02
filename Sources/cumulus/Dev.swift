@@ -22,6 +22,13 @@ struct Dev: ParsableCommand {
     var directory: String = "."
 
     func run() throws {
+        try DevRunner(app: Self.applicationDirectory(directory)).run()
+    }
+
+    /// `directory` as an absolute URL, once it is known to hold a Cumulus
+    /// application (`Package.swift` and an `app/` directory); otherwise
+    /// `DevError.notAnApplication`. Shared with `cumulus db prepare`.
+    static func applicationDirectory(_ directory: String) throws -> URL {
         let app = URL(fileURLWithPath: directory).standardizedFileURL
         let fileManager = FileManager.default
         var isDirectory: ObjCBool = false
@@ -31,7 +38,7 @@ struct Dev: ParsableCommand {
         else {
             throw DevError.notAnApplication(app.path)
         }
-        try DevRunner(app: app).run()
+        return app
     }
 }
 

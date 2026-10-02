@@ -1,0 +1,86 @@
+import CumulusCore
+import Foundation
+import Vapor
+
+/// `App db <command>` — database maintenance inside the app binary,
+/// registered by `app.cumulus.database.connect(…)` (#106). `cumulus db
+/// prepare` builds the app and runs `App db prepare`.
+struct DatabaseCommandGroup: AsyncCommandGroup {
+    var commands: [String: any AnyAsyncCommand] {
+        ["prepare": DatabasePrepareCommand()]
+    }
+
+    var help: String { "Database maintenance" }
+}
+
+/// `App db prepare [--check] [--prune] [--force]` — creates every index the
+/// models in `app.cumulus.models` declare and the database lacks. Rails
+/// analogue: `bin/rails db:prepare`, restricted to indexes (ADR 0013 §8):
+/// idempotent, safe at every deploy, never drops without a flag.
+struct DatabasePrepareCommand: AsyncCommand {
+    /// `--prune`'s help — the zero-downtime rule: the old and new app
+    /// versions share the database during a deploy, so an index only the
+    /// old version declares may still be serving it.
+    static let pruneHelp =
+        "Drop indexes no registered model declares. Run it by hand, only after the previous app version "
+        + "is fully drained — a running old version may still be using the index."
+
+    /// `--force`'s help — the data-affecting flag.
+    static let forceHelp =
+        "Drop and rebuild each conflicting index. Data-affecting: queries lose the index while it "
+        + "rebuilds, and a unique index stops enforcing uniqueness until the rebuild completes."
+
+    struct Signature: CommandSignature {
+        @Flag(name: "check", help: "Report what would change and exit 1 if anything would; write nothing.")
+        var check: Bool
+
+        @Flag(name: "prune", help: DatabasePrepareCommand.pruneHelp)
+        var prune: Bool
+
+        @Flag(name: "force", help: DatabasePrepareCommand.forceHelp)
+        var force: Bool
+
+        init() {}
+    }
+
+    var help: String {
+        "Create the indexes the models in app.cumulus.models declare. Idempotent; drops nothing without "
+            + "--prune or --force."
+    }
+
+    func run(using context: CommandContext, signature: Signature) async throws {
+        // Every non-zero outcome ends in `exit(_:)` rather than a thrown
+        // error: `app.execute()` rethrows, the generated `Entrypoint.main`
+        // rethrows, and Swift traps on an error escaping `main` ("Fatal
+        // error: Error raised at top level", SIGTRAP — exit 133 on macOS,
+        // 132 on Linux), so a `--check` gate or a conflict would end in a
+        // backtrace with an unreadable status. The pool is closed first;
+        // nothing else in a `db prepare` process (no server was started)
+        // needs `asyncShutdown`. Success returns normally and `Entrypoint`
+        // shuts the app down and exits 0.
+        guard let db = context.application.cumulus.database.current else {
+            context.console.error(
+                "db prepare needs a database: call app.cumulus.database.connect() in configure(_:)")
+            exit(1)
+        }
+        let options = IndexPrepareOptions(
+            check: signature.check, prune: signature.prune, force: signature.force)
+        let report: IndexReport
+        do {
+            report = try await IndexPreparer.prepare(
+                models: context.application.cumulus.models, on: db, options: options)
+        } catch {
+            context.console.error("error: \(error)")
+            await db.close()
+            exit(1)
+        }
+        for line in report.lines(check: options.check) {
+            context.console.print(line)
+        }
+        let status = report.exitStatus(check: options.check)
+        if status != 0 {
+            await db.close()
+            exit(status)
+        }
+    }
+}

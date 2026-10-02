@@ -23,10 +23,29 @@ public protocol Model: Codable, Sendable {
     /// when `keyPath` is not one — a computed property, an array element, or
     /// a path through an optional (ADR 0013 §2).
     static func fieldPath(_ keyPath: PartialKeyPath<Self>) -> FieldPath?
+
+    /// The indexes this model's collection should have, as an array
+    /// literal of its own KeyPaths; defaults to none.
+    ///
+    /// ```swift
+    /// static var indexes: [Index<Post>] {
+    ///     [Index(\.slug, unique: true), Index(\.status, \.publishedAt)]
+    /// }
+    /// ```
+    ///
+    /// Rails analogue: `add_index :posts, :slug, unique: true` in a
+    /// migration. The divergence (ADR 0013 §8): the declaration lives on
+    /// the model and `cumulus db prepare` diffs it against the live
+    /// collection by index name, creating what is missing — there is no
+    /// ordered migration file. Declaring an index creates nothing at boot;
+    /// register the model in `app.cumulus.models` and run `db prepare`.
+    static var indexes: [Index<Self>] { get }
 }
 
 extension Model {
     public static var collection: String {
         Inflector.pluralize(String(describing: Self.self).lowercased())
     }
+
+    public static var indexes: [Index<Self>] { [] }
 }

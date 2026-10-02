@@ -24,4 +24,11 @@ fi
 echo "== Running the verification gate =="
 bin/check
 
+# Plain `db prepare`, no flags: it only adds indexes, so it is safe while two
+# app versions share the database during a deploy. Dropping indexes is a
+# hand-run step after the old version is drained (`db prepare --help`).
+# bin/check above already needed MongoDB, so it is reachable here.
+echo "== Preparing the database (indexes) =="
+swift run App db prepare
+
 echo "Setup complete."

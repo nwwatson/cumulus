@@ -7,6 +7,10 @@ func configure(_ app: Application) async throws {
     // mongodb://localhost:27017/__DATABASE_NAME___development in development.
     try await app.cumulus.database.connect()
 
+    // Every model with indexes goes here; `cumulus db prepare` creates
+    // them.
+    app.cumulus.models = [Note.self]
+
     // Lowercase `public/` is this app's convention (Rails' `public/`); Vapor's
     // `publicDirectory` would default to `Public/`, which only works on
     // case-insensitive filesystems.

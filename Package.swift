@@ -50,6 +50,11 @@ let package = Package(
                 // it does not re-export; the same package, not a new
                 // dependency.
                 .product(name: "MongoCore", package: "MongoKitten"),
+                // MongoKitten's own module for `MongoGenericErrorReply` and
+                // `MongoServerError`, the server errors `db prepare` reads
+                // (#106), which MongoKitten re-exports only symbol-by-symbol;
+                // the same package, not a new dependency.
+                .product(name: "MongoClient", package: "MongoKitten"),
             ],
             swiftSettings: strictWarnings
         ),
@@ -170,7 +175,13 @@ let package = Package(
             swiftSettings: strictWarnings
         ),
         .testTarget(
-            name: "CumulusCLITests", dependencies: ["cumulus-cli", "CumulusTesting"],
+            name: "CumulusCLITests",
+            // `Logging` is reached through `CumulusTesting` on purpose:
+            // swift-log is not a declared package of this manifest.
+            dependencies: [
+                "cumulus-cli", "CumulusData", "CumulusTesting",
+                .product(name: "MongoKitten", package: "MongoKitten"),
+            ],
             swiftSettings: strictWarnings
         ),
     ]

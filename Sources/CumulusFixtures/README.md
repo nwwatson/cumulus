@@ -9,6 +9,7 @@ engine ships so its own test suite has something real to boot.
 - **One model** — `Note` (`Sources/CumulusFixtures/Models/Note.swift`), a
   `@Model("notes")` with a defaulted field and an `@Embedded` `Author` (#102,
   ADR 0013) — the only place the macro is integration-tested against Mongo.
+  It declares one index, `title_1` (#106).
 - **Two controllers**, registered in `configure(_:)` with plain Vapor
   routing until the M1 routes DSL:
   - `PagesController`
@@ -30,7 +31,8 @@ engine ships so its own test suite has something real to boot.
 the way a dummy app's `config/application.rb` and `routes.rb` would. It
 connects `app.cumulus.database` to `CUMULUS_TEST_MONGO_URL` when that server
 is reachable and boots without a database otherwise (#103), so the page
-tests keep running on machines without MongoDB.
+tests keep running on machines without MongoDB, and registers `Note` in
+`app.cumulus.models` so `db prepare` knows its index (#106).
 
 ## Growth rule
 

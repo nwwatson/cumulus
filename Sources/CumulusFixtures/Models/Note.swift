@@ -6,7 +6,9 @@ import CumulusData
 /// The only place `@Model` and `@Embedded` (#102, ADR 0013) are
 /// integration-tested against a real Mongo: `id` is stored as `"_id"`,
 /// `pinned`'s default applies to a document that lacks the key, and
-/// `author` is a sub-document whose fields resolve as `\.author.name`.
+/// `author` is a sub-document whose fields resolve as `\.author.name`. It
+/// declares one index (#106), `title_1`, for `NotesController`'s lookup by
+/// title; `db prepare` creates it.
 @Model("notes")
 struct Note: Equatable {
     var id: ObjectID
@@ -14,6 +16,8 @@ struct Note: Equatable {
     var body: String
     var pinned: Bool = false
     var author: Author
+
+    static var indexes: [Index<Note>] { [Index(\.title)] }
 }
 
 /// Who wrote a `Note` — stored inline in the note's document, not in a

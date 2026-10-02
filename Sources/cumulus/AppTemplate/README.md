@@ -20,6 +20,30 @@ connect to `CUMULUS_TEST_MONGO_URL`, else
 `mongodb://localhost:27017/__DATABASE_NAME___test` — never `MONGO_URL` — so
 `swift test` needs a reachable server too.
 
+## Database indexes
+
+Declare a model's indexes on the model (`static var indexes` in
+`app/models/Note.swift`), register the model in `app.cumulus.models` in
+`app/config/configure.swift`, then create them:
+
+```
+"$(cd <cumulus> && swift build --show-bin-path)/cumulus" db prepare
+```
+
+or, with the app's own binary:
+
+```
+swift run App db prepare
+```
+
+`db prepare` creates every declared index the database lacks and prints one
+line per index; a second run prints `nothing to do`. It is idempotent and
+only adds indexes, so it is safe to run at every deploy, and `bin/setup`
+runs it. An index whose definition changed, or that no model declares any
+more, is reported but never dropped by default; `db prepare --help` lists
+the options that drop indexes and when it is safe to use them. `db prepare
+--check` exits 1 when anything would change, without writing.
+
 ## Run
 
 The `cumulus` binary is not installed on `PATH` in M0; run `cumulus dev`

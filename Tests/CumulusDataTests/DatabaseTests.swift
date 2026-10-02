@@ -8,6 +8,12 @@ import VaporTesting
 
 @testable import CumulusData
 
+// A registration-only model for `app.cumulus.models`; never stored.
+@Model("database_registered")
+private struct Registered {
+    var id: ObjectID
+}
+
 /// The connection lifecycle behind `app.cumulus.database.connect()` (#103,
 /// ADR 0013 §10).
 @Suite("Database lifecycle")
@@ -96,6 +102,28 @@ struct DatabaseTests {
         guard case .closed = cluster.connectionState else {
             Issue.record("expected .closed, got \(cluster.connectionState)")
             return
+        }
+    }
+
+    @Test("models round-trip through app.cumulus")
+    func modelsRoundTripThroughTheNamespace() async throws {
+        try await withApp { app in
+            #expect(app.cumulus.models.isEmpty)
+            app.cumulus.models = [Registered.self]
+            #expect(app.cumulus.models.count == 1)
+            #expect(app.cumulus.models.first.map(ObjectIdentifier.init) == ObjectIdentifier(Registered.self))
+        }
+    }
+
+    @Test(
+        "connect registers the db command group",
+        .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() }
+    )
+    func connectRegistersTheDbCommandGroup() async throws {
+        try await withApp { app in
+            #expect(app.asyncCommands.commands["db"] == nil)
+            try await app.cumulus.database.connect(to: TestDatabase.url)
+            #expect(app.asyncCommands.commands["db"] is DatabaseCommandGroup)
         }
     }
 

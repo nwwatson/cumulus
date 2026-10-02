@@ -14,6 +14,10 @@ import CumulusData
 ///   out of the document when `nil`.
 /// - `Note.fieldPath(\.author.name)` is `"author.name"` — the path queries
 ///   use, derived from the KeyPath rather than a string.
+/// - `indexes` declares the index a lookup by title would use
+///   (`Note.find(\.title, title, on: req.db)`); `cumulus db prepare`
+///   creates it as `title_1`. The model is registered in
+///   `app/config/configure.swift`.
 ///
 /// The struct keeps its memberwise initializer:
 /// `Note(id: ObjectID(), title: "Hi", body: "…", author: Author(name: "Ada"))`.
@@ -24,6 +28,8 @@ struct Note: Equatable {
     var body: String
     var pinned: Bool = false
     var author: Author
+
+    static var indexes: [Index<Note>] { [Index(\.title)] }
 }
 
 /// Who wrote a `Note`, stored inside the note's own document rather than in
