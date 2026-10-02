@@ -32,6 +32,17 @@ struct CompileFailTests {
         )
     }
 
+    @Test(
+        "an index key rooted at another model does not compile",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func wrongRootIndexKeyPathDoesNotCompile() throws {
+        try Self.expectCompileFailure(
+            fixture: "wrong-root-index-keypath.swift",
+            naming: ["PartialKeyPath<Category>", "PartialKeyPath<Post>"]
+        )
+    }
+
     // MARK: Harness
 
     /// The marker a fixture puts on the one line that must not compile.

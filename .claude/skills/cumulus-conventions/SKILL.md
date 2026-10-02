@@ -257,7 +257,12 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   name. M1 never writes them; M2's save maintains them.
 - Indexes: `static var indexes: [Index<Self>] { [Index(\.slug, unique:
   true), …] }`; only `cumulus db prepare` creates them. Register models in
-  `app.cumulus.models`.
+  `app.cumulus.models`. `db prepare` is idempotent and never drops an index
+  without `--prune` (undeclared) or `--force` (conflicting, data-affecting);
+  `--check` is the deploy gate (exit 1 when anything would change). Generated
+  startup paths (`bin/setup`, the container entrypoint) run it plain — the
+  flags are a hand-run after the old version has drained. Output contract:
+  `docs/cli/db-prepare-output.md`.
 - M1 writes are `insert(on:)` only. There is no aggregation builder in M1 —
   rank in Swift or use `count(groupedBy:)`; if a page truly needs a
   pipeline, file the gap.

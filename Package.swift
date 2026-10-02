@@ -50,6 +50,11 @@ let package = Package(
                 // it does not re-export; the same package, not a new
                 // dependency.
                 .product(name: "MongoCore", package: "MongoKitten"),
+                // MongoKitten's own module for `MongoGenericErrorReply` and
+                // `MongoServerError`, the server errors `db prepare` reads
+                // (#106), which MongoKitten re-exports only symbol-by-symbol;
+                // the same package, not a new dependency.
+                .product(name: "MongoClient", package: "MongoKitten"),
             ],
             swiftSettings: strictWarnings
         ),

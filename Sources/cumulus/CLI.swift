@@ -6,7 +6,7 @@ struct CumulusCLI: ParsableCommand {
         commandName: "cumulus",
         abstract: "Cumulus — a Rails-style full-stack framework on Vapor.",
         version: "0.0.1",
-        subcommands: [New.self, Generate.self, Dev.self, Routes.self]
+        subcommands: [New.self, Generate.self, Dev.self, Db.self, Routes.self]
     )
 }
 

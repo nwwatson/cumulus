@@ -4,6 +4,7 @@ import MongoKitten
 import Testing
 import VaporTesting
 
+@testable import CumulusData
 @testable import CumulusFixtures
 
 /// The `@Model`/`@Embedded` expansion (#102, ADR 0013) meeting a real
@@ -15,6 +16,39 @@ struct FixtureModelTests {
     @Test("collection name is declared")
     func collectionNameIsDeclared() {
         #expect(Note.collection == "notes")
+    }
+
+    @Test("declares the title index")
+    func declaresTheTitleIndex() {
+        #expect(Note.indexes.map(\.name) == ["title_1"])
+    }
+
+    @Test("configure registers the model")
+    func configureRegistersTheModel() async throws {
+        try await withApp { app in
+            try await CumulusFixtures.configure(app)
+            #expect(app.cumulus.models.map(ObjectIdentifier.init) == [ObjectIdentifier(Note.self)])
+        }
+    }
+
+    @Test(
+        "db prepare creates the declared index on notes",
+        .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() }
+    )
+    func prepareCreatesTheDeclaredIndexOnNotes() async throws {
+        // Create-only on the shared `notes` collection: other suites seed it
+        // concurrently, so it is never dropped or reset here.
+        try await withApp { app in
+            let db = try await app.cumulus.database.connect(to: TestDatabase.url)
+
+            let first = try await IndexPreparer.prepare(models: [Note.self], on: db, options: .init())
+            #expect(first.exitStatus(check: false) == 0)
+            let names = try await db.mongo[Note.collection].listIndexes().drain().map(\.name)
+            #expect(names.contains("title_1"))
+
+            let second = try await IndexPreparer.prepare(models: [Note.self], on: db, options: .init())
+            #expect(second.lines(check: false) == ["nothing to do"])
+        }
     }
 
     @Test(

@@ -1,6 +1,9 @@
 import ArgumentParser
+import CumulusData
 import CumulusTesting
 import Foundation
+import Logging
+import MongoKitten
 import Testing
 
 @testable import cumulus_cli
@@ -100,6 +103,45 @@ struct NewCommandTests {
             let gitignore = try String(
                 contentsOf: destination.appendingPathComponent(".gitignore"), encoding: .utf8)
             #expect(gitignore.contains("!.env.example"))
+        }
+    }
+
+    /// The zero-downtime rule (#106): a generated startup path — `bin/setup`
+    /// today, #119's container entrypoint tomorrow — runs plain `db
+    /// prepare`, because two app versions share the database during a
+    /// deploy. Scans every generated file, so a new one is covered the day
+    /// it is added.
+    @Test("generated files never pass --prune or --force")
+    func generatedFilesNeverPassPruneOrForce() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            let generator = AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus"))
+
+            let created = try generator.generate()
+
+            var scanned = 0
+            for path in created {
+                let url = destination.appendingPathComponent(path)
+                var isDirectory: ObjCBool = false
+                guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+                    !isDirectory.boolValue
+                else { continue }
+                let contents = try String(contentsOf: url, encoding: .utf8)
+                #expect(!contents.contains("--prune"), "\(path) passes --prune")
+                #expect(!contents.contains("--force"), "\(path) passes --force")
+                scanned += 1
+            }
+            #expect(scanned == generatedTree.count)
+
+            // Positive controls: the scan is looking at files that do run
+            // `db prepare` and register the models it reads.
+            let setup = try String(
+                contentsOf: destination.appendingPathComponent("bin/setup"), encoding: .utf8)
+            #expect(setup.contains("swift run App db prepare"))
+            let configure = try String(
+                contentsOf: destination.appendingPathComponent("app/config/configure.swift"), encoding: .utf8)
+            #expect(configure.contains("app.cumulus.models = [Note.self]"))
         }
     }
 
@@ -340,33 +382,95 @@ struct NewCommandTests {
         // tests need the test database; the build, which is what catches
         // generator breakage, always runs.
         let databaseReachable = await TestDatabase.isReachable()
-        try Self.withTemporaryDirectory { directory in
-            let destination = directory.appendingPathComponent("hello")
-            let dependency = CumulusDependency.path(
-                AppGenerator.relativePath(from: destination, to: Self.repoRoot))
-            let generator = AppGenerator(
-                destination: destination, appName: "hello", cumulusDependency: dependency)
-            _ = try generator.generate()
+        let generatedDatabase = try Self.generatedDatabaseURL()
+        do {
+            try Self.withTemporaryDirectory { directory in
+                let destination = directory.appendingPathComponent("hello")
+                let dependency = CumulusDependency.path(
+                    AppGenerator.relativePath(from: destination, to: Self.repoRoot))
+                let generator = AppGenerator(
+                    destination: destination, appName: "hello", cumulusDependency: dependency)
+                _ = try generator.generate()
 
-            let build = try Self.run(
-                ["swift", "build", "--build-tests", "--package-path", destination.path])
-            #expect(build.status == 0, "swift build failed:\n\(build.output)")
+                let build = try Self.run(
+                    ["swift", "build", "--build-tests", "--package-path", destination.path])
+                #expect(build.status == 0, "swift build failed:\n\(build.output)")
 
-            guard databaseReachable else { return }
-            let test = try Self.run(
-                ["swift", "test", "--skip-build", "--package-path", destination.path])
-            #expect(test.status == 0, "swift test failed:\n\(test.output)")
+                guard databaseReachable else { return }
+                let test = try Self.run(
+                    ["swift", "test", "--skip-build", "--package-path", destination.path])
+                #expect(test.status == 0, "swift test failed:\n\(test.output)")
+
+                try Self.prepareGeneratedDatabase(app: destination, url: generatedDatabase)
+            }
+        } catch {
+            if databaseReachable { await Self.dropDatabase(generatedDatabase) }
+            throw error
         }
+        if databaseReachable { await Self.dropDatabase(generatedDatabase) }
+    }
+
+    /// The test server's URL with its database replaced by the generated
+    /// app's own, `cumulus_generated_106`.
+    private static func generatedDatabaseURL() throws -> String {
+        var components = try #require(
+            URLComponents(string: TestDatabase.url),
+            "CUMULUS_TEST_MONGO_URL is not a single-host URL; cannot derive the generated app's database")
+        components.path = "/cumulus_generated_106"
+        return try #require(components.string)
+    }
+
+    /// `App db prepare` in the generated app (#106) against a database of
+    /// its own on the test server: creates `notes.title_1`, then has
+    /// nothing to do, passes `--check`, and documents the drain rule in
+    /// `--help`. The one place a test touches a second database — the
+    /// generated app's, which the caller drops.
+    private static func prepareGeneratedDatabase(app: URL, url: String) throws {
+        let bin = try run(["swift", "build", "--show-bin-path", "--package-path", app.path])
+        // The last line: `run` merges stderr, where SwiftPM may say more.
+        let binPath = bin.output.split(separator: "\n").last.map(String.init) ?? ""
+        let binary = binPath.trimmingCharacters(in: .whitespaces) + "/App"
+        let environment = ["MONGO_URL": url]
+
+        let first = try run([binary, "db", "prepare"], in: app, environment: environment)
+        #expect(first.status == 0, "db prepare failed:\n\(first.output)")
+        #expect(first.output.contains("create     notes.title_1  { title: 1 }"), "\(first.output)")
+
+        let second = try run([binary, "db", "prepare"], in: app, environment: environment)
+        #expect(second.status == 0, "second db prepare failed:\n\(second.output)")
+        #expect(second.output.contains("nothing to do"), "\(second.output)")
+
+        let check = try run([binary, "db", "prepare", "--check"], in: app, environment: environment)
+        #expect(check.status == 0, "db prepare --check failed:\n\(check.output)")
+
+        let help = try run([binary, "db", "prepare", "--help"], in: app, environment: environment)
+        #expect(help.output.contains("fully drained"), "\(help.output)")
+    }
+
+    /// Drops the database at `url`, connecting through the framework's own
+    /// path (`DriverBoundaryTests` forbids a direct driver connect).
+    private static func dropDatabase(_ url: String) async {
+        var logger = Logger(label: "cumulus.test-generated-database")
+        logger.logLevel = .warning
+        guard let database = try? await Database.connect(to: url, logger: logger) else { return }
+        try? await database.mongo.drop()
+        await database.close()
     }
 
     // MARK: Helpers
 
     /// Runs `arguments` via `/usr/bin/env`, inheriting the environment, and
     /// captures combined stdout/stderr for a legible failure message.
-    private static func run(_ arguments: [String]) throws -> (status: Int32, output: String) {
+    private static func run(
+        _ arguments: [String], in directory: URL? = nil, environment: [String: String] = [:]
+    ) throws -> (status: Int32, output: String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = arguments
+        if let directory { process.currentDirectoryURL = directory }
+        if !environment.isEmpty {
+            process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+        }
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
