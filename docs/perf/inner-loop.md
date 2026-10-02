@@ -287,21 +287,21 @@ Linux `swift:6.2-noble` container (Swift 6.2.4, native build system, native
 container filesystem, Docker VM 10 CPUs) on the same Mac. Linux container
 clocks are UTC, host clocks local (EDT).
 
-### Budget (PROPOSED — awaiting confirmation in PR review)
+### Budget (confirmed by the user in PR #146 review, 2026-10-02)
 
-The number is chosen by the user; the PR review confirms or replaces it.
-Until it does, both figures below are **proposals**, not decisions.
+The number is chosen by the user; both figures below were confirmed by the
+user in the PR #146 review on 2026-10-02.
 
-1. **Incremental (PROPOSED):** model-edit marginal cost **≤ 2.0 s median on
+1. **Incremental:** model-edit marginal cost **≤ 2.0 s median on
    the development Mac**, where marginal cost = (`model edit` median −
    `swift edit` median) from the same `bin/bench-rebuild` run — the same
    kind of number as § Budget's template marginal (template edit − steady
    state). Grounding: the M0-close Swift-edit median is 3.43 s, so +2.0 s
    lands near 5.5 s, about half the 10 s context-switch threshold § Budget
    uses for templates; the absolute model-edit median inherits that ≤ 10 s
-   ceiling. The ADR 0013 spike's observed ≈ +2 s sits *at* this proposal, so
+   ceiling. The ADR 0013 spike's observed ≈ +2 s sits *at* this budget, so
    a breach means "revisit the design".
-2. **Clean (PROPOSED):** the macro target's **clean-build delta ≤ 10 s on
+2. **Clean:** the macro target's **clean-build delta ≤ 10 s on
    the development Mac with prebuilt swift-syntax** (≈ 13% of the 72–77 s M0
    clean build; compiling swift-syntax from source, measured below at
    +11.7 s and +13.3 s, would breach it). Linux is reported, not budgeted:
@@ -347,6 +347,9 @@ Until it does, both figures below are **proposals**, not decisions.
   so these are no more settled than the M0-close rows). macOS and container
   runs were sequential and never overlapped. Load before → after is given per
   row; the "after" 1-minute figure is the bench's own load settling out.
+  Linux HEAD rows 2 and 4 (the second run of each prebuilt/source pair)
+  are the exception to the below-5 start: they began right after the
+  preceding run, at container 1-minute load 13.76 and 11.88 respectively.
 
 ### With vs without the macro target (`f63c912` → `bcbf938`)
 
@@ -369,7 +372,7 @@ statement is "no measurable clean-build cost with prebuilts", not "+1.6 s".
 Linux: the clean build moved by −7 s to −107 s *in the direction of the
 with-macro commit being faster*, in both orders, i.e. the noise (the doc's
 § Baseline already records ±25% settled-host swings; here the same commit
-ranged 139–229 s) dwarfs any macro delta. **No Linux clean-build delta is
+ranged 146–229 s for `f63c912` and 139–166 s for `bcbf938`) dwarfs any macro delta. **No Linux clean-build delta is
 resolvable from these runs**; reported as measured, not budgeted. The
 generated-app delta includes the one `@Model` use in `AppTemplate`.
 
@@ -405,8 +408,8 @@ line carries the override.)
 Findings:
 
 - **Model-edit marginal cost: 0.13–0.54 s on macOS, 0.08–0.50 s on Linux** —
-  against the proposed ≤ 2.0 s. The absolute model-edit median is 4.2–4.9 s
-  on macOS (proposed ceiling 10 s). Caveat, as the Swift-edit case is
+  against the budgeted ≤ 2.0 s. The absolute model-edit median is 4.2–4.9 s
+  on macOS (ceiling 10 s). Caveat, as the Swift-edit case is
   whitespace and the model-edit case is semantic: the marginal figure also
   contains any dependent recompile inside the target that a semantic change
   causes, so it is an upper bound on the macro's own cost.
@@ -466,21 +469,23 @@ repeated no-change builds overlap between modes (1.08/1.76 s prebuilt,
 outside the part SwiftPM times (process startup / prebuilt module
 validation are candidates; nothing here proves either). Not fixing it is
 deliberate: the issue's out-of-scope clause leaves macro and plugin
-performance to #10, and the amount is far below the budget.
+performance to #10, and the amount is far below the budget. Owner: #10
+(plugin/build incrementality) — the residual +0.4–0.7 s is within budget
+and unexplained.
 
 ### Budget check and criterion 5
 
-| Proposed budget | Measured | Result |
+| Budget | Measured | Result |
 |---|---|---|
 | model-edit marginal ≤ 2.0 s (dev Mac) | 0.13–0.54 s (macOS, all runs); 0.30 s native | within |
 | macro clean delta ≤ 10 s (dev Mac, prebuilt) | +1.6 s (fixtures), +0.3 s (generated app) | within |
 | absolute model-edit median ≤ 10 s | 4.2–4.9 s (swiftbuild), 1.6–1.8 s (native) | within |
 
 **No issue filed** for evaluating the prebuilt swift-syntax binary: the
-prebuilt clean delta (+1.6 s) is far below the proposed 10 s, and prebuilts
+prebuilt clean delta (+1.6 s) is far below the 10 s budget, and prebuilts
 are honoured on both platforms (macOS: 0 `SwiftSyntax*.build`
 intermediates; Linux: 0 compiled `SwiftSyntax*` objects). The from-source
-cost (+11.7 s, +13.3 s) would breach 10 s, which is why the proposal budgets
+cost (+11.7 s, +13.3 s) would breach 10 s, which is why the budget applies to
 the *prebuilt* path and why a toolchain that stops honouring
 `--enable-experimental-prebuilts` (the default) would be the trigger to
 revisit.

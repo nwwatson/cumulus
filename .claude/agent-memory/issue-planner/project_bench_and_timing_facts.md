@@ -109,9 +109,10 @@ Planner-probe gotcha: in the Bash tool's zsh, `echo =====` fails
 **Macro-cost bench facts (probed 2026-09-29, #110 planning):**
 `--enable-experimental-prebuilts/--disable-experimental-prebuilts` is a
 `swift build` flag (default enable) with identical spelling on Apple
-Swift 6.4 and 6.2.4-noble; `swift package resolve` has no such flag, so a
-"from-source swift-syntax" bench needs the flag on every build call and
-a separate scratch path, never on resolve. Proof prebuilts were honoured
+Swift 6.4 and 6.2.4-noble; `swift package resolve` ALSO accepts it (and
+`--build-system`), and SwiftPM decides prebuilt use at resolve time, so a
+"from-source swift-syntax" bench needs the flag on resolve AND build
+(corrected in #110's PR review) plus a separate scratch path. Proof prebuilts were honoured
 is `grep -c 'Compiling SwiftSyntax'` = 0 on a `-v` clean log. The Linux
 prebuilt tarball downloads during resolve, so it never enters a timed
 clean build. "With vs without a target" that today's master cannot

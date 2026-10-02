@@ -433,3 +433,34 @@ bash following the script's existing edit/restore/summarize shape, and
 everything else is running builds and writing the numbers down with the
 discipline #26/#59/#80 already established; the only judgment call (the
 budget) is explicitly a proposal for the user.
+
+## Amendment — review fixes (PR #146, 2026-10-02)
+
+Budget confirmed by the user in PR review: model-edit marginal ≤ 2.0 s
+median and macro clean-build delta ≤ 10 s (dev Mac, prebuilt). Review
+comment: https://github.com/nwwatson/cumulus/pull/146#issuecomment-5955497292
+
+**Correction to step 2 / Understanding §3:** "Resolve does not take the
+flags" is wrong on Swift 6.4 and 6.2.4 — `swift package resolve` accepts
+`--disable-experimental-prebuilts` and `--build-system`, and SwiftPM
+decides prebuilt use at resolve time. `bin/bench-rebuild` passes
+`CUMULUS_BENCH_BUILD_FLAGS` to both resolve and build.
+
+Fix-up steps (docs/memory only; no script behaviour change, no re-runs):
+1. `docs/perf/inner-loop.md`: drop every PROPOSED / "awaiting
+   confirmation" / "proposed ceiling" / "Proposed budget" wording in the
+   M1 section; state the two budgets as confirmed by the user in PR #146
+   review (2026-10-02). Keep the numbers unchanged.
+2. `.claude/agent-memory/issue-planner/project_bench_and_timing_facts.md`
+   and its `MEMORY.md` hook: correct the "build-only / never on resolve"
+   claim to the resolve-time fact above.
+3. `docs/perf/inner-loop.md` Method/settling bullet: add that Linux HEAD
+   rows 2 and 4 started at container 1-min load 13.76 / 11.88.
+4. `docs/perf/inner-loop.md`: give the residual +0.4–0.7 s prebuilt-over-
+   source no-change gap an owner — one sentence pointing at #10
+   (plugin/build incrementality), stating it is within budget and
+   unexplained.
+5. Nits: `bin/bench-rebuild` ALLOW_DIRTY help text names the files it now
+   guards (comment/help text only); the "same commit ranged 139–229 s"
+   sentence states the per-commit ranges (f63c912 146–229 s, bcbf938
+   139–166 s).
