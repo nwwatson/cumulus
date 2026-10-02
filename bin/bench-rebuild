@@ -15,6 +15,9 @@
 #      Sources/CumulusFixtures/views/components/greeting.html
 #   4. a rebuild after a one-character edit to
 #      Sources/CumulusFixtures/Controllers/PagesController.swift
+#   5. a rebuild after flipping one defaulted @Model field in
+#      Sources/CumulusFixtures/Models/Note.swift, which re-runs the macro
+#      (a semantic edit, not a byte append: the emitted init(from:) changes)
 #
 # Knobs (env vars, all optional):
 #   CUMULUS_BENCH_SCRATCH        scratch path (default .build/bench)
@@ -24,17 +27,26 @@
 #                                 (default deletes it — ~3 GB otherwise)
 #   CUMULUS_BENCH_ALLOW_DIRTY=1  proceed even if the template/controller
 #                                 files already have uncommitted changes
+#   CUMULUS_BENCH_BUILD_FLAGS    extra `swift build` flags, whitespace-separated,
+#                                 e.g. --disable-experimental-prebuilts or
+#                                 --build-system native (default none). The
+#                                 untimed resolve step takes them too:
+#                                 SwiftPM decides at resolve time whether
+#                                 macros use prebuilt swift-syntax, so
+#                                 --disable-experimental-prebuilts only
+#                                 takes effect if resolve sees it
 #
-# The two edited files are restored from a backup via an EXIT trap, so the
+# The three edited files are restored from a backup via an EXIT trap, so the
 # script is safe to interrupt (Ctrl-C) mid-run. If it is SIGKILLed (trap
 # cannot run), restore manually with:
 #   git checkout -- Sources/CumulusFixtures/views/components/greeting.html \
-#     Sources/CumulusFixtures/Controllers/PagesController.swift
+#     Sources/CumulusFixtures/Controllers/PagesController.swift \
+#     Sources/CumulusFixtures/Models/Note.swift
 #
 # Note: the restore step is itself a one-character edit that gets undone by
 # copying the backup back in, which bumps the files' mtimes — the
-# developer's next normal `swift build` will recompile greeting.swift and
-# PagesController.swift once as a result.
+# developer's next normal `swift build` will recompile greeting.swift,
+# PagesController.swift and Note.swift once as a result.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -46,7 +58,11 @@ ALLOW_DIRTY="${CUMULUS_BENCH_ALLOW_DIRTY:-0}"
 
 TEMPLATE=Sources/CumulusFixtures/views/components/greeting.html
 SWIFT_FILE=Sources/CumulusFixtures/Controllers/PagesController.swift
+MODEL_FILE=Sources/CumulusFixtures/Models/Note.swift
+MODEL_FIELD_BEFORE='var pinned: Bool = false'
+MODEL_FIELD_AFTER='var pinned: Bool = true'
 TARGET=CumulusFixtures
+BUILD_FLAGS="${CUMULUS_BENCH_BUILD_FLAGS:-}"
 
 LOG=$(mktemp)
 
@@ -66,10 +82,15 @@ if [ "$RUNS" -lt 1 ]; then
   exit 1
 fi
 
+if ! grep -q "$MODEL_FIELD_BEFORE" "$MODEL_FILE"; then
+  echo "error: $MODEL_FILE no longer contains '$MODEL_FIELD_BEFORE'; update MODEL_FIELD_BEFORE/AFTER in this script" >&2
+  exit 1
+fi
+
 if [ "$ALLOW_DIRTY" != "1" ]; then
   if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    if ! git diff --quiet -- "$TEMPLATE" "$SWIFT_FILE"; then
-      echo "error: $TEMPLATE or $SWIFT_FILE has uncommitted changes." >&2
+    if ! git diff --quiet -- "$TEMPLATE" "$SWIFT_FILE" "$MODEL_FILE"; then
+      echo "error: $TEMPLATE, $SWIFT_FILE or $MODEL_FILE has uncommitted changes." >&2
       echo "This script edits and restores them; run with CUMULUS_BENCH_ALLOW_DIRTY=1 to proceed anyway." >&2
       exit 1
     fi
@@ -98,11 +119,12 @@ timed() { # timed <label> <cmd...> ; prints "<label>: N.NNNs", fails if cmd fail
 rm -rf "$SCRATCH"
 
 BACKUP=$(mktemp -d)
-cp "$TEMPLATE" "$SWIFT_FILE" "$BACKUP"/
+cp "$TEMPLATE" "$SWIFT_FILE" "$MODEL_FILE" "$BACKUP"/
 
 restore() {
   cp "$BACKUP/$(basename "$TEMPLATE")" "$TEMPLATE" 2>/dev/null || true
   cp "$BACKUP/$(basename "$SWIFT_FILE")" "$SWIFT_FILE" 2>/dev/null || true
+  cp "$BACKUP/$(basename "$MODEL_FILE")" "$MODEL_FILE" 2>/dev/null || true
   rm -rf "$BACKUP"
   if [ "$KEEP" != "1" ]; then
     rm -rf "$SCRATCH"
@@ -113,35 +135,57 @@ trap 'exit 130' INT TERM
 
 TEMPLATE_SAMPLES=()
 SWIFT_SAMPLES=()
+MODEL_SAMPLES=()
+
+# Word-splitting of $BUILD_FLAGS is the documented contract of the knob.
+build() {
+  # shellcheck disable=SC2086
+  swift build --scratch-path "$SCRATCH" --target "$TARGET" $BUILD_FLAGS
+}
 
 echo "== resolve (untimed) =="
-swift package --scratch-path "$SCRATCH" resolve >"$LOG" 2>&1
+# shellcheck disable=SC2086
+if ! swift package --scratch-path "$SCRATCH" resolve $BUILD_FLAGS >"$LOG" 2>&1; then
+  echo "error: resolve failed; log: $LOG" >&2
+  tail -n 40 "$LOG" >&2
+  exit 1
+fi
 
 echo "== clean build =="
-timed "clean build (CumulusFixtures)" swift build --scratch-path "$SCRATCH" --target "$TARGET"
+timed "clean build (CumulusFixtures)" build
 
 echo "== no-op rebuild =="
-timed "no-change rebuild (first, warm-up)" swift build --scratch-path "$SCRATCH" --target "$TARGET"
-timed "no-change rebuild" swift build --scratch-path "$SCRATCH" --target "$TARGET"
+timed "no-change rebuild (first, warm-up)" build
+timed "no-change rebuild" build
 
 echo "== template edit =="
 for i in $(seq 1 "$RUNS"); do
   printf ' ' >>"$TEMPLATE"
-  timed "one-char template edit -> rebuilt [$i]" swift build --scratch-path "$SCRATCH" --target "$TARGET"
+  timed "one-char template edit -> rebuilt [$i]" build
   TEMPLATE_SAMPLES+=("$SAMPLE")
   cp "$BACKUP/$(basename "$TEMPLATE")" "$TEMPLATE"
-  timed "template restored -> rebuilt [$i]" swift build --scratch-path "$SCRATCH" --target "$TARGET"
+  timed "template restored -> rebuilt [$i]" build
   TEMPLATE_SAMPLES+=("$SAMPLE")
 done
 
 echo "== swift edit =="
 for i in $(seq 1 "$RUNS"); do
   printf ' ' >>"$SWIFT_FILE"
-  timed "one-char swift edit -> rebuilt [$i]" swift build --scratch-path "$SCRATCH" --target "$TARGET"
+  timed "one-char swift edit -> rebuilt [$i]" build
   SWIFT_SAMPLES+=("$SAMPLE")
   cp "$BACKUP/$(basename "$SWIFT_FILE")" "$SWIFT_FILE"
-  timed "swift restored -> rebuilt [$i]" swift build --scratch-path "$SCRATCH" --target "$TARGET"
+  timed "swift restored -> rebuilt [$i]" build
   SWIFT_SAMPLES+=("$SAMPLE")
+done
+
+echo "== model edit =="
+for i in $(seq 1 "$RUNS"); do
+  sed "s/$MODEL_FIELD_BEFORE/$MODEL_FIELD_AFTER/" "$BACKUP/$(basename "$MODEL_FILE")" >"$MODEL_FILE"
+  timed "one-field model edit -> rebuilt [$i]" build
+  MODEL_SAMPLES+=("$SAMPLE")
+  cp "$BACKUP/$(basename "$MODEL_FILE")" "$MODEL_FILE"
+  timed "model restored -> rebuilt [$i]" build
+  MODEL_SAMPLES+=("$SAMPLE")
 done
 
 summarize() {
@@ -159,6 +203,7 @@ summarize() {
 echo "== summary =="
 summarize "template edit" "${TEMPLATE_SAMPLES[@]}"
 summarize "swift edit" "${SWIFT_SAMPLES[@]}"
+summarize "model edit" "${MODEL_SAMPLES[@]}"
 
 echo "== footer =="
 echo "toolchain: $(swift --version 2>&1 | head -n1)"
@@ -166,6 +211,7 @@ BUILD_SYSTEM=$(swift build --help 2>&1 | grep -A2 -- '--build-system' | tr '\n' 
   | sed -n 's/.*default:[[:space:]]*\([[:alnum:]]*\).*/\1/p' || true)
 echo "build system: ${BUILD_SYSTEM:-unknown} (toolchain default)"
 OS_LINE="$(uname -s) $(sw_vers -productVersion 2>/dev/null || (. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME") || echo unknown)"
+echo "build flags: ${BUILD_FLAGS:-none}"
 echo "os: $OS_LINE"
 CORES="$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo unknown)"
 CHIP="$(sysctl -n machdep.cpu.brand_string 2>/dev/null)" || true
