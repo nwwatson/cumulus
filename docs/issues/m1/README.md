@@ -128,6 +128,7 @@ real cost is visible.
 - [ ] #139 — Gap: `Predicate`/`SortOrder` ambiguous with Foundation in Vapor-importing files — via `/design-api` (follow-up from #104)
 - [ ] #141 — Chore: an open component inside a nested `@fill` blames the enclosing directive (follow-up from #29)
 - [ ] #142 — Bug: `cumulus new` copies untracked `.build/` from `AppTemplate` into generated apps (follow-up from #120)
+- [x] #149 — Chore: document the harmless swift-syntax 602.0.0 "Internal Error … Corrupted JSON" build line; keep the prebuilt pin → ADR 0017
 
 ## Filed — 2026-09-24 (`/expand-milestone M1 file`)
 

@@ -31,7 +31,13 @@ let package = Package(
         .package(url: "https://github.com/orlandos-nl/MongoKitten.git", from: "7.2.0"),
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.3.0"),
         // Exact, so SwiftPM serves its prebuilt swift-syntax for the toolchain
-        // instead of compiling it from source (ADR 0013 §1).
+        // instead of compiling it from source (ADR 0013 §1). Known noise: a
+        // clean build may print `Internal Error: dataCorrupted(… "Corrupted
+        // JSON" …)` from the CumulusDataMacros plugin. It is harmless — the
+        // compiler's empty termination message, which swift-syntax handles
+        // only from 603.0.0 (swiftlang/swift-syntax#3164) — and no 603+
+        // release is prebuilt for our toolchains. Bump only when a 603+
+        // prebuilt exists for the deployed toolchain (ADR 0017, #149).
         .package(url: "https://github.com/swiftlang/swift-syntax.git", exact: "602.0.0"),
     ],
     targets: [

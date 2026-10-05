@@ -1,6 +1,6 @@
 ---
 name: cumulus-macro-and-bson-facts
-description: Verified facts for planning any swift-syntax macro work or BSON Codable behaviour in cumulus — prebuilt swift-syntax 602.0.0 on both toolchains, the Swift Testing wrapper for assertMacroExpansion, macro-target manifest facts, what a macro cannot diagnose (optional @Embedded), overload/unavailable ranking, KeyPath composition spelling, BSONDecoder error/Date shapes
+description: Verified facts for planning any swift-syntax macro work, swift-syntax version bump, or BSON Codable behaviour in cumulus — prebuilt swift-syntax 602.0.0 on both toolchains (603.x is NOT prebuilt for Linux 6.2.4; prebuilts dir presence is not proof), CDN probe URLs, the Swift Testing wrapper for assertMacroExpansion, macro-target manifest facts, what a macro cannot diagnose (optional @Embedded), overload/unavailable ranking, KeyPath composition spelling, BSONDecoder error/Date shapes
 metadata:
   type: project
 ---
@@ -18,6 +18,33 @@ planning #102. Re-verify on a toolchain bump.
   includes `SwiftSyntaxMacrosGenericTestSupport` and
   `SwiftSyntaxMacroExpansion`. Prerelease tags (604/605) exist but are not
   prebuilt.
+- **603.x prebuilt availability (probed 2026-10-05, #149):** swift.org
+  publishes **no** prebuilt 603.0.0 or 603.0.1 for either toolchain, and
+  no 603.x at all for `swift-6.2.4-RELEASE` (only 601.0.1 and 602.0.0 have
+  a `…/<v>/swift-6.2.4-RELEASE-manifest.json`). 603.0.2 is prebuilt for
+  `swiftlang-6.4.0.34.1` macOS only. Probe URLs (200 = exists; use plain
+  `curl -sL -o /dev/null -w '%{http_code}'`, no `-r` range header):
+  `https://download.swift.org/prebuilts/swift-syntax/<v>/swiftlang-6.4.0.34.1-macosx27.0.json`
+  (macOS 6.4, SwiftPM's newer `<swift>-<platform>.json` scheme) and
+  `…/<v>/swift-6.2.4-RELEASE-manifest.json` (Linux 6.2.4, the older
+  `<swift>-manifest.json` scheme). Verify with a `git archive` scratch
+  copy + `swift package resolve` + `swift build -v`, not by guessing.
+- **`.build/prebuilts/<pkg>/<v>/` presence is NOT proof of a prebuilt.**
+  SwiftPM creates it anyway: empty on 6.4/macOS, and on 6.2.4/Linux it
+  writes a placeholder `swift-6.2.4-RELEASE-manifest.json` whose content
+  is `{"libraries":[],"version":1}`. Proof of a prebuilt = cache bundle
+  with `Modules/` + `lib/` (and **zero** `.o` files) plus no
+  `checkouts/swift-syntax/Sources` compile jobs in `swift build -v`;
+  proof of from-source = `SwiftSyntax.o`/`SwiftParser.o` in products
+  (6.4 swiftbuild layout `.build/out/Products/Debug/`) or
+  `SwiftSyntax*.build` dirs under `.build/<triple>/debug/` (6.2.4). An
+  issue that says "prebuilt resolved" based on the directory is wrong.
+- From-source swift-syntax clean-build cost in `swift:6.2-noble`
+  (Apple M4 Docker VM, native fs, `swift build -v`, single runs): 602.0.0
+  prebuilt = 3 m 47 s (SwiftPM "226 s"); 603.0.1 from source = 4 m 15 s
+  (SwiftPM "254 s", 269 swift-syntax compile jobs) — ≈ +28 s / +12 %. A
+  clean 602.0.0 container build prints the termination-frame `Internal
+  Error` line 4 times (deterministic enough to use as a repro).
 - `.macro(name:dependencies:swiftSettings:)` accepts `swiftSettings`
   (warnings-as-errors builds clean); the manifest needs
   `import CompilerPluginSupport`.
