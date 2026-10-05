@@ -341,7 +341,9 @@ user in the PR #146 review on 2026-10-02.
   present, 11 `SwiftSyntax*.build` directories but **0** `.o` files in them;
   `--disable-experimental-prebuilts`: 20 directories, 127 `.o` files, no
   `prebuilts/`. On Linux the prebuilt is downloaded during the untimed
-  resolve, so it never enters a clean number.
+  resolve, so it never enters a clean number. (The `prebuilts/…` directory alone is
+  not proof — SwiftPM creates it even when no prebuilt exists; the `.o` counts
+  are the evidence. ADR 0017 § How to verify a prebuilt is actually used.)
 - **Settling.** Every run started once the host's 1-minute load average was
   below 5 (the 5- and 15-minute averages had not settled — typically ~9–14 —
   so these are no more settled than the M0-close rows). macOS and container

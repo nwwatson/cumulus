@@ -3,6 +3,8 @@ FROM swift:6.2-noble AS build
 WORKDIR /build
 
 COPY . .
+# A clean build may print `Internal Error: dataCorrupted … "Corrupted
+# JSON"` from Cumulus's model-macro plugin. Harmless; see Cumulus ADR 0017.
 RUN swift build -c release --static-swift-stdlib --product App
 
 FROM ubuntu:noble
