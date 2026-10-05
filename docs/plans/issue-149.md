@@ -424,3 +424,170 @@ Swift, no lockfile, no tests change; `bin/check` and the generator build
 are the only gates, and both exercise unchanged code. The only effort above
 "trivial" is the ADR's accuracy, and its numbers were measured in this
 session rather than recalled. Nothing disagrees with the label.
+
+## Amendment 1 — PR #150 review (2026-10-05)
+
+The build round is **committed on this branch** (`04b5559` "Document the
+swift-syntax 602.0.0 termination-signal noise"): the `Package.swift`
+comment, ADR 0017, the pointer notes in `CLAUDE.md`, `docs/demos/m0.md`,
+`docs/perf/inner-loop.md` (evidence bullet), the AppTemplate `Dockerfile`
+and both `ci.yml`, the memory correction and the m1 tick all exist, and the
+review (`gh pr view 150 --comments`) found criteria 1, 2, 5, 6, 7, 8 met.
+**Do not redo them.** This amendment is a delta on that commit: one
+Blocking fix, two Should-fixes and one Nit. Everything above stays as the
+record of round 1; where this section restates an earlier one, the
+amendment wins. In particular the plan's own "6.2.1+" (Understanding, and
+the ADR draft's Trigger bullet) is superseded by item 1 — leave the round-1
+text as written; the ADR file is what gets fixed. The commit body, PR body
+and issue body also say "6.2.1" — the orchestrator fixes those; they are
+not in this plan. A new commit, no history rewrite.
+
+### Understanding (delta)
+
+**Blocking.** ADR 0017's Trigger bullet says swiftlang/swift `f735928597`
+was "cherry-picked to `release/6.2`, so 6.2.1+". The reviewer and the
+orchestrator checked per tag: `gh api repos/swiftlang/swift/compare/
+swift-6.2.N-RELEASE...f735928597 --jq .status` is `diverged` for 6.2.1 and
+6.2.2 (the tag does not contain the commit) and `behind` for 6.2.3 and
+6.2.4 (it does); `lib/AST/PluginRegistry.cpp` has `sendMessage("")` only
+from `swift-6.2.3-RELEASE`. The first compiler that sends the frame is
+**6.2.3**. The issue body carried the same error and the ADR copied it.
+`docs/adr/README.md` forbids editing accepted records, and 0017 is not
+merged, so it is edited in this PR. A grep of the ADR, the three planner
+memory files, `Package.swift`, `CLAUDE.md`, `docs/demos/m0.md` and
+`docs/perf/inner-loop.md` for `6.2.1` finds **only** ADR 0017 line 33 (the
+`inner-loop.md:1246` hit is a benchmark figure `6.281`, not a version); the
+`Package.swift` comment names no compiler version. One edit.
+
+**Should-fix 1.** Both `ci.yml` notes were placed on the `lint` job
+(`.github/workflows/ci.yml:20-21`, `Sources/cumulus/AppTemplate/.github/
+workflows/ci.yml:19-20`), which runs `swift format lint` only and never
+builds. The note belongs on the jobs whose logs can show the line: root
+`test-linux` (line 28) and `generator-linux` (the job after the `cumulus
+new` comment block, ~line 101 after this edit); template `test-linux`
+(line 27). The root workflow is disabled; the generated one goes live on a
+user's first push, so the template placement is the one that matters.
+
+**Should-fix 2.** `docs/perf/inner-loop.md` "## How to reproduce"
+(line 1438) documents the `swift:6.2-noble` recipe twice (clone, then
+`git archive`) with no pointer; round 1 only annotated the evidence bullet
+at line 337. One sentence after the `git archive` block, mirroring
+`docs/demos/m0.md`'s committed note.
+
+**Nit.** ADR 0017 "How to verify" says the macOS cache holds the extracted
+`Modules/` + `lib/` bundle. It holds the `.zip` and `.json`
+(`~/Library/Caches/org.swift.swiftpm/prebuilts/swift-syntax/602.0.0/` →
+`swiftlang-6.4.0.34.1-macosx27.0-MacroSupport.zip` + `….json`, verified in
+this session); the extracted tree is under the package's `.build/prebuilts/
+swift-syntax/<v>/<toolchain>-MacroSupport/` (main checkout: `Modules/`,
+`lib/`). Wording only.
+
+### Files to Touch (delta) — exact edits
+
+- `docs/adr/0017-swift-syntax-602-termination-noise.md`
+  - line 33: `cherry-picked to \`release/6.2\`, so 6.2.1+, and on 6.4)` →
+    `cherry-picked to \`release/6.2\`, so 6.2.3+, and on 6.4)`.
+  - lines 101-104, the first "Evidence that a prebuilt is in use" bullet,
+    becomes verbatim:
+
+    ```
+    - the bundle is populated: `.build/prebuilts/swift-syntax/<version>/
+      <toolchain>-MacroSupport*/` with `Modules/` and `lib/` and **no** `.o`
+      files inside (on macOS the downloaded `.zip` and its `.json` manifest
+      are cached under `~/Library/Caches/org.swift.swiftpm/prebuilts/
+      swift-syntax/<version>/`; the extracted tree is always under
+      `.build/prebuilts`); and
+    ```
+  - Nothing else in the ADR changes (the "6.2.4"/"swift-6.2.4-RELEASE"
+    mentions are toolchain names, correct as written).
+- `.github/workflows/ci.yml` — delete the two comment lines 20-21 from
+  `lint`; insert the same two lines, verbatim, directly above
+  `    container: swift:6.2-noble` in **`test-linux`** (currently line 31)
+  and in **`generator-linux`** (currently line 104 before the deletion):
+
+  ```
+      # Linux build logs may show `Internal Error: dataCorrupted … "Corrupted
+      # JSON"` from the model-macro plugin; harmless, Cumulus ADR 0017.
+  ```
+- `Sources/cumulus/AppTemplate/.github/workflows/ci.yml` — delete lines
+  19-20 from `lint`; insert the same two lines directly above
+  `    container: swift:6.2-noble` in **`test-linux`** (currently line 30).
+  `lint` ends up exactly as on `master`.
+- `docs/perf/inner-loop.md` — in "## How to reproduce", after the
+  `git archive … bin/bench-rebuild` fenced block (ends line 1459) and
+  before the paragraph "This archives `HEAD`, so uncommitted edits are not
+  benched…", insert a new paragraph:
+
+  ```
+  If either container build prints `Internal Error: dataCorrupted …
+  "Corrupted JSON"`, that is the swift-syntax 602.0.0 macro plugin reacting
+  to the compiler's termination message; it is harmless and the build's
+  outputs — and these timings — are unaffected. See
+  [ADR 0017](../adr/0017-swift-syntax-602-termination-noise.md).
+  ```
+  (Mirrors `docs/demos/m0.md`; "either" because the recipe shows the clone
+  and the `git archive` forms.) The evidence-bullet note at line 337 stays.
+- **Not touched:** `Package.swift` (no compiler version in its comment),
+  `CLAUDE.md`, `docs/demos/m0.md`, the AppTemplate `Dockerfile`, the three
+  agent-memory files (no "6.2.1" phrasing; verified by grep), `docs/issues/
+  m1/README.md`, `Package.resolved`, any Swift source. The plan's own
+  "6.2.1+" wording above is left as the round-1 record.
+
+### Order of Operations (re-run)
+
+1. `git fetch origin`; confirm the branch is at `04b5559` on top of
+   `origin/master` (5be34cb). No rebase needed unless master moved.
+2. ADR 0017: the two edits above. `grep -n "6\.2\.1" docs/adr/0017-*.md`
+   → no hits; `grep -rn "6\.2\.1" .claude/agent-memory/issue-planner/` →
+   no hits (sanity, expected already clean).
+3. Both `ci.yml`: move the comments. Verify with `git diff master -- .github
+   Sources/cumulus/AppTemplate/.github`: the `lint` jobs show no change
+   against master; the comment pair appears once in the template file and
+   twice in the root file, each immediately above a `container:
+   swift:6.2-noble` line of a building job. YAML comments are
+   indentation-free syntactically, but keep the four-space indent of the
+   neighbouring keys.
+4. `docs/perf/inner-loop.md`: insert the paragraph. `grep -c "ADR 0017"
+   docs/perf/inner-loop.md` → 2 (evidence bullet + reproduce recipe).
+5. Criterion-5 recheck: `git diff master --stat` touches only `docs/`,
+   `.github/`, `Sources/cumulus/AppTemplate/.github/`,
+   `Sources/cumulus/AppTemplate/Dockerfile`, `Package.swift`, `CLAUDE.md`,
+   `.claude/agent-memory/`; no `grep -v`/`2>/dev/null`/wrapper around any
+   build command is added (comments only).
+6. `bin/check` on macOS with Mongo up.
+7. `CUMULUS_GENERATOR_BUILD=1 swift test --filter CumulusCLITests` — the
+   AppTemplate `ci.yml` changed again (CLAUDE.md's generator rule;
+   `NewCommandTests.generatedTree` compares the file list, so no test edit
+   is expected).
+8. Commit (imperative subject, body names M1 and "review round 1 of
+   PR #150"); the orchestrator updates the PR body/issue body and the
+   "6.2.1" there.
+
+### Test Strategy (re-run)
+
+Unchanged in kind: comments and prose only, nothing compiled changes. Gates
+are `bin/check` (lint of `Sources Tests Plugins`, build with tests, tests
+with Mongo) and the generator build, both exercising unchanged code; both
+passed on `04b5559` (671 tests) and must pass again. Evidence for the PR
+body: the `6.2.1` grep (step 2) returning nothing, the `git diff master --
+.github …` showing `lint` unchanged (step 3), the `ADR 0017` count of 2 in
+`inner-loop.md` (step 4), and the diff stat (step 5). No goldens, no Mongo
+suites, no test files change.
+
+### Non-Goals (delta)
+
+- Do not touch ADR 0017 beyond the two edits; in particular do not restate
+  the compiler-side history ("6.2.3+") elsewhere in the record or add a
+  per-tag table — the Trigger bullet is the one place it is stated.
+- Do not re-place the pointer on `lint` "as well"; the job never builds.
+- Do not add the note to `test-macos` jobs (the line has not been seen in a
+  real macOS build) or to the `bin/bench-rebuild` script's output.
+- Do not rewrite the plan's round-1 text to say 6.2.3; this amendment is
+  the record of the correction.
+- Do not amend the commit `04b5559`; a second commit is what the owner
+  asked for.
+
+### Complexity (delta)
+
+Still **low**: four small text edits in three doc/YAML files plus the
+ADR, no code, the same two gates.

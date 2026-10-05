@@ -16,8 +16,6 @@ jobs:
   lint:
     name: swift-format lint
     runs-on: ubuntu-24.04
-    # Linux build logs may show `Internal Error: dataCorrupted … "Corrupted
-    # JSON"` from the model-macro plugin; harmless, Cumulus ADR 0017.
     container: swift:6.2-noble
     steps:
       - uses: actions/checkout@v4
@@ -27,6 +25,8 @@ jobs:
   test-linux:
     name: Build & test (Linux + MongoDB)
     runs-on: ubuntu-24.04
+    # Linux build logs may show `Internal Error: dataCorrupted … "Corrupted
+    # JSON"` from the model-macro plugin; harmless, Cumulus ADR 0017.
     container: swift:6.2-noble
     services:
       mongo:

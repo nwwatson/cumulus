@@ -30,7 +30,7 @@ there.
   `CumulusTemplatePlugin`.
 - **Trigger:** swift-frontend's teardown. Since swiftlang/swift
   `f735928597` ("[Macros] Send termination signal to macro plugin",
-  cherry-picked to `release/6.2`, so 6.2.1+, and on 6.4)
+  cherry-picked to `release/6.2`, so 6.2.3+, and on 6.4)
   `~LoadedExecutablePlugin` calls `sendMessage("")` — an 8-byte header of
   zero — then closes the pipes, sends `SIGTERM` and waits up to 1 s.
 - **Skew:** swift-syntax 602.0.0 passes the zero-length frame to its JSON
@@ -99,9 +99,11 @@ a placeholder `swift-<toolchain>-manifest.json` whose content is
 a prebuilt is in use:
 
 - the bundle is populated: `.build/prebuilts/swift-syntax/<version>/
-  <toolchain>-MacroSupport*/` with `Modules/` and `lib/` (macOS caches it
-  under `~/Library/Caches/org.swift.swiftpm/prebuilts/swift-syntax/
-  <version>/`) and **no** `.o` files inside; and
+  <toolchain>-MacroSupport*/` with `Modules/` and `lib/` and **no** `.o`
+  files inside (on macOS the downloaded `.zip` and its `.json` manifest
+  are cached under `~/Library/Caches/org.swift.swiftpm/prebuilts/
+  swift-syntax/<version>/`; the extracted tree is always under
+  `.build/prebuilts`); and
 - `swift build -v` shows no compile jobs referencing
   `checkouts/swift-syntax/Sources` (the `_SwiftSyntaxCShims` C target may
   still appear — a handful of jobs, not hundreds), and no

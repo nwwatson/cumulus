@@ -1458,6 +1458,12 @@ git archive --format=tar HEAD | docker run --rm -i -w /tmp swift:6.2-noble bash 
   mkdir cumulus && tar -x -C cumulus && cd cumulus && bin/bench-rebuild'
 ```
 
+If either container build prints `Internal Error: dataCorrupted …
+"Corrupted JSON"`, that is the swift-syntax 602.0.0 macro plugin reacting
+to the compiler's termination message; it is harmless and the build's
+outputs — and these timings — are unaffected. See
+[ADR 0017](../adr/0017-swift-syntax-602-termination-noise.md).
+
 This archives `HEAD`, so uncommitted edits are not benched — the one
 behavioural difference from the clone recipe above.
 

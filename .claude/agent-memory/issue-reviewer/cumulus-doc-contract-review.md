@@ -88,4 +88,23 @@ hand-off comment runs, so "close #N with a comment naming the hand-off"
 lands on an already-closed issue. Flag it; suggest doing the hand-off
 edit before merge.
 
+**Toolchain-version claims transcribed from an issue body are the ADR's
+weakest sentences (#150 for #149, 2026-10-05).** The issue said swiftlang/
+swift `f735928597` was "cherry-picked to release/6.2, so 6.2.1+"; the ADR,
+commit body and PR body all repeated it. `gh api
+"repos/swiftlang/swift/compare/swift-6.2.1-RELEASE...f735928597" --jq
+.status` returned `diverged` (6.2.2 too); `swift-6.2.3-RELEASE` returned
+`behind`, and the `sendMessage("")` line appears in
+`lib/AST/PluginRegistry.cpp` only from that tag. Recipe: for every "since
+version X" sentence, run the compare (status `behind` = ancestor) *and*
+grep the named file at the release tags on both sides — a cherry-pick has
+a different SHA, so the grep is what settles it. Blocking when the record
+is never-edited. Cheap companions that were all true on #150: raw-file
+diff of swift-syntax at two tags (`count == 0` early return), `curl -sL -o
+/dev/null -w '%{http_code}'` on the prebuilt-manifest URLs, PR title via
+`gh api repos/<o>/<r>/pulls/<n>`. Also: a "harmless log line" comment in
+`ci.yml` belongs on the job that *builds* (`test-linux`), not on `lint`,
+which only runs `swift format lint` — check which job a YAML comment is
+attached to before accepting a "pointer note" criterion.
+
 Related: [[cumulus-review-workflow]], [[cumulus-dev-supervisor-probes]].
