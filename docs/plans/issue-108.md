@@ -700,3 +700,338 @@ on every deploy — plus the moved output-contract pins and the
 compile-fail re-probe on both toolchains. The Mongo matrix is about ten
 cases over four fresh collections; the closed-handle proof is a probed,
 no-seam technique.
+
+# Amendment (review round 1, PR #148)
+
+The build round is **committed on this branch** (`bbd867a` "Add text
+indexes and `Query.text(_:)` for home-page search", on top of ADR 0016 at
+`0a0d7f5`): `Index.text`, `TextIndexSettings`, the live text decode, the
+merge rule, `Query.text`, the terminal short-circuit, the compile-fail
+fixture, the docs contract and the m1 tick all exist, and the review
+(`/private/tmp/.../scratchpad/review-148.md`, also PR #148's review
+comment) found every acceptance criterion met with no Blocking finding.
+**Do not redo them.** This amendment is a delta on that commit addressing
+Should Fix 1 and 2 and the two nits worth a doc line. Everything above this
+line stays as the record of round 1; where a section below restates an
+earlier one, the amendment wins.
+
+## Understanding (delta)
+
+**Should Fix 1 — a live *compound* text index under another name is not a
+planned conflict.** `IndexPlan.diff`'s second branch
+(`Sources/CumulusData/IndexPlan.swift:284`) finds a same-keys-other-name
+conflict by `$0.keys == index.keys`. A declared text index carries
+`TextIndexSettings.keys` (`[_fts: 0, _ftsx: 1]`), and so does a plain or
+wildcard live text index — but a compound one lists its non-text keys too,
+`{ a: 1, _fts: "text", _ftsx: 1 }` (prefix) or `{ _fts: "text", _ftsx: 1,
+a: 1 }` (suffix), so the keys never compare equal and the declared index
+falls through to `creates` while the live one lands in `undeclared`.
+Re-probed 2026-10-05 on MongoDB 8.0.26 via `mongosh` (throwaway database,
+dropped), sending the declared `createIndexes` beside each live shape:
+
+| Live text index (another name) | `listIndexes` key | Server's verdict on the declared create | `diff` today |
+|---|---|---|---|
+| plain `body_text` | `{ _fts, _ftsx }` | **85 `IndexOptionsConflict`** | conflict (keys equal) — correct |
+| wildcard `$**_text` | `{ _fts, _ftsx }`, `weights: { $**: 1 }` | **85** | conflict — correct (reviewer-probed too) |
+| prefix compound `a_1_body_text` | `{ a: 1, _fts, _ftsx }` | **67 `CannotCreateIndex`** "only one text index per collection allowed, found existing text index "a_1_body_text"" | `would create` + `undeclared … (kept; --prune drops it)`, exit 1; plain run → `error … (CannotCreateIndex, code 67)`, exit 1, nothing written |
+| suffix compound `body_text_a_1` | `{ _fts, _ftsx, a: 1 }` | **67** | same as the prefix row |
+
+So #106's guarantees hold on every row (no false green, nothing written),
+but ADR 0016 §2 — "a live text index under a different name than the
+declared one is the existing conflict path" — is delivered for two of the
+four shapes only; for the compound ones the report blames the server, tells
+the operator `--prune` (which works by accident, because the index is
+listed as undeclared) and `--force` does nothing. The fix is the server's
+own rule, which `merge` already applies between declarations: **a
+collection holds one text index, so any live text index is the conflict
+partner of a declared text index whatever its name or key list.** The
+second branch's predicate becomes `$0.keys == index.keys || ($0.text != nil
+&& index.text != nil)`. Consequences, each decided here:
+
+- **`--force` resolves it as every other conflict**: drop the live compound
+  text index, create the declared one (drops run before creates in
+  `prepare`, `IndexPreparer.swift:62-73`, and after the drop the server
+  accepts the create — the compound index was the only text index).
+  Consistent with `aLiveTextIndexUnderAnotherNameIsAConflict`.
+- **`--prune` alone no longer drops it.** It is `conflicted`, so it leaves
+  `undeclared`; the output says `rerun with --force`. This *is* a change
+  from `bbd867a`'s accidental behaviour and it is the right one: a text
+  index the declaration will replace is a conflict (data-affecting drop +
+  rebuild), not a stray; the plain other-name case already behaves so.
+- **The live side decodes today without change**: `LiveIndex(listed:)`
+  sets `text` for any key holding `_fts` and keeps the full key list
+  (`LiveIndexTests` "compound text" pins `keys == [a: 1] + textKeys`,
+  `text` set). Non-text prefix/suffix keys stay in `keys`; nothing new to
+  read.
+- **The report line must not lie about the live definition.** Today a
+  compound text index's `definition` is `text { body: 1 } in english` —
+  `indexDefinition` prints the text form *in place of* the key braces, so
+  the `a: 1` key vanishes and the line reads like a plain text index
+  (`feedback_message_truth_conditions`: a line naming a construct needs to
+  be true per shape). Fix: when `text != nil` **and** `keys !=
+  TextIndexSettings.keys`, print the listed key document first, with the
+  `_fts` entry spelled `_fts: text` (by construction the server lists the
+  literal `"text"` there — `order(_:)` reads it as `0`, which must never be
+  printed), then the text form: `{ a: 1, _fts: text, _ftsx: 1 } text {
+  body: 1 } in english`; suffix shape `{ _fts: text, _ftsx: 1, a: 1 } text
+  { body: 1 } in english`. Plain and wildcard text indexes (keys exactly
+  `TextIndexSettings.keys`) keep the current form — no existing pin moves.
+  Truth table for the conflict line, live name prefixed because it differs:
+
+  | Live shape | Line detail |
+  |---|---|
+  | plain | `declared text { … } in english, live body_text text { body: 1 } in english` (unchanged) |
+  | wildcard | `…, live $**_text text { $**: 1 } in english` (unchanged) |
+  | prefix compound | `…, live a_1_body_text { a: 1, _fts: text, _ftsx: 1 } text { body: 1 } in english` (new) |
+  | suffix compound | `…, live body_text_a_1 { _fts: text, _ftsx: 1, a: 1 } text { body: 1 } in english` (new) |
+
+  A compound text index with no text declaration on its collection is still
+  `undeclared … (kept; --prune drops it)` and now prints the same full
+  definition there (it was `text { … }` only — a doc-row example, not a
+  pinned string).
+- **A compound live text index of the declared name** (hand-named) was
+  already a conflict through the first branch (`matches` compares keys);
+  only its printed definition changes, as above.
+- **Two live text indexes cannot coexist**, so `first(where:)` is
+  unambiguous; the predicate stays one closure so the earliest listed match
+  wins as before.
+- **Declared ascending vs live compound text** (`Index(\.a)` beside
+  `a_1_body_text`): keys differ, neither side is text-and-text → create
+  `a_1`, server accepts (probed: a plain `{ x: 1 }` beside the compound
+  text index created fine). Unchanged, and pinned as the negative control.
+
+**Should Fix 2 — the plan's compound bullet.** "Interpretations fixed
+here" above says a compound text index "conflicts with any declaration —
+no declaration can express it". That was false in `bbd867a` (it conflicted
+only with a same-named declaration) and is over-broad after the fix (it
+does not conflict with an *ascending* declaration). The bullet is
+**superseded** by: *A compound text index (`{ a: 1, _fts: "text", _ftsx:
+1 }`, either key order) decodes its text settings and keeps its full key
+list. It is the conflict partner of the collection's declared text index
+whatever its name (one text index per collection — the same rule `merge`
+applies between declarations); `--force` drops it and creates the declared
+one. Beside only ascending declarations it is undeclared, kept, and
+`--prune` drops it. No declaration can express it, so it is never
+"matched".*
+
+**Nits.** Two are worth a doc line, two are not:
+- U+200B (zero-width space) and a leading U+FEFF (BOM) are not
+  `Character.isWhitespace`, so they stay inside a token and a pasted query
+  can match nothing — Prose's `/\s+/` behaves the same (faithful). One
+  sentence on `Query.text(_:)`'s `///`.
+- Weights are bounded below (`>= 1`, ADR 0016 §1) but not above; probed:
+  `weights: { title: 100000 }` → **67 `CannotCreateIndex`** "text index
+  weight must be in the exclusive interval (0,100000)", `99999` creates.
+  Not a declaration-time trap (the ADR promised the lower bound only and a
+  five-digit weight has no Prose pull); one sentence on `Index.text`'s
+  `///` saying `db prepare` reports it as an `error` line.
+- `M.indexes` evaluated per `text(_:)` call — already documented on the
+  method ("The check evaluates `M.indexes` on each call"); no change.
+- `or-nested-text.swift` fixture wording — the reviewer says fine as is; no
+  change.
+
+## Milestone (delta)
+
+Unchanged — M1. The pull is the same deploy gate (#119's entrypoint and
+`bin/setup` run plain `db prepare`); a gate that reports a server error for
+a shape the ADR says it plans is a gap in the gate, not in the server.
+
+## ADR Coverage (delta)
+
+**No new API surface.** `IndexPlan.diff`, `indexDefinition` and the
+`///` lines are `package`/`private`/documentation inside `CumulusData`;
+`Index.text` and `Query.text` signatures are untouched. ADR 0016 §2 is
+what this amendment delivers ("the existing conflict path"); it is not
+edited. `DriverBoundaryTests`' allowlist does not move.
+
+## Files to Touch (delta)
+
+- `Sources/CumulusData/IndexPlan.swift` — `diff`: the second branch's
+  predicate becomes `$0.keys == index.keys || ($0.text != nil && index.text
+  != nil)` with a comment: "a collection holds one text index (ADR 0016
+  §2), so any live text index — plain, wildcard or compound, whose extra
+  keys never compare equal — is the declared text index's conflict; the
+  server refuses the create with 85 or 67". `indexDefinition`: when
+  `settings != nil && keys != TextIndexSettings.keys`, prefix the text form
+  with the key braces, printing the `_fts` entry as `_fts: text` (comment:
+  a text index's `_fts` is the literal `"text"`, decoded as order `0`,
+  which is never printed); otherwise unchanged. Update
+  `TextIndexSettings.keys`' doc comment (it currently says the same-keys
+  branch does the work — now "the same-keys branch covers the plain and
+  wildcard shapes; the text-and-text clause covers a compound one") and
+  `IndexPlan.Conflict`'s ("…or one with the same keys under another name,
+  or a second text index on the collection").
+- `Sources/CumulusData/Query.swift` — `///` on `text(_:)`: one sentence
+  after the token rule — "Only Unicode whitespace splits: a zero-width
+  space (U+200B) or a byte-order mark stays inside its token, as under
+  Prose's `/\s+/`."
+- `Sources/CumulusData/Index.swift` — `///` on `text(_:weights:)`: one
+  sentence after the traps — "Mongo accepts weights below 100,000; a larger
+  one is refused at create time and reported by `db prepare` as an `error`
+  line."
+- `Tests/CumulusDataTests/TextSearchIntegrationTests.swift` — new private
+  model `@Model("text_compound") CompoundPost` (same fields and `indexes`
+  as `OtherNamePost`) and the red-first case below.
+- `Tests/CumulusDataTests/IndexPlanTests.swift` — a `liveCompoundText(name:
+  keys:)` helper (or inline `live(_, [key("a")] + TextIndexSettings.keys,
+  text: …)`), the plan case, the two definition pins, and one report case.
+- `docs/cli/db-prepare-output.md` — the "live text index under another
+  name" row gains the compound sentence and the 67 code; the definition
+  paragraph gains the compound form; the `--prune` sentence under Flags is
+  unchanged (a conflict was never prune's).
+- `docs/plans/issue-108.md` — this amendment (the superseding bullet is
+  stated above; the round-1 text is not edited).
+
+Untouched: `IndexPreparer.swift` (decode and execution order already do
+the right thing), `LiveIndexTests` (the "compound text" case already pins
+the decode), the merge rule, the report-line code (`liveName` prefixing
+already handles a differing name), ADRs, SKILL.
+
+## Order of Operations (delta — steps E1–E6 are new; 0–12 are done in `bbd867a`)
+
+E1. **Red first.** Add `aLiveCompoundTextIndexUnderAnotherNameIsAConflict`
+    to `TextSearchIntegrationTests` (shape in Test Strategy) and run `swift
+    test --filter TextSearchIntegrationTests` with Mongo up: it must
+    **fail** on the `conflict` line (`--check` prints `would create` and
+    `undeclared … (kept; --prune drops it)` instead) and on the plain run's
+    `error == nil` (today: `error … only one text index per collection
+    allowed … (CannotCreateIndex, code 67)`). Record both failing outputs in
+    the PR body.
+E2. **`diff` predicate + `indexDefinition` compound form** (`IndexPlan.swift`)
+    and the two doc comments. Pure. Add to `IndexPlanTests`:
+    `liveCompoundTextIndexIsAConflict` and the `definitionPrintsTheTextForm`
+    arms; run `swift test --filter IndexPlanTests` — every existing text
+    and ascending case must pass unchanged (no pin moves).
+E3. Re-run E1 — green, including the `--force` round trip and the final
+    `["nothing to do"]`. Loop `--skip-build --filter
+    TextSearchIntegrationTests` ≥10 times (`text_compound` is sole-writer).
+E4. **Doc notes** (`Query.swift`, `Index.swift`) and the output contract
+    (`docs/cli/db-prepare-output.md`); diff every quoted line in the doc
+    against a pin in `IndexPlanTests.reportCases` or the integration case.
+E5. Re-read Understanding (delta)'s truth table against the printed lines
+    of E1/E2 — every row must appear verbatim in a pin; the round-1 bullet
+    is superseded by this amendment's text and is not edited.
+E6. `swift format --in-place --recursive Sources Tests`, `/preflight`,
+    `bin/check`; container proof in `swift:6.2-noble` (`git archive "$(git
+    write-tree)"` piped in): `swift build` + `swift test --filter
+    'IndexPlanTests|LiveIndexTests'` (the Mongo cases skip there; the
+    `indexDefinition` string building under `-warnings-as-errors` is the
+    thing proven). PR body: `bin/check` result, container result, loop
+    result, E1's red output.
+
+## Test Strategy (delta)
+
+No golden changes; no driver mocks; the new Mongo case owns `text_compound`,
+is its sole writer, drops it at start and end through the file's private
+`withCollection`, and asserts through `rawIndexes`/`listedNames` (the
+`MongoKitten`-side oracles) as well as the report.
+
+**`@Suite("Index plan")` — plus**
+- `liveCompoundTextIndexIsAConflict`: for each of `prefix = live(
+  "a_1_body_text", [key("a")] + TextIndexSettings.keys, text: <body: 1>)`
+  and `suffix = live("body_text_a_1", TextIndexSettings.keys + [key("a")],
+  text: <body: 1>)`: `diff(declared: [titleBodyText], live: [idIndex,
+  it])` → `conflicts == [Conflict(declared: titleBodyText, live: it)]`,
+  `creates.isEmpty`, `undeclared.isEmpty`; with `prune: true` → still the
+  conflict, `drops.isEmpty` (prune does not touch a conflict); with `force:
+  true` → `drops == [it]`, `creates == [titleBodyText]`, no conflict.
+  Negative controls: `diff(declared: [declared("a_1", [key("a")])], live:
+  [idIndex, prefix])` → `creates == [a_1]`, `undeclared == [prefix]`, no
+  conflict (an ascending declaration never pairs with a text index); and
+  `diff(declared: [], live: [idIndex, prefix], prune: true)` → `drops ==
+  [prefix]` (undeclared beside no declaration). Mutant probe: revert the
+  predicate to `keys ==` only and the first two arms fail on `conflicts`.
+- `definitionPrintsTheTextForm` gains: `prefix.definition == "{ a: 1,
+  _fts: text, _ftsx: 1 } text { body: 1 } in english"`, `suffix.definition
+  == "{ _fts: text, _ftsx: 1, a: 1 } text { body: 1 } in english"`; the
+  existing plain/override/`with` pins are unchanged (keys exactly
+  `TextIndexSettings.keys` → no braces), and a wildcard-shaped
+  `liveText(name: "$**_text", weights: ["$**": 1]).definition == "text {
+  $**: 1 } in english"` pins that the wildcard stays on the plain form.
+- `reportCases` addition **"text conflict with a compound index"** (`check:
+  true`): plan from the prefix arm → contains `conflict
+  posts.title_text_body_text  declared text { body: 1, title: 10 } in
+  english, live a_1_body_text { a: 1, _fts: text, _ftsx: 1 } text { body:
+  1 } in english` and `1 conflict; rerun with --force to drop and recreate
+  (data-affecting)`; excludes `undeclared`, `would create`, `nothing to
+  do`; exit 1.
+
+**`@Suite("Text search against MongoDB", .serialized)` — plus**
+- `aLiveCompoundTextIndexUnderAnotherNameIsAConflict` (`text_compound`):
+  `listedNames == nil`; hand-create `CreateIndexes.Index(named:
+  "publishedAt_1_bodyPlain_text", keys: ["publishedAt": 1, "bodyPlain":
+  "text"])` (the server's own default name for that key order — assert
+  `listedNames == ["_id_", "publishedAt_1_bodyPlain_text"]`); `before =
+  rawIndexes`. **`--check`**: `exitStatus(check: true) == 1`, lines contain
+  `conflict   text_compound.title_text_subtitle_text_bodyPlain_text
+  declared \(declaredLine), live publishedAt_1_bodyPlain_text {
+  publishedAt: 1, _fts: text, _ftsx: 1 } text { bodyPlain: 1 } in english`,
+  no line contains `undeclared` or `would create`; `rawIndexes == before`.
+  **Plain**: `exitStatus == 1`, `report.error == nil`, no line contains
+  `error`, `rawIndexes == before` (the red half of E1: today this run ends
+  in the server's 67). **`--prune`**: `exitStatus == 1`, still the conflict
+  line, `rawIndexes == before` (prune does not drop a conflict). **`--force`**:
+  lines contain `drop       text_compound.publishedAt_1_bodyPlain_text  {
+  publishedAt: 1, _fts: text, _ftsx: 1 } text { bodyPlain: 1 } in english`
+  and `create     text_compound.title_text_subtitle_text_bodyPlain_text
+  \(declaredLine)`, exit 0, `listedNames == ["_id_",
+  "title_text_subtitle_text_bodyPlain_text"]`; a further plain run →
+  `["nothing to do"]`. Second arm (same case, after a drop of the
+  collection, or a sibling case on the same collection run in sequence —
+  the suite is `.serialized`): the suffix shape `keys: ["bodyPlain":
+  "text", "publishedAt": 1]`, default name `bodyPlain_text_publishedAt_1`,
+  the `--check` line with `{ _fts: text, _ftsx: 1, publishedAt: 1 }`.
+
+**Existing tests that change:** none. `LiveIndexTests` "compound text"
+pins the decode already; `liveTextIndexUnderAnotherNameIsAConflict` and the
+"text conflict under another name" report case pass unchanged because the
+predicate is a superset of `keys ==`; the wildcard shape keeps the plain
+definition. If any existing pin moves, the change is wrong — stop and
+re-read Understanding (delta).
+
+## Non-Goals (delta)
+
+- **No declaration of a compound text index** (`Index.text` with ascending
+  prefix/suffix keys) and no wildcard `.text(\.all)` — no Prose pull; ADR
+  0016 §1 declares fields only.
+- **No new `Conflict.reason`** or a third verb (`replace`) for the
+  text-vs-text case — the existing conflict line with the live name prefix
+  already says what is live and what is declared; `--force` semantics are
+  the same as every other conflict.
+- **Do not make `--prune` keep dropping the compound text index.** Its
+  accidental drop in `bbd867a` is not a contract (the doc never promised
+  it); a conflict needs `--force`.
+- **No `_fts`/`_ftsx` printing for plain text indexes** — the braces appear
+  only when the key list differs from `TextIndexSettings.keys`.
+- **No weight upper-bound trap** in `Index.text` (doc note only, see
+  Understanding); **no Unicode normalisation or U+200B/U+FEFF stripping**
+  in `searchString` (Prose does neither).
+- **Do not touch `merge`, the decode, `IndexPreparer.prepare`, the fixture,
+  ADR 0016 or the round-1 plan text.**
+
+## Risks (delta)
+
+- **A future second index kind** (geo, hashed) would need its own
+  text-and-text-style clause if the server has a one-per-collection rule;
+  the comment on the predicate names ADR 0016 §2 so the next reader sees
+  the rule is per-kind, not generic.
+- **`_fts: text` is printed from knowledge, not from the document**: the
+  decode keeps `order` as `Int32`, so the literal `"text"` is reconstructed.
+  That is safe only because `text != nil` ⇔ the key holds `_fts` ⇔ the
+  server listed `"text"` there; the test "The text keys without text
+  settings are not a text index" (`IndexPlanTests`) shows the `nil`-text
+  shape prints `{ _fts: 0, _ftsx: 1 }` as before — leave that.
+- **`listIndexes` key order for the suffix shape** is as created
+  (`{ _fts, _ftsx, a: 1 }` for `{ body: "text", a: 1 }`, probed); the
+  default name `bodyPlain_text_publishedAt_1` is the server's — assert the
+  listed name rather than assuming it, so a server-side naming change shows
+  up as the oracle's failure, not the planner's.
+- **Linux**: nothing platform-sensitive; the container run proves the
+  string building only.
+
+## Complexity Assessment (delta)
+
+**low.** One predicate clause and one branch in a string builder, both
+pure and already covered by the decode; the cost is the Mongo case's
+four-flag matrix and keeping every existing pin byte-stable, which the
+superset predicate guarantees by construction.
