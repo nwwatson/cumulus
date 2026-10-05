@@ -101,7 +101,7 @@ parallel and unblock everything. Drafts appear by slug until filed.
 - [x] #106 — index-migrations-db-prepare
 - [x] #107 — aggregation-pipeline — closed for M1 by ADR 0013 §9
 - [x] #108 — text-search
-- [ ] #112 — routes-dsl
+- [x] #112 — routes-dsl
 - [ ] #113 — request-context
 - [ ] #114 — cumulus-routes
 - [ ] #116 — asset-digest-and-path-helper

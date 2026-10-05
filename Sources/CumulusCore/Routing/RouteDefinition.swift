@@ -1,0 +1,126 @@
+import Vapor
+
+/// An application's route table: which URLs reach which actions, in which
+/// order, behind which filters (ADR 0010).
+///
+/// Rails analogue: `config/routes.rb` plus the `*_path` helpers it
+/// generates. A route you link to is a `static let`; its helpers are its
+/// methods. `body` lists every route again, in registration order:
+///
+/// ```swift
+/// enum Routes: RouteDefinition {
+///     static let root = Root(PostsController.index)
+///     static let posts = Resources(param: "slug", index: PostsController.index, show: PostsController.show)
+///
+///     static var body: some RouteContent {
+///         Group(before: LoadSiteContext()) {
+///             root
+///             posts
+///         }
+///         Get("up", HealthController.show)
+///     }
+/// }
+///
+/// try app.cumulus.routes(Routes.self)
+/// ```
+///
+/// Swift cannot enumerate a type's statics, so a `static let` missing from
+/// `body` is not served: keep the two lists adjacent.
+public protocol RouteDefinition {
+    /// The route content `body` builds.
+    associatedtype Body: RouteContent
+
+    /// The routes, in registration order.
+    @RouteBuilder static var body: Body { get }
+}
+
+/// Something a ``RouteBuilder`` body can list: `Root`, `Get`, `Resources`
+/// and `Group`.
+///
+/// `collect(into:)` is implemented by the four route values; app code never
+/// calls it, and never conforms a type of its own.
+public protocol RouteContent: Sendable {
+    /// Appends this content's routes to `registrar`.
+    func collect(into registrar: inout RouteRegistrar)
+}
+
+/// The state `collect(into:)` threads through a route table: the filters of
+/// the enclosing groups, and the routes collected so far. Opaque to app
+/// code.
+public struct RouteRegistrar: Sendable {
+    /// The enclosing groups' filters, outermost first.
+    var filters: [any BeforeFilter] = []
+
+    /// The routes collected so far, in declaration order.
+    var routes: [PendingRoute] = []
+
+    init() {}
+}
+
+/// A route collected from a table but not yet registered with Vapor.
+struct PendingRoute: Sendable {
+    /// A path component: a literal or a named placeholder.
+    enum Segment: Sendable, Equatable {
+        case constant(String)
+        case parameter(String)
+    }
+
+    var method: HTTPMethod
+    var segments: [Segment]
+    /// How many placeholders the action's arity requires.
+    var expectedPlaceholders: Int
+    /// The pattern as written, for ``RouteError/placeholderCount(pattern:expected:found:file:line:)``.
+    var pattern: String
+    var controller: String
+    var action: String?
+    var file: String
+    var line: Int
+    var filters: [any BeforeFilter]
+    var parameter: String?
+    var constraint: ParamConstraint?
+    /// Param → constraint → parse → filters → action → encode.
+    var handler: @Sendable (Request) async throws -> Response
+
+    /// The display path: `/`, `/posts/:slug`.
+    var path: String { Self.display(segments) }
+
+    static func display(_ segments: [Segment]) -> String {
+        "/"
+            + segments.map {
+                switch $0 {
+                case .constant(let value): value
+                case .parameter(let name): ":\(name)"
+                }
+            }.joined(separator: "/")
+    }
+
+    /// Splits a `Get` pattern: `:name` is a placeholder, anything else a
+    /// literal. `*` and `**` are not interpreted.
+    static func parse(_ pattern: String) -> [Segment] {
+        pattern.split(separator: "/").map { part in
+            part.hasPrefix(":") ? .parameter(String(part.dropFirst())) : .constant(String(part))
+        }
+    }
+}
+
+/// A list of route content: what a ``RouteBuilder`` body produces.
+public struct RouteList: RouteContent {
+    let contents: [any RouteContent]
+
+    public func collect(into registrar: inout RouteRegistrar) {
+        for content in contents { content.collect(into: &registrar) }
+    }
+}
+
+/// Builds a route table from a list of route values. One route per line;
+/// no `if` or `for`, because no route is conditional (ADR 0010 §6).
+@resultBuilder
+public enum RouteBuilder {
+    public static func buildExpression(_ expression: some RouteContent) -> any RouteContent {
+        expression
+    }
+
+    public static func buildBlock(_ components: any RouteContent...) -> RouteList {
+        RouteList(contents: components)
+    }
+}

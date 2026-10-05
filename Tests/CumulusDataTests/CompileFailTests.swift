@@ -1,8 +1,9 @@
 import Foundation
 import Testing
 
-/// Compile-time guarantees of the query builder that no runtime test can
-/// pin (#104, ADR 0013 §3): each fixture under `CompileFail/` is handed to
+/// Compile-time guarantees of the query builder (#104, ADR 0013 §3) and the
+/// routes DSL (#112, ADR 0010 §1 and §7, the `routes-` fixtures) that no
+/// runtime test can pin: each fixture under `CompileFail/` is handed to
 /// `swiftc -typecheck` against the `CumulusData` module `swift build` just
 /// produced, and must fail at its marked line.
 ///
@@ -54,6 +55,28 @@ struct CompileFailTests {
         )
     }
 
+    @Test(
+        "a Resources action the controller does not define does not compile",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func routesUnknownActionDoesNotCompile() throws {
+        try Self.expectCompileFailure(
+            fixture: "routes-unknown-action.swift",
+            naming: ["type 'PostsController' has no member 'edit'"]
+        )
+    }
+
+    @Test(
+        "a Get without a placeholder has no path(_:) helper",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func routesGetWithoutPlaceholderPathDoesNotCompile() throws {
+        try Self.expectCompileFailure(
+            fixture: "routes-get-without-placeholder-path.swift",
+            naming: ["cannot conform to 'LosslessStringConvertible'"]
+        )
+    }
+
     // MARK: Harness
 
     /// The marker a fixture puts on the one line that must not compile.
@@ -102,7 +125,7 @@ struct CompileFailTests {
             sourceLocation: sourceLocation)
     }
 
-    /// `-typecheck` against the built modules: `-I` for the Swift modules,
+    /// `-typecheck` in Swift 6 mode against the built modules: `-I` for the Swift modules,
     /// `-fmodule-map-file` for every clang module map the import graph can
     /// reach (SwiftPM's generated maps, the native build system's per-target
     /// maps, and the checkouts' `include/` maps).
@@ -133,7 +156,14 @@ struct CompileFailTests {
             }
         }
 
-        return ["-typecheck", "-I", debug.path, "-I", debug.appending(path: "Modules").path]
+        // Swift 6 mode, like every target in the package: in the default
+        // Swift 5 mode an unapplied method reference is not inferred
+        // `@Sendable` (SE-0418), and 6.2.4 promotes the resulting warning
+        // under the control's `-warnings-as-errors` (#112).
+        return [
+            "-typecheck", "-swift-version", "6", "-I", debug.path, "-I",
+            debug.appending(path: "Modules").path,
+        ]
             + moduleMaps.flatMap { ["-Xcc", "-fmodule-map-file=\($0)"] }
             + [file.path]
     }

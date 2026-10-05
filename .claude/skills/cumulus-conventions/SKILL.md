@@ -288,7 +288,7 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   when Vapor encodes the response, with `Content-Type: text/html;
   charset=utf-8`, and builds the `RenderContext` there — the request never
   reaches a template.
-- Routes (ADR 0010; implemented by #112): `enum Routes: RouteDefinition`
+- Routes (ADR 0010, #112): `enum Routes: RouteDefinition`
   in `app/config/routes.swift`, registered with
   `try app.cumulus.routes(Routes.self)`. A route you link to is a
   `static let` — `Root(PostsController.index)`,

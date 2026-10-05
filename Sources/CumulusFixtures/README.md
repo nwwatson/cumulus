@@ -10,25 +10,30 @@ engine ships so its own test suite has something real to boot.
   `@Model("notes")` with a defaulted field and an `@Embedded` `Author` (#102,
   ADR 0013) — the only place the macro is integration-tested against Mongo.
   It declares one index, `title_1` (#106).
-- **Two controllers**, registered in `configure(_:)` with plain Vapor
-  routing until the M1 routes DSL:
+- **Two controllers**, registered through `Routes`
+  (`Sources/CumulusFixtures/Routes.swift`, ADR 0010):
   - `PagesController`
     (`Sources/CumulusFixtures/Controllers/PagesController.swift`), a
     `Controller` (ADR 0006) whose `home` action renders `PagesHome` with
     `render(_:)`.
   - `NotesController`
     (`Sources/CumulusFixtures/Controllers/NotesController.swift`), whose
-    `show` action loads a stored `Note` with `Note.find(\.title, title, on:
-    req.db)` and renders it with the same page (#104, ADR 0013) — the route
+    `show(_:title:)` action takes the title as a typed param, loads a stored
+    `Note` with `Note.find(\.title, title, on: req.db)` and renders it with the same page (#104, ADR 0013) — the route
     that proves a `ModelNotFound` reaches Vapor's error middleware as a 404.
+- **One route table** — `Routes` (`Sources/CumulusFixtures/Routes.swift`),
+  an `enum Routes: RouteDefinition` (ADR 0010) with `Root(PagesController.home)`
+  and `Resources(param: "title", show: NotesController.show)` — `GET /` and
+  `GET /notes/:title` — whose values are also the path helpers.
 - **One layout** — `views/layouts/public.html`, compiled to `Layouts.Public`.
 - **One component** — `views/components/greeting.html`, compiled to
   `Greeting`.
 - **One page** — `views/pages/home.html`, compiled to `PagesHome`, which uses
   both the layout and the component.
 
-`CumulusFixtures.configure(_:)` wires the controller into an `Application`,
-the way a dummy app's `config/application.rb` and `routes.rb` would. It
+`CumulusFixtures.configure(_:)` wires the controllers into an `Application`
+with `app.cumulus.routes(Routes.self)`, the way a dummy app's
+`config/application.rb` and `routes.rb` would. It
 connects `app.cumulus.database` to `CUMULUS_TEST_MONGO_URL` when that server
 is reachable and boots without a database otherwise (#103), so the page
 tests keep running on machines without MongoDB, and registers `Note` in

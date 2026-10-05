@@ -23,4 +23,14 @@ struct InflectionsTests {
         #expect(Inflector.pluralize("status") == "statuses")
         #expect(Inflector.pluralize("day") == "days")
     }
+
+    @Test func underscoresCamelCase() {
+        #expect("PostsController".underscored == "posts_controller")
+        #expect("SiteSettingsController".underscored == "site_settings_controller")
+        #expect("Posts".underscored == "posts")
+        #expect("posts".underscored == "posts")
+        // No acronym rule (Rails has one; nothing in Prose pulls it): every
+        // capital starts a word.
+        #expect("HTMLPage".underscored == "h_t_m_l_page")
+    }
 }

@@ -1,7 +1,14 @@
+import CumulusCore
 import Vapor
 
-/// Wires the application's routes. Rails analogue: `config/routes.rb`.
-/// Plain Vapor routing until the M1 routes DSL lands (ADR 0006).
-func routes(_ app: Application) throws {
-    app.get(use: PagesController().home)
+/// The application's routes, in registration order (ADR 0010). Rails
+/// analogue: `config/routes.rb` plus the `*_path` helpers it generates.
+///
+/// A route you link to is a `static let` — its helpers are its methods
+/// (`Routes.root.path()`) — and is listed again in `body`; a route nobody
+/// links to is written in `body` only.
+enum Routes: RouteDefinition {
+    static var body: some RouteContent {
+        Root(PagesController.home)
+    }
 }
