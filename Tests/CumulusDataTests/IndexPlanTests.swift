@@ -12,21 +12,41 @@ private func key(_ path: String, _ order: Int32 = 1) -> IndexKey {
 
 private func declared(
     _ name: String, _ keys: [IndexKey], unique: Bool = false, sparse: Bool = false,
-    collection: String = "posts"
+    collection: String = "posts", text: TextIndexSettings? = nil
 ) -> IndexSpecification {
-    IndexSpecification(collection: collection, name: name, keys: keys, unique: unique, sparse: sparse)
+    IndexSpecification(
+        collection: collection, name: name, keys: keys, unique: unique, sparse: sparse, text: text)
 }
 
 private func live(
     _ name: String, _ keys: [IndexKey], unique: Bool = false, sparse: Bool = false,
-    collection: String = "posts", options: [String] = []
+    collection: String = "posts", options: [String] = [], text: TextIndexSettings? = nil
 ) -> LiveIndex {
     LiveIndex(
-        collection: collection, name: name, keys: keys, unique: unique, sparse: sparse, options: options)
+        collection: collection, name: name, keys: keys, unique: unique, sparse: sparse, options: options,
+        text: text)
 }
 
 private let idIndex = live("_id_", [key("_id")])
 private let slugUnique = declared("slug_1", [key("slug")], unique: true)
+
+// Text indexes (#108, ADR 0016 §2).
+private let textSettings = TextIndexSettings(
+    fields: ["title", "body"], weights: ["title": 10, "body": 1], defaultLanguage: "english",
+    languageOverride: "language")
+private let titleBodyText = declared("title_text_body_text", TextIndexSettings.keys, text: textSettings)
+
+/// A live text index as the server lists it: `fields` alphabetical.
+private func liveText(
+    name: String = "title_text_body_text", weights: [String: Int] = ["title": 10, "body": 1],
+    language: String = "english", override: String = "language", options: [String] = []
+) -> LiveIndex {
+    live(
+        name, TextIndexSettings.keys, options: options,
+        text: TextIndexSettings(
+            fields: weights.keys.sorted(), weights: weights, defaultLanguage: language,
+            languageOverride: override))
+}
 
 @Suite("Index plan")
 struct IndexPlanTests {
@@ -136,6 +156,93 @@ struct IndexPlanTests {
         #expect(live("slug_1", [key("slug")], unique: true).definition == "{ slug: 1 } unique")
     }
 
+    @Test("a text index matches by weights, not field order")
+    func textIndexMatchesByWeightsNotFieldOrder() {
+        let listed = liveText()
+        #expect(listed.text?.fields == ["body", "title"])
+        let plan = IndexPlan.diff(
+            declared: [titleBodyText], live: [idIndex, listed], prune: false, force: false)
+        #expect(plan.isEmpty)
+        #expect(plan.undeclared.isEmpty)
+    }
+
+    @Test("a text index with other weights is a conflict; --force drops and recreates")
+    func textIndexWithOtherWeightsIsAConflict() {
+        let other = liveText(weights: ["title": 1, "body": 1])
+        let plan = IndexPlan.diff(
+            declared: [titleBodyText], live: [idIndex, other], prune: false, force: false)
+        #expect(plan.conflicts == [IndexPlan.Conflict(declared: titleBodyText, live: other)])
+        #expect(plan.creates.isEmpty)
+        #expect(plan.drops.isEmpty)
+
+        let forced = IndexPlan.diff(
+            declared: [titleBodyText], live: [idIndex, other], prune: false, force: true)
+        #expect(forced.conflicts.isEmpty)
+        #expect(forced.drops == [other])
+        #expect(forced.creates == [titleBodyText])
+    }
+
+    @Test("a text index with another language or override is a conflict")
+    func textIndexWithOtherLanguageIsAConflict() {
+        for other in [liveText(language: "spanish"), liveText(override: "lang")] {
+            let plan = IndexPlan.diff(
+                declared: [titleBodyText], live: [idIndex, other], prune: false, force: false)
+            #expect(plan.conflicts == [IndexPlan.Conflict(declared: titleBodyText, live: other)])
+            #expect(plan.creates.isEmpty)
+        }
+    }
+
+    @Test("a live text index under another name is a conflict")
+    func liveTextIndexUnderAnotherNameIsAConflict() {
+        let bodyText = liveText(name: "body_text", weights: ["body": 1])
+        let plan = IndexPlan.diff(
+            declared: [titleBodyText], live: [idIndex, bodyText], prune: false, force: false)
+        #expect(plan.conflicts == [IndexPlan.Conflict(declared: titleBodyText, live: bodyText)])
+        #expect(plan.conflicts.first?.live.name == "body_text")
+        #expect(plan.creates.isEmpty)
+        // Part of a conflict, so not also undeclared.
+        #expect(plan.undeclared.isEmpty)
+
+        let forced = IndexPlan.diff(
+            declared: [titleBodyText], live: [idIndex, bodyText], prune: false, force: true)
+        #expect(forced.conflicts.isEmpty)
+        #expect(forced.drops == [bodyText])
+        #expect(forced.creates == [titleBodyText])
+    }
+
+    @Test("an ascending index never matches a text index")
+    func anAscendingIndexNeverMatchesATextIndex() {
+        let titleAscending = declared("title_1", [key("title")])
+        #expect(!liveText(name: "title_1").matches(titleAscending))
+        let plan = IndexPlan.diff(
+            declared: [titleAscending], live: [idIndex, liveText(name: "title_1")], prune: false, force: false
+        )
+        #expect(plan.conflicts.count == 1)
+
+        let liveTitle = live("title_1", [key("title")])
+        #expect(!liveTitle.matches(titleBodyText))
+        let other = IndexPlan.diff(
+            declared: [titleBodyText], live: [idIndex, liveTitle], prune: false, force: false)
+        #expect(other.creates == [titleBodyText])
+        #expect(other.conflicts.isEmpty)
+        #expect(other.undeclared == [liveTitle])
+
+        // The text keys without text settings are not a text index.
+        #expect(!live("title_text_body_text", TextIndexSettings.keys).matches(titleBodyText))
+    }
+
+    @Test("a definition prints the text form")
+    func definitionPrintsTheTextForm() {
+        #expect(titleBodyText.definition == "text { body: 1, title: 10 } in english")
+        #expect(liveText().definition == "text { body: 1, title: 10 } in english")
+        #expect(
+            liveText(override: "lang").definition
+                == "text { body: 1, title: 10 } in english overridden by lang")
+        #expect(
+            liveText(options: ["partialFilterExpression"]).definition
+                == "text { body: 1, title: 10 } in english with partialFilterExpression")
+    }
+
     @Test("an undeclared index is reported, and dropped only with --prune")
     func reportsUndeclaredWithoutDropping() {
         let legacy = live("legacy_1", [key("legacy")])
@@ -203,6 +310,40 @@ struct IndexPlanTests {
         #expect(separate.conflicts.isEmpty)
     }
 
+    @Test("a second text declaration on a collection is a conflict")
+    func secondTextDeclarationOnACollectionIsAConflict() {
+        let post = IndexDeclaration(model: "Post", index: titleBodyText)
+        let bodyText = declared(
+            "body_text", TextIndexSettings.keys,
+            text: TextIndexSettings(
+                fields: ["body"], weights: ["body": 1], defaultLanguage: "english",
+                languageOverride: "language"))
+        let draft = IndexDeclaration(model: "Draft", index: bodyText)
+        let merged = IndexPlan.merge([post, draft])
+        #expect(merged.specifications == [titleBodyText])
+        #expect(
+            merged.conflicts == [
+                IndexPlan.DeclarationConflict(first: post, second: draft, reason: .secondTextIndex)
+            ])
+
+        // On different collections, both are kept.
+        var elsewhere = bodyText
+        elsewhere.collection = "drafts"
+        let separate = IndexPlan.merge([post, IndexDeclaration(model: "Draft", index: elsewhere)])
+        #expect(separate.specifications == [titleBodyText, elsewhere])
+        #expect(separate.conflicts.isEmpty)
+
+        // The same text declaration twice is kept once, as any duplicate.
+        let twice = IndexPlan.merge([post, IndexDeclaration(model: "Post", index: titleBodyText)])
+        #expect(twice.specifications == [titleBodyText])
+        #expect(twice.conflicts.isEmpty)
+
+        // An ascending index beside a text index is fine.
+        let mixed = IndexPlan.merge([post, IndexDeclaration(model: "Post", index: slugUnique)])
+        #expect(mixed.specifications == [titleBodyText, slugUnique])
+        #expect(mixed.conflicts.isEmpty)
+    }
+
     // MARK: Report
 
     private static func collection(
@@ -244,6 +385,21 @@ struct IndexPlanTests {
         let declarationConflict = IndexPlan.DeclarationConflict(
             first: IndexDeclaration(model: "DupA", index: declared("slug_1", [key("slug")])),
             second: IndexDeclaration(model: "DupB", index: slugUnique))
+        let secondText = IndexPlan.DeclarationConflict(
+            first: IndexDeclaration(model: "Post", index: titleBodyText),
+            second: IndexDeclaration(
+                model: "Draft",
+                index: declared(
+                    "body_text", TextIndexSettings.keys,
+                    text: TextIndexSettings(
+                        fields: ["body"], weights: ["body": 1], defaultLanguage: "english",
+                        languageOverride: "language"))),
+            reason: .secondTextIndex)
+        let textUnderAnotherName = IndexPlan.diff(
+            declared: [titleBodyText], live: [idIndex, liveText(name: "body_text", weights: ["body": 1])],
+            prune: false, force: false)
+        let createText = IndexPlan.diff(
+            declared: [titleBodyText], live: [idIndex], prune: false, force: false)
         let refused = IndexPrepareError.serverRefused(
             collection: "posts", index: "slug_1", code: 11000, codeName: "DuplicateKey",
             message: "E11000 duplicate key error")
@@ -320,7 +476,7 @@ struct IndexPlanTests {
                 check: false,
                 contains: [
                     "conflict   posts.slug_1  declared { slug: 1 } by DupA, declared { slug: 1 } unique by DupB",
-                    "1 declaration conflict; two models declare the same index differently — fix the models (no flag resolves it); nothing was written",
+                    "1 declaration conflict; fix the models (no flag resolves it); nothing was written",
                 ], excludes: ["nothing to do", "no models registered", "created", "would"], exit: 1),
             ReportCase(
                 label: "declaration conflict",
@@ -328,8 +484,37 @@ struct IndexPlanTests {
                 check: true,
                 contains: [
                     "conflict   posts.slug_1  declared { slug: 1 } by DupA, declared { slug: 1 } unique by DupB",
-                    "1 declaration conflict; two models declare the same index differently — fix the models (no flag resolves it); nothing was written",
+                    "1 declaration conflict; fix the models (no flag resolves it); nothing was written",
                 ], excludes: ["nothing to do", "no models registered", "created", "would"], exit: 1),
+            ReportCase(
+                label: "second text index",
+                report: IndexReport(collections: [], declarationConflicts: [secondText]), check: false,
+                contains: [
+                    "conflict   posts.title_text_body_text  declared text { body: 1, title: 10 } in english by Post, declared body_text text { body: 1 } in english by Draft (a collection has one text index)",
+                    "1 declaration conflict; fix the models (no flag resolves it); nothing was written",
+                ], excludes: ["nothing to do", "no models registered", "would"], exit: 1),
+            ReportCase(
+                label: "second text index",
+                report: IndexReport(collections: [], declarationConflicts: [secondText]), check: true,
+                contains: [
+                    "conflict   posts.title_text_body_text  declared text { body: 1, title: 10 } in english by Post, declared body_text text { body: 1 } in english by Draft (a collection has one text index)",
+                    "1 declaration conflict; fix the models (no flag resolves it); nothing was written",
+                ], excludes: ["nothing to do", "no models registered", "would"], exit: 1),
+            ReportCase(
+                label: "text conflict under another name",
+                report: IndexReport(collections: [collection(textUnderAnotherName)]), check: true,
+                contains: [
+                    "conflict   posts.title_text_body_text  declared text { body: 1, title: 10 } in english, live body_text text { body: 1 } in english",
+                    "1 conflict; rerun with --force to drop and recreate (data-affecting)",
+                ], excludes: ["nothing to do"], exit: 1),
+            ReportCase(
+                label: "would create a text index",
+                report: IndexReport(collections: [collection(createText)]),
+                check: true,
+                contains: [
+                    "would create  posts.title_text_body_text  text { body: 1, title: 10 } in english",
+                    "--check: 1 change pending",
+                ], excludes: ["nothing to do"], exit: 1),
             ReportCase(
                 label: "conflict on an option",
                 report: IndexReport(collections: [collection(optionConflict)]),

@@ -3,8 +3,8 @@ import MongoKitten
 /// A read against one model's collection — filter, sort keys, skip and
 /// limit — as a plain `Sendable` value with no connection. Build one from
 /// the model (`Post.where(\.featured == true)`), refine it with `where`,
-/// `sort`, `skip` and `limit`, and run it with a terminal that takes the
-/// database (`all(on: req.db)`).
+/// `text`, `sort`, `skip` and `limit`, and run it with a terminal that
+/// takes the database (`all(on: req.db)`).
 ///
 /// Rails analogue: `ActiveRecord::Relation`. A scope is a computed
 /// `static var` returning a `Query` (`static var live: Query<Post> {
@@ -20,28 +20,94 @@ public struct Query<M: Model>: Sendable, CustomStringConvertible {
     package var skipCount: Int?
     /// Maximum documents to return, if any.
     package var limitCount: Int?
+    /// The text search `text(_:)` set, if any.
+    package var textSearch: TextSearch?
 
     /// Every document in the collection. Rails analogue: `Post.all`.
     public init() {}
 
+    /// Whether the query is known to match nothing — a blank text search
+    /// (ADR 0016 §3). The terminals answer it without a server round trip.
+    package var isKnownEmpty: Bool { textSearch == .blank }
+
     /// The filter document sent to Mongo: `[:]` with no predicates, the one
     /// predicate as is, otherwise every predicate under `$and` — so two
-    /// predicates on the same field never overwrite each other.
+    /// predicates on the same field never overwrite each other. A text
+    /// search adds `$text: { $search: … }` as the last top-level key, beside
+    /// them.
     package var filter: Document {
+        var filter: Document
         switch predicates.count {
-        case 0: return [:]
-        case 1: return predicates[0]
+        case 0: filter = [:]
+        case 1: filter = predicates[0]
         default:
-            return ["$and": Predicate<M>.bson(predicates, at: "$and")]
+            filter = ["$and": Predicate<M>.bson(predicates, at: "$and")]
         }
+        if case .phrases(let search) = textSearch {
+            filter["$text"] = ["$search": search] as Document
+        }
+        return filter
     }
 
     /// The filter, sort, skip and limit this query sends, for logs and for
     /// tests that need no database:
     /// `Query<Post>(filter: ["featured": true], sort: ["publishedAt": -1], skip: none, limit: 10)`.
+    /// A blank text search shows as `filter: <blank text search>`.
     public var description: String {
-        "Query<\(M.self)>(filter: \(filter.debugDescription), sort: \(sortDocument.debugDescription), "
+        let filter = isKnownEmpty ? "<blank text search>" : filter.debugDescription
+        return "Query<\(M.self)>(filter: \(filter), sort: \(sortDocument.debugDescription), "
             + "skip: \(skipCount.map(String.init) ?? "none"), limit: \(limitCount.map(String.init) ?? "none"))"
+    }
+
+    /// This query narrowed to documents matching `search` in the model's
+    /// text index — a filter, not an ordering: the query's own sort still
+    /// applies, so `Post.byPublicationDate.text(q)` is newest-first. A
+    /// later call replaces the search (Mongo allows one `$text`).
+    ///
+    /// ```swift
+    /// var listing = Post.byPublicationDate
+    /// if let q = req.query[String.self, at: "q"] { listing = listing.text(q) }
+    /// ```
+    ///
+    /// Every whitespace-separated token is sent as a quoted phrase with its
+    /// `"` removed (`swift vapor` → `"swift" "vapor"`), so every token must
+    /// match and `-` is literal. A blank search — empty, whitespace, or
+    /// only `"` — matches nothing and sends nothing: `all`/`first`/`count`/
+    /// `exists` return `[]`/`nil`/`0`/`false`, and `find` throws
+    /// `ModelNotFound` whose filter omits the search. `$text` cannot sit
+    /// inside `Predicate.or`; `text` is a `Query` method, so an `or`-nested
+    /// search does not compile.
+    ///
+    /// Rails analogue: Prose's `scope :search` (`search(@query)`, `none` on
+    /// a blank query) chained after `by_publication_date`. Divergences (ADR
+    /// 0016 §4): no relevance ordering, no prefix match on the last token,
+    /// and matching uses Mongo's English stemmer.
+    ///
+    /// Traps naming the model when `M.indexes` declares no text index
+    /// (`Index.text`) — a programmer error, caught on the first request
+    /// rather than as Mongo's "text index required" (code 27) — even for a
+    /// blank search. The check evaluates `M.indexes` on each call.
+    public func text(_ search: String) -> Query {
+        precondition(
+            M.indexes.contains {
+                if case .text = $0.kind { true } else { false }
+            },
+            "\(M.self) declares no text index: add .text(\\.field, …) to its indexes before calling text(_:) (ADR 0016)"
+        )
+        var copy = self
+        copy.textSearch = Self.searchString(search).map(TextSearch.phrases) ?? .blank
+        return copy
+    }
+
+    /// The `$search` string for `input`: each whitespace-separated token,
+    /// `"` removed, wrapped in `"`, joined by one space; `nil` when no token
+    /// remains (Prose's `fts_query`, without its prefix `*`).
+    package static func searchString(_ input: String) -> String? {
+        let tokens = input.split(whereSeparator: \.isWhitespace)
+            .map { $0.filter { $0 != "\"" } }
+            .filter { !$0.isEmpty }
+        guard !tokens.isEmpty else { return nil }
+        return tokens.map { "\"\($0)\"" }.joined(separator: " ")
     }
 
     /// This query narrowed by every one of `predicates`; repeated calls AND
@@ -77,6 +143,12 @@ public struct Query<M: Model>: Sendable, CustomStringConvertible {
         copy.limitCount = count
         return copy
     }
+}
+
+/// A query's text search: the `$search` string, or blank (matches nothing).
+package enum TextSearch: Hashable, Sendable {
+    case phrases(String)
+    case blank
 }
 
 /// The direction of one sort key. Rails analogue: `order(published_at:

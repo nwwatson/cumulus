@@ -4,20 +4,25 @@ extension Query {
     /// Every matching document, in sort order, after `skip` and within
     /// `limit`. Rails analogue: `relation.to_a` (`Post.live.limit(10)`).
     public func all(on db: Database) async throws -> [M] {
-        try await cursor(in: db).decode(M.self).drain()
+        // A blank text search is known-empty (ADR 0016 §3); no command is
+        // sent — `TextSearchIntegrationTests` proves it with a closed handle.
+        guard !isKnownEmpty else { return [] }
+        return try await cursor(in: db).decode(M.self).drain()
     }
 
     /// The first matching document in sort order, or `nil` when none
-    /// matches. Any `limit` is replaced by 1. Rails analogue:
-    /// `relation.first`.
+    /// matches — always `nil` for a blank text search. Any `limit` is
+    /// replaced by 1. Rails analogue: `relation.first`.
     public func first(on db: Database) async throws -> M? {
-        try await limit(1).cursor(in: db).decode(M.self).firstResult()
+        guard !isKnownEmpty else { return nil }
+        return try await limit(1).cursor(in: db).decode(M.self).firstResult()
     }
 
     /// The first document whose `keyPath` equals `value` among this query's
-    /// matches, or ``ModelNotFound`` naming the model and the whole filter.
-    /// Rails analogue: `find_by!(slug: value)` — a `find_by` without the bang
-    /// is `where(\.slug == value).first(on:)`.
+    /// matches, or ``ModelNotFound`` naming the model and the whole filter
+    /// (always, for a blank text search). Rails analogue:
+    /// `find_by!(slug: value)` — a `find_by` without the bang is
+    /// `where(\.slug == value).first(on:)`.
     public func find<V: Encodable>(_ keyPath: KeyPath<M, V>, _ value: V, on db: Database) async throws -> M {
         let narrowed = self.where(keyPath == value)
         guard let found = try await narrowed.first(on: db) else {
@@ -39,7 +44,8 @@ extension Query {
     /// ignored, as Rails' `count` on an offset relation is used for totals.
     /// Rails analogue: `relation.count`.
     public func count(on db: Database) async throws -> Int {
-        try await db.mongo[M.collection].count(filter)
+        guard !isKnownEmpty else { return 0 }
+        return try await db.mongo[M.collection].count(filter)
     }
 
     /// Whether any document matches, honouring `skip` (so
@@ -47,7 +53,8 @@ extension Query {
     /// at most one `_id` — never a count. Rails analogue: `exists?`. A sort
     /// is sent too; on an unindexed field that makes Mongo sort the matches.
     public func exists(on db: Database) async throws -> Bool {
-        try await cursor(in: db).limit(1).project(["_id": 1]).firstResult() != nil
+        guard !isKnownEmpty else { return false }
+        return try await cursor(in: db).limit(1).project(["_id": 1]).firstResult() != nil
     }
 
     /// How many matching documents hold each value of `keyPath`, in one
@@ -62,6 +69,7 @@ extension Query {
     public func count<V: Hashable & Decodable>(groupedBy keyPath: KeyPath<M, V>, on db: Database) async throws
         -> [V: Int]
     {
+        guard !isKnownEmpty else { return [:] }
         let group = groupStage(for: keyPath)
         let rows = try await db.mongo[M.collection].buildAggregate {
             Match(where: filter)

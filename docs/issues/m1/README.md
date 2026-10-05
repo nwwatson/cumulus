@@ -100,7 +100,7 @@ parallel and unblock everything. Drafts appear by slug until filed.
 - [x] #105 — embedded-references-timestamps — closed by ADR 0013 (folded into #102/#104)
 - [x] #106 — index-migrations-db-prepare
 - [x] #107 — aggregation-pipeline — closed for M1 by ADR 0013 §9
-- [ ] #108 — text-search
+- [x] #108 — text-search
 - [ ] #112 — routes-dsl
 - [ ] #113 — request-context
 - [ ] #114 — cumulus-routes

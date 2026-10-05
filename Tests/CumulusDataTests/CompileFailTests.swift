@@ -43,6 +43,17 @@ struct CompileFailTests {
         )
     }
 
+    @Test(
+        "a text search nested in or does not compile",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func orNestedTextDoesNotCompile() throws {
+        try Self.expectCompileFailure(
+            fixture: "or-nested-text.swift",
+            naming: ["Query<Post>", "Predicate<Post>"]
+        )
+    }
+
     // MARK: Harness
 
     /// The marker a fixture puts on the one line that must not compile.

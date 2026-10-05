@@ -19,8 +19,11 @@ package struct IndexPreparer {
     /// declaration counts once, and two models declaring the same index
     /// name differently is a declaration conflict — reported with both
     /// model names, and nothing is written to any collection (no flag
-    /// resolves it; fix the models). Within one merged collection neither
-    /// model's indexes are undeclared to the other.
+    /// resolves it; fix the models). Mongo allows one text index per
+    /// collection, so two text declarations on one collection — on one
+    /// model or two sharing it — are a declaration conflict too (ADR 0016
+    /// §2). Within one merged collection neither model's indexes are
+    /// undeclared to the other.
     ///
     /// A server refusal while dropping or creating stops the run and is
     /// carried in the report (`IndexReport.error`) rather than thrown;
@@ -144,11 +147,38 @@ package struct IndexPreparer {
         }
     }
 
+    /// A text index's weight as the server lists it (`Int32` when the
+    /// server wrote it; `Int` or `Double` by hand), widened as `order(_:)`
+    /// does. A non-numeric weight reads as `0`, which no declaration
+    /// produces, so such an index is reported, never matched.
+    fileprivate static func weight(_ value: Primitive) -> Int {
+        switch value {
+        case let value as Int32: return Int(value)
+        case let value as Int: return value
+        case let value as Double: return Int(exactly: value) ?? 0
+        default: return 0
+        }
+    }
+
     /// The `createIndexes` entry for `index`. `unique`/`sparse` are sent
     /// only when `true`: Mongo persists an explicit `false`, and leaving it
-    /// out keeps the listed index identical to a hand-made one.
+    /// out keeps the listed index identical to a hand-made one. A text
+    /// index is sent as `{ field: "text", … }` in field order with every
+    /// field's weight and `default_language`; `language_override` and
+    /// `textIndexVersion` are left to the server's defaults (ADR 0016 §1).
     private static func createCommand(for index: IndexSpecification) -> CreateIndexes.Index {
         var keys = Document()
+        if let text = index.text {
+            var weights = Document()
+            for field in text.fields {
+                keys[field] = "text"
+                weights[field] = text.weights[field] ?? 1
+            }
+            var command = CreateIndexes.Index(named: index.name, keys: keys)
+            command.weights = weights
+            command.defaultLanguage = text.defaultLanguage
+            return command
+        }
         for key in index.keys { keys[key.path] = key.order }
         var command = CreateIndexes.Index(named: index.name, keys: keys)
         if index.unique { command.unique = true }
@@ -175,18 +205,45 @@ package struct IndexPreparer {
 }
 
 extension LiveIndex {
+    /// The listed keys that hold a text index's settings, read into `text`
+    /// rather than reported as options — for a text index only.
+    static let textSettingKeys: Set<String> = [
+        "weights", "default_language", "language_override", "textIndexVersion",
+    ]
+
     /// The index a raw `listIndexes` document describes: its name, its
     /// keys in listed (spec) order, `unique`/`sparse` (absent reads as
     /// `false`), and every other non-neutral key as an option.
+    ///
+    /// An index whose key holds `_fts` is a text index (ADR 0016 §2): its
+    /// fields and weights come from `weights` (in listed order —
+    /// alphabetical), its language from `default_language` and
+    /// `language_override` (absent reads as Mongo's defaults, `english` and
+    /// `language`), and those keys and `textIndexVersion` are not options.
+    /// A non-text index carrying one of them still reports it.
     package init(listed document: Document, collection: String) throws {
         guard let name = document["name"] as? String, let key = document["key"] as? Document else {
             throw UnreadableIndexError(collection: collection, document: String(describing: document))
+        }
+        var text: TextIndexSettings?
+        var excluded = LiveIndex.neutralKeys
+        if key.keys.contains("_fts") {
+            let weights = document["weights"] as? Document ?? [:]
+            text = TextIndexSettings(
+                fields: weights.keys,
+                weights: Dictionary(
+                    weights.map { field, value in (field, IndexPreparer.weight(value)) },
+                    uniquingKeysWith: { a, _ in a }
+                ),
+                defaultLanguage: document["default_language"] as? String ?? "english",
+                languageOverride: document["language_override"] as? String ?? "language")
+            excluded.formUnion(Self.textSettingKeys)
         }
         self.init(
             collection: collection, name: name,
             keys: key.map { path, value in IndexKey(path: path, order: IndexPreparer.order(value)) },
             unique: document["unique"] as? Bool ?? false, sparse: document["sparse"] as? Bool ?? false,
-            options: document.keys.filter { !LiveIndex.neutralKeys.contains($0) }.sorted())
+            options: document.keys.filter { !excluded.contains($0) }.sorted(), text: text)
     }
 }
 
@@ -263,8 +320,9 @@ package struct IndexReport: Hashable, Sendable {
     package var collections: [CollectionReport]
     /// The refusal that stopped the run; collections after it are absent.
     package var error: IndexPrepareError?
-    /// Two models declaring one index name differently, in collection then
-    /// declaration order. When any exists, nothing was planned or written
+    /// Declarations the server cannot both hold — two models declaring one
+    /// index name differently, or a second text index on a collection — in
+    /// collection then declaration order. When any exists, nothing was planned or written
     /// and `collections` is empty.
     package var declarationConflicts: [IndexPlan.DeclarationConflict]
 
@@ -316,16 +374,19 @@ package struct IndexReport: Hashable, Sendable {
         }
 
         for conflict in declarationConflicts {
+            let (first, second) = (conflict.first, conflict.second)
+            let secondName = second.index.name == first.index.name ? "" : "\(second.index.name) "
+            let reason = conflict.reason == .secondTextIndex ? " (a collection has one text index)" : ""
             lines.append(
                 Self.line(
-                    "conflict", "\(conflict.first.index.collection).\(conflict.first.index.name)",
-                    "declared \(conflict.first.index.definition) by \(conflict.first.model), "
-                        + "declared \(conflict.second.index.definition) by \(conflict.second.model)"))
+                    "conflict", "\(first.index.collection).\(first.index.name)",
+                    "declared \(first.index.definition) by \(first.model), "
+                        + "declared \(secondName)\(second.index.definition) by \(second.model)\(reason)"))
         }
         if !declarationConflicts.isEmpty {
             lines.append(
-                "\(Self.count(declarationConflicts.count, "declaration conflict")); two models declare the same "
-                    + "index differently — fix the models (no flag resolves it); nothing was written")
+                "\(Self.count(declarationConflicts.count, "declaration conflict")); fix the models "
+                    + "(no flag resolves it); nothing was written")
         }
 
         if case .serverRefused(let collection, let index, let code, let codeName, let message) = error {
