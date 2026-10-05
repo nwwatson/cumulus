@@ -17,9 +17,29 @@ private struct Article: Equatable {
     var publishedAt: Date?
     var categoryID: ObjectID?
     var seo: SEO = SEO()
+    var subtitle: String?
+    var bodyPlain: String
 
     static var indexes: [Index<Article>] {
         [Index(\.slug, unique: true), Index(\.status, \.publishedAt)]
+    }
+}
+
+// ADR 0016's literal: ascending and text indexes in one array.
+@Model("index_searchable")
+private struct Searchable {
+    var id: ObjectID
+    var slug: String
+    var status: String
+    var publishedAt: Date?
+    var subtitle: String?
+    var bodyPlain: String
+
+    static var indexes: [Index<Searchable>] {
+        [
+            Index(\.slug, unique: true), Index(\.status, \.publishedAt),
+            .text(\.slug, \.subtitle, \.bodyPlain, weights: [\.slug: 10, \.subtitle: 5]),
+        ]
     }
 }
 
@@ -89,8 +109,66 @@ struct IndexTests {
         #expect(DatabasePrepareCommand.forceHelp.contains("Data-affecting"))
     }
 
+    // MARK: Text indexes (#108, ADR 0016 §1)
+
+    @Test("a text declaration derives Mongo's default name")
+    func textDeclarationDerivesMongoName() {
+        let index = Index<Article>.text(\.slug, \.subtitle, \.bodyPlain)
+        #expect(index.name == "slug_text_subtitle_text_bodyPlain_text")
+        #expect(index.fields.map(\.string) == ["slug", "subtitle", "bodyPlain"])
+        #expect(Index<Article>.text(\.slug).name == "slug_text")
+    }
+
+    @Test("a text specification carries the server's keys and every field's weight")
+    func textSpecificationCarriesTheServerKeysAndWeights() {
+        let index = Index<Article>.text(\.slug, \.bodyPlain, weights: [\.slug: 10])
+        let specification = index.specification
+        #expect(specification.collection == "index_articles")
+        #expect(specification.name == "slug_text_bodyPlain_text")
+        #expect(specification.keys == TextIndexSettings.keys)
+        #expect(specification.unique == false)
+        #expect(specification.sparse == false)
+        #expect(
+            specification.text
+                == TextIndexSettings(
+                    fields: ["slug", "bodyPlain"], weights: ["slug": 10, "bodyPlain": 1],
+                    defaultLanguage: "english", languageOverride: "language"))
+        // Unweighted fields are absent from the kind, present in the spec.
+        #expect(index.kind == .text(weights: ["slug": 10]))
+        #expect(index.unique == false)
+        #expect(index.sparse == false)
+        #expect(Index<Article>(\.slug).kind == .ascending)
+        #expect(Index<Article>(\.slug).specification.text == nil)
+    }
+
+    @Test("a text description lists the weights sorted by path")
+    func textDescription() {
+        #expect(
+            Index<Article>.text(\.slug, \.bodyPlain, weights: [\.slug: 10]).description
+                == "text { bodyPlain: 1, slug: 10 } in english")
+    }
+
+    @Test("a text index is not an ascending one")
+    func textAndAscendingAreNotEqual() {
+        #expect(Index<Article>.text(\.slug) != Index<Article>(\.slug))
+        #expect(Index<Article>.text(\.slug, \.bodyPlain) == Index<Article>.text(\.slug, \.bodyPlain))
+        #expect(
+            Index<Article>.text(\.slug, \.bodyPlain, weights: [\.slug: 2])
+                != Index<Article>.text(\.slug, \.bodyPlain, weights: [\.slug: 3]))
+    }
+
+    @Test("ADR 0016's mixed literal infers")
+    func mixedLiteralInfers() {
+        #expect(
+            Searchable.indexes.map(\.name) == [
+                "slug_1", "status_1_publishedAt_1", "slug_text_subtitle_text_bodyPlain_text",
+            ])
+    }
+
     // An empty key list and a repeated path are `preconditionFailure`s
-    // naming the model (documented on `Index.init`). Swift Testing has no
-    // death tests, so they are not pinned here — the stance
-    // `DatabaseTests`' closing comment takes for `req.db`.
+    // naming the model (documented on `Index.init`), as are a text index's
+    // four declaration errors — no field, a field twice, a weight on a field
+    // it does not index, a weight below 1 (documented on `Index.text`).
+    // Swift Testing has no death tests, so they are not pinned here — the
+    // stance `DatabaseTests`' closing comment takes for `req.db`.
 }

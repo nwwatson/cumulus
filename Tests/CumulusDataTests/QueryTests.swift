@@ -25,6 +25,17 @@ private struct Article: Equatable {
     var seo: SEO = SEO()
 
     enum Status: String, Codable, Sendable { case draft, scheduled, published }
+
+    // Unit-only: never prepared. `text(_:)` needs a declared text index.
+    static var indexes: [Index<Article>] { [.text(\.title, \.seo.title)] }
+}
+
+// No text index: `Plain.where(…).text(_:)` traps naming the model (ADR
+// 0016 §3) — documented on `Query.text`, not pinned (no death tests).
+@Model("unsearchable")
+private struct Plain {
+    var id: ObjectID
+    var title: String
 }
 
 private let date = Date(timeIntervalSince1970: 1_700_000_000)
@@ -199,6 +210,87 @@ struct QueryCompositionTests {
         // Compile-time pin: capturing it in a @Sendable closure compiles.
         let task = Task { @Sendable in query.predicates.count }
         #expect(await task.value == 1)
+    }
+
+    // MARK: Text search (#108, ADR 0016 §3)
+
+    @Test(
+        "every whitespace token is sent as a quoted phrase without its quotes",
+        arguments: [
+            ("swift", "\"swift\""),
+            ("swift vapor", "\"swift\" \"vapor\""),
+            ("  swift\t\nvapor  ", "\"swift\" \"vapor\""),
+            ("\"swift\" -vapor", "\"swift\" \"-vapor\""),
+            ("a\"b", "\"ab\""),
+        ])
+    func searchStringQuotesEveryToken(input: String, expected: String) {
+        #expect(Query<Article>.searchString(input) == expected)
+    }
+
+    @Test("a search with no token left is blank", arguments: ["", "   ", "\"", "\" \""])
+    func searchStringIsNilWhenBlank(input: String) {
+        #expect(Query<Article>.searchString(input) == nil)
+    }
+
+    @Test("text adds a top-level $text key beside the other predicates")
+    func textAddsATopLevelTextKey() {
+        let search: Document = ["$search": "\"swift\""]
+        let alone = Query<Article>().text("swift").filter
+        #expect(alone == ["$text": search])
+
+        let one = Article.where(\.title == "a").text("swift").filter
+        #expect(one == ["title": "a", "$text": search])
+        #expect(one.keys.count == 2)
+
+        let two = Article.where(\.title == "a", \.position > 2).text("swift").filter
+        #expect(
+            two == [
+                "$and": [["title": "a"] as Document, ["position": ["$gt": 2] as Document] as Document]
+                    as Document,
+                "$text": search,
+            ])
+        for filter in [alone, one, two] {
+            #expect(filter.keys.last == "$text")
+        }
+    }
+
+    @Test("text does not change the sort, skip or limit")
+    func textDoesNotChangeTheSort() {
+        let after = Article.sort(\.publishedAt, .descending).skip(10).limit(5).text("x")
+        #expect(after.sortDocument == ["publishedAt": Int32(-1)])
+        #expect(after.skipCount == 10 && after.limitCount == 5)
+        let before = Query<Article>().text("x").sort(\.publishedAt, .descending).skip(10).limit(5)
+        #expect(before.filter == after.filter)
+        #expect(before.sortDocument == after.sortDocument)
+        #expect(before.description == after.description)
+    }
+
+    @Test("a second text call replaces the first")
+    func aSecondTextCallReplacesTheFirst() {
+        #expect(
+            Query<Article>().text("a").text("b").filter["$text"] as? Document == ["$search": "\"b\""])
+        #expect(Query<Article>().text("a").text("").isKnownEmpty)
+        #expect(!Query<Article>().text("").text("a").isKnownEmpty)
+    }
+
+    @Test("a blank search is known-empty and sends no $text")
+    func blankSearchIsKnownEmpty() {
+        for blank in ["", "  ", "\""] {
+            let query = Article.where(\.title == "a").text(blank)
+            #expect(query.isKnownEmpty)
+            #expect(query.filter["$text"] == nil)
+            #expect(query.description.contains("filter: <blank text search>"), "\(query.description)")
+        }
+        #expect(!Query<Article>().text("a").isKnownEmpty)
+        #expect(!Query<Article>().isKnownEmpty)
+    }
+
+    @Test("a text query is Sendable")
+    func textQueryIsSendable() async {
+        let query = Article.where(\.featured == true).text("swift")
+        // Compile-time pin: capturing it in a @Sendable closure compiles.
+        let task = Task { @Sendable in query.filter.keys.count }
+        #expect(await task.value == 2)
     }
 }
 

@@ -135,6 +135,23 @@ private struct SharedD {
     static var indexes: [Index<SharedD>] { [Index(\.slug)] }
 }
 
+// Two text indexes on one collection: Mongo holds one (ADR 0016 §2).
+@Model("index_two_text")
+private struct TextA {
+    var id: ObjectID
+    var title: String
+
+    static var indexes: [Index<TextA>] { [.text(\.title)] }
+}
+
+@Model("index_two_text")
+private struct TextB {
+    var id: ObjectID
+    var body: String
+
+    static var indexes: [Index<TextB>] { [.text(\.body)] }
+}
+
 /// One listed index, flattened for comparison.
 private struct Listed: Equatable, CustomStringConvertible {
     var name: String
@@ -426,10 +443,34 @@ struct IndexIntegrationTests {
                     ), "\(lines)")
                 #expect(
                     lines.contains(
-                        "1 declaration conflict; two models declare the same index differently — fix the models (no flag resolves it); nothing was written"
+                        "1 declaration conflict; fix the models (no flag resolves it); nothing was written"
                     ))
                 // Not even the collection was created.
                 #expect(try await listed(SharedA.collection, on: db) == nil)
+            }
+        }
+    }
+
+    @Test("two text declarations on one collection write nothing")
+    func twoTextDeclarationsOnOneCollectionWriteNothing() async throws {
+        try await withCollection(TextA.collection) { db in
+            #expect(try await listed(TextA.collection, on: db) == nil)
+
+            for options in [IndexPrepareOptions(), .init(force: true), .init(check: true)] {
+                let report = try await IndexPreparer.prepare(
+                    models: [TextA.self, TextB.self], on: db, options: options)
+
+                #expect(report.exitStatus(check: options.check) == 1)
+                let lines = report.lines(check: options.check)
+                #expect(
+                    lines.contains(
+                        "conflict   index_two_text.title_text  declared text { title: 1 } in english by TextA, declared body_text text { body: 1 } in english by TextB (a collection has one text index)"
+                    ), "\(lines)")
+                #expect(
+                    lines.contains(
+                        "1 declaration conflict; fix the models (no flag resolves it); nothing was written"))
+                // Not even the collection was created.
+                #expect(try await listed(TextA.collection, on: db) == nil)
             }
         }
     }

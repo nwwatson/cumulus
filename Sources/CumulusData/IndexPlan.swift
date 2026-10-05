@@ -14,6 +14,58 @@ package struct IndexKey: Hashable, Sendable {
     }
 }
 
+/// A text index's settings (ADR 0016 §2), on both sides of the diff: the
+/// declared ones from `Index.text`, the live ones decoded from
+/// `listIndexes`.
+package struct TextIndexSettings: Hashable, Sendable {
+    /// The indexed fields — declaration order on the declared side; the
+    /// order the server lists `weights` (alphabetical) on the live side.
+    package var fields: [String]
+    /// Every indexed field's weight.
+    package var weights: [String: Int]
+    package var defaultLanguage: String
+    package var languageOverride: String
+
+    /// The key document the server lists for every text index,
+    /// `{ _fts: "text", _ftsx: 1 }` (probed, MongoDB 8.0; `"text"` reads as
+    /// order 0). Both the declared and the live side carry it, so #106's
+    /// same-keys-other-name branch of `IndexPlan.diff` covers a plain or
+    /// wildcard live text index under another name (code 85 from the
+    /// server); its text-and-text clause covers a compound one, whose extra
+    /// keys never compare equal (code 67).
+    package static let keys: [IndexKey] = [
+        IndexKey(path: "_fts", order: 0), IndexKey(path: "_ftsx", order: 1),
+    ]
+
+    package init(fields: [String], weights: [String: Int], defaultLanguage: String, languageOverride: String)
+    {
+        self.fields = fields
+        self.weights = weights
+        self.defaultLanguage = defaultLanguage
+        self.languageOverride = languageOverride
+    }
+
+    /// Whether `other` is the same text index: same weights, language and
+    /// override. Not `fields`: their order lives in the name, and the live
+    /// side lists them alphabetically.
+    package func matches(_ other: TextIndexSettings) -> Bool {
+        weights == other.weights && defaultLanguage == other.defaultLanguage
+            && languageOverride == other.languageOverride
+    }
+
+    /// `text { bodyPlain: 1, subtitle: 5, title: 10 } in english`, weights
+    /// sorted by path, then ` overridden by <field>` when the language
+    /// override is not Mongo's default `language`.
+    package var definition: String {
+        var text =
+            "text { "
+            + weights.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: ", ")
+            + " } in \(defaultLanguage)"
+        if languageOverride != "language" { text += " overridden by \(languageOverride)" }
+        return text
+    }
+}
+
 /// A declared index with its model erased — what `Index<M>.specification`
 /// produces and the planner compares.
 package struct IndexSpecification: Hashable, Sendable {
@@ -22,18 +74,25 @@ package struct IndexSpecification: Hashable, Sendable {
     package var keys: [IndexKey]
     package var unique: Bool
     package var sparse: Bool
+    /// The text settings of a text index; `nil` for an ascending one.
+    package var text: TextIndexSettings?
 
-    package init(collection: String, name: String, keys: [IndexKey], unique: Bool, sparse: Bool) {
+    package init(
+        collection: String, name: String, keys: [IndexKey], unique: Bool, sparse: Bool,
+        text: TextIndexSettings? = nil
+    ) {
         self.collection = collection
         self.name = name
         self.keys = keys
         self.unique = unique
         self.sparse = sparse
+        self.text = text
     }
 
-    /// `{ status: 1, publishedAt: 1 } unique sparse`.
+    /// `{ status: 1, publishedAt: 1 } unique sparse`, or
+    /// `text { body: 1, title: 10 } in english`.
     package var definition: String {
-        indexDefinition(keys: keys, unique: unique, sparse: sparse, options: [])
+        indexDefinition(keys: keys, unique: unique, sparse: sparse, options: [], text: text)
     }
 }
 
@@ -48,9 +107,13 @@ package struct LiveIndex: Hashable, Sendable {
     package var sparse: Bool
     /// The sorted names of the listed keys outside `neutralKeys` — options
     /// a declaration cannot express (`partialFilterExpression`,
-    /// `expireAfterSeconds`, `collation`, `hidden`, text or geo settings).
+    /// `expireAfterSeconds`, `collation`, `hidden`, geo settings; a text
+    /// index's own settings are read into `text` instead).
     /// Names only: their values are never compared or printed.
     package var options: [String]
+    /// The decoded settings of a text index (one whose key holds `_fts`);
+    /// `nil` otherwise.
+    package var text: TextIndexSettings?
 
     /// The listed keys that never make a live index differ from a
     /// declaration. `background` is among them because the server persists
@@ -63,7 +126,9 @@ package struct LiveIndex: Hashable, Sendable {
     ]
 
     package init(
-        collection: String, name: String, keys: [IndexKey], unique: Bool, sparse: Bool, options: [String] = []
+        collection: String, name: String, keys: [IndexKey], unique: Bool, sparse: Bool,
+        options: [String] = [],
+        text: TextIndexSettings? = nil
     ) {
         self.collection = collection
         self.name = name
@@ -71,23 +136,50 @@ package struct LiveIndex: Hashable, Sendable {
         self.unique = unique
         self.sparse = sparse
         self.options = options
+        self.text = text
     }
 
     /// `{ legacy: 1 }`, as `IndexSpecification.definition`, then
     /// ` with <option>, …` when the index carries options.
     package var definition: String {
-        indexDefinition(keys: keys, unique: unique, sparse: sparse, options: options)
+        indexDefinition(keys: keys, unique: unique, sparse: sparse, options: options, text: text)
     }
 
     /// Whether this live index is exactly `declared`: same keys in the same
-    /// order, same options, and nothing a declaration cannot express.
+    /// order, same options, nothing a declaration cannot express, and —
+    /// for a text index — the same weights, language and override.
     package func matches(_ declared: IndexSpecification) -> Bool {
-        keys == declared.keys && unique == declared.unique && sparse == declared.sparse && options.isEmpty
+        let sameText: Bool
+        switch (text, declared.text) {
+        case (nil, nil): sameText = true
+        case (let live?, let declared?): sameText = live.matches(declared)
+        default: sameText = false
+        }
+        return keys == declared.keys && unique == declared.unique && sparse == declared.sparse
+            && options.isEmpty && sameText
     }
 }
 
-private func indexDefinition(keys: [IndexKey], unique: Bool, sparse: Bool, options: [String]) -> String {
-    var text = "{ " + keys.map { "\($0.path): \($0.order)" }.joined(separator: ", ") + " }"
+/// The key braces — or, for a text index, its text form in their place
+/// (the `_fts`/`_ftsx` keys are not printed for a plain or wildcard one) —
+/// then the flags and options. A compound text index, whose keys are more
+/// than `TextIndexSettings.keys`, prints its listed key braces before the
+/// text form, so its other keys are not hidden.
+private func indexDefinition(
+    keys: [IndexKey], unique: Bool, sparse: Bool, options: [String], text settings: TextIndexSettings?
+) -> String {
+    var text: String
+    if let settings {
+        text = settings.definition
+        if keys != TextIndexSettings.keys {
+            // A text index's `_fts` is the literal `"text"`, decoded as
+            // order `0`, which is never printed.
+            let listed = keys.map { $0.path == "_fts" ? "_fts: text" : "\($0.path): \($0.order)" }
+            text = "{ " + listed.joined(separator: ", ") + " } " + text
+        }
+    } else {
+        text = "{ " + keys.map { "\($0.path): \($0.order)" }.joined(separator: ", ") + " }"
+    }
     if unique { text += " unique" }
     if sparse { text += " sparse" }
     if !options.isEmpty { text += " with " + options.joined(separator: ", ") }
@@ -112,8 +204,8 @@ package struct IndexDeclaration: Hashable, Sendable {
 package struct MergedDeclarations: Hashable, Sendable {
     /// The distinct declared indexes, in declaration order.
     package var specifications: [IndexSpecification]
-    /// Same collection and name, different spec — one per offending
-    /// declaration.
+    /// Same collection and name, different spec, or a second text index
+    /// on the collection — one per offending declaration.
     package var conflicts: [IndexPlan.DeclarationConflict]
 
     package init(specifications: [IndexSpecification], conflicts: [IndexPlan.DeclarationConflict]) {
@@ -127,8 +219,9 @@ package struct MergedDeclarations: Hashable, Sendable {
 package struct IndexPlan: Hashable, Sendable {
     /// A declared index the live collection cannot simply gain: an index of
     /// the same name with other keys or options, or one with the same keys
-    /// under another name. The server refuses either shape (codes 85/86),
-    /// so it is reported before anything is sent.
+    /// under another name, or a second text index on the collection. The
+    /// server refuses each shape (codes 85/86, or 67 for a compound text
+    /// index), so it is reported before anything is sent.
     package struct Conflict: Hashable, Sendable {
         package var declared: IndexSpecification
         package var live: LiveIndex
@@ -139,17 +232,28 @@ package struct IndexPlan: Hashable, Sendable {
         }
     }
 
-    /// Two registered models declaring the same index name on one
-    /// collection with different specs. `first` is the earliest
-    /// declaration of that name in registration order, `second` the
-    /// offending one. No flag resolves it: the fix is in the models.
+    /// Two declarations on one collection the server cannot both hold:
+    /// the same index name with different specs, or two text indexes.
+    /// `first` is the earliest kept declaration in registration order,
+    /// `second` the offending one. No flag resolves it: the fix is in the
+    /// models.
     package struct DeclarationConflict: Hashable, Sendable {
+        /// Why the two declarations cannot both stand.
+        package enum Reason: Hashable, Sendable {
+            /// One name, two specs.
+            case differentSpec
+            /// A second text index on the collection (ADR 0016 §2).
+            case secondTextIndex
+        }
+
         package var first: IndexDeclaration
         package var second: IndexDeclaration
+        package var reason: Reason
 
-        package init(first: IndexDeclaration, second: IndexDeclaration) {
+        package init(first: IndexDeclaration, second: IndexDeclaration, reason: Reason = .differentSpec) {
             self.first = first
             self.second = second
+            self.reason = reason
         }
     }
 
@@ -192,7 +296,13 @@ package struct IndexPlan: Hashable, Sendable {
                     plan.conflicts.append(Conflict(declared: index, live: existing))
                     conflicted.insert(existing.name)
                 }
-            } else if let existing = live.first(where: { $0.keys == index.keys }) {
+            } else if let existing = live.first(where: {
+                // A collection holds one text index (ADR 0016 §2), so any
+                // live text index — plain, wildcard or compound, whose extra
+                // keys never compare equal — is the declared text index's
+                // conflict; the server refuses the create with 85 or 67.
+                $0.keys == index.keys || ($0.text != nil && index.text != nil)
+            }) {
                 plan.conflicts.append(Conflict(declared: index, live: existing))
                 conflicted.insert(existing.name)
             } else {
@@ -228,6 +338,12 @@ package struct IndexPlan: Hashable, Sendable {
     /// but another spec is a conflict, not kept. Names are derived from
     /// keys, so "same keys, other name" cannot arise between declarations —
     /// only same name, other spec.
+    ///
+    /// Mongo allows one text index per collection (ADR 0016 §2), so a text
+    /// declaration under another name than a kept text index on the same
+    /// collection is a conflict too, and not kept. (Two text declarations
+    /// of one name are identical — the name derives from the fields — and
+    /// collapse like any duplicate.)
     package static func merge(_ declarations: [IndexDeclaration]) -> MergedDeclarations {
         var kept: [IndexDeclaration] = []
         var conflicts: [DeclarationConflict] = []
@@ -238,6 +354,13 @@ package struct IndexPlan: Hashable, Sendable {
                 if first.index != declaration.index {
                     conflicts.append(DeclarationConflict(first: first, second: declaration))
                 }
+            } else if declaration.index.text != nil,
+                let text = kept.first(where: {
+                    $0.index.collection == declaration.index.collection && $0.index.text != nil
+                })
+            {
+                conflicts.append(
+                    DeclarationConflict(first: text, second: declaration, reason: .secondTextIndex))
             } else {
                 kept.append(declaration)
             }

@@ -17,8 +17,11 @@ struct LiveIndexTests {
         let unique: Bool
         let sparse: Bool
         let options: [String]
+        var text: TextIndexSettings? = nil
         var testDescription: String { label }
     }
+
+    static let textKeys = [IndexKey(path: "_fts", order: 0), IndexKey(path: "_ftsx", order: 1)]
 
     static let cases: [Case] = [
         Case(
@@ -68,9 +71,90 @@ struct LiveIndexTests {
                 "weights": ["body": 1] as Document, "default_language": "english",
                 "language_override": "language", "textIndexVersion": 3,
             ],
-            name: "body_text", keys: [IndexKey(path: "_fts", order: 0), IndexKey(path: "_ftsx", order: 1)],
-            unique: false, sparse: false,
-            options: ["default_language", "language_override", "textIndexVersion", "weights"]),
+            name: "body_text", keys: textKeys, unique: false, sparse: false, options: [],
+            text: TextIndexSettings(
+                fields: ["body"], weights: ["body": 1], defaultLanguage: "english",
+                languageOverride: "language")),
+        // The probe's three-field index, as MongoDB 8.0 lists it: weights
+        // alphabetical, as Int32.
+        Case(
+            label: "three-field text",
+            document: [
+                "v": 2, "key": ["_fts": "text", "_ftsx": Int32(1)] as Document,
+                "name": "title_text_subtitle_text_bodyPlain_text",
+                "weights": ["bodyPlain": Int32(1), "subtitle": Int32(5), "title": Int32(10)] as Document,
+                "default_language": "english", "language_override": "language", "textIndexVersion": Int32(3),
+            ],
+            name: "title_text_subtitle_text_bodyPlain_text", keys: textKeys, unique: false, sparse: false,
+            options: [],
+            text: TextIndexSettings(
+                fields: ["bodyPlain", "subtitle", "title"],
+                weights: ["bodyPlain": 1, "subtitle": 5, "title": 10],
+                defaultLanguage: "english", languageOverride: "language")),
+        Case(
+            label: "text weights as Int and Double",
+            document: [
+                "v": 2, "key": ["_fts": "text", "_ftsx": 1] as Document, "name": "a_text_b_text",
+                "weights": ["a": 2, "b": 3.0] as Document, "default_language": "english",
+                "language_override": "language", "textIndexVersion": 3,
+            ],
+            name: "a_text_b_text", keys: textKeys, unique: false, sparse: false, options: [],
+            text: TextIndexSettings(
+                fields: ["a", "b"], weights: ["a": 2, "b": 3], defaultLanguage: "english",
+                languageOverride: "language")),
+        Case(
+            label: "text language and override read through",
+            document: [
+                "v": 2, "key": ["_fts": "text", "_ftsx": 1] as Document, "name": "body_text",
+                "weights": ["body": 1] as Document, "default_language": "spanish",
+                "language_override": "lang",
+                "textIndexVersion": 3,
+            ],
+            name: "body_text", keys: textKeys, unique: false, sparse: false, options: [],
+            text: TextIndexSettings(
+                fields: ["body"], weights: ["body": 1], defaultLanguage: "spanish", languageOverride: "lang")),
+        Case(
+            label: "text without language keys reads Mongo's defaults",
+            document: [
+                "v": 2, "key": ["_fts": "text", "_ftsx": 1] as Document, "name": "body_text",
+                "weights": ["body": 1] as Document,
+            ],
+            name: "body_text", keys: textKeys, unique: false, sparse: false, options: [],
+            text: TextIndexSettings(
+                fields: ["body"], weights: ["body": 1], defaultLanguage: "english",
+                languageOverride: "language")),
+        Case(
+            label: "partial text",
+            document: [
+                "v": 2, "key": ["_fts": "text", "_ftsx": 1] as Document, "name": "body_text",
+                "weights": ["body": 1] as Document, "default_language": "english",
+                "language_override": "language", "textIndexVersion": 3,
+                "partialFilterExpression": ["status": "live"] as Document,
+            ],
+            name: "body_text", keys: textKeys, unique: false, sparse: false,
+            options: ["partialFilterExpression"],
+            text: TextIndexSettings(
+                fields: ["body"], weights: ["body": 1], defaultLanguage: "english",
+                languageOverride: "language")),
+        Case(
+            label: "a stray weights key on a non-text index is an option",
+            document: [
+                "v": 2, "key": ["slug": 1] as Document, "name": "slug_1", "weights": ["slug": 1] as Document,
+            ],
+            name: "slug_1", keys: [IndexKey(path: "slug", order: 1)], unique: false, sparse: false,
+            options: ["weights"]),
+        Case(
+            label: "compound text",
+            document: [
+                "v": 2, "key": ["a": 1, "_fts": "text", "_ftsx": 1] as Document, "name": "a_1_body_text",
+                "weights": ["body": 1] as Document, "default_language": "english",
+                "language_override": "language", "textIndexVersion": 3,
+            ],
+            name: "a_1_body_text", keys: [IndexKey(path: "a", order: 1)] + textKeys, unique: false,
+            sparse: false, options: [],
+            text: TextIndexSettings(
+                fields: ["body"], weights: ["body": 1], defaultLanguage: "english",
+                languageOverride: "language")),
         Case(
             label: "2dsphere",
             document: [
@@ -117,6 +201,7 @@ struct LiveIndexTests {
         #expect(index.unique == testCase.unique)
         #expect(index.sparse == testCase.sparse)
         #expect(index.options == testCase.options)
+        #expect(index.text == testCase.text)
     }
 
     @Test("an index without a name or a key document is unreadable")
