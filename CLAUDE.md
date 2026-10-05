@@ -59,8 +59,10 @@ that violate them, don't relitigate them silently.
   the CLI generator changes, also run
   `CUMULUS_GENERATOR_BUILD=1 swift test --filter CumulusCLITests`. Linux-only
   faults (case-sensitive paths, Glibc) are no longer caught for you — probe
-  them in a `swift:6.2-noble` container on its native filesystem. Re-enable
-  with `gh workflow enable CI`.
+  them in a `swift:6.2-noble` container on its native filesystem. A clean
+  container build may print `Internal Error: dataCorrupted … "Corrupted
+  JSON"` from the `@Model` macro plugin; that line is harmless, explained
+  in ADR 0017. Re-enable with `gh workflow enable CI`.
 - Before any commit: `/preflight` (swift format lint → swift build →
   swift test).
 - Issue flow: `/expand-milestone <n>` turns the CURRENT milestone's epic
