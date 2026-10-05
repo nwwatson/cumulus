@@ -41,7 +41,7 @@ fourteen), then `<collection>.<index>`, two spaces, the detail.
 | `would create  posts.title_text_body_text  text { body: 1, title: 10 } in english` | `--check`: a text index would be created (ADR 0016). |
 | `would drop    posts.legacy_1  { legacy: 1 }` | `--check` with `--prune`/`--force`: an index would be dropped. |
 | `conflict   posts.slug_1  declared { slug: 1 } unique, live { slug: 1 }` | The live index of that name differs in keys, key order, `unique` or `sparse`, **or carries an option a declaration cannot express** (`partialFilterExpression`, `expireAfterSeconds`, `collation`, `hidden`, geo settings) — named after `with` in the live definition, e.g. `live { slug: 1 } unique with partialFilterExpression`. `--force` drops it and creates the plain declared index — the TTL/partial semantics are lost; that is the point of the conflict. When the live index has the same keys under another name, its name precedes its definition (`live by_slug { slug: 1 }`). A text index conflicts when its weights, `default_language` or `language_override` differ. |
-| `conflict   posts.title_text_body_text  declared text { body: 1, title: 10 } in english, live body_text text { body: 1 } in english` | A live text index under another name. Mongo holds one text index per collection and refuses a second whatever its name (code 85), so this is the same-keys-other-name conflict; `--force` drops the live one and creates the declared one. |
+| `conflict   posts.title_text_body_text  declared text { body: 1, title: 10 } in english, live body_text text { body: 1 } in english` | A live text index under another name. Mongo holds one text index per collection and refuses a second whatever its name (code 85), so this is the same-keys-other-name conflict; `--force` drops the live one and creates the declared one. A live *compound* text index (`{ a: 1, _fts: "text", _ftsx: 1 }`, either key order) under another name is the same conflict — the server refuses the create with code 67 — and prints its keys: `live a_1_body_text { a: 1, _fts: text, _ftsx: 1 } text { body: 1 } in english`. `--prune` does not drop it; `--force` does. |
 | `conflict   posts.slug_1  declared { slug: 1 } by DupA, declared { slug: 1 } unique by DupB` | Two registered models on one collection declare the same index name with different options. Nothing is written to any collection; `--force` does not resolve it. |
 | `conflict   posts.title_text_body_text  declared text { body: 1, title: 10 } in english by Post, declared body_text text { body: 1 } in english by Draft (a collection has one text index)` | Two text indexes declared on one collection — by one model or two sharing it (ADR 0016 §2). The second declaration's name precedes its definition when it differs from the first's. Nothing is written; no flag resolves it. |
 | `undeclared posts.legacy_1  { legacy: 1 } (kept; --prune drops it)` | A live index no registered model declares. The `_id_` index is never reported. |
@@ -58,7 +58,10 @@ text index prints its text form in place of the key document — `text`, its
 fields' weights sorted by field (`text { bodyPlain: 1, subtitle: 5, title:
 10 } in english`), the default language, and ` overridden by <field>` when
 its `language_override` is not Mongo's default `language` — then `with` and
-any options as above. `textIndexVersion` is ignored. Mongo
+any options as above. A compound text index, whose listed keys are more than
+`_fts`/`_ftsx`, prints its key document first, `_fts` spelled `text`, then
+the text form (`{ a: 1, _fts: text, _ftsx: 1 } text { body: 1 } in
+english`). `textIndexVersion` is ignored. Mongo
 omits a `false` option it was not sent and lists one it was sent; both read
 as `false`, so neither is a phantom conflict. A persisted `background`
 (sent by older servers and apps) is ignored, as the server ignores it.

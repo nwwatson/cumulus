@@ -29,9 +29,10 @@ package struct TextIndexSettings: Hashable, Sendable {
     /// The key document the server lists for every text index,
     /// `{ _fts: "text", _ftsx: 1 }` (probed, MongoDB 8.0; `"text"` reads as
     /// order 0). Both the declared and the live side carry it, so #106's
-    /// same-keys-other-name branch of `IndexPlan.diff` reports a live text
-    /// index under another name — which the server refuses with code 85
-    /// for any second text index on a collection.
+    /// same-keys-other-name branch of `IndexPlan.diff` covers a plain or
+    /// wildcard live text index under another name (code 85 from the
+    /// server); its text-and-text clause covers a compound one, whose extra
+    /// keys never compare equal (code 67).
     package static let keys: [IndexKey] = [
         IndexKey(path: "_fts", order: 0), IndexKey(path: "_ftsx", order: 1),
     ]
@@ -160,12 +161,25 @@ package struct LiveIndex: Hashable, Sendable {
 }
 
 /// The key braces — or, for a text index, its text form in their place
-/// (the `_fts`/`_ftsx` keys are never printed) — then the flags and options.
+/// (the `_fts`/`_ftsx` keys are not printed for a plain or wildcard one) —
+/// then the flags and options. A compound text index, whose keys are more
+/// than `TextIndexSettings.keys`, prints its listed key braces before the
+/// text form, so its other keys are not hidden.
 private func indexDefinition(
     keys: [IndexKey], unique: Bool, sparse: Bool, options: [String], text settings: TextIndexSettings?
 ) -> String {
-    var text =
-        settings?.definition ?? "{ " + keys.map { "\($0.path): \($0.order)" }.joined(separator: ", ") + " }"
+    var text: String
+    if let settings {
+        text = settings.definition
+        if keys != TextIndexSettings.keys {
+            // A text index's `_fts` is the literal `"text"`, decoded as
+            // order `0`, which is never printed.
+            let listed = keys.map { $0.path == "_fts" ? "_fts: text" : "\($0.path): \($0.order)" }
+            text = "{ " + listed.joined(separator: ", ") + " } " + text
+        }
+    } else {
+        text = "{ " + keys.map { "\($0.path): \($0.order)" }.joined(separator: ", ") + " }"
+    }
     if unique { text += " unique" }
     if sparse { text += " sparse" }
     if !options.isEmpty { text += " with " + options.joined(separator: ", ") }
@@ -205,8 +219,9 @@ package struct MergedDeclarations: Hashable, Sendable {
 package struct IndexPlan: Hashable, Sendable {
     /// A declared index the live collection cannot simply gain: an index of
     /// the same name with other keys or options, or one with the same keys
-    /// under another name. The server refuses either shape (codes 85/86),
-    /// so it is reported before anything is sent.
+    /// under another name, or a second text index on the collection. The
+    /// server refuses each shape (codes 85/86, or 67 for a compound text
+    /// index), so it is reported before anything is sent.
     package struct Conflict: Hashable, Sendable {
         package var declared: IndexSpecification
         package var live: LiveIndex
@@ -281,7 +296,13 @@ package struct IndexPlan: Hashable, Sendable {
                     plan.conflicts.append(Conflict(declared: index, live: existing))
                     conflicted.insert(existing.name)
                 }
-            } else if let existing = live.first(where: { $0.keys == index.keys }) {
+            } else if let existing = live.first(where: {
+                // A collection holds one text index (ADR 0016 §2), so any
+                // live text index — plain, wildcard or compound, whose extra
+                // keys never compare equal — is the declared text index's
+                // conflict; the server refuses the create with 85 or 67.
+                $0.keys == index.keys || ($0.text != nil && index.text != nil)
+            }) {
                 plan.conflicts.append(Conflict(declared: index, live: existing))
                 conflicted.insert(existing.name)
             } else {

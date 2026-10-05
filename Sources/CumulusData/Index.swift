@@ -89,7 +89,9 @@ public struct Index<M: Model>: Sendable, Equatable, CustomStringConvertible {
     /// Fields resolve as `Index.init`'s keys do (ADR 0013 §2). An empty
     /// field list, a field named twice, a weight on a field not listed, and
     /// a weight below 1 each trap naming the model — programmer errors in a
-    /// declaration.
+    /// declaration. Mongo accepts weights below 100,000; a larger one is
+    /// refused at create time and reported by `db prepare` as an `error`
+    /// line.
     public static func text(
         _ fields: PartialKeyPath<M>..., weights: [PartialKeyPath<M>: Int] = [:]
     ) -> Index<M> {

@@ -53,6 +53,18 @@ private struct OtherNamePost {
     }
 }
 
+@Model("text_compound")
+private struct CompoundPost {
+    var id: ObjectID
+    var title: String
+    var subtitle: String?
+    var bodyPlain: String
+
+    static var indexes: [Index<CompoundPost>] {
+        [.text(\.title, \.subtitle, \.bodyPlain, weights: [\.title: 10, \.subtitle: 5])]
+    }
+}
+
 @Model("text_weights")
 private struct WeightedPost {
     var id: ObjectID
@@ -353,6 +365,80 @@ struct TextSearchIntegrationTests {
             let again = try await IndexPreparer.prepare(
                 models: [OtherNamePost.self], on: db, options: .init())
             #expect(again.lines(check: false) == ["nothing to do"])
+        }
+    }
+
+    @Test("a live compound text index under another name is a conflict; --force replaces it")
+    func aLiveCompoundTextIndexUnderAnotherNameIsAConflict() async throws {
+        // The prefix and suffix shapes; the server refuses the declared
+        // create beside either with 67, not 85, and their key lists never
+        // equal the declared one's.
+        let shapes: [(keys: Document, name: String, braces: String)] = [
+            (
+                ["publishedAt": 1, "bodyPlain": "text"], "publishedAt_1_bodyPlain_text",
+                "{ publishedAt: 1, _fts: text, _ftsx: 1 }"
+            ),
+            (
+                ["bodyPlain": "text", "publishedAt": 1], "bodyPlain_text_publishedAt_1",
+                "{ _fts: text, _ftsx: 1, publishedAt: 1 }"
+            ),
+        ]
+        for shape in shapes {
+            try await withCollection(CompoundPost.collection) { db in
+                #expect(try await listedNames(CompoundPost.collection, on: db) == nil)
+                try await db.mongo[CompoundPost.collection].createIndexes([
+                    CreateIndexes.Index(named: shape.name, keys: shape.keys)
+                ])
+                // The name is the server's own default for that key order.
+                #expect(try await listedNames(CompoundPost.collection, on: db) == ["_id_", shape.name])
+                let before = try await rawIndexes(of: CompoundPost.collection, on: db)
+                let liveLine = "\(shape.braces) text { bodyPlain: 1 } in english"
+                let conflictLine =
+                    "conflict   text_compound.title_text_subtitle_text_bodyPlain_text  declared \(declaredLine), "
+                    + "live \(shape.name) \(liveLine)"
+
+                let checked = try await IndexPreparer.prepare(
+                    models: [CompoundPost.self], on: db, options: .init(check: true))
+                #expect(checked.exitStatus(check: true) == 1)
+                let checkedLines = checked.lines(check: true)
+                #expect(checkedLines.contains(conflictLine), "\(checkedLines)")
+                #expect(!checkedLines.contains { $0.contains("undeclared") }, "\(checkedLines)")
+                #expect(!checkedLines.contains { $0.contains("would create") }, "\(checkedLines)")
+                #expect(try await rawIndexes(of: CompoundPost.collection, on: db) == before)
+
+                let plain = try await IndexPreparer.prepare(
+                    models: [CompoundPost.self], on: db, options: .init())
+                #expect(plain.exitStatus(check: false) == 1)
+                #expect(plain.error == nil, "\(plain.lines(check: false))")
+                #expect(!plain.lines(check: false).contains { $0.contains("error") })
+                #expect(try await rawIndexes(of: CompoundPost.collection, on: db) == before)
+
+                let pruned = try await IndexPreparer.prepare(
+                    models: [CompoundPost.self], on: db, options: .init(prune: true))
+                #expect(pruned.exitStatus(check: false) == 1)
+                #expect(pruned.lines(check: false).contains(conflictLine), "\(pruned.lines(check: false))")
+                #expect(try await rawIndexes(of: CompoundPost.collection, on: db) == before)
+
+                let forced = try await IndexPreparer.prepare(
+                    models: [CompoundPost.self], on: db, options: .init(force: true))
+                let forcedLines = forced.lines(check: false)
+                #expect(
+                    forcedLines.contains("drop       text_compound.\(shape.name)  \(liveLine)"),
+                    "\(forcedLines)")
+                #expect(
+                    forcedLines.contains(
+                        "create     text_compound.title_text_subtitle_text_bodyPlain_text  \(declaredLine)"),
+                    "\(forcedLines)")
+                #expect(forced.exitStatus(check: false) == 0)
+                #expect(
+                    try await listedNames(CompoundPost.collection, on: db) == [
+                        "_id_", "title_text_subtitle_text_bodyPlain_text",
+                    ])
+
+                let again = try await IndexPreparer.prepare(
+                    models: [CompoundPost.self], on: db, options: .init())
+                #expect(again.lines(check: false) == ["nothing to do"])
+            }
         }
     }
 

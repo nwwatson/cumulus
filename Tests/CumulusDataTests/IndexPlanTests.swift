@@ -48,6 +48,20 @@ private func liveText(
             languageOverride: override))
 }
 
+/// A live compound text index on `body`: `{ a: 1, _fts: "text", _ftsx: 1 }`
+/// (prefix) or `{ _fts: "text", _ftsx: 1, a: 1 }` (suffix), as listed.
+private func liveCompoundText(name: String, keys: [IndexKey]) -> LiveIndex {
+    live(
+        name, keys,
+        text: TextIndexSettings(
+            fields: ["body"], weights: ["body": 1], defaultLanguage: "english", languageOverride: "language"))
+}
+
+private let prefixCompoundText = liveCompoundText(
+    name: "a_1_body_text", keys: [key("a")] + TextIndexSettings.keys)
+private let suffixCompoundText = liveCompoundText(
+    name: "body_text_a_1", keys: TextIndexSettings.keys + [key("a")])
+
 @Suite("Index plan")
 struct IndexPlanTests {
     @Test("creates what is missing")
@@ -210,6 +224,41 @@ struct IndexPlanTests {
         #expect(forced.creates == [titleBodyText])
     }
 
+    @Test("a live compound text index under another name is a conflict")
+    func liveCompoundTextIndexIsAConflict() {
+        for compound in [prefixCompoundText, suffixCompoundText] {
+            let plan = IndexPlan.diff(
+                declared: [titleBodyText], live: [idIndex, compound], prune: false, force: false)
+            #expect(plan.conflicts == [IndexPlan.Conflict(declared: titleBodyText, live: compound)])
+            #expect(plan.creates.isEmpty)
+            #expect(plan.undeclared.isEmpty)
+
+            // --prune does not touch a conflict.
+            let pruned = IndexPlan.diff(
+                declared: [titleBodyText], live: [idIndex, compound], prune: true, force: false)
+            #expect(pruned.conflicts == [IndexPlan.Conflict(declared: titleBodyText, live: compound)])
+            #expect(pruned.drops.isEmpty)
+
+            let forced = IndexPlan.diff(
+                declared: [titleBodyText], live: [idIndex, compound], prune: false, force: true)
+            #expect(forced.conflicts.isEmpty)
+            #expect(forced.drops == [compound])
+            #expect(forced.creates == [titleBodyText])
+        }
+
+        // Negative controls: an ascending declaration never pairs with a
+        // text index, and beside no declaration it is undeclared.
+        let aAscending = declared("a_1", [key("a")])
+        let ascending = IndexPlan.diff(
+            declared: [aAscending], live: [idIndex, prefixCompoundText], prune: false, force: false)
+        #expect(ascending.creates == [aAscending])
+        #expect(ascending.undeclared == [prefixCompoundText])
+        #expect(ascending.conflicts.isEmpty)
+        let alone = IndexPlan.diff(
+            declared: [], live: [idIndex, prefixCompoundText], prune: true, force: false)
+        #expect(alone.drops == [prefixCompoundText])
+    }
+
     @Test("an ascending index never matches a text index")
     func anAscendingIndexNeverMatchesATextIndex() {
         let titleAscending = declared("title_1", [key("title")])
@@ -241,6 +290,11 @@ struct IndexPlanTests {
         #expect(
             liveText(options: ["partialFilterExpression"]).definition
                 == "text { body: 1, title: 10 } in english with partialFilterExpression")
+        // A compound text index prints its listed keys first; a wildcard
+        // one (keys exactly `TextIndexSettings.keys`) keeps the plain form.
+        #expect(prefixCompoundText.definition == "{ a: 1, _fts: text, _ftsx: 1 } text { body: 1 } in english")
+        #expect(suffixCompoundText.definition == "{ _fts: text, _ftsx: 1, a: 1 } text { body: 1 } in english")
+        #expect(liveText(name: "$**_text", weights: ["$**": 1]).definition == "text { $**: 1 } in english")
     }
 
     @Test("an undeclared index is reported, and dropped only with --prune")
@@ -398,6 +452,8 @@ struct IndexPlanTests {
         let textUnderAnotherName = IndexPlan.diff(
             declared: [titleBodyText], live: [idIndex, liveText(name: "body_text", weights: ["body": 1])],
             prune: false, force: false)
+        let textUnderCompound = IndexPlan.diff(
+            declared: [titleBodyText], live: [idIndex, prefixCompoundText], prune: false, force: false)
         let createText = IndexPlan.diff(
             declared: [titleBodyText], live: [idIndex], prune: false, force: false)
         let refused = IndexPrepareError.serverRefused(
@@ -507,6 +563,13 @@ struct IndexPlanTests {
                     "conflict   posts.title_text_body_text  declared text { body: 1, title: 10 } in english, live body_text text { body: 1 } in english",
                     "1 conflict; rerun with --force to drop and recreate (data-affecting)",
                 ], excludes: ["nothing to do"], exit: 1),
+            ReportCase(
+                label: "text conflict with a compound index",
+                report: IndexReport(collections: [collection(textUnderCompound)]), check: true,
+                contains: [
+                    "conflict   posts.title_text_body_text  declared text { body: 1, title: 10 } in english, live a_1_body_text { a: 1, _fts: text, _ftsx: 1 } text { body: 1 } in english",
+                    "1 conflict; rerun with --force to drop and recreate (data-affecting)",
+                ], excludes: ["undeclared", "would create", "nothing to do"], exit: 1),
             ReportCase(
                 label: "would create a text index",
                 report: IndexReport(collections: [collection(createText)]),

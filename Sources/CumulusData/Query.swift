@@ -71,8 +71,10 @@ public struct Query<M: Model>: Sendable, CustomStringConvertible {
     ///
     /// Every whitespace-separated token is sent as a quoted phrase with its
     /// `"` removed (`swift vapor` → `"swift" "vapor"`), so every token must
-    /// match and `-` is literal. A blank search — empty, whitespace, or
-    /// only `"` — matches nothing and sends nothing: `all`/`first`/`count`/
+    /// match and `-` is literal. Only Unicode whitespace splits: a
+    /// zero-width space (U+200B) or a byte-order mark stays inside its
+    /// token, as under Prose's `/\s+/`. A blank search — empty, whitespace,
+    /// or only `"` — matches nothing and sends nothing: `all`/`first`/`count`/
     /// `exists` return `[]`/`nil`/`0`/`false`, and `find` throws
     /// `ModelNotFound` whose filter omits the search. `$text` cannot sit
     /// inside `Predicate.or`; `text` is a `Query` method, so an `or`-nested
