@@ -9,7 +9,9 @@ enum Routes: RouteDefinition {
     static let notes = Resources(param: "title", show: NotesController.show)
 
     static var body: some RouteContent {
-        root
-        notes
+        Group(before: LoadSiteContext()) {
+            root
+            notes
+        }
     }
 }

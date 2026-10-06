@@ -24,7 +24,13 @@ engine ships so its own test suite has something real to boot.
 - **One route table** — `Routes` (`Sources/CumulusFixtures/Routes.swift`),
   an `enum Routes: RouteDefinition` (ADR 0010) with `Root(PagesController.home)`
   and `Resources(param: "title", show: NotesController.show)` — `GET /` and
-  `GET /notes/:title` — whose values are also the path helpers.
+  `GET /notes/:title` — whose values are also the path helpers. Both routes
+  sit in one `Group(before: LoadSiteContext())`.
+- **One request local and one filter** — `Current.site`
+  (`Sources/CumulusFixtures/Current.swift`) and `LoadSiteContext`
+  (`Sources/CumulusFixtures/Filters/LoadSiteContext.swift`), read by the
+  layout's `<title>` (#113) — the only integration test of ADR 0010 §4's
+  request scope.
 - **One layout** — `views/layouts/public.html`, compiled to `Layouts.Public`.
 - **One component** — `views/components/greeting.html`, compiled to
   `Greeting`.

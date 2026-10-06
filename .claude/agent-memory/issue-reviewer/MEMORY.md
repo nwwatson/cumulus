@@ -19,3 +19,4 @@
 - [Named slot probes](cumulus-named-slot-probes.md) — #140 r1/r2 clean; scratch-test + real-module swiftc recipe, ADR 0014 mutants, neutral-remedy reword check, fill-in-@if message → #141.
 - [Source-scan policy probes](cumulus-source-scan-policy-probes.md) — #145 r1–r4 (r4 clean, merged-ready): --skip-build mutant loop, xctest vacuity recipe, whole-file connect-scan boundary probes, CRLF count nit, symbolgraphs cleanup path.
 - [Routes DSL probes](cumulus-routes-dsl-probes.md) — #152 r1/r2 clean; routing-kit 4.9.3 DOES precondition (lazy trie); shape-keyed duplicate masks a name-check mutant unless the exact error is pinned; /feed-vs-.xml AC reading; #113/#114 owed.
+- [Request scope probes](cumulus-request-scope-probes.md) — #153 clean; in-place source mutants now classifier-denied → git-archive scratch-copy recipe; scope-placement + global-box mutants; Linux container ~12 min, exit tests pass on 6.2.4; "names the filter" AC = met per ADR.
