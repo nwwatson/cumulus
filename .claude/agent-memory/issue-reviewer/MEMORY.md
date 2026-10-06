@@ -18,4 +18,4 @@
 - [Query builder probes](cumulus-query-builder-probes.md) — #138 r1 flake/r2 clean (12/12); sole-writer-or-id-scoped rule, "did the gated cases run?" check after any N/N loop, unfiltered 3x loop, swiftc typecheck recipe, Foundation Predicate/SortOrder clash.
 - [Named slot probes](cumulus-named-slot-probes.md) — #140 r1/r2 clean; scratch-test + real-module swiftc recipe, ADR 0014 mutants, neutral-remedy reword check, fill-in-@if message → #141.
 - [Source-scan policy probes](cumulus-source-scan-policy-probes.md) — #145 r1–r4 (r4 clean, merged-ready): --skip-build mutant loop, xctest vacuity recipe, whole-file connect-scan boundary probes, CRLF count nit, symbolgraphs cleanup path.
-- [Routes DSL probes](cumulus-routes-dsl-probes.md) — #152 clean; routing-kit 4.9.3 DOES precondition (PR body + planner memory wrong); /feed-vs-.xml AC reading; ZZScratch cross-call recipe; #113/#114 owed.
+- [Routes DSL probes](cumulus-routes-dsl-probes.md) — #152 r1/r2 clean; routing-kit 4.9.3 DOES precondition (lazy trie); shape-keyed duplicate masks a name-check mutant unless the exact error is pinned; /feed-vs-.xml AC reading; #113/#114 owed.

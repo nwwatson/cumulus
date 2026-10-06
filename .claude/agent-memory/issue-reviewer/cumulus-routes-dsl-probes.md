@@ -1,6 +1,6 @@
 ---
 name: cumulus-routes-dsl-probes
-description: How PR #152 (issue #112, ADR 0010 routes DSL) was reviewed — the routing-kit precondition the PR body and planner memory got wrong, the AC-wording vs ADR spelling for /feed, the scratch probes that settled cross-call validation, and what #113/#114 still owe
+description: How PR #152 (issue #112, ADR 0010 routes DSL) was reviewed over two rounds — the routing-kit precondition the PR body and planner memory got wrong (r1), the r2 mutant that only an exact-error pin catches, the AC-wording vs ADR spelling for /feed, and what #113/#114 still owe
 metadata:
   type: project
 ---
@@ -11,7 +11,7 @@ The one real finding was a false claim about the world, not a bug.
 **routing-kit 4.9.3 DOES precondition on conflicting parameter names.**
 `.build/checkouts/routing-kit/Sources/RoutingKit/TrieRouter.swift:238`
 (`buildOrFetchChild`, `case .parameter`) traps when `wildcard.parameter`
-differs, and `Wildcard.parameter(_:named:)` (line 176) always sets the name.
+differs, and `Wildcard.parameter(_:named:)` (line 177) always sets the name.
 ADR 0010 §3 ("Vapor's own precondition crash, caught first") was right; the
 PR body's "Correction to ADR 0010's reasoning: routing-kit silently
 overwrites", the versioned planner memory
@@ -61,6 +61,18 @@ probe that registers routes without booting never reaches the precondition.
   `App routes` command override (#114 AC 4 — ADR §6 puts it in
   `routes(_:)`, the plan moved it), compile-fail for mixing two
   controllers (no stable wording on 6.4/6.2.4 — accepted gap).
+
+**Round 2 (14c3b06, 2026-10-06) was clean: no Blocking, no Should-fix.**
+All four r1 items landed as comment/test/doc edits only. The mutant worth
+remembering: skipping `existing` in the *placeholder-name* loop alone
+(keep it in `registered`) still throws — but `.duplicate("GET /:handle")`,
+because `registered` is shape-keyed (`GET :`). A cross-call test that
+pinned only `RouteError.self` would pass under that mutant; pinning the
+exact `.conflictingParameterNames(path:names:)` is what makes it
+discriminating. Patch-run-`git checkout --`-restore on the Source file
+took ~15 s warm and left the tree clean. Line-number drift in versioned
+memory is the only thing left to nit (planner file says 176; checkout has
+`static func parameter` at 177, `precondition` at 238).
 
 Related: [[cumulus-controller-bridge-review]], [[cumulus-review-workflow]],
 [[cumulus-gate-and-golden-mode-probes]].
