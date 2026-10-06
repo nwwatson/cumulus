@@ -1,21 +1,30 @@
 ---
 name: cumulus-routes-dsl-facts
-description: Verified facts for planning anything on the ADR 0010 routes DSL (#112/#113/#114 and the M1 port issues) — routing-kit has no param-name precondition, Vapor exports a `Routes` type that is ambiguous in test files, generic-init diagnostic wordings pinned on 6.4 + 6.2.4, where compile-fail fixtures for CumulusCore live, and the #112/#113/#114 scope split
+description: Verified facts for planning anything on the ADR 0010 routes DSL (#112/#113/#114 and the M1 port issues) — routing-kit DOES precondition on conflicting param names but only when the trie is built lazily at first request (boot-time RouteError still load-bearing), Vapor exports a `Routes` type that is ambiguous in test files, generic-init diagnostic wordings pinned on 6.4 + 6.2.4, where compile-fail fixtures for CumulusCore live, and the #112/#113/#114 scope split
 metadata:
   type: project
 ---
 
-Verified 2026-10-05 while planning #112 (Swift 6.4 macOS, swift:6.2-noble
+Verified 2026-10-05 while planning #112, corrected 2026-10-06 in PR #152 review (Swift 6.4 macOS, swift:6.2-noble
 = 6.2.4, vapor 4.122.x, routing-kit 4.9.3 per `Package.resolved`).
 
-- **ADR 0010 §3's reason is wrong, its decision stands.** routing-kit
-  4.9.3 has *no* precondition for two parameter names at one trie position:
-  `TrieRouter.Node.Wildcard.setParameterName(_:)` silently overwrites, so
-  the earlier route's `req.parameters.get(name)` returns `nil`. The
-  boot-time `RouteError.conflictingParameterNames` must run on the collected
-  table *before* any `app.on`. Duplicate constant paths only log
-  "[Routing] Overriding duplicate route". Never plan "Vapor crashes, we
-  catch it" for routing conflicts.
+- **ADR 0010 §3 is right: routing-kit 4.9.3 preconditions on two
+  parameter names at one trie position.** `TrieRouter.swift:236–241`
+  (`Node.buildOrFetchChild`, `case .parameter`) traps with "It is not
+  possible to have two routes with the same prefix but different parameter
+  names"; `Wildcard.parameter(_:named:)` (176) always sets the name, so
+  `setParameterName` (184–186) is never an overwrite. A 2026-10-05 probe
+  claimed the opposite and was retracted in PR #152 review: Vapor builds
+  the trie lazily in `DefaultResponder.init` on first `app.responder`
+  access (first request / `app.testing().test`), so a probe that registers
+  routes without serving one never reaches the precondition. The boot-time
+  `RouteError.conflictingParameterNames` stays load-bearing because a typed
+  error with nothing registered beats a trap at first request. Duplicate
+  constant paths only log "[Routing] Overriding duplicate route". Never
+  write a test that reaches the precondition (it kills the test process).
+  Lesson: a "Vapor does/doesn't X" claim needs a probe that *serves a
+  request*, and a checkout read at the `Package.resolved` revision with
+  file:line — not a registration-only probe.
 - **Vapor exports `public final class Routes`.** An app/fixture `enum
   Routes: RouteDefinition` shadows it *inside its own module* (fine), but a
   test file that imports both Vapor and that module gets `ambiguous use of

@@ -92,8 +92,11 @@ enum RouteValidation {
         let all =
             existing.map { ($0.method, PendingRoute.parse($0.path)) }
             + routes.map { ($0.method, $0.segments) }
-        // Vapor's trie keeps one name per wildcard position; routing-kit
-        // silently overwrites an earlier name, so check it here.
+        // Vapor's trie keeps one name per wildcard position and traps
+        // (`precondition`, routing-kit `TrieRouter.buildOrFetchChild`) when a
+        // second name arrives — at the first request, when the trie is built.
+        // Check here so the failure is a typed error at boot with nothing
+        // registered.
         var placeholderNames: [String: String] = [:]
         var registered: Set<String> = []
         for (method, segments) in all {

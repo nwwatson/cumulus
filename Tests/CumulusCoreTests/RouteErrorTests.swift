@@ -39,8 +39,16 @@ private enum ConflictingNameRoutes: RouteDefinition {
     }
 }
 
-/// The three boot errors (ADR 0010 §3). Each leaves Vapor's router empty:
-/// validation runs on the collected table before any route is registered.
+/// A root-level placeholder whose name conflicts with `ProseRoutes.page`.
+private enum HandleAtRootRoutes: RouteDefinition {
+    static var body: some RouteContent {
+        Get(":handle", PagesController.show)
+    }
+}
+
+/// The three boot errors (ADR 0010 §3). Each leaves Vapor's router and
+/// `routeTable` as they were: validation runs on the collected table before
+/// any route is registered.
 @Suite("RouteError")
 struct RouteErrorTests {
     @Test("a member action on a pattern with no placeholder throws")
@@ -115,6 +123,18 @@ struct RouteErrorTests {
             try app.cumulus.routes(ProseRoutes.self)
             #expect(throws: RouteError.duplicate(method: "GET", path: "/")) {
                 try app.cumulus.routes(ProseRoutes.self)
+            }
+            #expect(app.cumulus.routeTable.count == 12)
+            #expect(app.routes.all.count == 12)
+        }
+    }
+
+    @Test("a second routes(_:) call that renames a registered placeholder throws")
+    func aSecondCallWithAConflictingNameThrows() async throws {
+        try await withApp { app in
+            try app.cumulus.routes(ProseRoutes.self)
+            #expect(throws: RouteError.conflictingParameterNames(path: "/", names: ["slug", "handle"])) {
+                try app.cumulus.routes(HandleAtRootRoutes.self)
             }
             #expect(app.cumulus.routeTable.count == 12)
             #expect(app.routes.all.count == 12)

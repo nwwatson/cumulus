@@ -9,8 +9,9 @@ public enum RouteError: Error, Equatable, CustomStringConvertible {
     case duplicate(method: String, path: String)
 
     /// Two routes that name the placeholder at one position differently
-    /// (`/:slug` and `/:handle`). Vapor's router keeps only the last name,
-    /// so the first route would 404 with no diagnostic.
+    /// (`/:slug` and `/:handle`). Vapor's router would trap
+    /// (`precondition`) when it builds its trie at the first request; this
+    /// is the same refusal as a typed error at boot.
     case conflictingParameterNames(path: String, names: [String])
 
     public var description: String {

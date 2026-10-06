@@ -27,8 +27,10 @@
 /// ```
 ///
 /// The one requirement, `init()`, exists because the DSL is handed unapplied
-/// references and must build the instance itself: it creates one per route
-/// value at registration and reuses it (ADR 0010 §6). Controllers are
+/// references and must build the instance itself: it creates one instance
+/// per route value (a `Resources` shares one between its actions) when the
+/// value is first used — normally inside `routes(_:)` — and reuses it for
+/// every request (ADR 0010 §6). Controllers are
 /// stateless structs, so a struct with no stored properties has it for free.
 /// Adding another requirement is an ADR, not a quiet change (ADR 0006).
 ///

@@ -55,6 +55,11 @@ needs no extra code") and #112's Out of scope says "`cumulus routes` output
 (14)". This plan exposes `routeTable` and leaves the command override to
 #114 — Vapor's stock `routes` command keeps working meanwhile.
 
+**[RETRACTED 2026-10-06 — the paragraph below is false; see "Review round 1
+(PR #152)" under Plan Amendments. routing-kit 4.9.3 *does* precondition, at
+`TrieRouter.swift:236–241`; the probe never booted the app, so the lazily
+built trie was never reached. ADR 0010 §3 was right.]**
+
 **Correction to the ADR's stated reason (not its decision), verified
 against routing-kit 4.9.3 (`Package.resolved`):** ADR 0010 §3 says two
 parameter names at one trie position are "Vapor's own `precondition`
@@ -534,10 +539,13 @@ templates as an ordinary `CustomStringConvertible` expression.
 ## Risks
 
 - **Routing-kit 4.9.3 silently overwrites a wildcard's parameter name**
-  (see Understanding). If the `.conflictingParameterNames` validation is
-  skipped or ordered after Vapor registration, the symptom is a 404 on a
-  route that `routeTable` says exists — verify the check runs on the
-  collected table *before* any `app.on`.
+  (see Understanding). *[Retracted 2026-10-06: it preconditions instead —
+  the symptom of a skipped check is a trap at the first request, not a
+  404; see Plan Amendments, Review round 1.]* If the
+  `.conflictingParameterNames` validation is skipped or ordered after
+  Vapor registration, the symptom is a 404 on a route that `routeTable`
+  says exists — verify the check runs on the collected table *before* any
+  `app.on`.
 - **`Routes` is ambiguous in test files that import Vapor** (probed). The
   fixture test and any future `AppTests` must qualify
   (`CumulusFixtures.Routes`, `App.Routes`); inside the app module it is
@@ -616,3 +624,189 @@ multi-session change rather than a medium one.
     `rawValue` (it is not `Hashable`); `constraint:` is `ParamConstraint? =
     nil`; the placeholder fixture's marked line sits in a function returning
     `[good]` so the control has no unused value.
+
+### Review round 1 (PR #152), 2026-10-06
+
+Review: <https://github.com/nwwatson/cumulus/pull/152#issuecomment-6003819851>.
+No blocking findings. Two should-fixes and one nit for the implementer;
+the plan and planner memory corrections in this round are the planner's
+and are already done (the inline `[RETRACTED …]` markers in Understanding
+and Risks above, and
+`.claude/agent-memory/issue-planner/project_routes_dsl_facts.md`). Nit 2
+(the `routes` command deferral to #114) is covered by the PR body and
+needs no work.
+
+#### Retraction: routing-kit *does* precondition on conflicting names
+
+The Understanding paragraph "Correction to the ADR's stated reason" and
+the first Risks bullet were false, and the PR body repeats them. Verified
+2026-10-06 against the checkout at the `Package.resolved` revision
+(routing-kit 4.9.3, `1a10ccea`):
+
+- `.build/checkouts/routing-kit/Sources/RoutingKit/TrieRouter.swift:236–241`
+  (`Node.buildOrFetchChild`, `case .parameter`): when the position already
+  has a wildcard with a parameter name, `precondition(existingName == name,
+  "It is not possible to have two routes with the same prefix but
+  different parameter names, …")`. `Wildcard.parameter(_:named:)` (line
+  176) always sets the name on a fresh wildcard, so `setParameterName(_:)`
+  (184–186, the lines the plan cited) is only reached when no name exists
+  yet. There is no overwrite path.
+- Why the 2026-10-05 probe missed it: Vapor builds the trie in
+  `DefaultResponder.init` (`vapor/Sources/Vapor/Responder/DefaultResponder.swift:23`),
+  which runs lazily on first `app.responder` access — the first request
+  or `app.testing().test(...)`. A probe that registered two routes and
+  read `app.routes.all` without serving never constructed the trie.
+
+ADR 0010 §3 ("Vapor's own `precondition` crash, caught first") was right.
+The decision is unchanged and the boot-time
+`RouteError.conflictingParameterNames` stays load-bearing for the reason
+the ADR gives: a typed error from `routes(_:)` with nothing registered
+beats a `precondition` trap at the first request. The Non-Goals bullet
+"Do not edit ADR 0010 for the routing-kit precondition correction" still
+holds, now because there is no correction to record. The PR body's
+"Correction to ADR 0010's reasoning" paragraph must be replaced by this
+retraction, citing the `TrieRouter.swift` lines.
+
+#### Should-fix 1: reword the two comments that repeat the false claim
+
+Files:
+
+- `Sources/CumulusCore/Routing/Cumulus+Routes.swift:95–96` — replace
+  "Vapor's trie keeps one name per wildcard position; routing-kit silently
+  overwrites an earlier name, so check it here." with, in substance:
+  "Vapor's trie keeps one name per wildcard position and traps
+  (`precondition`, routing-kit `TrieRouter.buildOrFetchChild`) when a
+  second name arrives — at the first request, when the trie is built.
+  Check here so the failure is a typed error at boot with nothing
+  registered."
+- `Sources/CumulusCore/Routing/RouteError.swift:12–13` — replace "Vapor's
+  router keeps only the last name, so the first route would 404 with no
+  diagnostic." with, in substance: "Vapor's router would trap
+  (`precondition`) when it builds its trie at the first request; this is
+  the same refusal as a typed error at boot."
+
+Order: do this first; it is comment-only and the rest of the round builds
+on the corrected wording. Keep `swift-format lint` clean (line width).
+
+Test: none new. `swift build` (warnings are errors) and the existing
+`RouteErrorTests/conflictingParameterNamesThrow` stay green. Do **not**
+add a test that reaches Vapor's precondition — a trap kills the test
+process, and the point of the boot-time check is that no test ever gets
+there.
+
+#### Should-fix 2: a cross-call parameter-name conflict test
+
+File: `Tests/CumulusCoreTests/RouteErrorTests.swift` only.
+
+1. Add a private definition beside the existing ones:
+
+   ```swift
+   /// A root-level placeholder whose name conflicts with `ProseRoutes.page`.
+   private enum HandleAtRootRoutes: RouteDefinition {
+       static var body: some RouteContent {
+           Get(":handle", PagesController.show)
+       }
+   }
+   ```
+
+   `ProseRoutes` (`RoutesTests.swift:140–`) is internal and already used
+   by this suite; its `page = Get(":slug", PagesController.show,
+   constraint: .slug)` is the root-level `:slug` the new definition
+   collides with.
+
+2. Add the case to `@Suite("RouteError")`, modelled on
+   `aSecondCallWithTheSameTableThrows`:
+
+   ```swift
+   @Test("a second routes(_:) call that renames a registered placeholder throws")
+   func aSecondCallWithAConflictingNameThrows() async throws {
+       try await withApp { app in
+           try app.cumulus.routes(ProseRoutes.self)
+           #expect(throws: RouteError.conflictingParameterNames(path: "/", names: ["slug", "handle"])) {
+               try app.cumulus.routes(HandleAtRootRoutes.self)
+           }
+           #expect(app.cumulus.routeTable.count == 12)
+           #expect(app.routes.all.count == 12)
+       }
+   }
+   ```
+
+   The `names` order is pinned by `RouteError: Equatable`: `validate(_:after:)`
+   walks `existing` before the new routes, so the registered `slug` is
+   first. If an implementer is tempted to make `names` order-free, do not
+   — the order tells the user which name was already there.
+
+3. Update the suite's doc comment ("Each leaves Vapor's router empty") to
+   say each leaves Vapor's router and `routeTable` as they were, since the
+   two cross-call cases leave twelve routes in place.
+
+Mutant probe (run, confirm, revert — do not commit): in
+`Cumulus+Routes.swift` change `let all = existing.map { … } + routes.map
+{ … }` to `let all = routes.map { … }`. The new definition alone has no
+conflict, so the second call succeeds: `#expect(throws:)` records "an
+error was expected but not thrown" and both counts read 13. Note
+`aSecondCallWithTheSameTableThrows` fails under the same mutant (the
+duplicate check shares `all`); a second mutant that keeps `existing` in
+`registered` but skips it in `placeholderNames` is what the new case
+catches alone. Run with `swift test --filter RouteErrorTests`.
+
+No Mongo, no goldens, no fixture change. `CumulusCoreTests` stays
+Mongo-free.
+
+#### Nit 1: say how many controller instances there are, accurately
+
+What the code does (verified): `C()` is called inside the route value's
+initializer — `Root.swift:23`, `Get.swift:58` and `:91`, `Resources.swift:41`
+— so there is **one controller instance per route value**, built when
+that value is constructed and reused by every request the value serves.
+A `Resources` value shares its single instance between `index` and
+`show`. Two route values on the same controller (`ProseRoutes.root` and
+`ProseRoutes.posts` both bind `PostsController`) hold two instances. A
+`static let` route value is constructed on its first use, which is
+normally `body` being read inside `routes(_:)` but is earlier if a
+template calls `Routes.posts.path()` first — so "at registration" is
+approximately, not exactly, true; "when the route value is first used" is
+exact.
+
+Three spellings today: ADR 0010 §6 (line 332) "one per controller type at
+registration and reuses it"; `Sources/CumulusCore/Controller.swift:30–31`
+"one per route value at registration and reuses it";
+`.claude/skills/cumulus-conventions/SKILL.md:311–312` "instantiates it
+once at registration".
+
+Files:
+
+- `Sources/CumulusCore/Controller.swift:30–31` — "it creates one instance
+  per route value (a `Resources` shares one between its actions) when the
+  value is first used — normally inside `routes(_:)` — and reuses it for
+  every request (ADR 0010 §6)."
+- `.claude/skills/cumulus-conventions/SKILL.md:311–312` — "the DSL
+  instantiates it once per route value, when the value is first used, and
+  reuses it. Controllers stay stateless structs."
+- **Not** `docs/adr/0010-*.md`: accepted ADRs are never edited
+  (`docs/adr/README.md`). The ADR's "one per controller type" differs
+  from the code's "one per route value"; the PR body records the
+  difference as a wording gap and leaves an `extends 0010` addendum to
+  the reviewer's judgement. Nothing observable depends on it while
+  controllers are stateless.
+
+Test: none — doc comments and a skill file. `swift build` for the comment
+edit; the skill is not compiled.
+
+#### Order of operations for the round
+
+1. Should-fix 1 comment rewording (two files).
+2. Should-fix 2 test; `swift test --filter RouteErrorTests`; mutant
+   probe; revert the mutant.
+3. Nit 1 wording in `Controller.swift` and `SKILL.md`.
+4. `swift format lint` on the touched Swift files, then `bin/check`;
+   state the result in the PR body.
+5. PR body: replace the "Correction to ADR 0010's reasoning" paragraph
+   with the retraction above (cite `TrieRouter.swift:236–241`), and add
+   the Nit 1 wording note. Stage explicit paths — the versioned planner
+   memory fix under `.claude/agent-memory/issue-planner/` ships in the
+   same PR.
+
+Non-goals for the round: no change to `validate(_:after:)` or
+`RouteError` cases, no test that triggers Vapor's precondition, no ADR
+edit, no `routes` command work (#114).

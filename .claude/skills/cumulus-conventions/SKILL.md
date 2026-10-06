@@ -308,8 +308,9 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   fails to parse or fails its constraint is a 404 before any filter runs.
   Never `req.parameters.require` in new code. Query strings stay Vapor's
   (`req.query[Int.self, at: "page"]`).
-- `Controller` requires `init()` — the DSL instantiates it once at
-  registration. Controllers stay stateless structs.
+- `Controller` requires `init()` — the DSL instantiates it once per route
+  value, when the value is first used, and reuses it. Controllers stay
+  stateless structs.
 - Path helpers are methods on the route value: `Routes.posts.path()`,
   `Routes.posts.path(post.slug)`, `Routes.page.path(slug)`,
   `Routes.posts.path().query(["page": "2", "q": q])`. They return
