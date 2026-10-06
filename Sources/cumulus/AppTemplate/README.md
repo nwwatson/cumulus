@@ -44,6 +44,26 @@ more, is reported but never dropped by default; `db prepare --help` lists
 the options that drop indexes and when it is safe to use them. `db prepare
 --check` exits 1 when anything would change, without writing.
 
+## Routes
+
+Print the route table, one line per route in registration order:
+
+```
+"$(cd <cumulus> && swift build --show-bin-path)/cumulus" routes
+```
+
+or, with the app's own binary:
+
+```
+swift run App routes
+```
+
+A `Resources` row shows its role (`PostsController#show`); a `Root` or `Get`
+row shows the controller and where it is declared
+(`PagesController (App/routes.swift:12)`), then the filters and the param
+check. The command boots `configure`, so it needs the database like
+`db prepare` does.
+
 ## Run
 
 The `cumulus` binary is not installed on `PATH` in M0; run `cumulus dev`

@@ -27,11 +27,3 @@ struct Generate: ParsableCommand {
         print("`cumulus generate \(generator)` lands with its milestone — see docs/PRD.md §4.6.")
     }
 }
-
-struct Routes: ParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Print the application's route table.")
-
-    func run() throws {
-        print("`cumulus routes` lands in M1 — see docs/PRD.md §4.3.")
-    }
-}
