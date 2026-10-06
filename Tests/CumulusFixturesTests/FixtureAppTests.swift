@@ -1,3 +1,4 @@
+import CumulusCore
 import CumulusData
 import CumulusTesting
 import Foundation
@@ -24,9 +25,25 @@ struct FixtureAppTests {
                     #expect(response.headers.contentType == .html)
                     #expect(response.headers.first(name: .contentType) == "text/html; charset=utf-8")
                     #expect(response.body.string.contains("<!DOCTYPE html>"))
+                    let expected = RequestScope.run {
+                        Current.site.value = LoadSiteContext.site
+                        return PagesHome(note: PagesController.note).renderedHTML()
+                    }
+                    #expect(response.body.string == expected)
+                }
+            )
+        }
+    }
+
+    @Test("GET / renders the filter's site name in the title")
+    func getRootRendersTheFiltersSiteNameInTheTitle() async throws {
+        try await withApp(configure: CumulusFixtures.configure) { app in
+            try await app.testing().test(
+                .GET, "/",
+                afterResponse: { response in
                     #expect(
-                        response.body.string == PagesHome(note: PagesController.note).renderedHTML()
-                    )
+                        response.body.string.contains(
+                            "<title>\(PagesController.note.title) - \(LoadSiteContext.site.name)</title>"))
                 }
             )
         }
@@ -59,7 +76,10 @@ struct FixtureAppTests {
             #expect(table.map(\.action) == [nil, "show"])
             #expect(table.map(\.parameter) == [nil, "String"])
             #expect(table.map(\.constraint) == [nil, nil])
-            #expect(table.allSatisfy { $0.filters.isEmpty && $0.file == "CumulusFixtures/Routes.swift" })
+            #expect(
+                table.allSatisfy {
+                    $0.filters == ["LoadSiteContext"] && $0.file == "CumulusFixtures/Routes.swift"
+                })
         }
     }
 
@@ -121,7 +141,11 @@ struct FixtureAppTests {
                 .GET, "/notes/\(note.title)",
                 afterResponse: { response in
                     #expect(response.status == .ok)
-                    #expect(response.body.string == PagesHome(note: note).renderedHTML())
+                    let expected = RequestScope.run {
+                        Current.site.value = LoadSiteContext.site
+                        return PagesHome(note: note).renderedHTML()
+                    }
+                    #expect(response.body.string == expected)
                 }
             )
             _ = try await notes.deleteOne(where: ["_id": note.id])

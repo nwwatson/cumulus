@@ -102,7 +102,7 @@ parallel and unblock everything. Drafts appear by slug until filed.
 - [x] #107 — aggregation-pipeline — closed for M1 by ADR 0013 §9
 - [x] #108 — text-search
 - [x] #112 — routes-dsl
-- [ ] #113 — request-context
+- [x] #113 — request-context
 - [ ] #114 — cumulus-routes
 - [ ] #116 — asset-digest-and-path-helper
 - [ ] #117 — importmap-and-hotwire

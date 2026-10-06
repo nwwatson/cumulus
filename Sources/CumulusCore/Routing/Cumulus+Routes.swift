@@ -48,14 +48,19 @@ private struct RouteTableKey: StorageKey {
 
 /// The one handler shape every route registers (ADR 0010 §6): read and
 /// check the param, then run the filters and the action — which encodes its
-/// response — in one body, with nothing between them.
+/// response — in one body, inside one ``RequestScope``, with nothing between
+/// them. The scope ends when the handler returns, so Vapor's error
+/// middleware (a thrown filter's response) and any streamed body run outside
+/// it.
 enum RouteHandler {
     static func collection(
         filters: [any BeforeFilter], action: @escaping @Sendable (Request) async throws -> Response
     ) -> @Sendable (Request) async throws -> Response {
         { req in
-            for filter in filters { try await filter.before(req) }
-            return try await action(req)
+            try await RequestScope.run {
+                for filter in filters { try await filter.before(req) }
+                return try await action(req)
+            }
         }
     }
 
@@ -67,8 +72,10 @@ enum RouteHandler {
             guard let raw = req.parameters.get(placeholder), constraint?.test(raw[...]) ?? true,
                 let value = P(raw)
             else { throw Abort(.notFound) }
-            for filter in filters { try await filter.before(req) }
-            return try await action(req, value)
+            return try await RequestScope.run {
+                for filter in filters { try await filter.before(req) }
+                return try await action(req, value)
+            }
         }
     }
 }

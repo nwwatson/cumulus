@@ -1,3 +1,4 @@
+import CumulusCore
 import CumulusData
 import CumulusView
 import Testing
@@ -12,23 +13,29 @@ import Testing
 struct FixtureTemplateTests {
     @Test("home page renders through its layout and component")
     func homePageRendersThroughItsLayoutAndComponent() {
-        let html = PagesHome(
-            note: Note(id: ObjectID(), title: "Ada", body: "Loves lace.", author: Author(name: "Ada"))
-        ).renderedHTML()
+        let html = RequestScope.run {
+            Current.site.value = LoadSiteContext.site
+            return PagesHome(
+                note: Note(id: ObjectID(), title: "Ada", body: "Loves lace.", author: Author(name: "Ada"))
+            ).renderedHTML()
+        }
         #expect(
             html
-                == "\n<!DOCTYPE html>\n<html>\n  <head><title>Ada</title></head>\n  <body><main>\n\n"
+                == "\n<!DOCTYPE html>\n<html>\n  <head><title>Ada - Cumulus Fixture</title></head>\n  <body><main>\n\n"
                 + "<h1>Welcome</h1>\n\n<p>Hello, Ada!</p>\n\n<p>Loves lace.</p>\n</main></body>\n</html>\n"
         )
-        #expect(html.contains("<title>Ada</title>"))
+        #expect(html.contains("<title>Ada - Cumulus Fixture</title>"))
         #expect(html.contains("<p>Hello, Ada!</p>"))
     }
 
     @Test("interpolation is escaped by the runtime")
     func interpolationIsEscapedByTheRuntime() {
-        let html = PagesHome(note: Note(id: ObjectID(), title: "A<b", body: "x", author: Author(name: "A")))
-            .renderedHTML()
-        #expect(html.contains("<title>A&lt;b</title>"))
+        let html = RequestScope.run {
+            Current.site.value = LoadSiteContext.site
+            return PagesHome(note: Note(id: ObjectID(), title: "A<b", body: "x", author: Author(name: "A")))
+                .renderedHTML()
+        }
+        #expect(html.contains("<title>A&lt;b - Cumulus Fixture</title>"))
         #expect(html.contains("<p>Hello, A&lt;b!</p>"))
     }
 
@@ -46,7 +53,10 @@ struct FixtureTemplateTests {
     /// alias in the module (#47, ADR 0007).
     @Test("layout is reachable inside the Layouts namespace")
     func layoutIsReachableInsideTheLayoutsNamespace() {
-        let html = Layouts.Public(title: "t").renderedHTML()
-        #expect(html.contains("<title>t</title>"))
+        let html = RequestScope.run {
+            Current.site.value = LoadSiteContext.site
+            return Layouts.Public(title: "t").renderedHTML()
+        }
+        #expect(html.contains("<title>t - Cumulus Fixture</title>"))
     }
 }

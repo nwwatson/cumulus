@@ -31,6 +31,10 @@
 ///   request-typed: `CumulusView` renders with no request in hand (tests,
 ///   mailers, jobs), which is also why this target depends on nothing.
 ///
+/// Per-request values a template reads (site settings, navigation) are not
+/// members: they are `RequestLocal`s set by a before filter (CumulusCore,
+/// ADR 0010 §4).
+///
 /// And there is one of it: no protocol, no generic parameter, no `any`. If a
 /// second kind of context ever seems necessary, that is a gap to file, not a
 /// change to make quietly.
