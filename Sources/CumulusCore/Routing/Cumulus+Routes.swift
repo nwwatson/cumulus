@@ -35,7 +35,10 @@ extension Application.Cumulus {
         application.storage[RouteTableKey.self] = entries
         // Vapor registers its stock `routes` command in `Application.init`;
         // this runs later, from `configure`, and replaces it. `use` is a
-        // dictionary set, so a second `routes(_:)` call is harmless.
+        // dictionary set, so a second `routes(_:)` call is harmless. This
+        // wins only because Vapor's stock `routes` is async-only:
+        // `Application.execute()` merges sync commands over async ones, so a
+        // future sync stock `routes` would shadow this one.
         application.asyncCommands.use(RouteTableCommand(), as: "routes")
     }
 

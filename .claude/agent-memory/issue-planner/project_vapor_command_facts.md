@@ -35,11 +35,13 @@ Verified 2026-10-06 while planning #114 (vapor 4.122.x, console-kit per
   — needs a reachable database, and a generator-build test step that runs
   one must sit inside the `databaseReachable` gate with `MONGO_URL` set.
   A failed connect escapes `main` as a trap (exit 133 macOS / 132 Linux).
-- **CLI-binary freshness in `CumulusCLITests`:** the `cumulus` executable
-  in `swift build --show-bin-path` can be stale relative to the sources
-  the test target compiled (observed: a Sep 28 binary on an Oct 6 tree).
-  A test that spawns the CLI binary must `swift build --product cumulus`
-  first. `CumulusCLITests` is `#if !os(Linux)` in `Package.swift`, so
+- **CLI-binary freshness in `CumulusCLITests`:** `swift test` relinks
+  products (probed in #114's review), so the `cumulus` binary is current;
+  it is stale only under `--skip-build`. A test running inside `swift test`
+  must NOT run `swift build` / `--show-bin-path` on the same package — the
+  outer run holds `.build/.lock` and the nested call hangs. Use
+  `.build/debug/cumulus` instead.
+  `CumulusCLITests` is `#if !os(Linux)` in `Package.swift`, so
   Linux proof for CLI issues is a container build plus the core suites.
 
 **Why:** #114's planning re-derived all of this from checkouts; the
