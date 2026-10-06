@@ -12,9 +12,8 @@ import Vapor
 /// alike; `CumulusFixturesTests` renders the result and boots the app.
 public enum CumulusFixtures {
     /// Connects the test database, registers the fixture's models and
-    /// wires its routes into `app`. Rails analogue: a dummy app's
-    /// `config/application.rb` plus `routes.rb` — ADR 0006's "routes
-    /// function", plain Vapor routing until the M1 routes ADR lands.
+    /// wires its routes (`Routes.swift`, ADR 0010) into `app`. Rails
+    /// analogue: a dummy app's `config/application.rb` plus `routes.rb`.
     ///
     /// Connects to `CUMULUS_TEST_MONGO_URL` (#103) when it is reachable and
     /// boots without a database otherwise, so the fixture's page tests run
@@ -29,7 +28,6 @@ public enum CumulusFixtures {
         // Every model with indexes goes here; `db prepare` creates them
         // (#106). Registration needs no connection.
         app.cumulus.models = [Note.self]
-        app.get(use: PagesController().home)
-        app.get("notes", ":title", use: NotesController().show)
+        try app.cumulus.routes(Routes.self)
     }
 }

@@ -1,0 +1,52 @@
+import Vapor
+
+/// One registered route, as `app.cumulus.routeTable` reports it.
+///
+/// Rails analogue: one row of `rails routes`. Swift cannot recover a
+/// method's name from a function value, so a `Resources` row names its REST
+/// role (`action: "show"`) and a `Root`/`Get` row names the source location
+/// that declared it instead (`action: nil`, ADR 0010 §6).
+public struct RouteEntry: Sendable, Hashable {
+    /// The HTTP method: `.GET` for every M1 route.
+    public let method: HTTPMethod
+
+    /// The display path: `/`, `/posts/:slug`.
+    public let path: String
+
+    /// The controller type's name: `PostsController`.
+    public let controller: String
+
+    /// The REST role for a `Resources` row (`index`, `show`); `nil` for
+    /// `Root` and `Get`.
+    public let action: String?
+
+    /// The `#fileID` of the declaration: `App/routes.swift`.
+    public let file: String
+
+    /// The line of the declaration.
+    public let line: Int
+
+    /// The filters that run first, outermost group first: `["LoadSiteContext"]`.
+    public let filters: [String]
+
+    /// The member param's type name (`String`), or `nil` for a collection
+    /// route.
+    public let parameter: String?
+
+    /// The param's constraint (`slug`), or `nil`.
+    public let constraint: String?
+
+    // `HTTPMethod` is `Equatable` but not `Hashable`; it hashes by its raw
+    // value.
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(method.rawValue)
+        hasher.combine(path)
+        hasher.combine(controller)
+        hasher.combine(action)
+        hasher.combine(file)
+        hasher.combine(line)
+        hasher.combine(filters)
+        hasher.combine(parameter)
+        hasher.combine(constraint)
+    }
+}

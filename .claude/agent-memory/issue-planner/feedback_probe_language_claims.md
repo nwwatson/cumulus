@@ -45,3 +45,12 @@ the swiftc outcome. When *narrowing* a refusal, keep the message and the
 golden unchanged if the message is still true of every remaining trigger
 (#7 Amendment 2 precedent). Related: [[cumulus-codegen-contract]],
 [[cumulus-diagnostic-layering]].
+
+**Dependency-behaviour claims (added 2026-10-06, PR #152 review):** the
+same rule covers "Vapor/routing-kit does X". A probe that only registers
+routes proves nothing about the router — Vapor builds its trie lazily at
+the first served request — and a plan that "corrects" an accepted ADR's
+stated reason on such a probe ships a false claim into code comments, the
+PR body and versioned memory. Before contradicting an ADR about a
+dependency: read the checkout at the `Package.resolved` revision, cite
+file:line, and make the probe exercise the path (serve a request).

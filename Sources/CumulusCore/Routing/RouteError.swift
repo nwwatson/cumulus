@@ -1,0 +1,27 @@
+/// Why `app.cumulus.routes(_:)` refused a route table at boot (ADR 0010 §3).
+/// Nothing is registered with Vapor when it throws.
+public enum RouteError: Error, Equatable, CustomStringConvertible {
+    /// A `Get` pattern whose `:placeholder` count does not match its
+    /// action: a collection action takes none, a member action exactly one.
+    case placeholderCount(pattern: String, expected: Int, found: Int, file: String, line: Int)
+
+    /// Two routes with the same method and path.
+    case duplicate(method: String, path: String)
+
+    /// Two routes that name the placeholder at one position differently
+    /// (`/:slug` and `/:handle`). Vapor's router would trap
+    /// (`precondition`) when it builds its trie at the first request; this
+    /// is the same refusal as a typed error at boot.
+    case conflictingParameterNames(path: String, names: [String])
+
+    public var description: String {
+        switch self {
+        case .placeholderCount(let pattern, let expected, let found, let file, let line):
+            "\(file):\(line): route pattern \"\(pattern)\" has \(found) placeholder(s), but its action takes \(expected)"
+        case .duplicate(let method, let path):
+            "\(method) \(path) is declared twice"
+        case .conflictingParameterNames(let path, let names):
+            "routes under \(path) name one placeholder differently (\(names.map { ":\($0)" }.joined(separator: ", "))); use one name"
+        }
+    }
+}

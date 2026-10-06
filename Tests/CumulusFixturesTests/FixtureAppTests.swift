@@ -44,6 +44,31 @@ struct FixtureAppTests {
         }
     }
 
+    // In a file that imports Vapor too, `Routes.self` is ambiguous with
+    // `Vapor.Routes`, and `CumulusFixtures.Routes` names a member of the
+    // `CumulusFixtures` enum, not the module's type. Member lookups
+    // (`Routes.notes`) resolve, because `Vapor.Routes` has no such member.
+
+    @Test("the route table is the fixture's two routes")
+    func theRouteTableIsTheFixturesTwoRoutes() async throws {
+        try await withApp(configure: CumulusFixtures.configure) { app in
+            let table = app.cumulus.routeTable
+            #expect(table.map(\.method) == [.GET, .GET])
+            #expect(table.map(\.path) == ["/", "/notes/:title"])
+            #expect(table.map(\.controller) == ["PagesController", "NotesController"])
+            #expect(table.map(\.action) == [nil, "show"])
+            #expect(table.map(\.parameter) == [nil, "String"])
+            #expect(table.map(\.constraint) == [nil, nil])
+            #expect(table.allSatisfy { $0.filters.isEmpty && $0.file == "CumulusFixtures/Routes.swift" })
+        }
+    }
+
+    @Test("path helpers build the fixture's paths")
+    func pathHelpersBuildTheFixturesPaths() {
+        #expect(Routes.root.path().description == "/")
+        #expect(Routes.notes.path("Ada Lovelace").description == "/notes/Ada%20Lovelace")
+    }
+
     @Test(
         "configure connects when the test server is reachable",
         .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() }
@@ -73,6 +98,9 @@ struct FixtureAppTests {
                     #expect(response.status == .notFound)
                     // The reason is ModelNotFound's, not the router's.
                     #expect(response.body.string.contains("No Note matches"))
+                    // The same JSON error body the routes DSL's own 404 —
+                    // a param that does not parse — gets (RoutesTests).
+                    #expect(response.body.string.contains("\"error\":true"))
                 }
             )
         }

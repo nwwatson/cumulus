@@ -1,3 +1,4 @@
+import CumulusCore
 import CumulusData
 import Vapor
 
@@ -16,5 +17,5 @@ func configure(_ app: Application) async throws {
     // case-insensitive filesystems.
     app.middleware.use(FileMiddleware(publicDirectory: app.directory.workingDirectory + "public/"))
 
-    try routes(app)
+    try app.cumulus.routes(Routes.self)
 }

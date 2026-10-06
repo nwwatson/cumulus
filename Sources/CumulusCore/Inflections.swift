@@ -36,6 +36,24 @@ extension String {
         return output
     }
 
+    /// ASCII CamelCase to snake_case: `SiteSettingsController` →
+    /// `site_settings_controller`. Rails analogue: `String#underscore`, minus
+    /// its `::` and acronym rules — every capital starts a word, so
+    /// `HTMLPage` → `h_t_m_l_page`. Used for `Resources`' path segment
+    /// (ADR 0010 §1).
+    public var underscored: String {
+        var output = ""
+        for character in self {
+            if character.isASCII, character.isUppercase {
+                if !output.isEmpty { output.append("_") }
+                output.append(contentsOf: character.lowercased())
+            } else {
+                output.append(character)
+            }
+        }
+        return output
+    }
+
     /// Returns the fallback when self is empty. Used by slug callbacks.
     public func ifEmpty(then fallback: @autoclosure () -> String) -> String {
         isEmpty ? fallback() : self
