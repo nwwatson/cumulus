@@ -12,9 +12,12 @@ struct Tailwind {
     /// `tailwind.config.js`.
     static let entryPath = "app/assets/tailwind/application.css"
 
-    /// Where the compiled stylesheet goes; the generated layout links
-    /// `/tailwind.css` and the generated `.gitignore` ignores it.
-    static let outputPath = "public/tailwind.css"
+    /// Where the compiled stylesheet goes (the tailwindcss-rails location,
+    /// ADR 0011 decision 3). The generated layout links it as
+    /// `context.assetPath("tailwind.css")`, the asset middleware serves
+    /// `app/assets/builds/` as a load path, and the generated `.gitignore`
+    /// ignores the file.
+    static let outputPath = "app/assets/builds/tailwind.css"
 
     /// The app's entry stylesheet, or `nil` when the app has none.
     static func configuration(in app: URL) -> URL? {

@@ -49,6 +49,18 @@ struct FixtureAppTests {
         }
     }
 
+    @Test("GET /assets/fixture.css is 404 without a load path")
+    func getFixtureCSSIs404WithoutALoadPath() async throws {
+        try await withApp(configure: CumulusFixtures.configure) { app in
+            try await app.testing().test(
+                .GET, "/assets/fixture.css",
+                afterResponse: { response in
+                    #expect(response.status == .notFound)
+                }
+            )
+        }
+    }
+
     @Test("unknown route is 404")
     func unknownRouteIs404() async throws {
         try await withApp(configure: CumulusFixtures.configure) { app in

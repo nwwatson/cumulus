@@ -90,11 +90,19 @@ serving the previous build`). Ctrl-C stops everything.
 
 Tailwind is optional. When `app/assets/tailwind/application.css` exists,
 `cumulus dev` also runs the Tailwind standalone CLI in watch mode, writing
-`public/tailwind.css`. It uses `bin/tailwindcss` if present, else
-`tailwindcss` on `PATH`; without either it prints one line and carries on
-unstyled. Download the standalone binary for your platform from
+`app/assets/builds/tailwind.css`, which development serves at
+`/assets/tailwind.css` (the layout links it with
+`context.assetPath("tailwind.css")`). It uses `bin/tailwindcss` if present,
+else `tailwindcss` on `PATH`; without either it prints one line and carries
+on unstyled. Download the standalone binary for your platform from
 https://github.com/tailwindlabs/tailwindcss/releases (no Node needed) and
 save it as `bin/tailwindcss` (`chmod +x` it).
+
+For production, `swift run App assets build` copies every asset under
+`app/assets/*` (except the Tailwind source in `app/assets/tailwind/`) to
+`public/assets/` under a content-hashed name and writes
+`public/assets/.manifest.json`; a production server will not start without
+it.
 
 To serve without watching:
 

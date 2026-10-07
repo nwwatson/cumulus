@@ -1,0 +1,94 @@
+import Foundation
+
+/// What `App assets build` does (ADR 0011 decision 2, steps 2–5; step 1,
+/// Tailwind, is #117).
+///
+/// Rails analogue: `bin/rails assets:precompile` under Propshaft.
+public enum AssetBuild {
+    /// What a build did.
+    public struct Report: Sendable, Equatable {
+        /// Digested names written this run, relative to `public/assets/`.
+        public var written: [String]
+
+        /// Files deleted from `public/assets/` this run, relative to it.
+        public var pruned: [String]
+
+        /// Whether `.manifest.json` was (re)written.
+        public var manifestWritten: Bool
+
+        /// How many assets the load paths hold.
+        public var assetCount: Int
+
+        public init(written: [String], pruned: [String], manifestWritten: Bool, assetCount: Int) {
+            self.written = written
+            self.pruned = pruned
+            self.manifestWritten = manifestWritten
+            self.assetCount = assetCount
+        }
+
+        /// The console output: one line per written and pruned file, then
+        /// exactly one summary line.
+        public var lines: [String] {
+            let summary: String
+            if manifestWritten {
+                summary = "assets: \(assetCount) files, manifest written"
+            } else if written.isEmpty && pruned.isEmpty {
+                summary = "assets: \(assetCount) files, up to date — nothing written"
+            } else {
+                summary = "assets: \(assetCount) files, manifest unchanged"
+            }
+            return written.map { "wrote \(AssetManifest.directory)/\($0)" }
+                + pruned.map { "pruned \(AssetManifest.directory)/\($0)" }
+                + [summary]
+        }
+    }
+
+    /// Scans the load paths under `appRoot`, writes each
+    /// `public/assets/<stem>-<digest>.<ext>` not already present, deletes
+    /// every file there the new manifest does not name, and writes
+    /// `.manifest.json` only when its entries changed. A second run with
+    /// unchanged inputs writes nothing.
+    public static func run(appRoot: URL) throws -> Report {
+        let fileManager = FileManager.default
+        let files = try AssetScan.scan(appRoot)
+        let directory = appRoot.appendingPathComponent(AssetManifest.directory)
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        var manifest = AssetManifest()
+        var written: [String] = []
+        for file in files {
+            let contents = try Data(contentsOf: file.url)
+            let served = AssetDigest.fingerprintedName(for: file.logicalPath, contents: Array(contents))
+            manifest.entries[file.logicalPath] = served
+            let destination = directory.appendingPathComponent(served)
+            guard !fileManager.fileExists(atPath: destination.path) else { continue }
+            try fileManager.createDirectory(
+                at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try contents.write(to: destination, options: .atomic)
+            written.append(served)
+        }
+
+        let keep = Set(manifest.entries.values).union([AssetManifest.fileName])
+        var pruned: [String] = []
+        if let enumerator = fileManager.enumerator(atPath: directory.path) {
+            while let relative = enumerator.nextObject() as? String {
+                let url = directory.appendingPathComponent(relative)
+                var isDirectory: ObjCBool = false
+                guard fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory),
+                    !isDirectory.boolValue, !keep.contains(relative)
+                else { continue }
+                try fileManager.removeItem(at: url)
+                pruned.append(relative)
+            }
+        }
+
+        let manifestURL = directory.appendingPathComponent(AssetManifest.fileName)
+        let previous = try? AssetManifest.read(from: manifestURL)
+        let manifestWritten = previous != manifest
+        if manifestWritten { try manifest.write(to: manifestURL) }
+
+        return Report(
+            written: written.sorted(), pruned: pruned.sorted(), manifestWritten: manifestWritten,
+            assetCount: files.count)
+    }
+}

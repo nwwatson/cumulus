@@ -1,6 +1,9 @@
 @template(title: String, children: Slot)
 <!DOCTYPE html>
 <html>
-  <head><title>{ title } - { Current.site.value.name }</title></head>
+  <head>
+    <title>{ title } - { Current.site.value.name }</title>
+    <link rel="stylesheet" href={ context.assetPath("fixture.css") }>
+  </head>
   <body><main>@children</main></body>
 </html>

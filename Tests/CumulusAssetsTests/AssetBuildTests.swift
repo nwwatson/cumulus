@@ -1,0 +1,264 @@
+import Foundation
+import Testing
+
+@testable import CumulusAssets
+
+/// A fresh app root under the temporary directory, removed afterwards.
+private func withAppRoot(_ body: (URL) throws -> Void) throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("cumulus-assets-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try body(root)
+}
+
+private func write(_ contents: String, to relativePath: String, in root: URL) throws {
+    let url = root.appendingPathComponent(relativePath)
+    try FileManager.default.createDirectory(
+        at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data(contents.utf8).write(to: url)
+}
+
+private func makeDirectory(_ relativePath: String, in root: URL) throws {
+    try FileManager.default.createDirectory(
+        at: root.appendingPathComponent(relativePath), withIntermediateDirectories: true)
+}
+
+private func digest(_ contents: String) -> String {
+    AssetDigest.fingerprint(Array(contents.utf8))
+}
+
+@Suite("Asset load paths")
+struct AssetLoadPathsTests {
+    @Test("app/assets subdirectories except tailwind, sorted, then javascript dirs; never public")
+    func rootsInOrder() throws {
+        try withAppRoot { root in
+            for directory in [
+                "app/assets/stylesheets", "app/assets/images", "app/assets/tailwind", "app/assets/builds",
+                "app/assets/.hidden", "app/javascript", "vendor/javascript", "public",
+            ] {
+                try makeDirectory(directory, in: root)
+            }
+            try write("x", to: "app/assets/loose.css", in: root)
+
+            let roots = AssetLoadPaths.roots(in: root)
+            #expect(
+                roots.map(\.relativePath) == [
+                    "app/assets/builds", "app/assets/images", "app/assets/stylesheets", "app/javascript",
+                    "vendor/javascript",
+                ])
+            #expect(roots.allSatisfy { $0.url == root.appendingPathComponent($0.relativePath) })
+        }
+    }
+
+    @Test("a missing vendor/ is simply absent")
+    func missingVendorIsAbsent() throws {
+        try withAppRoot { root in
+            try makeDirectory("app/assets/stylesheets", in: root)
+            try makeDirectory("app/javascript", in: root)
+            #expect(
+                AssetLoadPaths.roots(in: root).map(\.relativePath) == [
+                    "app/assets/stylesheets", "app/javascript",
+                ])
+        }
+    }
+
+    @Test("an empty root has no load paths")
+    func emptyRootHasNone() throws {
+        try withAppRoot { root in
+            #expect(AssetLoadPaths.roots(in: root) == [])
+        }
+    }
+}
+
+@Suite("Asset scan")
+struct AssetScanTests {
+    @Test("logical paths are relative to their load path; dotfiles skipped")
+    func logicalPaths() throws {
+        try withAppRoot { root in
+            try write("a", to: "app/assets/stylesheets/application.css", in: root)
+            try write("", to: "app/assets/stylesheets/.keep", in: root)
+            try write("", to: "app/assets/stylesheets/.DS_Store", in: root)
+            try write("x", to: "app/assets/stylesheets/.cache/x.css", in: root)
+            try write("t", to: "app/javascript/controllers/toc_controller.js", in: root)
+            try write("@import", to: "app/assets/tailwind/application.css", in: root)
+            try write("r", to: "public/robots.txt", in: root)
+
+            let files = try AssetScan.scan(root)
+            #expect(files.map(\.logicalPath) == ["application.css", "controllers/toc_controller.js"])
+            #expect(
+                files.map(\.loadPath.relativePath) == ["app/assets/stylesheets", "app/javascript"])
+            #expect(
+                files.map(\.url) == [
+                    root.appendingPathComponent("app/assets/stylesheets/application.css"),
+                    root.appendingPathComponent("app/javascript/controllers/toc_controller.js"),
+                ])
+        }
+    }
+
+    @Test("two files with one logical path is an error naming both")
+    func duplicateLogicalPathThrows() throws {
+        try withAppRoot { root in
+            try write("a", to: "app/assets/stylesheets/x.css", in: root)
+            try write("b", to: "vendor/javascript/x.css", in: root)
+
+            let error = #expect(throws: AssetError.self) { try AssetScan.scan(root) }
+            #expect(
+                error
+                    == .duplicateLogicalPath(
+                        logicalPath: "x.css", first: "app/assets/stylesheets/x.css",
+                        second: "vendor/javascript/x.css"))
+            #expect(error?.description.contains("app/assets/stylesheets/x.css") == true)
+            #expect(error?.description.contains("vendor/javascript/x.css") == true)
+        }
+    }
+}
+
+@Suite("Asset build")
+struct AssetBuildTests {
+    private static let css = "body { color: red; }\n"
+    private static let js = "export default 1\n"
+
+    /// Every file under `public/assets/` with its modification date.
+    private static func snapshot(_ root: URL) throws -> [String: Date] {
+        let directory = root.appendingPathComponent("public/assets")
+        var result: [String: Date] = [:]
+        let enumerator = try #require(FileManager.default.enumerator(atPath: directory.path))
+        while let relative = enumerator.nextObject() as? String {
+            let attributes = try FileManager.default.attributesOfItem(
+                atPath: directory.appendingPathComponent(relative).path)
+            result[relative] = attributes[.modificationDate] as? Date
+        }
+        return result
+    }
+
+    private static func seed(_ root: URL) throws {
+        try write(css, to: "app/assets/stylesheets/app.css", in: root)
+        try write(js, to: "app/javascript/controllers/toc_controller.js", in: root)
+    }
+
+    @Test("first run writes digested files and a sorted manifest")
+    func firstRun() throws {
+        try withAppRoot { root in
+            try Self.seed(root)
+            let report = try AssetBuild.run(appRoot: root)
+
+            let appCSS = "app-\(digest(Self.css)).css"
+            let toc = "controllers/toc_controller-\(digest(Self.js)).js"
+            let assets = root.appendingPathComponent("public/assets")
+            #expect(
+                try String(contentsOf: assets.appendingPathComponent(appCSS), encoding: .utf8) == Self.css)
+            #expect(try String(contentsOf: assets.appendingPathComponent(toc), encoding: .utf8) == Self.js)
+
+            let entries = ["app.css": appCSS, "controllers/toc_controller.js": toc]
+            let manifestURL = assets.appendingPathComponent(".manifest.json")
+            #expect(try AssetManifest.read(from: manifestURL).entries == entries)
+
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]
+            #expect(try Data(contentsOf: manifestURL) == encoder.encode(entries))
+
+            #expect(report.written == [appCSS, toc])
+            #expect(report.pruned == [])
+            #expect(report.manifestWritten)
+            #expect(report.assetCount == 2)
+            #expect(
+                report.lines == [
+                    "wrote public/assets/\(appCSS)", "wrote public/assets/\(toc)",
+                    "assets: 2 files, manifest written",
+                ])
+        }
+    }
+
+    @Test("a second run with unchanged inputs writes nothing and says so")
+    func secondRunIsIdempotent() throws {
+        try withAppRoot { root in
+            try Self.seed(root)
+            _ = try AssetBuild.run(appRoot: root)
+            let manifestURL = root.appendingPathComponent("public/assets/.manifest.json")
+            let before = try Self.snapshot(root)
+            let manifestBytes = try Data(contentsOf: manifestURL)
+
+            let report = try AssetBuild.run(appRoot: root)
+
+            #expect(try Self.snapshot(root) == before)
+            #expect(try Data(contentsOf: manifestURL) == manifestBytes)
+            #expect(report.written == [])
+            #expect(report.pruned == [])
+            #expect(!report.manifestWritten)
+            #expect(report.lines == ["assets: 2 files, up to date — nothing written"])
+        }
+    }
+
+    @Test("an edited source prunes its old digest and any stray file; the manifest survives")
+    func pruneAfterEdit() throws {
+        try withAppRoot { root in
+            try Self.seed(root)
+            _ = try AssetBuild.run(appRoot: root)
+            try write("stray", to: "public/assets/old-deadbeef.css", in: root)
+            let edited = "body { color: blue; }\n"
+            try write(edited, to: "app/assets/stylesheets/app.css", in: root)
+
+            let report = try AssetBuild.run(appRoot: root)
+
+            let assets = root.appendingPathComponent("public/assets")
+            let oldName = "app-\(digest(Self.css)).css"
+            let newName = "app-\(digest(edited)).css"
+            #expect(!FileManager.default.fileExists(atPath: assets.appendingPathComponent(oldName).path))
+            #expect(
+                !FileManager.default.fileExists(
+                    atPath: assets.appendingPathComponent("old-deadbeef.css").path))
+            #expect(FileManager.default.fileExists(atPath: assets.appendingPathComponent(newName).path))
+            #expect(
+                FileManager.default.fileExists(atPath: assets.appendingPathComponent(".manifest.json").path))
+            #expect(report.written == [newName])
+            #expect(report.pruned == [oldName, "old-deadbeef.css"].sorted())
+            #expect(report.manifestWritten)
+            #expect(report.lines.last == "assets: 2 files, manifest written")
+            #expect(
+                try AssetManifest.read(from: assets.appendingPathComponent(".manifest.json")).entries[
+                    "app.css"]
+                    == newName)
+        }
+    }
+
+    @Test("a tree with no load paths builds an empty manifest, then is up to date")
+    func noLoadPaths() throws {
+        try withAppRoot { root in
+            let first = try AssetBuild.run(appRoot: root)
+            #expect(first.lines == ["assets: 0 files, manifest written"])
+            #expect(
+                try AssetManifest.read(from: root.appendingPathComponent("public/assets/.manifest.json"))
+                    .entries
+                    == [:])
+
+            let second = try AssetBuild.run(appRoot: root)
+            #expect(second.lines == ["assets: 0 files, up to date — nothing written"])
+        }
+    }
+
+    @Test("servedPaths prefixes /assets/")
+    func servedPaths() {
+        let manifest = AssetManifest(entries: ["app.css": "app-0123456789abcdef.css"])
+        #expect(manifest.servedPaths() == ["app.css": "/assets/app-0123456789abcdef.css"])
+    }
+
+    @Test("a missing manifest and an unreadable one are typed errors")
+    func manifestErrors() throws {
+        try withAppRoot { root in
+            let url = root.appendingPathComponent(".manifest.json")
+            #expect(throws: AssetError.manifestMissing(path: url.path)) { try AssetManifest.read(from: url) }
+            #expect(
+                AssetError.manifestMissing(path: url.path).description
+                    == "no asset manifest at \(url.path) — run App assets build")
+
+            try Data("[1, 2]".utf8).write(to: url)
+            let error = #expect(throws: AssetError.self) { try AssetManifest.read(from: url) }
+            guard case .manifestUnreadable(let path, _) = error else {
+                Issue.record("expected manifestUnreadable, got \(String(describing: error))")
+                return
+            }
+            #expect(path == url.path)
+        }
+    }
+}

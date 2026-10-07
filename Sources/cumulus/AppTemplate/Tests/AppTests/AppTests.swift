@@ -32,6 +32,7 @@ struct AppTests {
                 .GET, "/robots.txt",
                 afterResponse: { response in
                     #expect(response.status == .ok)
+                    #expect(response.headers.first(name: .cacheControl) == "no-cache")
                     #expect(
                         response.body.string
                             == """
@@ -39,6 +40,18 @@ struct AppTests {
                             User-agent: *
 
                             """)
+                }
+            )
+        }
+    }
+
+    @Test("GET /assets/missing.css is 404")
+    func getMissingAssetIs404() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.testing().test(
+                .GET, "/assets/missing.css",
+                afterResponse: { response in
+                    #expect(response.status == .notFound)
                 }
             )
         }

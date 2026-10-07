@@ -12,10 +12,17 @@ func configure(_ app: Application) async throws {
     // them.
     app.cumulus.models = [Note.self]
 
+    // Serves /assets/ (from app/assets/* in development, digested from
+    // public/assets/ in production) and registers `App assets build`. It must
+    // come before FileMiddleware, so /assets/ never reaches it.
+    app.assets.configure()
+
     // Lowercase `public/` is this app's convention (Rails' `public/`); Vapor's
     // `publicDirectory` would default to `Public/`, which only works on
-    // case-insensitive filesystems.
-    app.middleware.use(FileMiddleware(publicDirectory: app.directory.workingDirectory + "public/"))
+    // case-insensitive filesystems. Its files have fixed URLs, so they are
+    // served `no-cache` and revalidated every time (ADR 0011 decision 3).
+    app.middleware.use(
+        FileMiddleware(publicDirectory: app.directory.workingDirectory + "public/", cachePolicy: .noCache))
 
     try app.cumulus.routes(Routes.self)
 }

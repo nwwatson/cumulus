@@ -44,7 +44,7 @@ let package = Package(
         // MARK: Framework
         .target(
             name: "CumulusCore",
-            dependencies: ["CumulusView", .product(name: "Vapor", package: "vapor")],
+            dependencies: ["CumulusView", "CumulusAssets", .product(name: "Vapor", package: "vapor")],
             swiftSettings: strictWarnings
         ),
         .target(
@@ -96,7 +96,10 @@ let package = Package(
             name: "CumulusMail", dependencies: ["CumulusCore", "CumulusView"],
             swiftSettings: strictWarnings
         ),
-        .target(name: "CumulusAssets", dependencies: ["CumulusCore"], swiftSettings: strictWarnings),
+        // Foundation + CumulusView only (ADR 0011): the digest, load-path scan,
+        // manifest and build. The Vapor glue (`app.assets`, the middleware,
+        // the `assets` command) lives in CumulusCore, which depends on this.
+        .target(name: "CumulusAssets", dependencies: ["CumulusView"], swiftSettings: strictWarnings),
 
         // MARK: Build plugin
         .plugin(
@@ -140,12 +143,15 @@ let package = Package(
         .testTarget(
             name: "CumulusCoreTests",
             dependencies: [
-                "CumulusCore", "CumulusView",
+                "CumulusCore", "CumulusView", "CumulusAssets",
                 .product(name: "VaporTesting", package: "vapor"),
             ],
             swiftSettings: strictWarnings
         ),
         .testTarget(name: "CumulusViewTests", dependencies: ["CumulusView"], swiftSettings: strictWarnings),
+        .testTarget(
+            name: "CumulusAssetsTests", dependencies: ["CumulusAssets"], swiftSettings: strictWarnings
+        ),
         .testTarget(
             name: "CumulusTemplatesTests",
             dependencies: ["CumulusTemplates"],

@@ -21,7 +21,8 @@ struct FixtureTemplateTests {
         }
         #expect(
             html
-                == "\n<!DOCTYPE html>\n<html>\n  <head><title>Ada - Cumulus Fixture</title></head>\n  <body><main>\n\n"
+                == "\n<!DOCTYPE html>\n<html>\n  <head>\n    <title>Ada - Cumulus Fixture</title>\n"
+                + "    <link rel=\"stylesheet\" href=\"/assets/fixture.css\">\n  </head>\n  <body><main>\n\n"
                 + "<h1>Welcome</h1>\n\n<p>Hello, Ada!</p>\n\n<p>Loves lace.</p>\n</main></body>\n</html>\n"
         )
         #expect(html.contains("<title>Ada - Cumulus Fixture</title>"))
@@ -58,5 +59,17 @@ struct FixtureTemplateTests {
             return Layouts.Public(title: "t").renderedHTML()
         }
         #expect(html.contains("<title>t - Cumulus Fixture</title>"))
+    }
+
+    /// The layout reads its stylesheet through `context.assetPath`; given a
+    /// fixture manifest's paths it links the digested name (#116, ADR 0011).
+    @Test("layout renders the fixture manifest's asset path")
+    func layoutRendersTheFixtureManifestPath() {
+        let html = RequestScope.run {
+            Current.site.value = LoadSiteContext.site
+            return Layouts.Public(title: "t").renderedHTML(
+                context: RenderContext(assetPaths: ["fixture.css": "/assets/fixture-0123456789abcdef.css"]))
+        }
+        #expect(html.contains("<link rel=\"stylesheet\" href=\"/assets/fixture-0123456789abcdef.css\">"))
     }
 }

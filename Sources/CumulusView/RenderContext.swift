@@ -7,9 +7,8 @@
 /// values a template was given, so what a template can reach is visible in
 /// this file rather than discovered at runtime.
 ///
-/// **It is empty, and that is the M0 answer.** No page in the milestone needs
-/// anything from it; it exists so the render signature
-/// (`render(into:context:)`, ADR 0004) is stable while it fills in.
+/// It exists so the render signature (`render(into:context:)`, ADR 0004) is
+/// stable while it fills in. M1 gave it the asset members below (ADR 0011).
 ///
 /// ## Growth policy
 ///
@@ -25,8 +24,7 @@
 /// - It went through `/design-api` and an ADR first. Anything a template can
 ///   name (`{ context.x }`) is app-developer-facing API, so it takes the ADR
 ///   gate like any other. The known future candidates — `csrfTokenField`
-///   (M2), flash (M2) — are named here as the fence, not as a promise. Asset
-///   paths and the importmap (M1) are decided in ADR 0011 and land in #116.
+///   (M2), flash (M2) — are named here as the fence, not as a promise.
 /// - It is a plain value. Never a `Vapor.Request`, never anything
 ///   request-typed: `CumulusView` renders with no request in hand (tests,
 ///   mailers, jobs), which is also why this target depends on nothing.
@@ -39,6 +37,40 @@
 /// second kind of context ever seems necessary, that is a gap to file, not a
 /// change to make quietly.
 public struct RenderContext: Sendable {
-    /// Creates the empty render context.
-    public init() {}
+    /// Logical asset path → the path it is served at. Filled from the
+    /// production manifest; empty in development and testing, where every
+    /// asset is served under its logical name. Internal so templates have one
+    /// spelling, ``assetPath(_:)``. Pulled by M1, ADR 0011.
+    let assetPaths: [String: String]
+
+    /// The importmap `<script type="importmap" data-turbo-track="reload">`,
+    /// one `<link rel="modulepreload">` per preloaded pin, and
+    /// `<script type="module">import "application"</script>`. Empty until
+    /// the importmap lands (#117).
+    ///
+    /// Rails analogue: `javascript_importmap_tags`. Pulled by M1, ADR 0011.
+    public let importmapTags: SafeHTML
+
+    /// Creates a render context. The framework's render entry point
+    /// (`Rendered.encodeResponse` in CumulusCore) fills it; tests, mailers
+    /// and jobs pass what they need, or nothing for the empty context.
+    /// Pulled by M1, ADR 0011.
+    public init(
+        assetPaths: [String: String] = [:],
+        importmapTags: SafeHTML = SafeHTML(trusted: "")
+    ) {
+        self.assetPaths = assetPaths
+        self.importmapTags = importmapTags
+    }
+
+    /// The path to serve `logicalPath` at: `/assets/<name>-<digest>.<ext>`
+    /// in production, `/assets/<logicalPath>` otherwise.
+    ///
+    /// Rails analogue: `asset_path`. An unknown path is not an error at
+    /// render: it returns `/assets/<logicalPath>`, which the asset
+    /// middleware answers with a 404 that logs the missing name. Pulled by
+    /// M1, ADR 0011.
+    public func assetPath(_ logicalPath: String) -> String {
+        assetPaths[logicalPath] ?? "/assets/" + logicalPath
+    }
 }

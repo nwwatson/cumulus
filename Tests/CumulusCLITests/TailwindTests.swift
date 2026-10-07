@@ -47,8 +47,8 @@ struct TailwindTests {
         }
     }
 
-    @Test("command uses watch=always into public/tailwind.css")
-    func commandUsesWatchAlways() {
+    @Test("command uses watch=always into app/assets/builds/tailwind.css")
+    func commandUsesWatchAlwaysIntoAssetBuilds() {
         let app = URL(fileURLWithPath: "/apps/hello")
         let binary = URL(fileURLWithPath: "/usr/local/bin/tailwindcss")
 
@@ -60,7 +60,7 @@ struct TailwindTests {
             ) == [
                 "/usr/local/bin/tailwindcss",
                 "-i", "/apps/hello/app/assets/tailwind/application.css",
-                "-o", "/apps/hello/public/tailwind.css",
+                "-o", "/apps/hello/app/assets/builds/tailwind.css",
                 "--watch=always",
             ])
     }

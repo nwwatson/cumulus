@@ -1,7 +1,9 @@
 .build/
 .swiftpm/
 .DS_Store
-public/tailwind.css
+public/assets/
+app/assets/builds/*
+!app/assets/builds/.keep
 .env
 .env.*
 !.env.example

@@ -22,9 +22,10 @@ struct FileSnapshot: Equatable {
     /// and the manifest and lockfile.
     static let watchedPaths = ["app", "Package.swift", "Package.resolved"]
 
-    /// Never trigger a rebuild: Tailwind's input (it has its own watcher),
-    /// build products, and `public/` — Tailwind writes `public/tailwind.css`,
-    /// which would otherwise start a Swift rebuild loop.
+    /// Never trigger a rebuild: `app/assets` — Tailwind's input (it has its
+    /// own watcher) and its output, `app/assets/builds/tailwind.css`, which
+    /// would otherwise start a Swift rebuild loop — build products, and
+    /// `public/`, where `App assets build` writes `public/assets/`.
     static let excludedPaths = ["app/assets", ".build", ".swiftpm", ".git", "public"]
 
     /// Walks each of `watching` (relative to `root`; a missing one is

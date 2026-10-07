@@ -1,3 +1,4 @@
+import CumulusAssets
 import CumulusView
 import Testing
 import Vapor
@@ -70,6 +71,20 @@ struct RenderedTests {
 
             #expect(Array(response.body.buffer!.readableBytesView) == Array(expected.utf8))
             #expect(response.body.count == expected.utf8.count)
+        }
+    }
+
+    @Test("in production the context carries the manifest's asset paths")
+    func productionContextCarriesManifestPaths() async throws {
+        try await withAssetRoot { root in
+            _ = try AssetBuild.run(appRoot: root)
+            try await withAssetsApp(.production(), root: root) { app in
+                try await app.asyncBoot()
+                let response = try await AssetProbeController().render(AssetProbe())
+                    .encodeResponse(for: Request(application: app, on: app.eventLoopGroup.next()))
+
+                #expect(response.body.string?.contains("href=\"/assets/\(AssetFixture.digested)\"") == true)
+            }
         }
     }
 
