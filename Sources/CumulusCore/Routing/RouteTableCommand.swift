@@ -1,0 +1,54 @@
+import Vapor
+
+/// How `App routes` lays out ``Application/Cumulus-swift.struct/routeTable``:
+/// one line per route, in registration order, fixed-width left-aligned
+/// columns with two-space gutters, no header and no borders (so the output
+/// stays grep-friendly).
+///
+/// Columns: method, path, `Controller#action` (a `Resources` row) or
+/// `Controller (file:line)` (a `Root`/`Get` row, ADR 0010 §6 — Swift cannot
+/// recover a method's name from a function value, so the declaration site
+/// stands in), filters, and the param check (`String`, or `String, .slug`
+/// when constrained).
+enum RouteTableFormat {
+    static func lines(_ entries: [RouteEntry]) -> [String] {
+        guard !entries.isEmpty else { return ["no routes registered"] }
+        let rows = entries.map { entry -> [String] in
+            let action =
+                entry.action.map { "\(entry.controller)#\($0)" }
+                ?? "\(entry.controller) (\(entry.file):\(entry.line))"
+            let param =
+                entry.parameter.map { parameter in
+                    entry.constraint.map { "\(parameter), .\($0)" } ?? parameter
+                } ?? ""
+            return [
+                entry.method.rawValue, entry.path, action, entry.filters.joined(separator: ", "), param,
+            ]
+        }
+        let widths = (0..<5).map { column in rows.map { $0[column].count }.max() ?? 0 }
+        return rows.map { row in
+            let line = row.enumerated().map { column, cell in
+                cell + String(repeating: " ", count: widths[column] - cell.count)
+            }.joined(separator: "  ")
+            return String(line.reversed().drop { $0 == " " }.reversed())
+        }
+    }
+}
+
+/// `App routes` — prints the application's route table. Rails analogue:
+/// `bin/rails routes`. Registered by ``Application/Cumulus-swift.struct/routes(_:)``,
+/// replacing Vapor's stock `routes` command (method and path only).
+struct RouteTableCommand: AsyncCommand {
+    struct Signature: CommandSignature {
+        init() {}
+    }
+
+    let help =
+        "Print the application's route table: method, path, controller#action or declaration site, filters, param check."
+
+    func run(using context: CommandContext, signature: Signature) async throws {
+        for line in RouteTableFormat.lines(context.application.cumulus.routeTable) {
+            context.console.print(line)
+        }
+    }
+}

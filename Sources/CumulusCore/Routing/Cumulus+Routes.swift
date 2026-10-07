@@ -33,10 +33,17 @@ extension Application.Cumulus {
                     parameter: route.parameter, constraint: route.constraint?.description))
         }
         application.storage[RouteTableKey.self] = entries
+        // Vapor registers its stock `routes` command in `Application.init`;
+        // this runs later, from `configure`, and replaces it. `use` is a
+        // dictionary set, so a second `routes(_:)` call is harmless. This
+        // wins only because Vapor's stock `routes` is async-only:
+        // `Application.execute()` merges sync commands over async ones, so a
+        // future sync stock `routes` would shadow this one.
+        application.asyncCommands.use(RouteTableCommand(), as: "routes")
     }
 
     /// Every route registered through ``routes(_:)``, in registration order —
-    /// what `cumulus routes` prints (#114). Rails analogue: `rails routes`.
+    /// what `App routes` / `cumulus routes` prints. Rails analogue: `rails routes`.
     public var routeTable: [RouteEntry] {
         application.storage[RouteTableKey.self] ?? []
     }

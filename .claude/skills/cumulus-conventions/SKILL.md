@@ -298,6 +298,11 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   again in `static var body`; routes nobody links to (`/up`) are written
   inline in `body` only. Forgetting the `body` line makes the helper link
   to a 404 — keep the two lists adjacent.
+- `cumulus routes` (#114) prints `app.cumulus.routeTable`, one aligned line
+  per route in registration order. A `Resources` row shows its role
+  (`PostsController#show`); a `Root`/`Get` row shows the controller and its
+  declaration site (`PagesController (App/routes.swift:12)`), because Swift
+  cannot recover a method name (ADR 0010 §6); no helper-name column.
 - `Resources` has no `only:`: the actions are the labelled method
   references you pass (`index:`, `show:`; M2 adds the other five), so a
   missing method is a compile error. The path segment is the controller
@@ -380,6 +385,9 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   `public/tailwind.css`. It is Foundation-only and polls on purpose: there
   is no `DispatchSource` vnode source on Linux. Prints `built in N.Ns` /
   `rebuilt in N.Ns` / `still serving the previous build` — scripts grep them.
+- `cumulus routes [dir]` builds the app and runs `App routes` (registered by
+  `app.cumulus.routes(_:)`), stdio inherited; it boots `configure`, so it
+  needs the database like `db prepare`.
 - Subprocesses in the CLI wait through `runToCompletion`
   (`Sources/cumulus/Subprocess.swift`) or `ChildProcess.stop`; a bare
   `Process.waitUntilExit()` hangs on Linux.

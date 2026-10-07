@@ -401,6 +401,7 @@ struct NewCommandTests {
                 #expect(test.status == 0, "swift test failed:\n\(test.output)")
 
                 try Self.prepareGeneratedDatabase(app: destination, url: generatedDatabase)
+                try Self.routesInGeneratedApp(app: destination, url: generatedDatabase)
             }
         } catch {
             if databaseReachable { await Self.dropDatabase(generatedDatabase) }
@@ -444,6 +445,44 @@ struct NewCommandTests {
 
         let help = try run([binary, "db", "prepare", "--help"], in: app, environment: environment)
         #expect(help.output.contains("fully drained"), "\(help.output)")
+    }
+
+    /// `App routes` and `cumulus routes` in the generated app (#114): the
+    /// framework command prints the template's one `Root` row, the CLI builds
+    /// and prints the same line, and a build error exits non-zero with
+    /// swiftc's diagnostic. The failing build comes last; it leaves the
+    /// app's routes file broken.
+    private static func routesInGeneratedApp(app: URL, url: String) throws {
+        let bin = try run(["swift", "build", "--show-bin-path", "--package-path", app.path])
+        let binPath = bin.output.split(separator: "\n").last.map(String.init) ?? ""
+        let binary = binPath.trimmingCharacters(in: .whitespaces) + "/App"
+        let environment = ["MONGO_URL": url]
+        let pattern = try Regex(#"^GET  /  PagesController \(App/routes\.swift:[0-9]+\)$"#)
+        func hasRootRow(_ output: String) -> Bool {
+            output.split(separator: "\n").contains { $0.wholeMatch(of: pattern) != nil }
+        }
+
+        let framework = try run([binary, "routes"], in: app, environment: environment)
+        #expect(framework.status == 0, "App routes failed:\n\(framework.output)")
+        #expect(hasRootRow(framework.output), "\(framework.output)")
+
+        // `swift test` has just built every product, so the binary is current.
+        // Neither a nested `swift build` nor `--show-bin-path` can run here:
+        // both wait forever on the lock the running `swift test` holds on this
+        // package's `.build`, so go through SwiftPM's `debug` symlink.
+        let cli = repoRoot.appendingPathComponent(".build/debug/cumulus").path
+        #expect(FileManager.default.isExecutableFile(atPath: cli), "no cumulus binary at \(cli)")
+
+        let viaCLI = try run([cli, "routes", app.path], environment: environment)
+        #expect(viaCLI.status == 0, "cumulus routes failed:\n\(viaCLI.output)")
+        #expect(hasRootRow(viaCLI.output), "\(viaCLI.output)")
+
+        let routes = app.appendingPathComponent("app/config/routes.swift")
+        let source = try String(contentsOf: routes, encoding: .utf8)
+        try (source + "\nlet broken: Int = \"x\"\n").write(to: routes, atomically: true, encoding: .utf8)
+        let broken = try run([cli, "routes", app.path], environment: environment)
+        #expect(broken.status != 0, "cumulus routes succeeded on a broken app:\n\(broken.output)")
+        #expect(broken.output.contains("error:"), "\(broken.output)")
     }
 
     /// Drops the database at `url`, connecting through the framework's own

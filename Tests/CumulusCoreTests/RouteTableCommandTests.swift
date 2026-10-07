@@ -1,0 +1,119 @@
+import ConsoleKit
+import Synchronization
+import Testing
+import Vapor
+import VaporTesting
+
+@testable import CumulusCore
+
+/// A console that records what a command prints.
+final class CapturingConsole: Console {
+    private let recorded = Mutex<[String]>([])
+    private let info = Mutex<[AnySendableHashable: any Sendable]>([:])
+
+    var lines: [String] { recorded.withLock { $0 } }
+
+    var userInfo: [AnySendableHashable: any Sendable] {
+        get { info.withLock { $0 } }
+        set { info.withLock { $0 = newValue } }
+    }
+
+    var size: (width: Int, height: Int) { (80, 24) }
+
+    func input(isSecure: Bool) -> String { "" }
+
+    func output(_ output: ConsoleText, newLine: Bool) {
+        recorded.withLock { $0.append(output.description) }
+    }
+
+    func report(error: String, newLine: Bool) {
+        recorded.withLock { $0.append(error) }
+    }
+
+    func clear(_ type: ConsoleClear) {}
+}
+
+@Suite("Route table command")
+struct RouteTableCommandTests {
+    private static func entry(
+        _ path: String, _ controller: String, action: String? = nil, line: Int = 0,
+        filters: [String] = ["LoadSiteContext"], parameter: String? = nil, constraint: String? = nil
+    ) -> RouteEntry {
+        RouteEntry(
+            method: .GET, path: path, controller: controller, action: action,
+            file: "App/routes.swift", line: line, filters: filters, parameter: parameter,
+            constraint: constraint)
+    }
+
+    private static let prose: [RouteEntry] = [
+        entry("/", "PostsController", line: 3),
+        entry("/posts", "PostsController", action: "index"),
+        entry("/posts/:slug", "PostsController", action: "show", parameter: "String"),
+        entry("/authors", "AuthorsController", action: "index"),
+        entry("/authors/:handle", "AuthorsController", action: "show", parameter: "String"),
+        entry("/categories/:slug", "CategoriesController", action: "show", parameter: "String"),
+        entry("/tags/:slug", "TagsController", action: "show", parameter: "String"),
+        entry("/feed.xml", "FeedsController", line: 7),
+        entry("/sitemap.xml", "SitemapsController", line: 8),
+        entry("/robots.txt", "RobotsController", line: 9),
+        entry("/:slug", "PagesController", line: 11, parameter: "String", constraint: "slug"),
+        entry("/up", "HealthController", line: 12, filters: []),
+    ]
+
+    @Test("formats the Prose table in registration order, columns aligned")
+    func formatsTheProseTable() {
+        let lines = RouteTableFormat.lines(Self.prose)
+        #expect(
+            lines == [
+                "GET  /                  PostsController (App/routes.swift:3)     LoadSiteContext",
+                "GET  /posts             PostsController#index                    LoadSiteContext",
+                "GET  /posts/:slug       PostsController#show                     LoadSiteContext  String",
+                "GET  /authors           AuthorsController#index                  LoadSiteContext",
+                "GET  /authors/:handle   AuthorsController#show                   LoadSiteContext  String",
+                "GET  /categories/:slug  CategoriesController#show                LoadSiteContext  String",
+                "GET  /tags/:slug        TagsController#show                      LoadSiteContext  String",
+                "GET  /feed.xml          FeedsController (App/routes.swift:7)     LoadSiteContext",
+                "GET  /sitemap.xml       SitemapsController (App/routes.swift:8)  LoadSiteContext",
+                "GET  /robots.txt        RobotsController (App/routes.swift:9)    LoadSiteContext",
+                "GET  /:slug             PagesController (App/routes.swift:11)    LoadSiteContext  String, .slug",
+                "GET  /up                HealthController (App/routes.swift:12)",
+            ])
+        // Every line's action cell starts in the same column: after the
+        // method (3), the widest path (`/categories/:slug`, 17) and two gutters.
+        #expect(
+            lines.allSatisfy {
+                let characters = Array($0)
+                return characters[23] == " " && characters[24] != " "
+            })
+        #expect(lines.allSatisfy { !$0.hasSuffix(" ") })
+    }
+
+    @Test("an empty table prints the no-routes line")
+    func emptyTable() {
+        #expect(RouteTableFormat.lines([]) == ["no routes registered"])
+    }
+
+    @Test("routes(_:) replaces Vapor's routes command")
+    func registersTheCommand() async throws {
+        try await withApp { app in
+            #expect(app.asyncCommands.commands["routes"] is Vapor.RoutesCommand)
+            try app.cumulus.routes(ProseRoutes.self)
+            #expect(app.asyncCommands.commands["routes"] is RouteTableCommand)
+        }
+    }
+
+    @Test("the command prints the table through the console")
+    func printsThroughTheConsole() async throws {
+        try await withApp { app in
+            try app.cumulus.routes(ProseRoutes.self)
+            let console = CapturingConsole()
+            var context = CommandContext(
+                console: console, input: CommandInput(arguments: ["App"]))
+            context.application = app
+            try await app.asyncCommands.commands["routes"]!.run(using: &context)
+            #expect(console.lines == RouteTableFormat.lines(app.cumulus.routeTable))
+            #expect(console.lines.first?.hasPrefix("GET  /  ") == true)
+            #expect(console.lines.first?.contains("CumulusCoreTests/RoutesTests.swift:") == true)
+        }
+    }
+}
