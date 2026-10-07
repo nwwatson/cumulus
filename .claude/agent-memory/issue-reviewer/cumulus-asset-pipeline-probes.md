@@ -48,5 +48,39 @@ is a flat `Application` extension per the ADR, not under `app.cumulus`
 (#103); the PR body raises the namespace question — leave it to a
 follow-up ADR, do not nit it.
 
+**Round 2 (2354c19, clean, 2026-10-07) — both Should-fixes closed by
+ADR 0018, not by #119.** `App assets build` cannot run in a Docker build
+stage while the generated `configure` calls `connect()` first, so the
+no-arg `connect()` became `Database?` and returns `nil` when
+`AssetBootHandler.isAssetsCommand(environment.arguments)` (now `package`).
+Facts worth keeping:
+
+- **The "cannot be tricked" check is positional**: `dropFirst().first ==
+  "assets"`, so `serve --foo assets` is not exempt. Vapor strips both
+  `--env` (EnvironmentSignature) and `--log` (`LogSignature(from:
+  &environment.commandInput)` — the `commandInput` setter writes back to
+  `arguments`) before `configure`, so `App --log debug assets build` still
+  matches. The `isAssetsCommandTable` test has **no row with `assets` in a
+  non-command position**, so a `contains("assets")` mutant survives; ask
+  for `["App", "serve", "assets"]` on the next touch.
+- **`connect(to:)` "never skips" is stated by the ADR and untested**: every
+  `connect(to:)` test runs under xctest args, so adding the predicate there
+  trips nothing. Low risk; a gated test under `["App","assets","build"]`
+  would pin it.
+- The `connect(variables:)` seam is `internal` on a public struct and
+  reached via `@testable import`; `withProductionApp` builds
+  `Application.make(Environment(name: "production", arguments:))` because
+  `Environment.production`'s default arguments are the runner's.
+- **Refused-port recipe still works**: `CUMULUS_TEST_MONGO_URL=mongodb://
+  localhost:1/cumulus_test swift test --skip-build --filter
+  'DatabaseTests|isAssetsCommand|dockerfileBuildsAssets|AssetsCommandTests'`
+  — 5 gated skips, the three ADR 0018 cases pass in < 10 ms.
+- **zsh trap:** `cat .gitignore; ls -a dir | grep -i docker` in one batch
+  made `Dockerfile` look like a `.gitignore` line. Separate the outputs
+  (`echo '-----'`) before reading a false positive as a regression.
+- PR-body follow-up "`app.assets` vs `app.cumulus.assets` ADR" was still
+  unfiled at round 2 (`gh issue list` shows only #116/#119/#127 for assets).
+
 Related: [[cumulus-controller-bridge-review]], [[cumulus-generator-probes]],
-[[cumulus-doc-contract-review]], [[cumulus-review-workflow]].
+[[cumulus-doc-contract-review]], [[cumulus-review-workflow]],
+[[cumulus-database-boot-probes]].
