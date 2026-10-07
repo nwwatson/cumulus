@@ -591,3 +591,23 @@ group, and a generator change that triggers the three-minute nested build),
 and three of its criteria ("loaded once", "both messages", "stable across
 platforms") need production-environment and Linux-container proofs that no
 existing test helper provides.
+
+## Amendment 1 — review of PR #155 (2026-10-07)
+
+Source: issue-reviewer findings posted on PR #155. Scope is exactly the two Should-fix items; nothing else changes.
+
+### A1. Generated Dockerfile must produce a bootable image
+- `Sources/cumulus/AppTemplate/Dockerfile`: add `RUN .build/release/App assets build` to the build stage, after the `swift build` line and before `public/` is copied out (the existing `COPY --from=build /build/public ./public` then carries `public/assets/` into the runtime image). Check the binary path against the Dockerfile's actual `swift build` product/flags and `WORKDIR`.
+- The command must run with the same `--env production`-free invocation the ADR shows (`App assets build`), since the boot gate skips the manifest load for the `assets` command.
+- Test: extend the existing generator/`NewCommandTests` template assertions to pin that the Dockerfile contains the assets-build step ordered after `swift build` and before the runtime stage. No Docker daemon is required or assumed.
+- Update the template README line that warns about this gap, and note in `docs/issues/m1/README.md` / PR body that #119 still owns the full deploy story (Dockerfile polish), but the image no longer regresses.
+
+### A2. Stale `docs/cli/dev-output.md`
+- Line ~21 (contract line for the missing tailwindcss binary) and line ~51 (informational "watching … into public/tailwind.css"): change `public/tailwind.css` to `app/assets/builds/tailwind.css` so they match what `DevRunner.swift` prints via `Tailwind.outputPath`.
+- Grep `docs/` and `Sources/cumulus/AppTemplate/` for any other `public/tailwind.css` mention and fix those that describe the dev output (leave historical ADR text alone).
+
+### Non-goals for this amendment
+The reviewer's nits (counter doc comment, empty-subdirectory pruning, planner memory index wording) are not part of this fix. The `app.assets` vs `app.cumulus.assets` question stays a follow-up ADR.
+
+### Verification
+`bin/check`, plus `CUMULUS_GENERATOR_BUILD=1 swift test --filter CumulusCLITests`.
