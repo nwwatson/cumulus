@@ -10,15 +10,16 @@ import Vapor
 /// in production all of them require the manifest, and a missing one throws
 /// ``AssetError/manifestMissing(path:)`` so the server does not start. The
 /// one exception is `assets` itself: ADR 0011 says `App assets build` runs in
-/// any environment, and on a fresh checkout (or a Docker build stage, #119)
-/// the manifest it is about to write cannot exist yet. Every other
+/// any environment, and on a fresh checkout (or the generated Dockerfile's
+/// build stage) the manifest it is about to write cannot exist yet; the
+/// same command also skips the database connect (ADR 0018). Every other
 /// environment ignores the manifest even when present, so a stale local
 /// build never shadows development edits.
 ///
 /// Only the sync `didBoot` is implemented: the async default forwards to it,
 /// and `VaporTesting`'s `app.testing()` calls only the sync path.
-struct AssetBootHandler: LifecycleHandler {
-    func didBoot(_ application: Application) throws {
+package struct AssetBootHandler: LifecycleHandler {
+    package func didBoot(_ application: Application) throws {
         guard application.environment == .production,
             !Self.isAssetsCommand(application.environment.arguments)
         else { return }
@@ -33,7 +34,11 @@ struct AssetBootHandler: LifecycleHandler {
 
     /// Whether `arguments` (executable first, `--env` already stripped by
     /// `Environment.detect`) invoke the `assets` command group.
-    static func isAssetsCommand(_ arguments: [String]) -> Bool {
+    ///
+    /// The one definition of that question: this handler's manifest
+    /// exemption and `app.cumulus.database.connect()`'s skip (CumulusData,
+    /// ADR 0018) both call it, so the two exemptions cannot drift.
+    package static func isAssetsCommand(_ arguments: [String]) -> Bool {
         arguments.dropFirst().first == "assets"
     }
 }

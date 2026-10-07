@@ -145,6 +145,36 @@ struct NewCommandTests {
         }
     }
 
+    /// The image must carry `public/assets/` or production refuses to boot
+    /// (ADR 0011): the build stage runs `App assets build` after the release
+    /// build and before the runtime stage copies `public/` out. No MongoDB
+    /// is needed there (ADR 0018). No Docker daemon is assumed.
+    @Test("the Dockerfile builds assets after swift build, before the runtime stage")
+    func dockerfileBuildsAssetsInTheBuildStage() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            let generator = AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus"))
+            _ = try generator.generate()
+
+            let lines = try String(
+                contentsOf: destination.appendingPathComponent("Dockerfile"), encoding: .utf8
+            )
+            .split(separator: "\n").map(String.init)
+            let build = try #require(
+                lines.firstIndex(of: "RUN swift build -c release --static-swift-stdlib --product App"))
+            let assets = try #require(lines.firstIndex(of: "RUN .build/release/App assets build"))
+            let runtime = try #require(lines.firstIndex { $0.hasPrefix("FROM ubuntu") })
+            let copyPublic = try #require(lines.firstIndex(of: "COPY --from=build /build/public ./public"))
+
+            #expect(build < assets)
+            #expect(assets < runtime)
+            #expect(runtime < copyPublic)
+            // No instruction (comments aside) supplies a database URL.
+            #expect(!lines.contains { !$0.hasPrefix("#") && $0.contains("MONGO_URL") })
+        }
+    }
+
     /// Mirrors `DatabaseURL.databaseName(for:)` in CumulusData — the
     /// framework's development default and the generated `.env.example`
     /// must name the same database.

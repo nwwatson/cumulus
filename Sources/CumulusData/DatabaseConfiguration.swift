@@ -40,15 +40,34 @@ public struct DatabaseConfiguration: Sendable {
     /// — the name `cumulus new` gave the app. Vapor loads `.env` before
     /// `configure` runs, so `MONGO_URL` may live there.
     ///
+    /// **`App assets build` skips it** (ADR 0018): the asset build is a
+    /// build-time command — it runs in a Docker build stage with no MongoDB —
+    /// so when the invocation is the `assets` command this logs at `.debug`,
+    /// resolves no URL, connects to nothing and returns `nil`;
+    /// ``current`` stays `nil` and the `db` commands are not registered.
+    /// Every other command connects and returns the database. Rails
+    /// analogue: `assets:precompile` running with an absent `DATABASE_URL`.
+    ///
     /// Throws ``DatabaseError``: `.missingURL`, `.invalidURL`,
     /// `.alreadyConnected` on a second call, or `.unreachable` when the
     /// server cannot be reached (one attempt, no retry).
     @discardableResult
-    public func connect() async throws -> Database {
+    public func connect() async throws -> Database? {
+        try await connect(variables: ProcessInfo.processInfo.environment)
+    }
+
+    /// ``connect()`` with the process environment passed in, so tests can
+    /// name `MONGO_URL` without mutating the process.
+    func connect(variables: [String: String]) async throws -> Database? {
+        if AssetBootHandler.isAssetsCommand(application.environment.arguments) {
+            application.logger.debug(
+                "Not connecting to MongoDB: App assets build runs without a database (ADR 0018)")
+            return nil
+        }
         let appName = URL(fileURLWithPath: application.directory.workingDirectory).lastPathComponent
         let (url, source) = try DatabaseURL.resolve(
             environment: application.environment,
-            variables: ProcessInfo.processInfo.environment,
+            variables: variables,
             appName: appName)
         switch source {
         case .developmentDefault, .testingDefault:
@@ -63,7 +82,8 @@ public struct DatabaseConfiguration: Sendable {
 
     /// Connects to `url` explicitly, bypassing environment resolution — for
     /// tests and tools that already know their database. Same once-only
-    /// rule and errors as ``connect()``.
+    /// rule and errors as ``connect()``, but never skipped for the `assets`
+    /// command: naming a database is asking for it (ADR 0018).
     @discardableResult
     public func connect(to url: String) async throws -> Database {
         if let existing = current {

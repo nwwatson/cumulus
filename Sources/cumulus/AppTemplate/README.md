@@ -102,7 +102,8 @@ For production, `swift run App assets build` copies every asset under
 `app/assets/*` (except the Tailwind source in `app/assets/tailwind/`) to
 `public/assets/` under a content-hashed name and writes
 `public/assets/.manifest.json`; a production server will not start without
-it.
+it. It needs no database — `MONGO_URL` may be unset — and the `Dockerfile`'s
+build stage runs it, so the image carries `public/assets/`.
 
 To serve without watching:
 
