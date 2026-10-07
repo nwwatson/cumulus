@@ -379,6 +379,7 @@ struct AssetsBootTests {
         #expect(!AssetBootHandler.isAssetsCommand(["App", "serve", "--port", "8080"]))
         #expect(AssetBootHandler.isAssetsCommand(["App", "assets", "build"]))
         #expect(!AssetBootHandler.isAssetsCommand(["App", "routes"]))
+        #expect(!AssetBootHandler.isAssetsCommand(["App", "serve", "assets"]))
     }
 }
 

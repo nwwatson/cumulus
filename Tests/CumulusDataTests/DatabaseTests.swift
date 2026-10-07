@@ -155,6 +155,17 @@ struct DatabaseTests {
         }
     }
 
+    @Test(
+        "connect(to:) never skips, even under App assets build (ADR 0018)",
+        .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() }
+    )
+    func explicitConnectIsNotSkippedForTheAssetsCommand() async throws {
+        try await withProductionApp(arguments: ["App", "assets", "build"]) { app in
+            let database: Database = try await app.cumulus.database.connect(to: TestDatabase.url)
+            #expect(app.cumulus.database.current?.mongo === database.mongo)
+        }
+    }
+
     @Test("any other production command without MONGO_URL is .missingURL")
     func otherCommandWithoutURLThrowsMissingURL() async throws {
         try await withProductionApp(arguments: ["App", "serve"]) { app in
