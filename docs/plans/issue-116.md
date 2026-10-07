@@ -625,3 +625,11 @@ Order of operations:
 6. Verification: `bin/check`; `CUMULUS_GENERATOR_BUILD=1 swift test --filter CumulusCLITests`.
 
 Non-goals: `db prepare` / `routes` / `serve` in production keep requiring Mongo and the manifest; no other command is exempted.
+
+### Amendment 2 — resolved decisions (user, 2026-10-07)
+Implementer found `DatabaseConfiguration.connect()` (`Sources/CumulusData/DatabaseConfiguration.swift:47`) returns a non-optional `Database`, so it cannot no-op. Decisions:
+- **Return type becomes `Database?`** for the no-argument `connect()` (`@discardableResult` kept); it returns `nil` when skipped for the `assets` command. `connect(to:)` stays non-optional and never skips (explicit tools/tests path).
+- **ADR:** a NEW record `docs/adr/0018-….md` whose status line reads "extends 0011 (does not supersede it)", following the 0005/0007–0010/0012/0014–0017 precedent; ADR 0011 is not edited (ADR README: accepted records are never edited). It states the `Database?` return, `connect(to:)` not exempt, the shared predicate, and the Rails analogue. Add it to the ADR index if one exists. PR body notes the new-ADR choice.
+- **Predicate:** stays in CumulusCore as `AssetBootHandler.isAssetsCommand`, made `package` access (`AssetBootHandler` a `package struct`, `didBoot` a `package func`) and called from `DatabaseConfiguration.connect()`. No new CumulusData → CumulusAssets edge.
+- **Dockerfile:** `RUN .build/release/App assets build` right after `swift build -c release --static-swift-stdlib --product App`.
+- **Tests:** in `Tests/CumulusDataTests/DatabaseTests.swift`, apps built from `Environment(name: "production", arguments: ["App","assets","build"])` vs `["App","serve"]`, with `MONGO_URL` unset or `mongodb://localhost:1/x`.
