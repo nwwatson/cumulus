@@ -1,0 +1,428 @@
+import CumulusAssets
+import CumulusView
+import Foundation
+import Synchronization
+import Testing
+import Vapor
+import VaporTesting
+
+@testable import CumulusCore
+
+// MARK: - Support
+
+/// Every message logged through a ``CapturingLogHandler``.
+final class LogRecorder: Sendable {
+    private let recorded = Mutex<[(Logger.Level, String)]>([])
+
+    func append(_ level: Logger.Level, _ message: String) {
+        recorded.withLock { $0.append((level, message)) }
+    }
+
+    /// The messages logged at `.warning`.
+    var warnings: [String] {
+        recorded.withLock { $0.filter { $0.0 == .warning }.map(\.1) }
+    }
+}
+
+/// A `LogHandler` that records into a ``LogRecorder``. Requests log through
+/// the application's logger, so this sees what the asset middleware logs.
+struct CapturingLogHandler: LogHandler {
+    let recorder: LogRecorder
+    var metadata: Logger.Metadata = [:]
+    var metadataProvider: Logger.MetadataProvider?
+    var logLevel: Logger.Level = .info
+
+    subscript(metadataKey key: String) -> Logger.Metadata.Value? {
+        get { metadata[key] }
+        set { metadata[key] = newValue }
+    }
+
+    func log(event: LogEvent) {
+        recorder.append(event.level, event.message.description)
+    }
+}
+
+/// A temporary app root with `app/assets/stylesheets/app.css` and
+/// `public/robots.txt`, removed afterwards.
+func withAssetRoot(_ body: (URL) async throws -> Void) async throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("cumulus-core-assets-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try writeAsset(AssetFixture.css, to: "app/assets/stylesheets/app.css", in: root)
+    try writeAsset(AssetFixture.robots, to: "public/robots.txt", in: root)
+    try await body(root)
+}
+
+func writeAsset(_ contents: String, to relativePath: String, in root: URL) throws {
+    let url = root.appendingPathComponent(relativePath)
+    try FileManager.default.createDirectory(
+        at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data(contents.utf8).write(to: url)
+}
+
+enum AssetFixture {
+    static let css = "body { color: red; }\n"
+    static let robots = "User-agent: *\n"
+    static var digested: String { "app-\(AssetDigest.fingerprint(Array(css.utf8))).css" }
+}
+
+/// An app in `environment` whose working directory is `root`, logging into
+/// `logs`. `configure` defaults to `app.assets.configure()` plus the
+/// template's `FileMiddleware`.
+func withAssetsApp(
+    _ environment: Environment, root: URL, logs: LogRecorder = LogRecorder(),
+    configure: (Application) async throws -> Void = { app in
+        app.assets.configure()
+        app.middleware.use(
+            FileMiddleware(publicDirectory: app.directory.workingDirectory + "public/", cachePolicy: .noCache)
+        )
+    },
+    _ test: (Application) async throws -> Void
+) async throws {
+    let app = try await Application.make(
+        environment, logger: Logger(label: "cumulus.assets.test") { _ in CapturingLogHandler(recorder: logs) }
+    )
+    app.directory = DirectoryConfiguration(workingDirectory: root.path + "/")
+    do {
+        try await configure(app)
+        try await test(app)
+    } catch {
+        try? await app.asyncShutdown()
+        throw error
+    }
+    try await app.asyncShutdown()
+}
+
+extension Environment {
+    /// Production with an explicit command line: the default `.production`
+    /// carries the test runner's process arguments.
+    static func production(_ arguments: [String] = ["App"]) -> Environment {
+        Environment(name: "production", arguments: arguments)
+    }
+
+    static let developmentApp = Environment(name: "development", arguments: ["App"])
+}
+
+/// A template that links `app.css` through `context.assetPath`.
+struct AssetProbe: Template {
+    func render(into buffer: inout HTMLBuffer, context: RenderContext) {
+        buffer.raw("<link rel=\"stylesheet\" href=\"")
+        buffer.text(context.assetPath("app.css"))
+        buffer.raw("\">")
+    }
+}
+
+struct AssetProbeController: Controller {
+    func show(_ req: Request) async throws -> some AsyncResponseEncodable {
+        render(AssetProbe())
+    }
+}
+
+// MARK: - Development
+
+@Suite("Assets: development serving")
+struct AssetsDevelopmentTests {
+    @Test("a logical path is served from its load path, no-cache, with an ETag that revalidates")
+    func servesLogicalPath() async throws {
+        try await withAssetRoot { root in
+            try await withAssetsApp(.developmentApp, root: root) { app in
+                var etag: String?
+                try await app.testing().test(.GET, "/assets/app.css") { response in
+                    #expect(response.status == .ok)
+                    #expect(response.body.string == AssetFixture.css)
+                    #expect(response.headers.first(name: .cacheControl) == "no-cache")
+                    etag = response.headers.first(name: .eTag)
+                    #expect(etag != nil)
+                }
+                let tag = try #require(etag)
+                try await app.testing().test(.GET, "/assets/app.css", headers: ["If-None-Match": tag]) {
+                    response in
+                    #expect(response.status == .notModified)
+                }
+            }
+        }
+    }
+
+    @Test("a digested name is not a development path")
+    func digestedNameIs404() async throws {
+        try await withAssetRoot { root in
+            _ = try AssetBuild.run(appRoot: root)
+            try await withAssetsApp(.developmentApp, root: root) { app in
+                try await app.testing().test(.GET, "/assets/\(AssetFixture.digested)") { response in
+                    #expect(response.status == .notFound)
+                }
+            }
+        }
+    }
+
+    @Test("a missing asset is a 404 that logs the load paths searched")
+    func missingAssetLogsSearchedPaths() async throws {
+        try await withAssetRoot { root in
+            let logs = LogRecorder()
+            try await withAssetsApp(.developmentApp, root: root, logs: logs) { app in
+                let message =
+                    "asset \"missing.css\" not found in any asset load path (searched: app/assets/stylesheets)"
+                try await app.testing().test(.GET, "/assets/missing.css") { response in
+                    #expect(response.status == .notFound)
+                    #expect(response.body.string == message)
+                    #expect(response.headers.contentType == .plainText)
+                }
+                #expect(logs.warnings == [message])
+            }
+        }
+    }
+
+    @Test("with no load path at all the 404 says so")
+    func noLoadPathsMessage() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cumulus-core-assets-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let logs = LogRecorder()
+        try await withAssetsApp(.developmentApp, root: root, logs: logs) { app in
+            try await app.testing().test(.GET, "/assets/missing.css") { response in
+                #expect(response.status == .notFound)
+            }
+            #expect(
+                logs.warnings == [
+                    "asset \"missing.css\" not found in any asset load path (searched: none — no app/assets/*, "
+                        + "app/javascript or vendor/javascript directory under \(root.path)/)"
+                ])
+        }
+    }
+
+    @Test("a path that climbs out of /assets/ and an empty name are 404s, never logged")
+    func traversalAndEmptyNameAre404() async throws {
+        try await withAssetRoot { root in
+            let logs = LogRecorder()
+            try await withAssetsApp(.developmentApp, root: root, logs: logs) { app in
+                for path in ["/assets/../robots.txt", "/assets/%2E%2E/robots.txt", "/assets/"] {
+                    try await app.testing().test(.GET, path) { response in
+                        #expect(response.status == .notFound, "\(path)")
+                    }
+                }
+                #expect(logs.warnings == [])
+            }
+        }
+    }
+
+    @Test("other public/ files are served no-cache by FileMiddleware")
+    func publicFilesAreNoCache() async throws {
+        try await withAssetRoot { root in
+            try await withAssetsApp(.developmentApp, root: root) { app in
+                try await app.testing().test(.GET, "/robots.txt") { response in
+                    #expect(response.status == .ok)
+                    #expect(response.body.string == AssetFixture.robots)
+                    #expect(response.headers.first(name: .cacheControl) == "no-cache")
+                }
+            }
+        }
+    }
+
+    @Test("configure() twice mounts one middleware")
+    func configureTwiceIsHarmless() async throws {
+        try await withAssetRoot { root in
+            let logs = LogRecorder()
+            try await withAssetsApp(
+                .developmentApp, root: root, logs: logs,
+                configure: { app in
+                    app.assets.configure()
+                    app.assets.configure()
+                }
+            ) { app in
+                try await app.testing().test(.GET, "/assets/missing.css") { response in
+                    #expect(response.status == .notFound)
+                }
+                #expect(logs.warnings.count == 1)
+            }
+        }
+    }
+}
+
+// MARK: - Production
+
+@Suite("Assets: production serving")
+struct AssetsProductionTests {
+    @Test("a manifest entry is served immutable for a year")
+    func servesDigestedFileImmutable() async throws {
+        try await withAssetRoot { root in
+            _ = try AssetBuild.run(appRoot: root)
+            try await withAssetsApp(.production(), root: root) { app in
+                try await app.testing().test(.GET, "/assets/\(AssetFixture.digested)") { response in
+                    #expect(response.status == .ok)
+                    #expect(response.body.string == AssetFixture.css)
+                    #expect(
+                        response.headers.first(name: .cacheControl) == "public, max-age=31536000, immutable")
+                }
+                try await app.testing().test(.GET, "/robots.txt") { response in
+                    #expect(response.status == .ok)
+                    #expect(response.headers.first(name: .cacheControl) == "no-cache")
+                }
+            }
+        }
+    }
+
+    @Test("a logical name is not in the manifest: 404 and the run-assets-build warning")
+    func logicalNameIs404WithMessage() async throws {
+        try await withAssetRoot { root in
+            _ = try AssetBuild.run(appRoot: root)
+            let logs = LogRecorder()
+            try await withAssetsApp(.production(), root: root, logs: logs) { app in
+                let message = "asset \"app.css\" is not in the manifest — run App assets build"
+                try await app.testing().test(.GET, "/assets/app.css") { response in
+                    #expect(response.status == .notFound)
+                    #expect(response.body.string == message)
+                }
+                #expect(logs.warnings == [message])
+            }
+        }
+    }
+
+    @Test("the manifest itself is never served")
+    func manifestIsNotServed() async throws {
+        try await withAssetRoot { root in
+            _ = try AssetBuild.run(appRoot: root)
+            try await withAssetsApp(.production(), root: root) { app in
+                try await app.testing().test(.GET, "/assets/.manifest.json") { response in
+                    #expect(response.status == .notFound)
+                }
+            }
+        }
+    }
+
+    @Test("a manifest entry whose file was deleted is not a 200 and not a crash")
+    func deletedFileIsNotOK() async throws {
+        try await withAssetRoot { root in
+            _ = try AssetBuild.run(appRoot: root)
+            try FileManager.default.removeItem(
+                at: root.appendingPathComponent("public/assets/\(AssetFixture.digested)"))
+            try await withAssetsApp(.production(), root: root) { app in
+                try await app.testing().test(.GET, "/assets/\(AssetFixture.digested)") { response in
+                    #expect(response.status != .ok)
+                }
+            }
+        }
+    }
+
+    @Test("the manifest is loaded once at boot, not per request")
+    func manifestLoadedOnce() async throws {
+        try await withAssetRoot { root in
+            _ = try AssetBuild.run(appRoot: root)
+            try await withAssetsApp(
+                .production(), root: root,
+                configure: { app in
+                    app.assets.configure()
+                    app.get("probe", use: AssetProbeController().show)
+                }
+            ) { app in
+                for _ in 0..<3 {
+                    try await app.testing().test(.GET, "/probe") { response in
+                        #expect(response.status == .ok)
+                        #expect(
+                            response.body.string
+                                == "<link rel=\"stylesheet\" href=\"/assets/\(AssetFixture.digested)\">")
+                    }
+                }
+                #expect(app.assets.manifestLoads == 1)
+            }
+        }
+    }
+}
+
+// MARK: - Boot
+
+@Suite("Assets: boot")
+struct AssetsBootTests {
+    @Test("production without a manifest does not boot")
+    func productionWithoutManifestThrows() async throws {
+        try await withAssetRoot { root in
+            try await withAssetsApp(.production(), root: root) { app in
+                let error = #expect(throws: AssetError.self) { try app.testing() }
+                #expect(
+                    error
+                        == .manifestMissing(
+                            path: root.appendingPathComponent("public/assets/.manifest.json").path))
+                #expect(error?.description.hasSuffix("— run App assets build") == true)
+            }
+        }
+    }
+
+    @Test("production running `assets build` boots without a manifest")
+    func assetsCommandSkipsTheLoad() async throws {
+        try await withAssetRoot { root in
+            try await withAssetsApp(.production(["App", "assets", "build"]), root: root) { app in
+                _ = try app.testing()
+                #expect(app.assets.state == nil)
+                #expect(app.assets.manifestLoads == 0)
+            }
+        }
+    }
+
+    @Test(
+        "development and testing ignore a manifest that exists",
+        arguments: [Environment.developmentApp, Environment.testing])
+    func otherEnvironmentsIgnoreTheManifest(environment: Environment) async throws {
+        try await withAssetRoot { root in
+            _ = try AssetBuild.run(appRoot: root)
+            try await withAssetsApp(environment, root: root) { app in
+                _ = try app.testing()
+                #expect(app.assets.state == nil)
+                #expect(app.assets.renderContext.assetPath("app.css") == "/assets/app.css")
+            }
+        }
+    }
+
+    @Test("isAssetsCommand reads the first argument after the executable")
+    func isAssetsCommandTable() {
+        #expect(!AssetBootHandler.isAssetsCommand(["App"]))
+        #expect(!AssetBootHandler.isAssetsCommand(["App", "serve", "--port", "8080"]))
+        #expect(AssetBootHandler.isAssetsCommand(["App", "assets", "build"]))
+        #expect(!AssetBootHandler.isAssetsCommand(["App", "routes"]))
+        #expect(!AssetBootHandler.isAssetsCommand(["App", "serve", "assets"]))
+    }
+}
+
+// MARK: - Command
+
+@Suite("Assets: build command")
+struct AssetsCommandTests {
+    @Test("`assets` is registered by configure()")
+    func registeredByConfigure() async throws {
+        try await withAssetRoot { root in
+            try await withAssetsApp(.developmentApp, root: root, configure: { _ in }) { app in
+                #expect(app.asyncCommands.commands["assets"] == nil)
+                app.assets.configure()
+                #expect(app.asyncCommands.commands["assets"] is AssetsCommandGroup)
+            }
+        }
+    }
+
+    @Test("App assets build writes, then reports up to date")
+    func buildThenUpToDate() async throws {
+        try await withAssetRoot { root in
+            try await withAssetsApp(.developmentApp, root: root) { app in
+                func run() async throws -> [String] {
+                    let console = CapturingConsole()
+                    var context = CommandContext(
+                        console: console, input: CommandInput(arguments: ["App", "assets", "build"]))
+                    context.application = app
+                    try await app.asyncCommands.group().run(using: &context)
+                    return console.lines
+                }
+
+                let first = try await run()
+                #expect(first.last == "assets: 1 files, manifest written")
+                #expect(first.first == "wrote public/assets/\(AssetFixture.digested)")
+                #expect(
+                    FileManager.default.fileExists(
+                        atPath: root.appendingPathComponent("public/assets/\(AssetFixture.digested)").path))
+                #expect(
+                    FileManager.default.fileExists(
+                        atPath: root.appendingPathComponent("public/assets/.manifest.json").path))
+
+                #expect(try await run() == ["assets: 1 files, up to date — nothing written"])
+            }
+        }
+    }
+}

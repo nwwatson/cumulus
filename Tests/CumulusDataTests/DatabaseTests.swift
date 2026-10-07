@@ -127,6 +127,70 @@ struct DatabaseTests {
         }
     }
 
+    /// A production app whose command line is `arguments` (executable
+    /// first), shut down after `body`. `Environment.production`'s default
+    /// arguments are the test runner's, so they are always given explicitly.
+    private func withProductionApp(
+        arguments: [String], _ body: (Application) async throws -> Void
+    ) async throws {
+        let app = try await Application.make(Environment(name: "production", arguments: arguments))
+        do {
+            try await body(app)
+        } catch {
+            try await app.asyncShutdown()
+            throw error
+        }
+        try await app.asyncShutdown()
+    }
+
+    @Test(
+        "App assets build skips the connect, with or without MONGO_URL (ADR 0018)",
+        arguments: [[:], [DatabaseURL.variable: "mongodb://localhost:1/x"]])
+    func assetsCommandSkipsTheConnect(variables: [String: String]) async throws {
+        try await withProductionApp(arguments: ["App", "assets", "build"]) { app in
+            let database = try await app.cumulus.database.connect(variables: variables)
+            #expect(database == nil)
+            #expect(app.cumulus.database.current == nil)
+            #expect(app.asyncCommands.commands["db"] == nil)
+        }
+    }
+
+    @Test(
+        "connect(to:) never skips, even under App assets build (ADR 0018)",
+        .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() }
+    )
+    func explicitConnectIsNotSkippedForTheAssetsCommand() async throws {
+        try await withProductionApp(arguments: ["App", "assets", "build"]) { app in
+            let database: Database = try await app.cumulus.database.connect(to: TestDatabase.url)
+            #expect(app.cumulus.database.current?.mongo === database.mongo)
+        }
+    }
+
+    @Test("any other production command without MONGO_URL is .missingURL")
+    func otherCommandWithoutURLThrowsMissingURL() async throws {
+        try await withProductionApp(arguments: ["App", "serve"]) { app in
+            let error = await #expect(throws: DatabaseError.self) {
+                try await app.cumulus.database.connect(variables: [:])
+            }
+            #expect(error == .missingURL(variable: DatabaseURL.variable, environment: "production"))
+        }
+    }
+
+    @Test("any other production command against an unreachable MONGO_URL is .unreachable")
+    func otherCommandWithUnreachableURLThrowsUnreachable() async throws {
+        try await withProductionApp(arguments: ["App", "serve"]) { app in
+            let error = await #expect(throws: DatabaseError.self) {
+                try await app.cumulus.database.connect(variables: [
+                    DatabaseURL.variable: "mongodb://localhost:1/x"
+                ])
+            }
+            guard case .unreachable = error else {
+                Issue.record("expected .unreachable, got \(String(describing: error))")
+                return
+            }
+        }
+    }
+
     // `req.db` before `connect()` is a `preconditionFailure` (a programmer
     // error, like an unresolvable KeyPath, ADR 0013 §2). Swift Testing has no
     // death tests, so it is documented on `Request.db`, not pinned here.

@@ -6,7 +6,7 @@ import Vapor
 /// Rails analogue: `ActionController`'s `render` / implicit render. Rendering
 /// is deferred to `encodeResponse(for:)` rather than done inside `render(_:)`
 /// itself: the framework holds the request exactly where it builds the
-/// `RenderContext` (M0 builds the empty `RenderContext()`; M1 asset paths and
+/// `RenderContext` (M1 fills the asset paths from `app.assets` here, ADR 0011;
 /// M2 CSRF/flash fill it in there without any action signature changing) —
 /// the request itself never reaches a template. Branching between rendering
 /// and, say, a redirect is an M2 concern; a `Rendered` is always exactly one
@@ -25,7 +25,7 @@ public struct Rendered<Page: Template>: AsyncResponseEncodable, Sendable {
     /// that avoids the extra copy.
     public func encodeResponse(for request: Request) async throws -> Response {
         var buffer = HTMLBuffer()
-        page.render(into: &buffer, context: RenderContext())
+        page.render(into: &buffer, context: request.application.assets.renderContext)
         let body = buffer.withUnsafeBytes { request.byteBufferAllocator.buffer(bytes: $0) }
         let response = Response(status: status, body: .init(buffer: body))
         response.headers.contentType = .html

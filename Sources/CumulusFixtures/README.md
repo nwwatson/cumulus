@@ -31,7 +31,10 @@ engine ships so its own test suite has something real to boot.
   (`Sources/CumulusFixtures/Filters/LoadSiteContext.swift`), read by the
   layout's `<title>` (#113) — the only integration test of ADR 0010 §4's
   request scope.
-- **One layout** — `views/layouts/public.html`, compiled to `Layouts.Public`.
+- **One layout** — `views/layouts/public.html`, compiled to `Layouts.Public`;
+  its `<link rel="stylesheet" href={ context.assetPath("fixture.css") }>` is
+  the integration test of `RenderContext.assetPath` (#116, ADR 0011), and
+  `configure` mounts `app.assets` the way the generated app does.
 - **One component** — `views/components/greeting.html`, compiled to
   `Greeting`.
 - **One page** — `views/pages/home.html`, compiled to `PagesHome`, which uses

@@ -18,7 +18,7 @@ only lines it sees.
 | `rebuilt in <N.N>s` | Any later build succeeds. | `DevLoopTests` "the duration is printed every cycle" |
 | `build failed after <N.N>s — still serving the previous build` | A rebuild fails while a server from an earlier good build is still running. | `DevLoopTests` "a failed build keeps the previous server" |
 | `build failed after <N.N>s — nothing to serve yet; save a change to rebuild` | The **first** build fails (nothing has ever served). | `DevLoopTests` "a failed first build serves nothing and says so" |
-| `tailwind: no tailwindcss binary in bin/ or on PATH; skipping CSS (install the standalone CLI to build public/tailwind.css)` | The app has a Tailwind entry stylesheet but no `tailwindcss` binary can be located. | No unit test — `startTailwind` is private and the line goes through `say`. Covered by `TailwindTests` "locate returns nil when absent" for the *condition*, and by the PR #55 manual run for the *wording*. Contract by doc, not by test. |
+| `tailwind: no tailwindcss binary in bin/ or on PATH; skipping CSS (install the standalone CLI to build app/assets/builds/tailwind.css)` | The app has a Tailwind entry stylesheet but no `tailwindcss` binary can be located. | No unit test — `startTailwind` is private and the line goes through `say`. Covered by `TailwindTests` "locate returns nil when absent" for the *condition*, and by the PR #55 manual run for the *wording*. Contract by doc, not by test. |
 
 #27's script starts `cumulus dev` cold, so the "nothing to serve yet" line
 is the one it would see if the generated app failed to compile.
@@ -48,7 +48,7 @@ These may change wording without notice; #27 must not assert on them:
 
 - `building App…` — printed once, when the loop starts.
 - `server exited (status <N>); waiting for a change to rebuild`
-- `tailwind: watching app/assets/tailwind/application.css into public/tailwind.css`
+- `tailwind: watching app/assets/tailwind/application.css into app/assets/builds/tailwind.css`
 - `tailwind: could not start <path> (<error>); continuing without it`
 - `tailwind exited (status <N>); continuing without it`
 

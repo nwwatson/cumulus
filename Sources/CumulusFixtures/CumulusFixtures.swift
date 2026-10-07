@@ -28,6 +28,10 @@ public enum CumulusFixtures {
         // Every model with indexes goes here; `db prepare` creates them
         // (#106). Registration needs no connection.
         app.cumulus.models = [Note.self]
+        // The `/assets/` middleware and manifest (#116, ADR 0011), mounted as
+        // the generated app mounts it; the layout links through
+        // `context.assetPath`.
+        app.assets.configure()
         try app.cumulus.routes(Routes.self)
     }
 }

@@ -382,7 +382,7 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   rebuilds after one quiet poll; a failed build keeps the old server. When
   `app/assets/tailwind/application.css` exists it runs
   `tailwindcss --watch=always` (`bin/tailwindcss`, else `PATH`) into
-  `public/tailwind.css`. It is Foundation-only and polls on purpose: there
+  `app/assets/builds/tailwind.css`, served at `/assets/tailwind.css`. It is Foundation-only and polls on purpose: there
   is no `DispatchSource` vnode source on Linux. Prints `built in N.Ns` /
   `rebuilt in N.Ns` / `still serving the previous build` — scripts grep them.
 - `cumulus routes [dir]` builds the app and runs `App routes` (registered by
@@ -394,8 +394,10 @@ about a conflicting `#fileID` for every pair of views sharing a file name
 
 ## Assets (CumulusAssets, ADR 0011)
 
-Decided in ADR 0011; #116/#117 implement it — until they land, the
-generated app still links `/tailwind.css` directly.
+Decided in ADR 0011. #116 landed the digest, manifest, serving and
+`context.assetPath`; #117 lands the importmap, vendored JS and the Tailwind
+release build. Mount it with `app.assets.configure()` in `configure`,
+before `FileMiddleware(…, cachePolicy: .noCache)`.
 
 - Layouts write the tags themselves and take only the path from the
   framework: `<link rel="stylesheet" href={ context.assetPath("tailwind.css") }
