@@ -66,3 +66,15 @@ pages are #123–#125). Say so in Understanding, name the port issue that
 owns it, and plan the golden + compiled-corpus render proof of the *shape*
 instead; never grow `Sources/CumulusFixtures` with Prose-shaped content
 (its README growth rule forbids it).
+
+**Predecessor amendments pull later steps forward (added 2026-10-07,
+#117):** a PR-review amendment on the predecessor can land a step the ADR
+assigned to a *later* issue (#116's review put `RUN App assets build` into
+the generated Dockerfile, which ADR 0011 had assigned to #119). The next
+issue in the chain can then turn that step into a regression (#117 makes a
+missing Tailwind binary fatal ⇒ the image stops building). Before planning,
+read the predecessor plan's "Amendment" sections and `git diff` its PR
+against the ADR's issue assignments; when a criterion of yours breaks a
+pulled-forward step, the minimal fix belongs in your plan (follow the ADR's
+*decision*, note the moved *assignment* in Understanding and the PR body)
+rather than waiting for the issue the ADR named.

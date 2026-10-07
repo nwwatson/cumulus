@@ -41,8 +41,12 @@ Verified 2026-10-06 while planning #114 (vapor 4.122.x, console-kit per
   must NOT run `swift build` / `--show-bin-path` on the same package — the
   outer run holds `.build/.lock` and the nested call hangs. Use
   `.build/debug/cumulus` instead.
-  `CumulusCLITests` is `#if !os(Linux)` in `Package.swift`, so
-  Linux proof for CLI issues is a container build plus the core suites.
+  **`CumulusCLITests` is NOT Linux-excluded** (corrected 2026-10-07 from
+  master's `Package.swift`): only `CumulusDataMacrosTests` sits under
+  `#if !os(Linux)` — its comment explains that a macro-target dependency
+  would move Linux's test product to the tool destination and break
+  `@testable import cumulus_cli`. So a container run of
+  `CumulusCLITests` is a valid and expected Linux proof for CLI issues.
 
 **Why:** #114's planning re-derived all of this from checkouts; the
 `application` setter and the `use(as:)` override semantics are the two
