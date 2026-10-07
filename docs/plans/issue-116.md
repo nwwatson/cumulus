@@ -611,3 +611,17 @@ The reviewer's nits (counter doc comment, empty-subdirectory pruning, planner me
 
 ### Verification
 `bin/check`, plus `CUMULUS_GENERATOR_BUILD=1 swift test --filter CumulusCLITests`.
+
+## Amendment 2 — A1 redesign (user decision, 2026-10-07)
+
+Implementer proved A1 as written cannot work: the generated `configure` calls `app.cumulus.database.connect()` before `app.execute()` dispatches any command, and a Docker build stage has no MongoDB, so `RUN App assets build` would fail the image build. User chose: **the framework skips the database connect when the running command is `assets`**, mirroring `AssetBootHandler`'s manifest exemption.
+
+Order of operations:
+1. **ADR first (CLAUDE.md prime directive).** Record the decision against ADR 0011 following the repo's existing convention for amending/extending an accepted ADR (check docs/adr/ for precedent; if none, add a short dated "Amendment" section to 0011 or a new ADR that extends it — pick whichever the precedent supports, state why in the PR body). Content: `App assets build` is a build-time command and must run without MongoDB; `database.connect()` becomes a no-op (with a debug log) when `environment.arguments` names the `assets` command; share the single "is this the assets command" predicate with `AssetBootHandler.isAssetsCommand` so the two exemptions cannot drift. Note the Rails analogue: `assets:precompile` runs with a dummy/absent DB.
+2. Implement in `CumulusData`/`CumulusCore` wherever `database.connect()` lives (find it; keep the dependency graph — CumulusData must not gain a dependency on CumulusAssets; if the predicate must live in CumulusCore, put the skip at the CumulusCore layer that wraps connect).
+3. Tests: with an unreachable/absent `MONGO_URL`, connect under `["App","assets","build"]` does not throw and does not connect; any other command still throws `.unreachable` / `.missingURL` (production). Extend the existing database tests; Mongo-gated tests skip cleanly as usual.
+4. Dockerfile: add `RUN .build/release/App assets build` after `swift build -c release --product App` in the build stage (binary path verified by the implementer); no MONGO_URL needed. Update template README warning; add the Dockerfile-ordering test in the CLI template tests (A1 of Amendment 1).
+5. End-to-end proof: generate an app, build `App`, run `App assets build` with an unreachable `MONGO_URL` and with `--env production` and no `MONGO_URL` — both must exit 0 and write the manifest. (Implementer's earlier probe recipe: `.build/debug/cumulus new probe --path <scratch>`, `swift build --product App`.) Remove the probe afterwards.
+6. Verification: `bin/check`; `CUMULUS_GENERATOR_BUILD=1 swift test --filter CumulusCLITests`.
+
+Non-goals: `db prepare` / `routes` / `serve` in production keep requiring Mongo and the manifest; no other command is exempted.
