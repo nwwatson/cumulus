@@ -25,8 +25,10 @@ Verified 2026-10-07 while planning #116 (vapor 4.122.x checkout under
 - **Boot precedes command dispatch**: `Application.startup()` calls
   `asyncBoot()` (willBoot/didBoot handlers) *then* `console.run(commands)`
   (`Application.swift:232–243`), so a `LifecycleHandler` cannot know which
-  subcommand runs except by reading `app.environment.commandInput.arguments`
-  (`--env` already stripped by `Environment.detect`). `LifecycleHandler`'s
+  subcommand runs except by reading `app.environment.arguments` — the full
+  array including the executable at index 0, with `--env`/`--log` already
+  stripped by `Environment.detect`, so the subcommand is at index 1.
+  (`commandInput.arguments` drops the executable, shifting indices by one.) `LifecycleHandler`'s
   async hooks default to the sync ones (`Utilities/LifecycleHandler.swift`).
 - **`app.testing()` calls the sync `boot()`** (`VaporTesting/
   TestingApplicationTester.swift:14`), so didBoot runs in tests and a

@@ -48,8 +48,10 @@ extension Application {
             nonmutating set { application.storage[AssetStateKey.self] = newValue }
         }
 
-        /// How many times the manifest has been read from disk — once per
-        /// production boot, never per request.
+        /// How many times `AssetBootHandler.didBoot` has loaded the
+        /// production manifest (`AssetState.loads`) — once per production
+        /// boot. It does not count every `AssetManifest.read`: a read added
+        /// elsewhere (say, per request) would not show up here.
         var manifestLoads: Int {
             state?.loads ?? 0
         }

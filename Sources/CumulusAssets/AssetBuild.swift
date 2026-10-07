@@ -45,7 +45,8 @@ public enum AssetBuild {
 
     /// Scans the load paths under `appRoot`, writes each
     /// `public/assets/<stem>-<digest>.<ext>` not already present, deletes
-    /// every file there the new manifest does not name, and writes
+    /// every file there the new manifest does not name (and any directory
+    /// that leaves empty), and writes
     /// `.manifest.json` only when its entries changed. A second run with
     /// unchanged inputs writes nothing.
     public static func run(appRoot: URL) throws -> Report {
@@ -81,6 +82,7 @@ public enum AssetBuild {
                 pruned.append(relative)
             }
         }
+        try removeEmptiedDirectories(after: pruned, in: directory)
 
         let manifestURL = directory.appendingPathComponent(AssetManifest.fileName)
         let previous = try? AssetManifest.read(from: manifestURL)
@@ -90,5 +92,31 @@ public enum AssetBuild {
         return Report(
             written: written.sorted(), pruned: pruned.sorted(), manifestWritten: manifestWritten,
             assetCount: files.count)
+    }
+
+    /// Removes each directory under `directory` (never `directory` itself)
+    /// that pruning `pruned` left empty, deepest first, walking up while the
+    /// parent is empty too. Only pruned files' ancestors are considered, so
+    /// a run that prunes nothing touches no directory.
+    private static func removeEmptiedDirectories(after pruned: [String], in directory: URL) throws {
+        let fileManager = FileManager.default
+        var candidates = Set<String>()
+        for relative in pruned {
+            var parent = (relative as NSString).deletingLastPathComponent
+            while !parent.isEmpty {
+                candidates.insert(parent)
+                parent = (parent as NSString).deletingLastPathComponent
+            }
+        }
+        let deepestFirst = candidates.sorted {
+            ($0.split(separator: "/").count, $0) > ($1.split(separator: "/").count, $1)
+        }
+        for relative in deepestFirst {
+            let url = directory.appendingPathComponent(relative)
+            guard (try? fileManager.contentsOfDirectory(atPath: url.path))?.isEmpty == true else {
+                continue
+            }
+            try fileManager.removeItem(at: url)
+        }
     }
 }

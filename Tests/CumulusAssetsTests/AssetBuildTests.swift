@@ -222,6 +222,44 @@ struct AssetBuildTests {
         }
     }
 
+    @Test("pruning removes the directories it empties and keeps any still holding a file")
+    func pruneRemovesEmptiedDirectories() throws {
+        try withAppRoot { root in
+            try write("x", to: "app/javascript/controllers/x.js", in: root)
+            try write("z", to: "app/javascript/deep/nested/z.js", in: root)
+            try write("a", to: "app/javascript/helpers/a.js", in: root)
+            try write("b", to: "app/javascript/helpers/b.js", in: root)
+            _ = try AssetBuild.run(appRoot: root)
+            for source in ["controllers/x.js", "deep/nested/z.js", "helpers/a.js"] {
+                try FileManager.default.removeItem(
+                    at: root.appendingPathComponent("app/javascript/\(source)"))
+            }
+
+            let report = try AssetBuild.run(appRoot: root)
+
+            let assets = root.appendingPathComponent("public/assets")
+            let exists = { FileManager.default.fileExists(atPath: assets.appendingPathComponent($0).path) }
+            #expect(!exists("controllers/x-\(digest("x")).js"))
+            #expect(!exists("controllers"))
+            #expect(!exists("deep/nested"))
+            #expect(!exists("deep"))
+            #expect(!exists("helpers/a-\(digest("a")).js"))
+            #expect(exists("helpers/b-\(digest("b")).js"))
+            #expect(exists("helpers"))
+            #expect(exists(".manifest.json"))
+            #expect(
+                report.pruned
+                    == [
+                        "controllers/x-\(digest("x")).js", "deep/nested/z-\(digest("z")).js",
+                        "helpers/a-\(digest("a")).js",
+                    ])
+            #expect(report.lines.last == "assets: 1 files, manifest written")
+
+            let again = try AssetBuild.run(appRoot: root)
+            #expect(again.lines == ["assets: 1 files, up to date — nothing written"])
+        }
+    }
+
     @Test("a tree with no load paths builds an empty manifest, then is up to date")
     func noLoadPaths() throws {
         try withAppRoot { root in
