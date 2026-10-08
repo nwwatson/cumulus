@@ -130,6 +130,7 @@ real cost is visible.
 - [ ] #142 — Bug: `cumulus new` copies untracked `.build/` from `AppTemplate` into generated apps (follow-up from #120)
 - [x] #149 — Chore: document the harmless swift-syntax 602.0.0 "Internal Error … Corrupted JSON" build line; keep the prebuilt pin → ADR 0017
 - [ ] #156 — ADR: decide the asset subsystem namespace, `app.assets` vs `app.cumulus.assets` (follow-up from #116)
+- [ ] #158 — Chore: importmap/vendoring review nits (follow-up from #117)
 
 ## Filed — 2026-09-24 (`/expand-milestone M1 file`)
 
