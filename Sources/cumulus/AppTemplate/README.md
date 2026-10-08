@@ -81,7 +81,8 @@ working directory the CLI ends up in, not necessarily this one.
 Then open http://localhost:8080.
 
 `cumulus dev` builds the `App` product, serves it, and watches `app/`
-(templates, controllers, config — everything but `app/assets/`) and
+(templates, controllers, config — everything but `app/assets/` and
+`app/javascript/`) and
 `Package.swift`. Save a file and it rebuilds and restarts the server,
 printing how long each build took (`built in 84.2s`, then
 `rebuilt in 2.9s`). A build that fails prints the compiler's errors and
@@ -96,7 +97,21 @@ Tailwind is optional. When `app/assets/tailwind/application.css` exists,
 else `tailwindcss` on `PATH`; without either it prints one line and carries
 on unstyled. Download the standalone binary for your platform from
 https://github.com/tailwindlabs/tailwindcss/releases (no Node needed) and
-save it as `bin/tailwindcss` (`chmod +x` it).
+save it as `bin/tailwindcss` (`chmod +x` it). In production, `App assets
+build` runs `tailwindcss --minify` first and fails with a message naming
+`bin/tailwindcss` and `PATH` when the binary is missing; the `Dockerfile`
+downloads it.
+
+## JavaScript
+
+Turbo and Stimulus are vendored in `vendor/javascript/` (versions and the
+update procedure are in its `README.md`); there is no Node and no bundler.
+The importmap lives in `app/config/importmap.swift`, your code in
+`app/javascript/` (`application.js` imports `@hotwired/turbo` and boots the
+Stimulus controllers in `app/javascript/controllers/*_controller.js`, which
+are picked up without any registration). The layout renders the map with
+`{ context.importmapTags }`. In development a JavaScript edit shows on the
+next reload without a rebuild.
 
 For production, `swift run App assets build` copies every asset under
 `app/assets/*` (except the Tailwind source in `app/assets/tailwind/`) to

@@ -10,7 +10,8 @@ struct AssetsCommandGroup: AsyncCommandGroup {
     let help = "Asset pipeline commands."
 }
 
-/// `App assets build` — digests every load-path asset into `public/assets/`
+/// `App assets build` — builds Tailwind when the app has an entry
+/// stylesheet, digests every load-path asset into `public/assets/`
 /// and writes `public/assets/.manifest.json` (ADR 0011 decision 2). Rails
 /// analogue: `bin/rails assets:precompile`. Runs in any environment; a
 /// second run with unchanged inputs writes nothing and says so.
@@ -20,11 +21,15 @@ struct AssetsBuildCommand: AsyncCommand {
     }
 
     let help =
-        "Digest app/assets/*, app/javascript and vendor/javascript into public/assets/ and write its .manifest.json."
+        "Build Tailwind (if app/assets/tailwind/application.css exists), then digest app/assets/*, app/javascript and vendor/javascript into public/assets/ and write its .manifest.json."
+
+    /// Where to look for `tailwindcss` after `bin/tailwindcss`; tests scrub it.
+    var path = ProcessInfo.processInfo.environment["PATH"] ?? ""
 
     func run(using context: CommandContext, signature: Signature) async throws {
         let report = try AssetBuild.run(
-            appRoot: URL(fileURLWithPath: context.application.directory.workingDirectory))
+            appRoot: URL(fileURLWithPath: context.application.directory.workingDirectory),
+            path: path)
         for line in report.lines {
             context.console.print(line)
         }

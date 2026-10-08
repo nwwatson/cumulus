@@ -368,7 +368,8 @@ struct AssetsBootTests {
             try await withAssetsApp(environment, root: root) { app in
                 _ = try app.testing()
                 #expect(app.assets.state == nil)
-                #expect(app.assets.renderContext.assetPath("app.css") == "/assets/app.css")
+                let request = Request(application: app, on: app.eventLoopGroup.next())
+                #expect(try app.assets.renderContext(for: request).assetPath("app.css") == "/assets/app.css")
             }
         }
     }
@@ -422,6 +423,202 @@ struct AssetsCommandTests {
                         atPath: root.appendingPathComponent("public/assets/.manifest.json").path))
 
                 #expect(try await run() == ["assets: 1 files, up to date — nothing written"])
+            }
+        }
+    }
+}
+
+// MARK: - Importmap
+
+/// A root with the JavaScript an importmap pins.
+func withJavaScriptRoot(_ body: (URL) async throws -> Void) async throws {
+    try await withAssetRoot { root in
+        try writeAsset("import \"controllers\"\n", to: "app/javascript/application.js", in: root)
+        try writeAsset("export {}\n", to: "app/javascript/controllers/index.js", in: root)
+        try writeAsset("export {}\n", to: "app/javascript/controllers/application.js", in: root)
+        try writeAsset("/* turbo */\n", to: "vendor/javascript/turbo.min.js", in: root)
+        try await body(root)
+    }
+}
+
+let jsImportmap: Importmap = [
+    .pin("application"),
+    .pin("@hotwired/turbo", to: "turbo.min.js"),
+    .pinAll(from: "app/javascript/controllers", under: "controllers"),
+    .pin("highlight.js", url: "https://cdn.example/highlight.js", preload: false),
+]
+
+struct ImportmapProbe: Template {
+    func render(into buffer: inout HTMLBuffer, context: RenderContext) {
+        buffer.text(context.importmapTags)
+    }
+}
+
+struct ImportmapProbeController: Controller {
+    func show(_ req: Request) async throws -> some AsyncResponseEncodable {
+        render(ImportmapProbe())
+    }
+}
+
+private func configureProbe(_ importmap: Importmap) -> (Application) async throws -> Void {
+    { app in
+        try app.assets.configure(importmap: importmap)
+        app.get("probe", use: ImportmapProbeController().show)
+    }
+}
+
+@Suite("Assets: importmap")
+struct AssetsImportmapTests {
+    @Test("configure(importmap:) without an application pin throws and mounts nothing")
+    func missingApplicationPin() async throws {
+        try await withJavaScriptRoot { root in
+            let logs = LogRecorder()
+            try await withAssetsApp(
+                .developmentApp, root: root, logs: logs,
+                configure: { app in
+                    #expect(throws: AssetError.missingApplicationPin) {
+                        try app.assets.configure(importmap: [.pin("@hotwired/turbo", to: "turbo.min.js")])
+                    }
+                }
+            ) { app in
+                try await app.testing().test(.GET, "/assets/x") { response in
+                    #expect(response.status == .notFound)
+                }
+                #expect(logs.warnings.isEmpty)
+            }
+        }
+    }
+
+    @Test("development renders logical paths, then sees a new controller without a restart")
+    func developmentRescansPerRequest() async throws {
+        try await withJavaScriptRoot { root in
+            try await withAssetsApp(.developmentApp, root: root, configure: configureProbe(jsImportmap)) {
+                app in
+                try await app.testing().test(.GET, "/probe") { response in
+                    let body = response.body.string
+                    #expect(body.contains("\"application\":\"/assets/application.js\""))
+                    #expect(body.contains("\"controllers\":\"/assets/controllers/index.js\""))
+                    #expect(
+                        body.contains("\"controllers/application\":\"/assets/controllers/application.js\""))
+                    #expect(body.contains("\"@hotwired/turbo\":\"/assets/turbo.min.js\""))
+                    #expect(body.contains("<link rel=\"modulepreload\" href=\"/assets/application.js\">"))
+                    #expect(body.contains("data-turbo-track=\"reload\""))
+                    #expect(!body.contains("toc_controller"))
+                }
+                try writeAsset(
+                    "export {}\n", to: "app/javascript/controllers/toc_controller.js", in: root)
+                try await app.testing().test(.GET, "/probe") { response in
+                    #expect(response.body.string.contains("\"controllers/toc_controller\""))
+                }
+            }
+        }
+    }
+
+    @Test("development logs one warning per unresolved pin per request and still renders the rest")
+    func developmentUnresolvedPin() async throws {
+        try await withJavaScriptRoot { root in
+            let logs = LogRecorder()
+            let map: Importmap = [.pin("application"), .pin("missing")]
+            try await withAssetsApp(
+                .developmentApp, root: root, logs: logs, configure: configureProbe(map)
+            ) { app in
+                let expected = AssetError.unresolvedPin(name: "missing", logicalPath: "missing.js")
+                    .description
+                try await app.testing().test(.GET, "/probe") { response in
+                    #expect(response.body.string.contains("\"application\":\"/assets/application.js\""))
+                }
+                #expect(logs.warnings == [expected])
+                try await app.testing().test(.GET, "/probe") { _ in }
+                #expect(logs.warnings == [expected, expected])
+            }
+        }
+    }
+
+    @Test("production resolves once at boot to digested paths; the CDN pin is verbatim")
+    func productionDigested() async throws {
+        try await withJavaScriptRoot { root in
+            _ = try AssetBuild.run(appRoot: root, path: "")
+            let digest = AssetDigest.fingerprint(Array("import \"controllers\"\n".utf8))
+            try await withAssetsApp(.production(), root: root, configure: configureProbe(jsImportmap)) {
+                app in
+                for _ in 0..<3 {
+                    try await app.testing().test(.GET, "/probe") { response in
+                        let body = response.body.string
+                        #expect(body.contains("\"application\":\"/assets/application-\(digest).js\""))
+                        #expect(body.contains("\"highlight.js\":\"https://cdn.example/highlight.js\""))
+                        #expect(!body.contains("/assets/application.js"))
+                    }
+                }
+                #expect(app.assets.manifestLoads == 1)
+            }
+        }
+    }
+
+    @Test("production with a pin the manifest lacks does not boot, and the error names the pin")
+    func productionUnresolvedPinThrows() async throws {
+        try await withJavaScriptRoot { root in
+            _ = try AssetBuild.run(appRoot: root, path: "")
+            let map: Importmap = [.pin("application"), .pin("missing")]
+            try await withAssetsApp(.production(), root: root, configure: configureProbe(map)) { app in
+                let error = #expect(throws: AssetError.self) { try app.testing() }
+                #expect(error == .unresolvedPin(name: "missing", logicalPath: "missing.js"))
+                #expect(error?.description.contains("\"missing\"") == true)
+            }
+        }
+    }
+
+    @Test("production running `assets build` boots with an unresolvable map")
+    func assetsCommandSkipsResolution() async throws {
+        try await withJavaScriptRoot { root in
+            let map: Importmap = [.pin("application"), .pin("missing")]
+            try await withAssetsApp(
+                .production(["App", "assets", "build"]), root: root, configure: configureProbe(map)
+            ) { app in
+                _ = try app.testing()
+                #expect(app.assets.state == nil)
+            }
+        }
+    }
+
+    @Test("assets build runs the Tailwind stub first")
+    func buildCommandRunsTailwind() async throws {
+        try await withAssetRoot { root in
+            try writeAsset("@import \"tailwindcss\";\n", to: Tailwind.entryPath, in: root)
+            try writeAsset("#!/bin/sh\nprintf '/* tw */' > \"$4\"\n", to: "bin/tailwindcss", in: root)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o755],
+                ofItemAtPath: root.appendingPathComponent("bin/tailwindcss").path)
+            try await withAssetsApp(.developmentApp, root: root) { app in
+                let console = CapturingConsole()
+                var context = CommandContext(
+                    console: console, input: CommandInput(arguments: ["App", "assets", "build"]))
+                context.application = app
+                try await app.asyncCommands.group().run(using: &context)
+                #expect(console.lines.first == "tailwind: built app/assets/builds/tailwind.css")
+                let manifest = try AssetManifest.read(
+                    from: root.appendingPathComponent("public/assets/.manifest.json"))
+                #expect(manifest.entries["tailwind.css"] != nil)
+            }
+        }
+    }
+
+    @Test("an entry stylesheet and no binary is an error naming bin/tailwindcss and PATH")
+    func buildCommandWithoutBinary() async throws {
+        try await withAssetRoot { root in
+            try writeAsset("@import \"tailwindcss\";\n", to: Tailwind.entryPath, in: root)
+            var command = AssetsBuildCommand()
+            command.path = ""
+            try await withAssetsApp(.developmentApp, root: root) { app in
+                let console = CapturingConsole()
+                let context = CommandContext(
+                    console: console, input: CommandInput(arguments: ["App", "assets", "build"]))
+                var withApp = context
+                withApp.application = app
+                let error = await #expect(throws: AssetError.self) {
+                    try await command.run(using: withApp, signature: .init())
+                }
+                #expect(error?.description.contains("bin/tailwindcss") == true)
+                #expect(error?.description.contains("PATH") == true)
             }
         }
     }

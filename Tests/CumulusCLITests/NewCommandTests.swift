@@ -25,6 +25,14 @@ private let generatedTree: [String] = [
     "app/Entrypoint.swift",
     "app/config/configure.swift",
     "app/config/routes.swift",
+    "app/config/importmap.swift",
+    "app/javascript/application.js",
+    "app/javascript/controllers/application.js",
+    "app/javascript/controllers/index.js",
+    "vendor/javascript/turbo.min.js",
+    "vendor/javascript/stimulus.min.js",
+    "vendor/javascript/stimulus-loading.js",
+    "vendor/javascript/README.md",
     "app/controllers/PagesController.swift",
     "app/models/Note.swift",
     "app/views/layouts/application.html",
@@ -145,6 +153,26 @@ struct NewCommandTests {
         }
     }
 
+    @Test("vendored JavaScript is copied byte for byte")
+    func vendoredJavaScriptIsCopiedByteForByte() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            let generator = AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus"))
+            _ = try generator.generate()
+
+            for file in ["turbo.min.js", "stimulus.min.js", "stimulus-loading.js"] {
+                let generated = try Data(
+                    contentsOf: destination.appendingPathComponent("vendor/javascript/" + file))
+                let template = try Data(
+                    contentsOf: try AppGenerator.templateRoot().appendingPathComponent(
+                        "vendor/javascript/" + file))
+                #expect(!generated.isEmpty)
+                #expect(generated == template, "\(file)")
+            }
+        }
+    }
+
     /// The image must carry `public/assets/` or production refuses to boot
     /// (ADR 0011): the build stage runs `App assets build` after the release
     /// build and before the runtime stage copies `public/` out. No MongoDB
@@ -167,6 +195,17 @@ struct NewCommandTests {
             let runtime = try #require(lines.firstIndex { $0.hasPrefix("FROM ubuntu") })
             let copyPublic = try #require(lines.firstIndex(of: "COPY --from=build /build/public ./public"))
 
+            let copy = try #require(lines.firstIndex(of: "COPY . ."))
+            let tailwindVersion = try #require(lines.firstIndex(of: "ARG TAILWINDCSS_VERSION=4.1.18"))
+            let download = try #require(
+                lines.firstIndex(
+                    of:
+                        "ADD --chmod=755 https://github.com/tailwindlabs/tailwindcss/releases/download/v${TAILWINDCSS_VERSION}/tailwindcss-linux-${TARGETARCH/amd64/x64} bin/tailwindcss"
+                ))
+            // After COPY, so a local macOS bin/tailwindcss never shadows it.
+            #expect(copy < tailwindVersion)
+            #expect(tailwindVersion < download)
+            #expect(download < build)
             #expect(build < assets)
             #expect(assets < runtime)
             #expect(runtime < copyPublic)

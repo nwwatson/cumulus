@@ -1,7 +1,7 @@
 import Foundation
 
-/// What `App assets build` does (ADR 0011 decision 2, steps 2–5; step 1,
-/// Tailwind, is #117).
+/// What `App assets build` does (ADR 0011 decision 2): Tailwind's release
+/// build, then scan, digest, prune and manifest.
 ///
 /// Rails analogue: `bin/rails assets:precompile` under Propshaft.
 public enum AssetBuild {
@@ -19,7 +19,15 @@ public enum AssetBuild {
         /// How many assets the load paths hold.
         public var assetCount: Int
 
-        public init(written: [String], pruned: [String], manifestWritten: Bool, assetCount: Int) {
+        /// Whether Tailwind's release build ran (the app has an entry
+        /// stylesheet).
+        public var tailwindBuilt: Bool
+
+        public init(
+            written: [String], pruned: [String], manifestWritten: Bool, assetCount: Int,
+            tailwindBuilt: Bool = false
+        ) {
+            self.tailwindBuilt = tailwindBuilt
             self.written = written
             self.pruned = pruned
             self.manifestWritten = manifestWritten
@@ -37,20 +45,26 @@ public enum AssetBuild {
             } else {
                 summary = "assets: \(assetCount) files, manifest unchanged"
             }
-            return written.map { "wrote \(AssetManifest.directory)/\($0)" }
+            return (tailwindBuilt ? ["tailwind: built \(Tailwind.outputPath)"] : [])
+                + written.map { "wrote \(AssetManifest.directory)/\($0)" }
                 + pruned.map { "pruned \(AssetManifest.directory)/\($0)" }
                 + [summary]
         }
     }
 
-    /// Scans the load paths under `appRoot`, writes each
+    /// Builds Tailwind first when `appRoot` has an entry stylesheet
+    /// (``Tailwind/build(in:path:)``; `path` is where to look for the binary
+    /// after `bin/tailwindcss`), then scans the load paths under `appRoot`, writes each
     /// `public/assets/<stem>-<digest>.<ext>` not already present, deletes
     /// every file there the new manifest does not name (and any directory
     /// that leaves empty), and writes
     /// `.manifest.json` only when its entries changed. A second run with
     /// unchanged inputs writes nothing.
-    public static func run(appRoot: URL) throws -> Report {
+    public static func run(
+        appRoot: URL, path: String = ProcessInfo.processInfo.environment["PATH"] ?? ""
+    ) throws -> Report {
         let fileManager = FileManager.default
+        let tailwindBuilt = try Tailwind.build(in: appRoot, path: path)
         let files = try AssetScan.scan(appRoot)
         let directory = appRoot.appendingPathComponent(AssetManifest.directory)
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -91,7 +105,7 @@ public enum AssetBuild {
 
         return Report(
             written: written.sorted(), pruned: pruned.sorted(), manifestWritten: manifestWritten,
-            assetCount: files.count)
+            assetCount: files.count, tailwindBuilt: tailwindBuilt)
     }
 
     /// Removes each directory under `directory` (never `directory` itself)

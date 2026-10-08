@@ -22,7 +22,7 @@ let package = Package(
                 .product(name: "Vapor", package: "vapor"),
             ],
             path: "app",
-            exclude: ["assets"],
+            exclude: ["assets", "javascript"],
             plugins: [.plugin(name: "CumulusTemplatePlugin", package: "cumulus")]
         ),
         .testTarget(

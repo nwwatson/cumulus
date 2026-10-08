@@ -105,7 +105,7 @@ parallel and unblock everything. Drafts appear by slug until filed.
 - [x] #113 — request-context
 - [x] #114 — cumulus-routes
 - [x] #116 — asset-digest-and-path-helper
-- [ ] #117 — importmap-and-hotwire
+- [x] #117 — importmap-and-hotwire
 - [ ] #119 — production-deploy-template
 - [ ] #121 — port-public-models
 - [ ] #122 — port-sqlite-importer

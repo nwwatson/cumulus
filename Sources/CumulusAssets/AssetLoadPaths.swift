@@ -46,4 +46,28 @@ public enum AssetLoadPaths {
         return (assetDirectories + ["app/javascript", "vendor/javascript"].filter(isDirectory))
             .map { AssetLoadPath(relativePath: $0, url: appRoot.appendingPathComponent($0)) }
     }
+
+    /// The logical-path prefix a load-path-relative `directory` contributes,
+    /// or `nil` when it is not under a load path: `app/javascript` → `""`,
+    /// `app/javascript/controllers` → `"controllers/"`, likewise for
+    /// `vendor/javascript` and `app/assets/<sub>` (any `<sub>` but
+    /// `tailwind`). The string twin of ``roots(in:)``, kept in step with it by
+    /// a test, so `Importmap.pinAll` needs no filesystem in production.
+    public static func logicalPrefix(of directory: String) -> String? {
+        var trimmed = directory
+        while trimmed.hasSuffix("/") { trimmed.removeLast() }
+        let parts = trimmed.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+
+        let rest: ArraySlice<String>
+        if parts.starts(with: ["app", "javascript"]) || parts.starts(with: ["vendor", "javascript"]) {
+            rest = parts.dropFirst(2)
+        } else if parts.count >= 3, parts[0] == "app", parts[1] == "assets", parts[2] != "tailwind",
+            !parts[2].isEmpty, !parts[2].hasPrefix(".")
+        {
+            rest = parts.dropFirst(3)
+        } else {
+            return nil
+        }
+        return rest.isEmpty ? "" : rest.joined(separator: "/") + "/"
+    }
 }

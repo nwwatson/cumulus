@@ -378,7 +378,7 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   (`CUMULUS_TEST_MONGO_URL`); the generated macOS CI job is build-only.
 - `cumulus dev [dir]` (#13) builds `App` (`swift build --product App`),
   serves `<swift build --show-bin-path>/App serve`, polls `app/**` (minus
-  `app/assets`) plus `Package.swift`/`Package.resolved` every 500 ms, and
+  `app/assets` and `app/javascript`) plus `Package.swift`/`Package.resolved` every 500 ms, and
   rebuilds after one quiet poll; a failed build keeps the old server. When
   `app/assets/tailwind/application.css` exists it runs
   `tailwindcss --watch=always` (`bin/tailwindcss`, else `PATH`) into
@@ -395,9 +395,10 @@ about a conflicting `#fileID` for every pair of views sharing a file name
 ## Assets (CumulusAssets, ADR 0011)
 
 Decided in ADR 0011. #116 landed the digest, manifest, serving and
-`context.assetPath`; #117 lands the importmap, vendored JS and the Tailwind
-release build. Mount it with `app.assets.configure()` in `configure`,
-before `FileMiddleware(…, cachePolicy: .noCache)`.
+`context.assetPath`; #117 landed the importmap, vendored JS and the Tailwind
+release build. Mount it with `try app.assets.configure(importmap: importmap)`
+(or `app.assets.configure()` for an app without JS) in `configure`, before
+`FileMiddleware(…, cachePolicy: .noCache)`.
 
 - Layouts write the tags themselves and take only the path from the
   framework: `<link rel="stylesheet" href={ context.assetPath("tailwind.css") }

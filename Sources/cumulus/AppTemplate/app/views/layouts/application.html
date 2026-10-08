@@ -4,7 +4,8 @@
   <head>
     <meta charset="utf-8">
     <title>{ title }</title>
-    <link rel="stylesheet" href={ context.assetPath("tailwind.css") }>
+    <link rel="stylesheet" href={ context.assetPath("tailwind.css") } data-turbo-track="reload">
+    { context.importmapTags }
   </head>
   <body><main>@children</main></body>
 </html>

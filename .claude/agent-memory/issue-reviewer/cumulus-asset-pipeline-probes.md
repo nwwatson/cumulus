@@ -1,6 +1,6 @@
 ---
 name: cumulus-asset-pipeline-probes
-description: How PR #155 (issue #116, ADR 0011 asset digest / manifest / AssetMiddleware / context.assetPath) was reviewed — what to re-check on #117 (importmap) and #119 (Dockerfile): the generated Dockerfile boot regression, the dev-output.md doc contract, the loading-counter blind spot, and the cheap verification recipe
+description: How PRs #155 (#116 digest/manifest/assetPath) and #157 (#117 importmap, vendored Hotwire, Tailwind release build) were reviewed — what to re-check on #119 (Dockerfile) and any vendored-JS bump: Mongo-up gated run, vendored-file provenance recipe, Linux container of the new suites, Docker-daemon stall trap, dev-output.md doc contract, loading-counter blind spot
 metadata:
   type: project
 ---
@@ -79,7 +79,48 @@ Facts worth keeping:
   made `Dockerfile` look like a `.gitignore` line. Separate the outputs
   (`echo '-----'`) before reading a false positive as a regression.
 - PR-body follow-up "`app.assets` vs `app.cumulus.assets` ADR" was still
-  unfiled at round 2 (`gh issue list` shows only #116/#119/#127 for assets).
+  unfiled at round 2 (`gh issue list` shows only #116/#119/#127 for assets);
+  filed as #156 before #117.
+
+**#117 / PR #157 (clean, 2026-10-08) — importmap, vendored Hotwire,
+Tailwind release build.** No Blocking. What closed the PR's disclosed gaps
+cheaply, and what to redo on the next asset/vendoring PR:
+
+- **Check Mongo yourself before accepting "generated tests did not run".**
+  `nc -z localhost 27017` was up here though the implementer said down;
+  the gated `CUMULUS_GENERATOR_BUILD=1 … --filter CumulusCLITests` run
+  (220 s) then executes the generated app's own `swift test`, which is the
+  only place the headless "every pin served + javascript content type"
+  check lives. Exit 0 is the whole signal — nested output prints only on
+  failure.
+- **Vendored-JS provenance recipe (~10 s, network):** curl the README's
+  three URLs into the scratchpad, apply its strip steps with `python3 -I`
+  (regex-strip the leading `/** Minified by jsDelivr */` block and the
+  trailing `//# sourceMappingURL` line; drop stimulus' three `//= link`
+  lines), byte-compare. #157 matched modulo a trailing newline the README
+  does not mention (nit). `stimulus-loading.js` is `cmp`-identical to the
+  gh URL. The ADR 0011 "versions recorded in the ADR" AC wording is
+  satisfied by decision 5's own sentence delegating the patch version to
+  `vendor/javascript/README.md` — do not ask for an ADR edit.
+- **Linux container for the new suites:** `git archive HEAD | tar -x` into
+  the scratchpad, `docker run … swift:6.2-noble swift test --filter
+  'TailwindTests|AssetBuildTests|ImportmapTests|…'` — 458 s build, 46
+  tests; covers `Tailwind.build`'s `runToCompletion` twin (a copy of
+  `Sources/cumulus/Subprocess.swift`; the CLI now depends on CumulusAssets
+  so the twin could be deduplicated — Should Fix, not Blocking).
+- **Docker daemon can stall a probe silently**: another session's `docker
+  build` was hung and `docker buildx ls` took > 2 min; my `swift:6.2-noble
+  ADD --chmod … ${TARGETARCH/amd64/x64}` probe never finished. Check
+  `pgrep -fl 'docker build'` *before* launching, and pipe `--progress=plain`
+  to a file rather than `tail` so partial progress is visible. The
+  `${var/pattern/replacement}` form needs Dockerfile frontend ≥ 1.7 (Engine
+  ≥ 26); `# syntax=docker/dockerfile:1` fetches it. Still unproven end to
+  end as of #157 — #119 owns it; the template also has no `.dockerignore`.
+- Importmap facts: `pinAll` maps only a top-level `index.js` to the bare
+  prefix (importmap-rails strips `/index` at any depth); `HTMLBuffer.text(_:
+  SafeHTML)` is the overload that makes `{ context.importmapTags }` render
+  raw, so a probe template calling `buffer.text(context.importmapTags)` is
+  the same path codegen takes.
 
 Related: [[cumulus-controller-bridge-review]], [[cumulus-generator-probes]],
 [[cumulus-doc-contract-review]], [[cumulus-review-workflow]],
