@@ -356,7 +356,8 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   workflow — a real SwiftPM package whose `App` target has `path: "app"`
   and opts into `CumulusTemplatePlugin`. An app with a `path:` Cumulus
   dependency builds its image with `docker build --build-context
-  cumulus=<checkout> .` (the Dockerfile's empty `cumulus` stage).
+  cumulus=<checkout> --build-arg CUMULUS_PATH=<the manifest's path:> .` (the
+  Dockerfile's empty `cumulus` stage; the checkout may have any name).
 - `config/` sits *inside* `app/` (`app/config/configure.swift`,
   `app/config/routes.swift`), not at the package root: SwiftPM only
   compiles files under a target's `path:`, and an executable target's

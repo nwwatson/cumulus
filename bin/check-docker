@@ -4,13 +4,14 @@
 # image build. Portable to macOS's bash 3.2 — no `timeout(1)`, no
 # `date +%N`, no `sed -i`.
 #
-# Generates a fresh app (`cumulus new --path`), builds its image with this
-# checkout as the `cumulus` build context, asserts on the image (digested
+# Generates a fresh app (`cumulus new --path`) against a checkout copy whose
+# directory is deliberately NOT named `cumulus`, builds its image with that
+# checkout as the `cumulus` build context and CUMULUS_PATH naming it, asserts on the image (digested
 # Tailwind CSS and manifest, uid 1000, public/ read-only, a missing MONGO_URL
 # fails with the #103 message), then runs the generated compose.yaml: the
 # entrypoint's `db prepare` is idempotent, GET / serves the home page, GET /up
 # answers 200, and stopping mongo makes /up answer 503 without crashing the
-# app. Prints the image size; the PR records it, nothing quotes it here.
+# app. Prints the image size two ways (see below); the PR records them.
 #
 # It builds what the index holds (`git write-tree`: what the next commit
 # would contain), so stage template edits first. Unstaged edits are
@@ -107,21 +108,33 @@ status_of() {
 echo "== building the cumulus CLI =="
 swift build --product cumulus
 
-echo "== archiving the index into $SCRATCH/cumulus =="
-mkdir "$SCRATCH/cumulus"
-git archive --format=tar "$(git write-tree)" | tar -x -C "$SCRATCH/cumulus"
+# Not "cumulus": the Dockerfile must follow the manifest's path:, whatever
+# the checkout directory is called.
+CHECKOUT="checkout-copy"
+echo "== archiving the index into $SCRATCH/$CHECKOUT =="
+mkdir "$SCRATCH/$CHECKOUT"
+git archive --format=tar "$(git write-tree)" | tar -x -C "$SCRATCH/$CHECKOUT"
 
 echo "== cumulus new hello =="
-"$(swift build --show-bin-path)/cumulus" new "$SCRATCH/hello" --path "$SCRATCH/cumulus" >/dev/null
+"$(swift build --show-bin-path)/cumulus" new "$SCRATCH/hello" --path "$SCRATCH/$CHECKOUT" >/dev/null
+grep -q "path: \"../$CHECKOUT\"" "$SCRATCH/hello/Package.swift" || fail "Package.swift does not point at ../$CHECKOUT"
 
 echo "== docker build =="
 BUILD=(docker build)
 [ -z "${CUMULUS_DOCKER_PLATFORM:-}" ] || BUILD+=(--platform "$CUMULUS_DOCKER_PLATFORM")
 [ "${CUMULUS_DOCKER_NO_CACHE:-0}" != 1 ] || BUILD+=(--no-cache)
-BUILD+=(--build-context "cumulus=$SCRATCH/cumulus" -t "$IMAGE" "$SCRATCH/hello")
+BUILD+=(--build-context "cumulus=$SCRATCH/$CHECKOUT" --build-arg "CUMULUS_PATH=../$CHECKOUT" -t "$IMAGE" "$SCRATCH/hello")
 "${BUILD[@]}"
+platform="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE")"
+# `docker image inspect .Size` is not comparable across platforms: Docker
+# Desktop's containerd store reports the compressed content size for an image
+# it never unpacked (an emulated build), the unpacked size otherwise.
 size="$(docker image inspect --format '{{.Size}}' "$IMAGE")"
-echo "image size: $((size / 1000000)) MB ($(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE"))"
+echo "image size, docker image inspect (platform-dependent measure): $((size / 1000000)) MB ($platform)"
+# `docker save | wc -c` archives the image's layers as stored (compressed under
+# the containerd store) for whichever platform was built: the comparable figure.
+saved="$(docker save "$IMAGE" | wc -c | tr -d ' ')"
+echo "image size, docker save (comparable across platforms): $saved bytes = $((saved / 1000000)) MB ($platform)"
 
 echo "== image assertions =="
 RUN=(docker run --rm)

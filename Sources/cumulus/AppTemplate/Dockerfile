@@ -5,15 +5,20 @@
 
 # An empty stage so `COPY --from=cumulus` below is a no-op for an app whose
 # Package.swift pins Cumulus by git. An app that uses a `path:` dependency
-# (`cumulus new --path`) passes the checkout:
-#   docker build --build-context cumulus=<checkout> .
+# (`cumulus new --path`) passes the checkout, and the path its Package.swift
+# names (`.package(name: "cumulus", path: "../<dir>")`) when that is not
+# ../cumulus:
+#   docker build --build-context cumulus=<checkout> \
+#     --build-arg CUMULUS_PATH=../<dir> .
 FROM scratch AS cumulus
 
 FROM swift:6.2-noble AS build
 WORKDIR /build
 
 COPY . .
-COPY --from=cumulus / /cumulus
+# Where Package.swift's `path:` dependency resolves from /build.
+ARG CUMULUS_PATH=../cumulus
+COPY --from=cumulus / /build/${CUMULUS_PATH}
 # The Tailwind standalone CLI for `App assets build` (Cumulus ADR 0011
 # decision 6). ADD, not curl: the swift image ships neither curl nor wget.
 # Tailwind names the amd64 build "x64".

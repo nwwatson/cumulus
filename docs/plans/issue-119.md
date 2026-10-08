@@ -594,3 +594,34 @@ text-pin tests, all following patterns that exist (`bin/demo-m0`,
 acceptance criteria can only be proven with a Docker daemon and multi-minute
 image builds, the `--path` build context needed a mechanism the issue did
 not anticipate, and `/up` is gated on an ADR.
+
+## Amendment 1 — review findings (PR #160, 2026-10-08)
+
+Source: the issue-reviewer's review of PR #160. No Blocking findings; the user
+approved fixing Should-Fix items 1 and 2 only.
+
+1. **Like-for-like image size.** `bin/check-docker` currently prints
+   `docker image inspect` sizes that differ wildly between platforms (410 MB
+   arm64 vs 95 MB emulated amd64: Docker Desktop's containerd store reports
+   compressed content size for an image it never unpacked). Change it to
+   also print a comparable number — the byte count of `docker save <image> |
+   wc -c` — for whichever platform it built, label both figures, and say what
+   each measures. The PR body is then updated with like-for-like numbers for
+   both platforms. Stripping the 193 MB static `App` is a follow-up, not this
+   amendment.
+2. **`--build-context cumulus=<checkout>` must not require a directory
+   literally named `cumulus`.** `cumulus new --path` writes a relative
+   `path:` (`New.swift:28`; the reviewer's probe produced `../c119`), while
+   the Dockerfile copies the named context to a fixed `/cumulus`. Fix so any
+   checkout directory name works (e.g. an `ARG` naming the directory the
+   `path:` dependency resolves to, derived from the generated Package.swift
+   or documented as a single build-arg), keeping the default git-pinned flavour
+   (empty `scratch` stage) working unchanged. `bin/check-docker` must exercise
+   a checkout directory NOT named `cumulus`; the README Deploy section and the
+   `cumulus new` tree/Dockerfile tests are updated to match.
+
+Not in this amendment: the three nits, Should-Fix 3 (build a `--path`-less app
+after merge), and any change to ADR 0019 (accepted records are not edited).
+Re-verify after the change: `bin/check`, `CUMULUS_GENERATOR_BUILD=1 swift test
+--filter CumulusCLITests`, and `bin/check-docker` (native; plus the
+`CUMULUS_DOCKER_PLATFORM=linux/amd64 CUMULUS_DOCKER_NO_CACHE=1` run).

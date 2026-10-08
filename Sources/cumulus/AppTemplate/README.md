@@ -135,11 +135,14 @@ Without `MONGO_URL` the container logs `MONGO_URL is not set; the production
 environment requires it` and exits 1.
 
 If `Package.swift` points Cumulus at a local checkout (`cumulus new --path`),
-the checkout is outside the build context. Pass it as a named context, then
-start compose on the image you built with a small override:
+the checkout is outside the build context. Pass it as a named context, and
+name the directory `Package.swift` resolves it from (its
+`.package(name: "cumulus", path: "../<dir>")` line; `../cumulus` is the
+default and needs no flag), then start compose on the image you built with a
+small override:
 
 ```
-docker build --build-context cumulus=<checkout> -t __APP_NAME__ .
+docker build --build-context cumulus=<checkout> --build-arg CUMULUS_PATH=../<dir> -t __APP_NAME__ .
 ```
 
 ```yaml

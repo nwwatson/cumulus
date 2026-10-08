@@ -209,7 +209,9 @@ struct NewCommandTests {
             let copyPublic = try #require(lines.firstIndex(of: "COPY --from=build /build/public ./public"))
             let code = lines.filter { !$0.hasPrefix("#") && !$0.isEmpty }
             #expect(code.first == "FROM scratch AS cumulus")
-            let namedContext = try #require(lines.firstIndex(of: "COPY --from=cumulus / /cumulus"))
+            let pathArg = try #require(lines.firstIndex(of: "ARG CUMULUS_PATH=../cumulus"))
+            let namedContext = try #require(
+                lines.firstIndex(of: "COPY --from=cumulus / /build/${CUMULUS_PATH}"))
             let sumX64 = "737becf8d4ad1115ea98df69fa94026d402ca8feb91306a035b5b004167da8dd"
             let sumArm64 = "7a7702db6c93718a9b6655d455304edda18600f5a4f195242342ed3b5b70ebe8"
             let argX64 = try #require(lines.firstIndex(of: "ARG TAILWINDCSS_SHA256_X64=\(sumX64)"))
@@ -230,7 +232,8 @@ struct NewCommandTests {
             // After COPY, so a local macOS bin/tailwindcss never shadows it.
             #expect(copy < tailwindVersion)
             #expect(tailwindVersion < download)
-            #expect(copy < namedContext)
+            #expect(copy < pathArg)
+            #expect(pathArg < namedContext)
             #expect(namedContext < download)
             #expect(download < argX64)
             #expect(argX64 < argArm64)
