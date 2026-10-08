@@ -36,6 +36,8 @@ struct FileSnapshotTests {
                 "public/tailwind.css",
                 "app/assets/builds/tailwind.css",
                 "public/assets/x-0.css",
+                "app/javascript/controllers/x_controller.js",
+                "vendor/javascript/turbo.min.js",
                 ".build/x",
                 "Package.swift",
             ] {

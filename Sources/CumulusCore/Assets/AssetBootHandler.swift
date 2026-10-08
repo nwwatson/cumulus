@@ -1,4 +1,5 @@
 import CumulusAssets
+import CumulusView
 import Foundation
 import Vapor
 
@@ -16,6 +17,10 @@ import Vapor
 /// environment ignores the manifest even when present, so a stale local
 /// build never shadows development edits.
 ///
+/// With an importmap configured, this is also where its pins are resolved
+/// against the manifest: an unresolved pin throws, so the server does not
+/// start, and the error names the pin (ADR 0011 decision 3).
+///
 /// Only the sync `didBoot` is implemented: the async default forwards to it,
 /// and `VaporTesting`'s `app.testing()` calls only the sync path.
 package struct AssetBootHandler: LifecycleHandler {
@@ -27,9 +32,18 @@ package struct AssetBootHandler: LifecycleHandler {
             .appendingPathComponent(AssetManifest.directory)
             .appendingPathComponent(AssetManifest.fileName)
         let manifest = try AssetManifest.read(from: url)
+        let served = manifest.servedPaths()
+        var importmapTags = SafeHTML(trusted: "")
+        if let importmap = application.assets.importmap {
+            let resolution = importmap.resolve(
+                logicalPaths: manifest.entries.keys, servedPath: { served[$0] ?? "/assets/" + $0 })
+            if let problem = resolution.problems.first { throw problem }
+            importmapTags = ImportmapTags.render(resolution)
+        }
         let previous = application.assets.state?.loads ?? 0
         application.assets.state = AssetState(
-            paths: manifest.servedPaths(), servedNames: Set(manifest.entries.values), loads: previous + 1)
+            paths: served, servedNames: Set(manifest.entries.values), loads: previous + 1,
+            importmapTags: importmapTags)
     }
 
     /// Whether `arguments` (executable first, `--env` already stripped by

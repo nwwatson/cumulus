@@ -88,6 +88,24 @@ struct RenderedTests {
         }
     }
 
+    @Test("in production the context carries the importmap tags, digested")
+    func productionContextCarriesImportmapTags() async throws {
+        try await withJavaScriptRoot { root in
+            _ = try AssetBuild.run(appRoot: root, path: "")
+            try await withAssetsApp(
+                .production(), root: root,
+                configure: { app in try app.assets.configure(importmap: jsImportmap) }
+            ) { app in
+                try await app.asyncBoot()
+                let response = try await ImportmapProbeController().render(ImportmapProbe())
+                    .encodeResponse(for: Request(application: app, on: app.eventLoopGroup.next()))
+                let body = try #require(response.body.string)
+                #expect(body.contains("<script type=\"importmap\" data-turbo-track=\"reload\">"))
+                #expect(body.contains("\"application\":\"/assets/application-"))
+            }
+        }
+    }
+
     @Test("a method reference on a Controller registers as a route")
     func aMethodReferenceOnAControllerRegistersAsARoute() async throws {
         try await withApp(configure: { app in

@@ -1,4 +1,6 @@
+import CumulusAssets
 import CumulusView
+import Foundation
 import Vapor
 
 extension Application {
@@ -41,6 +43,31 @@ extension Application {
             application.asyncCommands.use(AssetsCommandGroup(), as: "assets")
         }
 
+        /// Validates `importmap`, remembers it for rendering, and then does
+        /// everything ``configure()`` does.
+        ///
+        /// Rails analogue: `config/importmap.rb`, which importmap-rails reads
+        /// at boot. Throws ``AssetError/missingApplicationPin`` when no pin is
+        /// named `application`, in every environment. The pins' resolution is
+        /// checked when a production app boots (the server does not start, and
+        /// the error names the pin) and per request in development (a warning
+        /// is logged and the rest of the map still renders). A second call
+        /// with a different map replaces the first.
+        ///
+        /// ```swift
+        /// try app.assets.configure(importmap: importmap)
+        /// ```
+        public func configure(importmap: Importmap) throws {
+            try importmap.validate()
+            application.storage[ImportmapKey.self] = importmap
+            configure()
+        }
+
+        /// The importmap given to ``configure(importmap:)``, if any.
+        var importmap: Importmap? {
+            application.storage[ImportmapKey.self]
+        }
+
         /// The loaded production manifest, or `nil` outside production (and
         /// before boot, or in an `assets` command run).
         var state: AssetState? {
@@ -56,11 +83,27 @@ extension Application {
             state?.loads ?? 0
         }
 
-        /// The `RenderContext` `Rendered.encodeResponse` renders with: the
-        /// manifest's served paths in production, empty otherwise (every
-        /// asset served under its logical name).
-        var renderContext: RenderContext {
-            RenderContext(assetPaths: state?.paths ?? [:])
+        /// The `RenderContext` `Rendered.encodeResponse` renders with.
+        ///
+        /// Production: the manifest's served paths and the importmap tags
+        /// resolved once at boot. Otherwise every asset is served under its
+        /// logical name, and the importmap (if configured) is rebuilt from a
+        /// load-path scan on every call (ADR 0011 decision 3) so a new file
+        /// appears without a restart; each unresolved pin is logged as a
+        /// warning on `request`. A duplicate logical path throws.
+        func renderContext(for request: Request) throws -> RenderContext {
+            if let state {
+                return RenderContext(assetPaths: state.paths, importmapTags: state.importmapTags)
+            }
+            guard let importmap else { return RenderContext() }
+            let root = URL(fileURLWithPath: application.directory.workingDirectory)
+            let files = try AssetScan.scan(root)
+            let resolution = importmap.resolve(
+                logicalPaths: files.map(\.logicalPath), servedPath: { "/assets/" + $0 })
+            for problem in resolution.problems {
+                request.logger.warning("\(problem.description)")
+            }
+            return RenderContext(importmapTags: ImportmapTags.render(resolution))
         }
     }
 }
@@ -76,6 +119,10 @@ struct AssetState: Sendable, Equatable {
 
     /// How many times the manifest has been loaded.
     var loads: Int
+
+    /// The rendered importmap tags, resolved once at boot; empty when the app
+    /// has no importmap.
+    var importmapTags: SafeHTML
 }
 
 private struct AssetStateKey: StorageKey {
@@ -84,4 +131,8 @@ private struct AssetStateKey: StorageKey {
 
 private struct AssetsConfiguredKey: StorageKey {
     typealias Value = Bool
+}
+
+private struct ImportmapKey: StorageKey {
+    typealias Value = Importmap
 }

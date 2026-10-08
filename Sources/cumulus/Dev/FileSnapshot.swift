@@ -24,9 +24,11 @@ struct FileSnapshot: Equatable {
 
     /// Never trigger a rebuild: `app/assets` — Tailwind's input (it has its
     /// own watcher) and its output, `app/assets/builds/tailwind.css`, which
-    /// would otherwise start a Swift rebuild loop — build products, and
-    /// `public/`, where `App assets build` writes `public/assets/`.
-    static let excludedPaths = ["app/assets", ".build", ".swiftpm", ".git", "public"]
+    /// would otherwise start a Swift rebuild loop — `app/javascript`, which
+    /// development serves from the load path on the next request (ADR 0011
+    /// decision 5), build products, and `public/`, where `App assets build`
+    /// writes `public/assets/`.
+    static let excludedPaths = ["app/assets", "app/javascript", ".build", ".swiftpm", ".git", "public"]
 
     /// Walks each of `watching` (relative to `root`; a missing one is
     /// skipped), leaving out any path equal to or beneath an entry of

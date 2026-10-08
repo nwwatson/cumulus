@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import Vapor
 import VaporTesting
@@ -22,6 +23,69 @@ struct AppTests {
                     #expect(response.body.string.contains(#"<p class="greeting">Hello, world!</p>"#))
                 }
             )
+        }
+    }
+
+    @Test("the layout tracks the stylesheet and renders the importmap")
+    func layoutRendersTheImportmap() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.testing().test(
+                .GET, "/",
+                afterResponse: { response in
+                    let body = response.body.string
+                    #expect(
+                        body.contains(
+                            #"<link rel="stylesheet" href="/assets/tailwind.css" data-turbo-track="reload">"#)
+                    )
+                    #expect(body.contains(#"<script type="importmap" data-turbo-track="reload">"#))
+                    #expect(body.contains(#"<script type="module">import "application"</script>"#))
+                }
+            )
+        }
+    }
+
+    @Test("the importmap is valid JSON and every pin is served")
+    func theImportmapIsValidAndServed() async throws {
+        try await withApp(configure: configure) { app in
+            var imports: [String: String] = [:]
+            try await app.testing().test(
+                .GET, "/",
+                afterResponse: { response in
+                    let body = response.body.string
+                    let open = #"<script type="importmap" data-turbo-track="reload">"#
+                    guard let start = body.range(of: open),
+                        let end = body.range(of: "</script>", range: start.upperBound..<body.endIndex),
+                        let object = try? JSONSerialization.jsonObject(
+                            with: Data(body[start.upperBound..<end.lowerBound].utf8))
+                            as? [String: [String: String]],
+                        let found = object["imports"]
+                    else {
+                        Issue.record("no valid importmap JSON in the page")
+                        return
+                    }
+                    imports = found
+                }
+            )
+            #expect(
+                Set(imports.keys) == [
+                    "application", "@hotwired/turbo", "@hotwired/stimulus", "@hotwired/stimulus-loading",
+                    "controllers", "controllers/application",
+                ])
+            for (name, path) in imports {
+                try await app.testing().test(
+                    .GET, path,
+                    afterResponse: { response in
+                        #expect(response.status == .ok, "\(name) at \(path)")
+                        #expect(
+                            response.headers.first(name: .contentType)?.contains("javascript") == true,
+                            "\(name) at \(path)")
+                        #expect(!response.body.string.isEmpty, "\(name) at \(path)")
+                        if name == "@hotwired/turbo" {
+                            #expect(response.body.string.hasPrefix("/*!\nTurbo 8.0.23"))
+                        }
+                    }
+                )
+            }
         }
     }
 

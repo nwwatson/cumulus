@@ -1,3 +1,4 @@
+import CumulusAssets
 import Foundation
 import Synchronization
 
@@ -183,7 +184,7 @@ struct DevRunner {
                     + "(install the standalone CLI to build \(Tailwind.outputPath))")
             return nil
         }
-        let command = Tailwind.command(binary: binary, input: input, output: Tailwind.output(in: app))
+        let command = Tailwind.watchCommand(binary: binary, input: input, output: Tailwind.output(in: app))
         let child = ChildProcess(
             label: "tailwind", executable: binary, arguments: Array(command.dropFirst()),
             currentDirectory: app)

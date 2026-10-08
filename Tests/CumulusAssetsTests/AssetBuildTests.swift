@@ -71,6 +71,41 @@ struct AssetLoadPathsTests {
     }
 }
 
+@Suite("Asset load path prefixes")
+struct AssetLoadPathPrefixTests {
+    @Test(
+        "logicalPrefix(of:) is the string twin of the load paths",
+        arguments: [
+            ("app/javascript", ""), ("app/javascript/", ""),
+            ("app/javascript/controllers", "controllers/"),
+            ("app/javascript/controllers/admin", "controllers/admin/"),
+            ("vendor/javascript", ""), ("app/assets/stylesheets", ""),
+            ("app/assets/scripts/lib", "lib/"),
+        ] as [(String, String?)] + [
+            ("app/assets", nil), ("app/assets/tailwind", nil), ("app/assets/tailwind/x", nil),
+            ("public/js", nil), ("app", nil),
+        ])
+    func prefixTable(directory: String, prefix: String?) {
+        #expect(AssetLoadPaths.logicalPrefix(of: directory) == prefix)
+    }
+
+    @Test("every real load path has the empty prefix")
+    func realRootsHaveEmptyPrefix() throws {
+        try withAppRoot { root in
+            for directory in [
+                "app/assets/stylesheets", "app/assets/tailwind", "app/javascript", "vendor/javascript",
+            ] {
+                try makeDirectory(directory, in: root)
+            }
+            let roots = AssetLoadPaths.roots(in: root)
+            #expect(!roots.isEmpty)
+            for loadPath in roots {
+                #expect(AssetLoadPaths.logicalPrefix(of: loadPath.relativePath) == "")
+            }
+        }
+    }
+}
+
 @Suite("Asset scan")
 struct AssetScanTests {
     @Test("logical paths are relative to their load path; dotfiles skipped")
@@ -297,6 +332,56 @@ struct AssetBuildTests {
                 return
             }
             #expect(path == url.path)
+        }
+    }
+
+    private static func tailwindStub(in root: URL) throws {
+        try write(
+            "#!/bin/sh\nprintf '/* tw */' > \"$4\"\n", to: "bin/tailwindcss", in: root)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: root.appendingPathComponent("bin/tailwindcss").path)
+    }
+
+    @Test("the build runs Tailwind first and digests its output")
+    func buildsTailwindFirst() throws {
+        try withAppRoot { root in
+            try write("@import \"tailwindcss\";\n", to: Tailwind.entryPath, in: root)
+            try Self.tailwindStub(in: root)
+
+            let report = try AssetBuild.run(appRoot: root, path: "")
+
+            #expect(report.tailwindBuilt)
+            #expect(report.lines.first == "tailwind: built app/assets/builds/tailwind.css")
+            let manifest = try AssetManifest.read(
+                from: root.appendingPathComponent("public/assets/.manifest.json"))
+            let served = try #require(manifest.entries["tailwind.css"])
+            #expect(
+                try String(
+                    contentsOf: root.appendingPathComponent("public/assets/" + served), encoding: .utf8)
+                    == "/* tw */")
+        }
+    }
+
+    @Test("an entry stylesheet with no binary fails before writing public/assets")
+    func missingBinaryWritesNothing() throws {
+        try withAppRoot { root in
+            try write("@import \"tailwindcss\";\n", to: Tailwind.entryPath, in: root)
+            #expect(throws: AssetError.tailwindNotFound(path: "")) {
+                try AssetBuild.run(appRoot: root, path: "")
+            }
+            #expect(
+                !FileManager.default.fileExists(atPath: root.appendingPathComponent("public/assets").path))
+        }
+    }
+
+    @Test("no entry stylesheet means no Tailwind line")
+    func noEntryNoTailwind() throws {
+        try withAppRoot { root in
+            try Self.seed(root)
+            let report = try AssetBuild.run(appRoot: root, path: "")
+            #expect(!report.tailwindBuilt)
+            #expect(report.lines.allSatisfy { !$0.hasPrefix("tailwind:") })
         }
     }
 }

@@ -132,7 +132,10 @@ let package = Package(
         .executableTarget(
             name: "cumulus-cli",
             dependencies: [
-                .product(name: "ArgumentParser", package: "swift-argument-parser")
+                // CumulusAssets for `Tailwind.locate` (ADR 0011): Foundation +
+                // CumulusView only, so the CLI still links no Vapor.
+                "CumulusAssets",
+                .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
             path: "Sources/cumulus",
             resources: [.copy("AppTemplate")],

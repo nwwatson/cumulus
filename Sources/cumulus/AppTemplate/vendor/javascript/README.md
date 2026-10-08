@@ -1,0 +1,31 @@
+# Vendored JavaScript
+
+Served through the importmap in `app/config/importmap.swift`; no Node, no
+bundler. Every file is MIT licensed.
+
+| File | Package | Version | Source |
+|---|---|---|---|
+| `turbo.min.js` | `@hotwired/turbo` | 8.0.23 (the version turbo-rails 2.0.23 bundles) | jsDelivr's minified npm ESM build |
+| `stimulus.min.js` | `@hotwired/stimulus` | 3.2.2 | stimulus-rails 1.3.4 |
+| `stimulus-loading.js` | stimulus-rails | 1.3.4 | stimulus-rails 1.3.4 |
+
+## Updating
+
+From this directory:
+
+```
+curl -fsSL https://cdn.jsdelivr.net/npm/@hotwired/turbo@<version>/dist/turbo.es2017-esm.min.js -o turbo.min.js
+curl -fsSL https://cdn.jsdelivr.net/gh/hotwired/stimulus-rails@v<version>/app/assets/javascripts/stimulus.min.js -o stimulus.min.js
+curl -fsSL https://cdn.jsdelivr.net/gh/hotwired/stimulus-rails@v<version>/app/assets/javascripts/stimulus-loading.js -o stimulus-loading.js
+```
+
+Then strip what the app does not serve:
+
+- `turbo.min.js`: jsDelivr's leading `/** Minified by jsDelivr … */` comment
+  and the trailing `//# sourceMappingURL=…` line. Keep the `/*! Turbo … */`
+  licence banner.
+- `stimulus.min.js`: the three leading `//= link …` (Sprockets) lines and the
+  trailing `//# sourceMappingURL=…` line.
+- `stimulus-loading.js`: nothing.
+
+Finally bump the versions in the table above and run `App assets build`.
