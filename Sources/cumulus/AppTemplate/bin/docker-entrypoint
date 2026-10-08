@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Container entrypoint. Rails analogue: bin/docker-entrypoint, which runs
+# db:prepare when the command is `rails server`.
+#
+# Plain `db prepare` — it only adds indexes, so it is safe while two app
+# versions share the database during a deploy (no index-dropping flags
+# here; see `db prepare --help`). Only the server command prepares: `docker run <image> ls` and a
+# one-off `./App routes` leave the database alone.
+set -e
+
+if [ "${1:-}" = "./App" ] && [ "${2:-}" = "serve" ]; then
+  ./App db prepare
+fi
+
+exec "$@"

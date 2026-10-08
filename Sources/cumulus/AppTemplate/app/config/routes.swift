@@ -10,5 +10,8 @@ import Vapor
 enum Routes: RouteDefinition {
     static var body: some RouteContent {
         Root(PagesController.home)
+        // Outside every `Group`, so no filter added later can wrap the
+        // host's health probe (ADR 0010, ADR 0019).
+        Get("up", HealthController.show)
     }
 }

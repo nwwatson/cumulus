@@ -18,10 +18,13 @@ private let generatedTree: [String] = [
     ".gitignore",
     ".env.example",
     ".swift-format",
+    ".dockerignore",
     ".github/workflows/ci.yml",
     "Dockerfile",
+    "compose.yaml",
     "bin/setup",
     "bin/check",
+    "bin/docker-entrypoint",
     "app/Entrypoint.swift",
     "app/config/configure.swift",
     "app/config/routes.swift",
@@ -34,6 +37,7 @@ private let generatedTree: [String] = [
     "vendor/javascript/stimulus-loading.js",
     "vendor/javascript/README.md",
     "app/controllers/PagesController.swift",
+    "app/controllers/HealthController.swift",
     "app/models/Note.swift",
     "app/views/layouts/application.html",
     "app/views/components/greeting.html",
@@ -73,6 +77,9 @@ struct NewCommandTests {
             #expect(
                 FileManager.default.isExecutableFile(
                     atPath: destination.appendingPathComponent("bin/check").path))
+            #expect(
+                FileManager.default.isExecutableFile(
+                    atPath: destination.appendingPathComponent("bin/docker-entrypoint").path))
         }
     }
 
@@ -111,6 +118,9 @@ struct NewCommandTests {
             let gitignore = try String(
                 contentsOf: destination.appendingPathComponent(".gitignore"), encoding: .utf8)
             #expect(gitignore.contains("!.env.example"))
+            let compose = try String(
+                contentsOf: destination.appendingPathComponent("compose.yaml"), encoding: .utf8)
+            #expect(compose.contains("mongodb://mongo:27017/hello_production"))
         }
     }
 
@@ -147,6 +157,9 @@ struct NewCommandTests {
             let setup = try String(
                 contentsOf: destination.appendingPathComponent("bin/setup"), encoding: .utf8)
             #expect(setup.contains("swift run App db prepare"))
+            let entrypoint = try String(
+                contentsOf: destination.appendingPathComponent("bin/docker-entrypoint"), encoding: .utf8)
+            #expect(entrypoint.contains("./App db prepare"))
             let configure = try String(
                 contentsOf: destination.appendingPathComponent("app/config/configure.swift"), encoding: .utf8)
             #expect(configure.contains("app.cumulus.models = [Note.self]"))
@@ -194,6 +207,18 @@ struct NewCommandTests {
             let assets = try #require(lines.firstIndex(of: "RUN .build/release/App assets build"))
             let runtime = try #require(lines.firstIndex { $0.hasPrefix("FROM ubuntu") })
             let copyPublic = try #require(lines.firstIndex(of: "COPY --from=build /build/public ./public"))
+            let code = lines.filter { !$0.hasPrefix("#") && !$0.isEmpty }
+            #expect(code.first == "FROM scratch AS cumulus")
+            let namedContext = try #require(lines.firstIndex(of: "COPY --from=cumulus / /cumulus"))
+            let sumX64 = "737becf8d4ad1115ea98df69fa94026d402ca8feb91306a035b5b004167da8dd"
+            let sumArm64 = "7a7702db6c93718a9b6655d455304edda18600f5a4f195242342ed3b5b70ebe8"
+            let argX64 = try #require(lines.firstIndex(of: "ARG TAILWINDCSS_SHA256_X64=\(sumX64)"))
+            let argArm64 = try #require(lines.firstIndex(of: "ARG TAILWINDCSS_SHA256_ARM64=\(sumArm64)"))
+            let verify = try #require(
+                lines.firstIndex(
+                    of:
+                        #"RUN case "$TARGETARCH" in amd64) sum="$TAILWINDCSS_SHA256_X64" ;; arm64) sum="$TAILWINDCSS_SHA256_ARM64" ;; *) echo "no tailwindcss checksum for $TARGETARCH" >&2; exit 1 ;; esac && echo "$sum  bin/tailwindcss" | sha256sum -c -"#
+                ))
 
             let copy = try #require(lines.firstIndex(of: "COPY . ."))
             let tailwindVersion = try #require(lines.firstIndex(of: "ARG TAILWINDCSS_VERSION=4.1.18"))
@@ -205,12 +230,135 @@ struct NewCommandTests {
             // After COPY, so a local macOS bin/tailwindcss never shadows it.
             #expect(copy < tailwindVersion)
             #expect(tailwindVersion < download)
+            #expect(copy < namedContext)
+            #expect(namedContext < download)
+            #expect(download < argX64)
+            #expect(argX64 < argArm64)
+            #expect(argArm64 < verify)
+            #expect(verify < build)
             #expect(download < build)
             #expect(build < assets)
             #expect(assets < runtime)
             #expect(runtime < copyPublic)
             // No instruction (comments aside) supplies a database URL.
             #expect(!lines.contains { !$0.hasPrefix("#") && $0.contains("MONGO_URL") })
+        }
+    }
+
+    /// The runtime stage (#119): the process is uid 1000, the files it runs
+    /// are root-owned (that is what makes `public/` read-only to it), and the
+    /// entrypoint runs before the server.
+    @Test("the Dockerfile runs as a non-root user behind the entrypoint")
+    func dockerfileRunsAsNonRootWithAnEntrypoint() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            let generator = AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus"))
+            _ = try generator.generate()
+
+            let lines = try String(
+                contentsOf: destination.appendingPathComponent("Dockerfile"), encoding: .utf8
+            )
+            .split(separator: "\n").map(String.init)
+            let runtime = try #require(lines.firstIndex { $0.hasPrefix("FROM ubuntu") })
+            let stage = Array(lines[runtime...])
+
+            #expect(
+                stage.contains {
+                    $0.hasPrefix("RUN ") && $0.contains("userdel ubuntu") && $0.contains("useradd --uid 1000")
+                })
+            #expect(stage.contains("ENV VAPOR_ENV=production"))
+            #expect(
+                stage.contains(
+                    "COPY --from=build --chmod=755 /build/bin/docker-entrypoint ./bin/docker-entrypoint"))
+
+            let lastCopy = try #require(stage.lastIndex { $0.hasPrefix("COPY --from=build") })
+            let user = try #require(stage.firstIndex(of: "USER 1000:1000"))
+            let entrypoint = try #require(stage.firstIndex(of: #"ENTRYPOINT ["./bin/docker-entrypoint"]"#))
+            let cmd = try #require(
+                stage.firstIndex(
+                    of:
+                        #"CMD ["./App", "serve", "--env", "production", "--hostname", "0.0.0.0", "--port", "8080"]"#
+                ))
+            #expect(lastCopy < user)
+            #expect(user < entrypoint)
+            #expect(entrypoint < cmd)
+            // Root ownership is the read-only mechanism.
+            #expect(!lines.contains { !$0.hasPrefix("#") && $0.contains("--chown") })
+        }
+    }
+
+    /// The entrypoint's only logic: prepare the database when, and only
+    /// when, the command is `./App serve`. Runs the real script against a
+    /// stub `App`; no Docker daemon.
+    @Test("the entrypoint prepares the database only for serve")
+    func entrypointPreparesTheDatabaseOnlyForServe() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            let generator = AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus"))
+            _ = try generator.generate()
+
+            let script = try String(
+                contentsOf: destination.appendingPathComponent("bin/docker-entrypoint"), encoding: .utf8)
+            #expect(script.contains("./App db prepare"))
+            #expect(script.contains(#""serve""#))
+            #expect(script.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(#"exec "$@""#))
+
+            let work = directory.appendingPathComponent("work")
+            try FileManager.default.createDirectory(
+                at: work.appendingPathComponent("bin"), withIntermediateDirectories: true)
+            try FileManager.default.copyItem(
+                at: destination.appendingPathComponent("bin/docker-entrypoint"),
+                to: work.appendingPathComponent("bin/docker-entrypoint"))
+            let stub = work.appendingPathComponent("App")
+            try "#!/bin/sh\necho \"$@\" >> argv.txt\n".write(to: stub, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o755],
+                ofItemAtPath: work.appendingPathComponent("bin/docker-entrypoint").path)
+            let argv = work.appendingPathComponent("argv.txt")
+            func recorded() -> [String] {
+                ((try? String(contentsOf: argv, encoding: .utf8)) ?? "")
+                    .split(separator: "\n").map(String.init)
+            }
+
+            let serve = try Self.run(
+                ["./bin/docker-entrypoint", "./App", "serve", "--port", "1"], in: work)
+            #expect(serve.status == 0, "\(serve.output)")
+            #expect(recorded() == ["db prepare", "serve --port 1"])
+
+            try FileManager.default.removeItem(at: argv)
+            let routes = try Self.run(["./bin/docker-entrypoint", "./App", "routes"], in: work)
+            #expect(routes.status == 0, "\(routes.output)")
+            #expect(recorded() == ["routes"])
+
+            try FileManager.default.removeItem(at: argv)
+            let other = try Self.run(["./bin/docker-entrypoint", "ls"], in: work)
+            #expect(other.status == 0, "\(other.output)")
+            #expect(recorded().isEmpty)
+        }
+    }
+
+    @Test("compose runs the app beside MongoDB on a named volume")
+    func composeRunsTheAppBesideMongo() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            let generator = AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus"))
+            _ = try generator.generate()
+
+            let compose = try String(
+                contentsOf: destination.appendingPathComponent("compose.yaml"), encoding: .utf8)
+            for pin in [
+                "image: mongo:8", "mongo-data:/data/db", "condition: service_healthy",
+                "MONGO_URL: mongodb://mongo:27017/hello_production", #""8080:8080""#,
+            ] {
+                #expect(compose.contains(pin), "compose.yaml lacks \(pin)")
+            }
+            // The app's own build is the default: `image:` appears once, for mongo.
+            #expect(compose.components(separatedBy: "image:").count == 2)
+            #expect(compose.contains("build: ."))
         }
     }
 
@@ -465,6 +613,8 @@ struct NewCommandTests {
                     ["swift", "build", "--build-tests", "--package-path", destination.path])
                 #expect(build.status == 0, "swift build failed:\n\(build.output)")
 
+                try Self.missingMongoURLFailsCleanly(app: destination)
+
                 guard databaseReachable else { return }
                 let test = try Self.run(
                     ["swift", "test", "--skip-build", "--package-path", destination.path])
@@ -478,6 +628,22 @@ struct NewCommandTests {
             throw error
         }
         if databaseReachable { await Self.dropDatabase(generatedDatabase) }
+    }
+
+    /// A production-environment boot without `MONGO_URL` (#119): exit status
+    /// 1 and the #103 message, not a trap with a backtrace. Needs no MongoDB.
+    private static func missingMongoURLFailsCleanly(app: URL) throws {
+        let bin = try run(["swift", "build", "--show-bin-path", "--package-path", app.path])
+        let binPath = bin.output.split(separator: "\n").last.map(String.init) ?? ""
+        let binary = binPath.trimmingCharacters(in: .whitespaces) + "/App"
+
+        let result = try run(
+            [binary, "db", "prepare", "--env", "production"], in: app, unsetting: ["MONGO_URL"])
+        #expect(result.status == 1, "expected exit 1:\n\(result.output)")
+        #expect(
+            result.output.contains("MONGO_URL is not set; the production environment requires it"),
+            "\(result.output)")
+        #expect(!result.output.contains("Fatal error"), "\(result.output)")
     }
 
     /// The test server's URL with its database replaced by the generated
@@ -518,7 +684,7 @@ struct NewCommandTests {
     }
 
     /// `App routes` and `cumulus routes` in the generated app (#114): the
-    /// framework command prints the template's one `Root` row, the CLI builds
+    /// framework command prints the template's `Root` row (the `/up` row sits beside it, so the path column is padded), the CLI builds
     /// and prints the same line, and a build error exits non-zero with
     /// swiftc's diagnostic. The failing build comes last; it leaves the
     /// app's routes file broken.
@@ -527,7 +693,7 @@ struct NewCommandTests {
         let binPath = bin.output.split(separator: "\n").last.map(String.init) ?? ""
         let binary = binPath.trimmingCharacters(in: .whitespaces) + "/App"
         let environment = ["MONGO_URL": url]
-        let pattern = try Regex(#"^GET  /  PagesController \(App/routes\.swift:[0-9]+\)$"#)
+        let pattern = try Regex(#"^GET  /\s+PagesController \(App/routes\.swift:[0-9]+\)$"#)
         func hasRootRow(_ output: String) -> Bool {
             output.split(separator: "\n").contains { $0.wholeMatch(of: pattern) != nil }
         }
@@ -568,14 +734,17 @@ struct NewCommandTests {
     /// Runs `arguments` via `/usr/bin/env`, inheriting the environment, and
     /// captures combined stdout/stderr for a legible failure message.
     private static func run(
-        _ arguments: [String], in directory: URL? = nil, environment: [String: String] = [:]
+        _ arguments: [String], in directory: URL? = nil, environment: [String: String] = [:],
+        unsetting: [String] = []
     ) throws -> (status: Int32, output: String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = arguments
         if let directory { process.currentDirectoryURL = directory }
-        if !environment.isEmpty {
-            process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+        if !environment.isEmpty || !unsetting.isEmpty {
+            var merged = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+            for key in unsetting { merged[key] = nil }
+            process.environment = merged
         }
         let pipe = Pipe()
         process.standardOutput = pipe

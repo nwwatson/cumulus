@@ -1,0 +1,11 @@
+# Keeps the build context small. Rails analogue: the generated .dockerignore.
+.build/
+.swiftpm/
+.git/
+.github/
+.env
+.env.*
+public/assets/
+app/assets/builds/*
+!app/assets/builds/.keep
+compose.yaml

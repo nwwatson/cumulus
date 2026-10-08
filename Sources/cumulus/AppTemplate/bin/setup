@@ -32,3 +32,6 @@ echo "== Preparing the database (indexes) =="
 swift run App db prepare
 
 echo "Setup complete."
+echo
+echo "The production-shaped run (app + MongoDB in containers) is"
+echo "'docker compose up'; see the README's \"Deploy\" section."

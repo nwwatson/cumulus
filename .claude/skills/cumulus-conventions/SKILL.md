@@ -350,9 +350,13 @@ about a conflicting `#fileID` for every pair of views sharing a file name
 ## App layout (`cumulus new`, #12)
 
 - `cumulus new <name>` generates `app/{config,controllers,models,views}`,
-  `Tests/AppTests`, `public/`, `bin/{setup,check}`, a `Dockerfile` and a CI
+  `Tests/AppTests`, `public/`, `bin/{setup,check,docker-entrypoint}`, a
+  `Dockerfile`, `compose.yaml` (app + mongo), `.dockerignore`, a
+  `HealthController` (`GET /up`, pings MongoDB, ADR 0019) and a CI
   workflow — a real SwiftPM package whose `App` target has `path: "app"`
-  and opts into `CumulusTemplatePlugin`.
+  and opts into `CumulusTemplatePlugin`. An app with a `path:` Cumulus
+  dependency builds its image with `docker build --build-context
+  cumulus=<checkout> .` (the Dockerfile's empty `cumulus` stage).
 - `config/` sits *inside* `app/` (`app/config/configure.swift`,
   `app/config/routes.swift`), not at the package root: SwiftPM only
   compiles files under a target's `path:`, and an executable target's

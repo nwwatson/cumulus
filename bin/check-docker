@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# Opt-in Docker proof of the production-shaped deploy (#119). NOT part of
+# bin/check and never run by it: it needs a Docker daemon and a multi-minute
+# image build. Portable to macOS's bash 3.2 — no `timeout(1)`, no
+# `date +%N`, no `sed -i`.
+#
+# Generates a fresh app (`cumulus new --path`), builds its image with this
+# checkout as the `cumulus` build context, asserts on the image (digested
+# Tailwind CSS and manifest, uid 1000, public/ read-only, a missing MONGO_URL
+# fails with the #103 message), then runs the generated compose.yaml: the
+# entrypoint's `db prepare` is idempotent, GET / serves the home page, GET /up
+# answers 200, and stopping mongo makes /up answer 503 without crashing the
+# app. Prints the image size; the PR records it, nothing quotes it here.
+#
+# It builds what the index holds (`git write-tree`: what the next commit
+# would contain), so stage template edits first. Unstaged edits are
+# invisible to it.
+#
+# Knobs (env vars, all optional):
+#   CUMULUS_DOCKER_PLATFORM   e.g. linux/amd64 (default: the host's; amd64 on
+#                              an arm64 machine is emulated and slow)
+#   CUMULUS_DOCKER_NO_CACHE=1 pass --no-cache to `docker build`
+#   CUMULUS_DOCKER_PORT       host port for the app (default 8080)
+#   CUMULUS_DOCKER_TIMEOUT    seconds to wait for /up (default 120)
+#   CUMULUS_DOCKER_KEEP=1     keep the scratch directory
+#
+# Cleanup is `docker compose -p <project> down -v` and `docker rmi`, run by
+# the EXIT trap; nothing is ever killed by pattern.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+REPO="$PWD"
+
+for tool in docker curl git; do
+  command -v "$tool" >/dev/null 2>&1 || {
+    echo "error: $tool not found on PATH" >&2
+    exit 1
+  }
+done
+docker compose version >/dev/null 2>&1 || {
+  echo "error: 'docker compose' is not available" >&2
+  exit 1
+}
+
+PORT="${CUMULUS_DOCKER_PORT:-8080}"
+TIMEOUT="${CUMULUS_DOCKER_TIMEOUT:-120}"
+KEEP="${CUMULUS_DOCKER_KEEP:-0}"
+for value in "$PORT" "$TIMEOUT"; do
+  case "$value" in
+    '' | *[!0-9]*)
+      echo "error: CUMULUS_DOCKER_PORT and CUMULUS_DOCKER_TIMEOUT must be positive integers; got '$value'" >&2
+      exit 1
+      ;;
+  esac
+done
+
+# Port pre-flight: curl exits 7 (connection refused) when nothing listens.
+if curl -s -o /dev/null "http://localhost:$PORT/" 2>/dev/null; then
+  echo "error: something is already listening on port $PORT (set CUMULUS_DOCKER_PORT)" >&2
+  exit 1
+fi
+
+IMAGE="cumulus-check-hello"
+PROJECT="cumulus-check-$$"
+SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/cumulus-check-docker.XXXXXX")"
+COMPOSE_STARTED=0
+COMPOSE=(docker compose -p "$PROJECT" -f "$SCRATCH/hello/compose.yaml" -f "$SCRATCH/override.yaml")
+
+cleanup() {
+  status=$?
+  set +e
+  if [ "$status" -ne 0 ] && [ "$COMPOSE_STARTED" = 1 ]; then
+    echo "== docker compose logs app ==" >&2
+    "${COMPOSE[@]}" logs app >&2
+  fi
+  if [ "$COMPOSE_STARTED" = 1 ]; then
+    "${COMPOSE[@]}" down -v >/dev/null 2>&1
+  fi
+  docker rmi "$IMAGE" >/dev/null 2>&1
+  if [ "$KEEP" = 1 ]; then
+    echo "kept scratch directory: $SCRATCH"
+  else
+    rm -rf "$SCRATCH"
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+
+fail() {
+  echo "FAIL: $*" >&2
+  exit 1
+}
+
+# Polls /up until it answers `ok`; fails after TIMEOUT seconds.
+wait_for_up() {
+  waited=0
+  until [ "$(curl -s "http://localhost:$PORT/up" || true)" = "ok" ]; do
+    waited=$((waited + 1))
+    [ "$waited" -le "$TIMEOUT" ] || fail "GET /up did not answer ok within ${TIMEOUT}s"
+    sleep 1
+  done
+}
+
+status_of() {
+  curl -s -o /dev/null -w '%{http_code}' --max-time 60 "http://localhost:$PORT$1" || true
+}
+
+echo "== building the cumulus CLI =="
+swift build --product cumulus
+
+echo "== archiving the index into $SCRATCH/cumulus =="
+mkdir "$SCRATCH/cumulus"
+git archive --format=tar "$(git write-tree)" | tar -x -C "$SCRATCH/cumulus"
+
+echo "== cumulus new hello =="
+"$(swift build --show-bin-path)/cumulus" new "$SCRATCH/hello" --path "$SCRATCH/cumulus" >/dev/null
+
+echo "== docker build =="
+BUILD=(docker build)
+[ -z "${CUMULUS_DOCKER_PLATFORM:-}" ] || BUILD+=(--platform "$CUMULUS_DOCKER_PLATFORM")
+[ "${CUMULUS_DOCKER_NO_CACHE:-0}" != 1 ] || BUILD+=(--no-cache)
+BUILD+=(--build-context "cumulus=$SCRATCH/cumulus" -t "$IMAGE" "$SCRATCH/hello")
+"${BUILD[@]}"
+size="$(docker image inspect --format '{{.Size}}' "$IMAGE")"
+echo "image size: $((size / 1000000)) MB ($(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE"))"
+
+echo "== image assertions =="
+RUN=(docker run --rm)
+[ -z "${CUMULUS_DOCKER_PLATFORM:-}" ] || RUN+=(--platform "$CUMULUS_DOCKER_PLATFORM")
+assets="$("${RUN[@]}" "$IMAGE" ls -a public/assets)"
+echo "$assets" | grep -q '^\.manifest\.json$' || fail "public/assets/.manifest.json missing: $assets"
+echo "$assets" | grep -Eq '^tailwind-[0-9a-f]{16}\.css$' || fail "no digested tailwind-<16 hex>.css: $assets"
+"${RUN[@]}" "$IMAGE" cat public/assets/.manifest.json | grep -q '"tailwind.css"' \
+  || fail "manifest does not name tailwind.css"
+[ "$("${RUN[@]}" "$IMAGE" id -u)" = "1000" ] || fail "the process does not run as uid 1000"
+if "${RUN[@]}" "$IMAGE" sh -c 'touch public/x' >/dev/null 2>&1; then
+  fail "public/ is writable by the app user"
+fi
+set +e
+missing="$("${RUN[@]}" -e MONGO_URL= "$IMAGE" 2>&1)"
+missing_status=$?
+set -e
+[ "$missing_status" -ne 0 ] || fail "the container started without MONGO_URL"
+echo "$missing" | grep -q 'MONGO_URL is not set' || fail "no MONGO_URL message: $missing"
+echo "without MONGO_URL: exit $missing_status"
+
+echo "== docker compose =="
+cat >"$SCRATCH/override.yaml" <<YAML
+services:
+  app:
+    image: $IMAGE
+    ports: !override
+      - "$PORT:8080"
+YAML
+"${COMPOSE[@]}" config >/dev/null
+COMPOSE_STARTED=1
+"${COMPOSE[@]}" up -d --no-build
+wait_for_up
+curl -s "http://localhost:$PORT/" | grep -q '<p class="greeting">Hello, world!</p>' \
+  || fail "GET / does not contain the greeting"
+"${COMPOSE[@]}" logs app | grep -q 'create     notes.title_1' || fail "first start did not create notes.title_1"
+"${COMPOSE[@]}" restart app >/dev/null
+wait_for_up
+"${COMPOSE[@]}" logs app | grep -q 'nothing to do' || fail "restart did not report 'nothing to do'"
+
+echo "== stopping mongo =="
+"${COMPOSE[@]}" stop mongo >/dev/null
+SECONDS=0
+[ "$(status_of /up)" = "503" ] || fail "GET /up did not answer 503 with mongo stopped"
+echo "503 after ${SECONDS}s"
+[ "$(status_of /)" = "200" ] || fail "GET / stopped answering with mongo stopped"
+"${COMPOSE[@]}" ps --status running app | grep -q app || fail "the app container is not running"
+
+echo "== starting mongo again =="
+"${COMPOSE[@]}" start mongo >/dev/null
+waited=0
+until [ "$(curl -s "http://localhost:$PORT/up" || true)" = "ok" ]; do
+  waited=$((waited + 1))
+  if [ "$waited" -gt "$TIMEOUT" ]; then
+    echo "note: /up did not return to 200 within ${TIMEOUT}s after mongo restarted (report-only)"
+    break
+  fi
+  sleep 1
+done
+[ "$waited" -gt "$TIMEOUT" ] || echo "/up back to 200 after ${waited}s"
+
+echo "bin/check-docker: ok"

@@ -1,6 +1,6 @@
 ---
 name: cumulus-hotwire-vendoring-and-docker-facts
-description: Verified facts for planning anything that vendors JS into the `cumulus new` template or downloads a binary in the generated Dockerfile — which Turbo/Stimulus versions the Prose gems bundle, the jsDelivr URL forms that work (npm auto-minify, gh gem files byte-identical), what to strip, that the swift:6.2-noble image has no curl/wget/python3 so `ADD --chmod` + `${TARGETARCH/amd64/x64}` is the download form, Tailwind release asset names, and the rbenv gem path (installed versions lag Prose's lockfile)
+description: Verified facts for planning anything that vendors JS into the `cumulus new` template, downloads a binary in the generated Dockerfile, or shapes the generated deploy (Dockerfile runtime stage, compose, entrypoint) — Turbo/Stimulus versions, jsDelivr URL forms, swift:6.2-noble has no curl so `ADD --chmod`, per-arch checksum via RUN sha256sum, `--path` apps need the `FROM scratch AS cumulus` + `--build-context` mechanism, ubuntu:noble's stock uid-1000 user, VAPOR_ENV fallback, DriverBoundaryTests covers the template (no driver imports ⇒ ping needs a CumulusData API + ADR)
 metadata:
   type: project
 ---
@@ -61,3 +61,41 @@ vendored-JS bump (`vendor/javascript/README.md` procedure), and for the M4
 Turbo Streams / Action Cable JS decision (turbo-rails' bundle is the file
 that carries it). Related: [[cumulus-process-and-watch-facts]],
 [[cumulus-port-repo-facts]], [[cumulus-issue-overlap]].
+
+**Deploy-shape facts (verified 2026-10-08 while planning #119, Docker
+Desktop 29.8.2 arm64, busybox/ubuntu probes — re-probe on a Docker bump):**
+- **`--path` apps cannot `docker build` as-is** (`../cumulus` is outside
+  the context). Working mechanism: an empty `FROM scratch AS cumulus`
+  stage + `COPY --from=cumulus / /cumulus` copies nothing by default and
+  the checkout when the caller passes `--build-context cumulus=<dir>`
+  (a named context overrides the same-named stage). The named context
+  honours *its own* `.dockerignore`. Compose has no CLI flag for named
+  contexts — scripts build the tag themselves and `up --no-build` with an
+  override file naming `image:`.
+- **`ADD --checksum=sha256:${ARG}` expands ARGs and fails on mismatch**,
+  but takes one value — per-`TARGETARCH` sums need a one-line `RUN case
+  "$TARGETARCH" … | sha256sum -c -` instead (no nested `${}` expansion in
+  Dockerfile). `ARG X=.` + `WORKDIR /build/${X}` also works.
+- **`ubuntu:noble` ships a stock `ubuntu` user, uid 1000, in `sudo`**;
+  `useradd --uid 1000` fails until `userdel ubuntu`. The base has
+  `zlib1g`/`libstdc++6` but no `/usr/share/zoneinfo` or `/etc/ssl/certs`
+  (install `ca-certificates tzdata` for a static Swift binary, as Vapor's
+  template does). Root-owned `COPY` + `USER 1000:1000` makes `public/`
+  read-only (probed `touch` → EACCES).
+- **Vapor `Environment.detect` falls back to `VAPOR_ENV`** when `--env`
+  is absent (`Environment.swift:34–44`) — one `ENV VAPOR_ENV=production`
+  makes every `./App …` in the image production.
+- **`DriverBoundaryTests` walks `Sources/**` including the template**, so
+  generated app code can never `import MongoKitten`; anything the template
+  needs from the driver (a ping) must be a CumulusData method — which is
+  new API and needs an ADR. Generated deploy files (Dockerfile, compose,
+  entrypoint) have no ADR precedent and need none.
+- **Prose's `bin/docker-entrypoint` runs `db:prepare` only when the
+  command is `./bin/rails server`** (last two args), and
+  `Rails::HealthController` does *not* touch the database.
+- Tailwind `v4.1.18` release `sha256sums.txt` lists linux-x64
+  `737becf8…da8dd` and linux-arm64 `7a7702db…ebe8` (fetch the file to
+  re-pin; never the binary).
+- `NewCommandTests.generatedFilesNeverPassPruneOrForce` is a text scan
+  of every generated file for `--prune`/`--force` — READMEs and compose
+  files must avoid `--force-recreate` etc.

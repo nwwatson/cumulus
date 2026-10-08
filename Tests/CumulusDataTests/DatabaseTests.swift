@@ -105,6 +105,39 @@ struct DatabaseTests {
         }
     }
 
+    @Test(
+        "ping answers on a reachable server",
+        .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() }
+    )
+    func pingAnswersOnAReachableServer() async throws {
+        let database = try await TestDatabase.connect(to: TestDatabase.url)
+        do {
+            try await database.ping()
+        } catch {
+            await database.close()
+            throw error
+        }
+        await database.close()
+    }
+
+    @Test(
+        "ping throws once the pool is closed",
+        .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() }
+    )
+    func pingThrowsAfterClose() async throws {
+        let database = try await TestDatabase.connect(to: TestDatabase.url)
+        await database.close()
+
+        let error = await #expect(throws: DatabaseError.self) {
+            try await database.ping()
+        }
+        guard case .unreachable(let url, _) = error else {
+            Issue.record("expected .unreachable, got \(String(describing: error))")
+            return
+        }
+        #expect(url == database.description)
+    }
+
     @Test("models round-trip through app.cumulus")
     func modelsRoundTripThroughTheNamespace() async throws {
         try await withApp { app in
