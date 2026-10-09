@@ -63,5 +63,7 @@ ENV VAPOR_ENV=production
 # Files stay root-owned: the app user can read public/ and cannot write it.
 USER 1000:1000
 EXPOSE 8080
+# `--env production` below repeats ENV VAPOR_ENV on purpose: the server then
+# stays production even if a deploy overrides the ENV.
 ENTRYPOINT ["./bin/docker-entrypoint"]
 CMD ["./App", "serve", "--env", "production", "--hostname", "0.0.0.0", "--port", "8080"]

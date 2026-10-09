@@ -141,6 +141,7 @@ RUN=(docker run --rm)
 [ -z "${CUMULUS_DOCKER_PLATFORM:-}" ] || RUN+=(--platform "$CUMULUS_DOCKER_PLATFORM")
 assets="$("${RUN[@]}" "$IMAGE" ls -a public/assets)"
 echo "$assets" | grep -q '^\.manifest\.json$' || fail "public/assets/.manifest.json missing: $assets"
+if echo "$assets" | grep -q '^README-'; then fail "a README shipped as an asset: $assets"; fi
 echo "$assets" | grep -Eq '^tailwind-[0-9a-f]{16}\.css$' || fail "no digested tailwind-<16 hex>.css: $assets"
 "${RUN[@]}" "$IMAGE" cat public/assets/.manifest.json | grep -q '"tailwind.css"' \
   || fail "manifest does not name tailwind.css"

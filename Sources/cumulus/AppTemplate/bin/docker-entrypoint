@@ -5,7 +5,9 @@
 # Plain `db prepare` — it only adds indexes, so it is safe while two app
 # versions share the database during a deploy (no index-dropping flags
 # here; see `db prepare --help`). Only the server command prepares: `docker run <image> ls` and a
-# one-off `./App routes` leave the database alone.
+# one-off `./App routes` leave the database alone. The match is the exact argv
+# `./App serve`: `/app/App serve` or any other spelling skips the prepare
+# silently (Rails' entrypoint is equally strict).
 set -e
 
 if [ "${1:-}" = "./App" ] && [ "${2:-}" = "serve" ]; then

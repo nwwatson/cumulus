@@ -35,7 +35,7 @@ private let generatedTree: [String] = [
     "vendor/javascript/turbo.min.js",
     "vendor/javascript/stimulus.min.js",
     "vendor/javascript/stimulus-loading.js",
-    "vendor/javascript/README.md",
+    "vendor/README.md",
     "app/controllers/PagesController.swift",
     "app/controllers/HealthController.swift",
     "app/models/Note.swift",
@@ -173,6 +173,12 @@ struct NewCommandTests {
             let generator = AppGenerator(
                 destination: destination, appName: "hello", cumulusDependency: .path("../cumulus"))
             _ = try generator.generate()
+
+            // The notes sit beside `vendor/javascript/`, not in it: a file there
+            // is an asset and would ship as public/assets/README-<digest>.md.
+            #expect(
+                !FileManager.default.fileExists(
+                    atPath: destination.appendingPathComponent("vendor/javascript/README.md").path))
 
             for file in ["turbo.min.js", "stimulus.min.js", "stimulus-loading.js"] {
                 let generated = try Data(

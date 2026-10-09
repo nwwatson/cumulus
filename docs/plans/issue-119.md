@@ -625,3 +625,25 @@ after merge), and any change to ADR 0019 (accepted records are not edited).
 Re-verify after the change: `bin/check`, `CUMULUS_GENERATOR_BUILD=1 swift test
 --filter CumulusCLITests`, and `bin/check-docker` (native; plus the
 `CUMULUS_DOCKER_PLATFORM=linux/amd64 CUMULUS_DOCKER_NO_CACHE=1` run).
+
+## Amendment 2 — review nits (PR #160, 2026-10-09)
+
+The user asked for the four nits from the review to be fixed:
+
+1. `bin/docker-entrypoint`: add a comment that `db prepare` runs only for the
+   exact `./App serve` argv, so `/app/App serve` (or any other spelling)
+   skips it silently — as Rails' entrypoint is equally strict.
+2. ADR 0019 says the generated `/up` test "skips cleanly without" Mongo; it
+   does not (the generated AppTests don't skip; the gated runner skips the
+   whole nested `swift test`). Correct the wording. This is a factual
+   correction to a not-yet-merged ADR; no decision changes. Flag it in the
+   report.
+3. Dockerfile `CMD` passes `--env production` while `ENV VAPOR_ENV=production`
+   is also set. Keep both (the issue's own CMD sketch, and robust if a deploy
+   overrides the ENV) but say in a Dockerfile comment that the redundancy is
+   deliberate. No behavioural change.
+4. `vendor/javascript/README.md` ships as `public/assets/README-<digest>.md`
+   (pre-existing, #116/#117). Fix with the SMALLEST change in the generated
+   template (e.g. the vendored README is not under a load path, or is
+   renamed/moved). If the fix needs a change to the asset-scan rules in
+   CumulusAssets, STOP and report instead.

@@ -100,7 +100,9 @@ issue, not a speculative wrapper here.
   `db.mongo` stays the only driver escape hatch).
 - `cumulus new` generates `app/controllers/HealthController.swift` and the
   `Get("up", …)` route, with a generator-tree test entry and a test that
-  `/up` returns 200 against a real Mongo and skips cleanly without one.
+  `/up` returns 200 against a real Mongo (the generated AppTests do not
+  skip; the gated generator-build runner skips the whole nested `swift test`
+  when Mongo is absent).
 - The generated Dockerfile/compose health probe (#119) targets `/up`.
 - Ports that want more checks (a queue backlog, a disk) edit their own
   controller; the framework does not grow a check registry.

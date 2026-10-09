@@ -162,7 +162,7 @@ milestone).
 ## JavaScript
 
 Turbo and Stimulus are vendored in `vendor/javascript/` (versions and the
-update procedure are in its `README.md`); there is no Node and no bundler.
+update procedure are in `vendor/README.md`); there is no Node and no bundler.
 The importmap lives in `app/config/importmap.swift`, your code in
 `app/javascript/` (`application.js` imports `@hotwired/turbo` and boots the
 Stimulus controllers in `app/javascript/controllers/*_controller.js`, which
