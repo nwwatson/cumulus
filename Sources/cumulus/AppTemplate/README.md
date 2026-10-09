@@ -102,10 +102,67 @@ build` runs `tailwindcss --minify` first and fails with a message naming
 `bin/tailwindcss` and `PATH` when the binary is missing; the `Dockerfile`
 downloads it.
 
+## Deploy
+
+The production-shaped local run is the app image plus MongoDB on a named
+volume, nothing else:
+
+```
+docker compose up
+```
+
+It builds the `Dockerfile` (a release build, `App assets build`, a runtime
+image with no Swift toolchain, running as uid 1000 with `public/` read-only
+to it), starts `mongo:8` on the `mongo-data` volume, and starts the app with
+`MONGO_URL=mongodb://mongo:27017/__DATABASE_NAME___production`. Open
+http://localhost:8080. `GET /up` answers `200 ok` while MongoDB answers a
+ping and `503 unavailable` when it does not (`app/controllers/HealthController.swift`),
+which is the route to point a host's health probe at.
+
+The image's entrypoint (`bin/docker-entrypoint`) runs `./App db prepare`
+before `./App serve`, so a deploy creates missing indexes first; it is
+idempotent and never drops anything. Any other command
+(`docker compose run --rm app ./App routes`) skips it.
+
+To run the bare image against your own MongoDB:
+
+```
+docker build -t __APP_NAME__ .
+docker run --rm -p 8080:8080 -e MONGO_URL=mongodb://host:27017/<database> __APP_NAME__
+```
+
+Without `MONGO_URL` the container logs `MONGO_URL is not set; the production
+environment requires it` and exits 1.
+
+If `Package.swift` points Cumulus at a local checkout (`cumulus new --path`),
+the checkout is outside the build context. Pass it as a named context, and
+name the directory `Package.swift` resolves it from (its
+`.package(name: "cumulus", path: "../<dir>")` line; `../cumulus` is the
+default and needs no flag), then start compose on the image you built with a
+small override:
+
+```
+docker build --build-context cumulus=<checkout> --build-arg CUMULUS_PATH=../<dir> -t __APP_NAME__ .
+```
+
+```yaml
+# compose.override.yaml
+services:
+  app:
+    image: __APP_NAME__
+```
+
+```
+docker compose -f compose.yaml -f compose.override.yaml up --no-build
+```
+
+The image does not terminate TLS or proxy; that is the host's job (a later
+milestone).
+
 ## JavaScript
 
 Turbo and Stimulus are vendored in `vendor/javascript/` (versions and the
-update procedure are in its `README.md`); there is no Node and no bundler.
+update procedure are in `vendor/README.md`); there is no Node and no bundler.
 The importmap lives in `app/config/importmap.swift`, your code in
 `app/javascript/` (`application.js` imports `@hotwired/turbo` and boots the
 Stimulus controllers in `app/javascript/controllers/*_controller.js`, which

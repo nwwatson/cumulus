@@ -6,6 +6,7 @@
 # this file.
 #
 # bin/bench-rebuild is measurement (#26), not part of this gate — it is
+# never run here. bin/check-docker is the opt-in Docker proof (#119), also
 # never run here.
 #
 # `cumulus new` (#12) is covered by the tests in

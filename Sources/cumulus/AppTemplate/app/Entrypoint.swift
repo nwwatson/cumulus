@@ -1,3 +1,4 @@
+import Foundation
 import Vapor
 
 /// Boots the application. Rails analogue: `bin/rails server`'s
@@ -16,7 +17,9 @@ enum Entrypoint {
         } catch {
             app.logger.report(error: error)
             try? await app.asyncShutdown()
-            throw error
+            // Exit, don't rethrow: an error escaping `main` traps with a
+            // backtrace and an unreadable status (as in `db prepare`).
+            exit(1)
         }
 
         try await app.execute()

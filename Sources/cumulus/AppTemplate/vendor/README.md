@@ -1,5 +1,8 @@
 # Vendored JavaScript
 
+This file lives in `vendor/`, not `vendor/javascript/`: everything under
+`vendor/javascript/` is an asset and ships in `public/assets/`.
+
 Served through the importmap in `app/config/importmap.swift`; no Node, no
 bundler. Every file is MIT licensed.
 
@@ -11,7 +14,7 @@ bundler. Every file is MIT licensed.
 
 ## Updating
 
-From this directory:
+From `vendor/javascript/`:
 
 ```
 curl -fsSL https://cdn.jsdelivr.net/npm/@hotwired/turbo@<version>/dist/turbo.es2017-esm.min.js -o turbo.min.js

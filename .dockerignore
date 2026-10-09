@@ -1,0 +1,7 @@
+# What `docker build --build-context cumulus=<this checkout>` ships into a
+# generated app's image build (see the app template's Dockerfile).
+.build/
+.git/
+.claude/
+docs/
+Tests/

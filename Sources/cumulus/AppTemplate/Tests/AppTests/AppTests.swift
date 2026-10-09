@@ -89,6 +89,20 @@ struct AppTests {
         }
     }
 
+    @Test("GET /up answers ok")
+    func getUpAnswersOk() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.testing().test(
+                .GET, "/up",
+                afterResponse: { response in
+                    #expect(response.status == .ok)
+                    #expect(response.body.string == "ok")
+                    #expect(response.headers.first(name: .contentType)?.hasPrefix("text/plain") == true)
+                }
+            )
+        }
+    }
+
     @Test("GET /robots.txt is served from public/")
     func getRobotsTxtIsServedFromPublic() async throws {
         try await withApp(configure: configure) { app in

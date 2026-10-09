@@ -41,6 +41,23 @@ public struct Database: Sendable, CustomStringConvertible {
         }
     }
 
+    /// Sends `{ ping: 1 }` and returns when the server answers. Throws
+    /// ``DatabaseError/unreachable(url:reason:)`` (with the redacted URL)
+    /// when it does not. Rails analogue: none — `Rails::HealthController`
+    /// answers without touching the database; Cumulus pings because MongoDB
+    /// is the app's only dependency (ADR 0019). Pulled by M1 (#119).
+    ///
+    /// No deadline of its own: the pool retries a connection a few times, so
+    /// a stopped server whose name no longer resolves fails fast, while an
+    /// unroutable one fails after NIO's 10-second connect bound.
+    public func ping() async throws(DatabaseError) {
+        do {
+            try await mongo.pool.next(for: .basic).ping()
+        } catch {
+            throw .unreachable(url: description, reason: String(describing: error))
+        }
+    }
+
     /// Closes the connection pool. Called by the application's shutdown.
     package func close() async {
         await (mongo.pool as? MongoCluster)?.disconnect()
