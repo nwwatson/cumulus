@@ -24,7 +24,8 @@ public struct InsertFailed<M: Model>: Error, Sendable, CustomStringConvertible {
         }
     }
 
-    /// Every document the server refused, in the order it reported them.
+    /// The document the server refused. Inserts are ordered, so the server
+    /// stops at the first refusal and this holds exactly one entry.
     public let failures: [Failure]
 
     package init(failures: [Failure]) {

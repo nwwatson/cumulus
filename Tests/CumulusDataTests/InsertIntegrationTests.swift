@@ -34,7 +34,7 @@ private func withProbes(_ body: (Database) async throws -> Void) async throws {
 }
 
 private func probe(_ title: String, id: ObjectID = ObjectID()) -> Probe {
-    Probe(id: id, title: title, note: nil, createdAt: Date(timeIntervalSince1970: 1_700_000_000))
+    Probe(id: id, title: title, note: nil, createdAt: Date(timeIntervalSince1970: 1_700_000_000.25))
 }
 
 @Suite(
@@ -80,16 +80,21 @@ struct InsertIntegrationTests {
             let error = await #expect(throws: InsertFailed<Probe>.self) {
                 try await probe("again", id: first.id).insert(on: db)
             }
+            #expect(error?.failures.map(\.index) == [0])
             #expect(error?.failures.map(\.code) == [11000])
             #expect(error?.description.contains("E11000") == true)
             #expect(error?.description.contains("Probe") == true)
 
-            // In a batch the failure names the refused document's position.
+            // In a batch the failure names the refused document's position;
+            // inserts are ordered, so what came before it stays written and
+            // what came after it is never attempted.
             let batch = await #expect(throws: InsertFailed<Probe>.self) {
-                try await Probe.insert([probe("fresh"), probe("dup", id: first.id)], on: db)
+                try await Probe.insert(
+                    [probe("fresh"), probe("dup", id: first.id), probe("never")], on: db)
             }
             #expect(batch?.failures.map(\.index) == [1])
             #expect(batch?.failures.map(\.code) == [11000])
+            #expect(try await Probe.count(on: db) == 2)  // first + fresh, not never
         }
     }
 }
