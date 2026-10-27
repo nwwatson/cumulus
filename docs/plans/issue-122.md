@@ -611,3 +611,21 @@ ADR's driver escape hatch, in-process `db prepare`, file copying, and
 database-isolated integration tests. And the decisive proof, the real
 export, can only happen in #127. The cumulus part of it is trivial (plan +
 tick).
+
+## Amendment 1 — review fixes (2026-10-27)
+
+From the review of PR 164 / prose-swift PR 2 (non-blocking findings 1 and 3;
+finding 2, merge order, is a process note and needs no code):
+
+1. `prose-swift/app/models/SiteSetting.swift` (~line 40): the thrown message
+   says ``run `prose import` ``; change it to ``run `App import` `` (the
+   shipped command). Update any test or README text that pins the old string.
+2. `prose-swift/app/importer/ProseImporter.swift` `ImportReport.lines`: counts
+   are padded to a fixed width 3, so collections with ≥1000 documents
+   misalign. Compute the width from the largest count (and the label column
+   likewise if it is fixed). Add a database-free test in `ImportPlanTests`
+   pinning alignment for a count ≥1000.
+
+Files touched: only prose-swift (`SiteSetting.swift`, `ProseImporter.swift`,
+`ImportPlanTests.swift`, and README if it quotes the old message). Land as one
+new commit on `port/importer`. Nothing else changes; no cumulus source.
