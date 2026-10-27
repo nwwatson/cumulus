@@ -108,7 +108,7 @@ parallel and unblock everything. Drafts appear by slug until filed.
 - [x] #117 — importmap-and-hotwire
 - [x] #119 — production-deploy-template
 - [x] #121 — port-public-models
-- [ ] #122 — port-sqlite-importer
+- [x] #122 — port-sqlite-importer
 - [ ] #123 — port-public-layout-and-components
 - [ ] #124 — port-posts-index-and-show
 - [ ] #125 — port-authors-categories-tags-pages
