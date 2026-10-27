@@ -131,6 +131,7 @@ real cost is visible.
 - [x] #149 — Chore: document the harmless swift-syntax 602.0.0 "Internal Error … Corrupted JSON" build line; keep the prebuilt pin → ADR 0017
 - [ ] #156 — ADR: decide the asset subsystem namespace, `app.assets` vs `app.cumulus.assets` (follow-up from #116)
 - [ ] #158 — Chore: importmap/vendoring review nits (follow-up from #117)
+- [x] #161 — Gap: insert(on:) per ADR 0013 §11 (follow-up from #121)
 
 ## Filed — 2026-09-24 (`/expand-milestone M1 file`)
 
