@@ -109,7 +109,7 @@ parallel and unblock everything. Drafts appear by slug until filed.
 - [x] #119 — production-deploy-template
 - [x] #121 — port-public-models
 - [x] #122 — port-sqlite-importer
-- [ ] #123 — port-public-layout-and-components
+- [x] #123 — port-public-layout-and-components
 - [ ] #124 — port-posts-index-and-show
 - [ ] #125 — port-authors-categories-tags-pages
 - [ ] #126 — port-feed-sitemap-robots
@@ -132,6 +132,8 @@ real cost is visible.
 - [ ] #156 — ADR: decide the asset subsystem namespace, `app.assets` vs `app.cumulus.assets` (follow-up from #116)
 - [ ] #158 — Chore: importmap/vendoring review nits (follow-up from #117)
 - [x] #161 — Gap: insert(on:) per ADR 0013 §11 (follow-up from #121)
+- [ ] #165 — Gap: `{ expr }` inside `<style>` is HTML-escaped but RAWTEXT is never entity-decoded — via `/design-api` (follow-up from #123)
+- [ ] #166 — Gap: compiled templates can't name Foundation/CumulusData types (`ObjectID`, `Calendar`, `Date`) — via `/design-api`; prose-swift works around it with `PostPageCard` and `Today` (follow-up from #123)
 
 ## Filed — 2026-09-24 (`/expand-milestone M1 file`)
 
