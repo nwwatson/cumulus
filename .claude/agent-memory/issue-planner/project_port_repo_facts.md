@@ -41,6 +41,15 @@ Verify paths still exist before citing.
   were generated from (the baseline for `git diff <sha> master --
   Sources/cumulus/AppTemplate`).
 
+- **Template drift is pulled per owning issue, not all at once (verified
+  2026-10-28):** as of #122 the port still had the #120-era template
+  (no `app/javascript`, `vendor/`, `importmap.swift`, routes DSL, assets
+  line). #123 pulls the view/asset half, #127 the deploy half
+  (Dockerfile, compose, entrypoint, `/up`, `Entrypoint` exit path). Use
+  `git diff --stat 81374178 origin/master -- Sources/cumulus/AppTemplate`
+  for the exact list. prose-swift now has a GitHub remote
+  (`nwwatson/prose-swift`), so its generated ci.yml is live on push.
+
 **Why:** every M1 port issue (#121–#127) lands in prose-swift and the
 planner for each needs the same invocation and layout facts; #120's
 issue body had the `--path` spelling wrong.

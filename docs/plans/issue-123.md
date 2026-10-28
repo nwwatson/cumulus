@@ -763,3 +763,35 @@ with its probe, a test-database isolation move that touches #121's
 suite, and every pinned string has to be derived from Ruby helper output
 by reading, since prose-rails has no data and no Ruby helper tests for
 `site_helper.rb` (`test/helpers/` covers `meta_tags_helper` only).
+
+## Amendment 1 — review fixes (2026-10-28)
+
+Follow-up to the approved plan from the #123 review. One new prose-swift
+commit on `issue-123-public-layout` (no amend, no force-push); no cumulus
+`Sources/` change.
+
+1. **Should Fix 2 — snippet contract.** Document the sanitisation
+   contract on `PostCard`'s `snippet: SafeHTML?` prop and wherever
+   `PostPageCard` carries it: only `<mark>`/`</mark>` tags are permitted,
+   everything else escaped, built by the caller (#124's search snippets).
+   Rails source of the rule: `app/views/posts/_post.html.erb:22`,
+   `sanitize … body_snippet, tags: %w[mark]`. Documentation only. The
+   template language has no non-rendering comment (an HTML `<!-- -->`
+   ships in the output and would break the whole-card pin), so the
+   `///` contract lives on `PostPageCard.snippet` and its `cards(…)`
+   `snippets` parameter — the only Swift carrier, and the only route by
+   which `PostPage` hands a snippet to `PostCard`.
+2. **Nit — title `present?`.** `Layouts.Public` falls back to the site
+   name when `title` is nil, empty or whitespace-only, matching
+   `MetaTagsHelper#page_title` (`title.present?`). Test added.
+3. **Nit — author link `present?`.** `PostCard` links the author only
+   when the handle is non-blank (whitespace-only counts as absent),
+   matching `ApplicationHelper#author_link` (`identity.handle.present?`).
+   Test added.
+4. **Nit — `ThemeStyles` trust comment.** Correct the list of characters
+   a `Double` description can contain to include exponent forms (`e`,
+   `+`, e.g. `1e-05`, `1e+16`). Comment only; the argument (no `<`, `"`,
+   `;` or brace) is unchanged.
+
+Not in scope: Should Fix 1, 3, 4 (follow-up comments, planner-memory
+files, PR #167 body) — handled by the maintainer.
