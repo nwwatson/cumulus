@@ -110,7 +110,7 @@ parallel and unblock everything. Drafts appear by slug until filed.
 - [x] #121 — port-public-models
 - [x] #122 — port-sqlite-importer
 - [x] #123 — port-public-layout-and-components
-- [ ] #124 — port-posts-index-and-show
+- [x] #124 — port-posts-index-and-show
 - [ ] #125 — port-authors-categories-tags-pages
 - [ ] #126 — port-feed-sitemap-robots
 - [ ] #127 — m1-demo-production-deploy
@@ -134,6 +134,7 @@ real cost is visible.
 - [x] #161 — Gap: insert(on:) per ADR 0013 §11 (follow-up from #121)
 - [ ] #165 — Gap: `{ expr }` inside `<style>` is HTML-escaped but RAWTEXT is never entity-decoded — via `/design-api` (follow-up from #123)
 - [ ] #166 — Gap: compiled templates can't name Foundation/CumulusData types (`ObjectID`, `Calendar`, `Date`) — via `/design-api`; prose-swift works around it with `PostPageCard` and `Today` (follow-up from #123)
+- [ ] #168 — Gap: `Root`/`Get` refuse an action returning `any AsyncResponseEncodable` that `Resources` accepts — via `/design-api`; prose-swift works around it with `PostsIndexResponse` (follow-up from #124)
 
 ## Filed — 2026-09-24 (`/expand-milestone M1 file`)
 
