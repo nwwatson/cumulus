@@ -14,9 +14,11 @@ Verified 2026-10-28 while planning #124 (posts index/show). Re-check
   ADR 0006 writes `some`. A Rails `render partial:, layout: false` branch
   (Turbo-Frame request) = two `Rendered<X>` types in one action, which a
   `some` return refuses — declare the action `-> any
-  AsyncResponseEncodable` (the #123 placeholders already return a concrete
-  `Response`). Not a framework gap; reviewer-visible deviation to note.
-  Fallback if refused: app-side `enum X: Template` with a two-case render.
+  AsyncResponseEncodable`. **This IS a framework gap (cumulus#168):**
+  `Root`/`Get` take `some` (`Root.swift:20`, `Get.swift:55,88`), so the
+  root route refuses the existential. #124 shipped the app-side fallback,
+  `enum PostsIndexResponse: Template { case page, frame }`, commented with
+  #168. Only `Resources` actions may use `any`.
 - Vapor `Request` is `Sendable` (`Request.swift:11`), so `async let` over
   `req.db` compiles; hoist `let db = req.db` anyway.
 - There is **no HTML 404 page in M1** (#112 plan): `ModelNotFound` and the
