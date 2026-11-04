@@ -69,4 +69,5 @@ categories/pages, #126 feed/sitemap/robots, #127 deploy). #127 is the
 first place the Tailwind release build actually runs (Docker `App assets
 build`) — the `@import` chain's empirical check is owed there.
 Related: [[cumulus-asset-pipeline-probes]], [[cumulus-named-slot-probes]],
-[[cumulus-review-workflow]].
+[[cumulus-review-workflow]], [[cumulus-port-page-probes]] (#124: the
+controller/view/head-helper checks that build on this recipe).
