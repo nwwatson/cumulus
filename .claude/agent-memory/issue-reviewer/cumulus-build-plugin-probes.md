@@ -71,3 +71,32 @@ on all of this; the only gap was the unfiled "Controllers and the render
 bridge" `needs-adr` issue that the plan's Non-Goals and the fixture README
 both point at — check `gh issue list` for it on #12's review if it is still
 missing.
+
+**Output-naming probes (PR #171 for #170, clean, 2026-11-05).** The plugin
+now names each generated file `<TemplateTypeName.qualified>.swift` and
+restates `derive(fromViewPath:)` because plugins cannot import targets.
+Three probes that paid off, all without touching the worktree:
+
+- **Differential check of the two copies**: paste both functions into one
+  scratch `main.swift` (`swiftc -O`), run a hand table plus ~200k random
+  strings over letters/digits/`-_./ \t`/non-ASCII with random
+  `components/`/`layouts/` prefixes; compare `derive(...).qualified` to the
+  plugin's `String?`. Zero mismatches on #171. Rerun whenever either file
+  changes — "change both together" is only a comment.
+- **Counterfactual without in-place mutants**: `git archive HEAD | tar -x`
+  into the scratchpad, `git show master:Plugins/.../Plugin.swift >` over it,
+  `swift build --target CumulusFixtures` (~4 min cold). Reproduced
+  `filename "index.swift" used twice`; then copy the PR's plugin back and the
+  same scratch copy is a cheap sandbox for extra views.
+- **Case-folding is a real hole in the "as injective as the type name"
+  claim**: on default (case-insensitive) APFS `notes/r-s-s.html` (`NotesRSS`)
+  and `notes/rss.html` (`NotesRss`) both write one `NotesRss.swift` and
+  swiftc reports a misleading `invalid redeclaration`. Filed as Should Fix
+  (doc line in ADR 0020 and/or a case-folded duplicate check); Linux is
+  unaffected. Check this on any PR that derives on-disk names from
+  identifiers.
+- Nameless-path probe trap: `notes/_.html` derives to `Notes` (separators
+  swallow the `_`); use a *root-level* `views/_.html` to hit the
+  `nothing nameable` diagnostic.
+- Stale pre-fix `Generated/<dir>/<name>.swift` files stay in `.build` with
+  no warning and are not compiled; expected per #10.

@@ -429,6 +429,9 @@ ported wholesale in #123 and already define every class these pages use
     `swift:6.2-noble` container with cumulus + prose-swift as siblings
     (`git archive` both, never a worktree path), `swift build --build-tests`
     at least; tests skip without Mongo. Record the result in the PR body.
+    **[amended by A3: the Docker daemon was unavailable at PR time; it is
+    reachable again as of 2026-11-05 — run this step now, exact recipe in
+    A3.]**
 12. PR on prose-swift: body lists the interpretations (1–5), the stale
     issue-body rows, the `bin/check` result and the Linux probe. Comment
     on cumulus #127: "`/up` is not in the route table; when
@@ -438,7 +441,9 @@ ported wholesale in #123 and already define every class these pages use
     `/feed.xml` is the last entry in `placeholderRoutesAre404`.
 13. cumulus: this plan + tick line 114 in `docs/issues/m1/README.md`, one
     commit, PR referencing the prose-swift PR; `bin/check` here is
-    docs-only but run it and say so.
+    docs-only but run it and say so. **[amended by A2: a second commit on
+    the same PR carries the six agent-memory files, staged by explicit
+    path.]**
 
 ## Test Strategy
 
@@ -488,7 +493,9 @@ fallback text).
   page with `publishedAt` tomorrow, and `/nonexistent-page`: 404 +
   `"error":true` each.
 - `catchAllMatrixAgainstTheRealRouteTable` — seed live pages with slugs
-  `about`, `feed`, `up`, `tailwind` (yes: valid slugs). Expect: `/about`
+  `about`, `feed`, `up`, `tailwind` (yes: valid slugs) **[amended by A1:
+  also `authors`, `posts`, `categories`, `tags`, with body assertions that
+  the literal routes win]**. Expect: `/about`
   200; `/About`, `/a--b`, `/-a`, `/a-`, `/about.html`, `/about/x` 404 (the
   first five by constraint, the last by arity — none reaches the
   controller, which the test proves by their bodies being the stock JSON,
@@ -588,7 +595,9 @@ in `essays`.
   `author-profile__bio`, `<span>0 posts published</span>`, the empty state
   `No published posts yet.`, the avatar placeholder `B`.
 - `unknownAndUppercaseHandleAre404` — `/authors/nope`, `/authors/Ada`
-  (stored lowercase; exact match), and a `NoHandle` author's name.
+  (stored lowercase; exact match), and a `NoHandle` author's name
+  **[amended by A7: the `NoHandle` row is tautological; replaced by a
+  non-author with a real handle]**.
 - `neitherActionWrites` — counts + re-read around `/authors`,
   `/authors/ada`, `/authors/ada?page=2`.
 
@@ -657,7 +666,8 @@ now serve real pages (their 404s move to the suites above);
 - **Rails `sanitize @identity.bio_html`** (show page) re-runs the
   allow-list sanitizer on output; the port prints the exported HTML raw.
   The export already ran Commonmarker with `unsafe: false`, so the set of
-  tags is the same; note in the PR, no code.
+  tags is the same; note in the PR, no code **[amended by A4: one `///`
+  line on `Identity.bioHTML` names the trust boundary]**.
 - **`/feed`, `/up` captured until #126/#127 land**: documented and pinned
   as such; those plans must flip the pins (step 12 comments).
 - **Linux**: `Date.VerbatimFormatStyle` and `String.prefix` paths already
@@ -672,3 +682,246 @@ payloads, one model extension and one card type; the only judgement calls
 are the bio strip (interpretation 1) and the stale catch-all matrix, both
 settled above. Most of the effort is the four test suites (the pins
 against three distinct Rails card shapes), not the code.
+
+## Amendment (post-review)
+
+Follow-up to the approved plan from the #125 review (2026-11-05, no
+blocking findings; the review is also posted on prose-swift PR #6). Line
+numbers below are the **current files** on
+`issue-125-authors-categories-tags-pages` at `a1eeecd` (the review cited
+diff-relative numbers; each claim was re-verified against the file).
+prose-swift changes land as **one new commit on that branch — no amend,
+no force-push, and the implementer does not push**; cumulus changes land
+as one new commit on `issue-125-port-plan-and-ledger` (PR #172). Nothing
+under cumulus `Sources/` changes; complexity stays **medium**.
+
+### Should Fix
+
+**A1 — Pin literal-beats-slug at the real table.**
+`Tests/AppTests/PagesControllerTests.swift:90-129`
+(`catchAllMatrixAgainstTheRealRouteTable`). Today the seed loop at line 93
+inserts `about`, `feed`, `up`, `tailwind`; no row puts a *valid slug*
+against a *literal single-segment route*, so the "re-asserted against the
+real route table" half of AC 3 is unproven (the reviewer's probe shows it
+holds). Change:
+
+- Seed four more live pages with **distinguishable titles** so a wrong
+  answer cannot look like a right one:
+  `Self.live("authors", title: "PAGE-authors")`,
+  `Self.live("posts", title: "PAGE-posts")`,
+  `Self.live("categories", title: "PAGE-categories")`,
+  `Self.live("tags", title: "PAGE-tags")` (the default title is
+  `slug.capitalized`, which for `authors` would be the same word the
+  authors index prints in its own `<h1>` — hence the prefix).
+- `/authors` (literal `Resources` index, `routes.swift:14`): fetch the
+  body and assert `status == .ok`,
+  `body.contains(#"<h1 class="page-heading">Authors</h1>"#)`,
+  `!body.contains("static-page__title")`, `!body.contains("PAGE-authors")`.
+  If a parameter route could shadow a literal, this row would still be
+  200 but with `<h1 class="static-page__title">PAGE-authors</h1>` — the
+  status pin alone would pass, which is why the body pins are required.
+- `/posts` (literal `Resources` index, `routes.swift:13`): `status == .ok`,
+  `body.contains(#"data-controller="infinite-scroll""#)` (the posts
+  listing's marker, `posts/index.html:20`), `!body.contains("PAGE-posts")`,
+  `!body.contains("static-page__title")`. Broken ordering: 200 with the
+  page body and no `infinite-scroll`.
+- `/categories` and `/tags` (lines 126-127): keep the existing
+  `.notFound` pins but they now run with a live page of that slug seeded,
+  which turns them from "no route" into the ADR 0010 §3 proof that a
+  show-only `Resources` prefix wins at the first segment and never
+  backtracks into the catch-all. Add `"error":true` body pins for both.
+  Broken ordering: 200 with `PAGE-categories` / `PAGE-tags`.
+- Extend the comment block above the `/feed` / `/up` rows with one
+  sentence: "`/authors`, `/posts`, `/categories`, `/tags` above are the
+  rows that prove literal-beats-parameter; `feed.xml` cannot be a slug and
+  `/assets/…` is middleware." No other row changes; `/feed` and `/up` stay
+  200 as documented.
+- Test count goes from 145 to 145 (rows, not cases). Expected: all pass
+  today (reviewer-probed); the rows exist to fail if the DSL's trie
+  changes.
+
+**A2 — Land the uncommitted agent-memory edits in cumulus PR #172.**
+`git status --short` in this worktree (verified 2026-11-05) shows exactly
+six modified files and nothing else:
+`.claude/agent-memory/issue-planner/{MEMORY.md,project_build_plugin_facts.md,project_port_page_facts.md}`
+and
+`.claude/agent-memory/issue-reviewer/{MEMORY.md,cumulus-build-plugin-probes.md,cumulus-port-page-probes.md}`
+(`git diff --stat`: 6 files, +135/−8). Read: the planner additions are the
+#125 port facts (per-suite DB, no `bio_plain`, `strip_tags` encoding,
+ActionText `present?`, `/feed`/`/up` capture, `Resources.path()` assert)
+plus the #170 plugin-naming facts learned on this worktree while #125 was
+blocked on #170; the reviewer additions are the #171 and PR #6 probe
+recipes. All are accurate against the code (reviewer-confirmed for the
+planner file; the #170 facts match ADR 0020 and PR #171). Decision: **all
+six files, one commit, on `issue-125-port-plan-and-ledger`, in PR #172**
+(agent memory is versioned on purpose; the worktree is deleted with the
+PR, so an unmerged file is a lost file). Procedure:
+
+1. `git status --short` must list only those six paths; if anything else
+   appears, stop and ask — do not stage it.
+2. `git diff .claude/agent-memory/` and read every hunk once: nothing
+   issue-specific that belongs in the plan, no secrets, no scratchpad
+   paths. (Already done in this amendment; the implementer repeats it.)
+3. Stage **by explicit path** — never `git add -A`, `git add .` or
+   `git add .claude`:
+   `git add .claude/agent-memory/issue-planner/MEMORY.md .claude/agent-memory/issue-planner/project_build_plugin_facts.md .claude/agent-memory/issue-planner/project_port_page_facts.md .claude/agent-memory/issue-reviewer/MEMORY.md .claude/agent-memory/issue-reviewer/cumulus-build-plugin-probes.md .claude/agent-memory/issue-reviewer/cumulus-port-page-probes.md`
+4. `git diff --cached --stat` must show exactly those six files; then
+   commit: subject "Record planner and reviewer memory from the #125 port
+   and the #170 plugin fix", body naming M1 and the attribution line.
+5. `git status --short` is empty afterwards. This amended plan is part of
+   the same commit (it is the only other file the branch touches).
+
+**A3 — Run the Linux container build (plan step 11).** `docker info`
+succeeded in this session (2026-11-05) — the daemon is reachable without
+starting Docker Desktop, so step 11 is runnable now. Re-check once with
+`docker info >/dev/null 2>&1 && echo ok` immediately before running (never
+start Docker Desktop; if it prints nothing, go to the fallback). Recipe,
+from the scratchpad (never a worktree path; SwiftPM canonicalises package
+paths and the port depends on a sibling literally named `cumulus`):
+
+1. `dir=<scratchpad>/linux-125 && mkdir -p "$dir/cumulus" "$dir/prose-swift"`
+2. cumulus at `origin/master` (≥ `5eeaa18`, the #171 merge the port needs):
+   `git -C /Users/nicholaswatson/Projects/full-stack-vapor/cumulus archive origin/master | tar -x -C "$dir/cumulus"`
+3. prose-swift at the branch head (commit A1/A4–A9 first so the archive
+   carries them and `Package.resolved`):
+   `git -C /Users/nicholaswatson/Projects/full-stack-vapor/prose-swift archive HEAD | tar -x -C "$dir/prose-swift"`
+4. `docker run --rm -v "$dir":/work -w /work/prose-swift swift:6.2-noble swift build --build-tests -j 3`
+   (`-j 3`: a cold Linux build of the port has OOM-killed at the default
+   parallelism; run in the background with a generous timeout — a cold
+   build is well over ten minutes). A line
+   `Internal Error: dataCorrupted … "Corrupted JSON"` from the `@Model`
+   macro plugin is harmless (ADR 0017); the pass/fail signal is the exit
+   status.
+5. Success: tick the `- [ ] Linux container build` box in the prose-swift
+   PR #6 body and replace the "Not run" bullet with the command, the
+   toolchain line printed by `swift --version` in the container, and the
+   exit status; in cumulus PR #172's body replace the "Not run" bullet the
+   same way. `swift test` in the container is not required (no Mongo
+   there; the suites would skip).
+6. Failure that is a Linux-only type-check (the #124 shape, `c10cd64`):
+   fix it in the same prose-swift commit as A1 and re-run; anything else,
+   stop and report.
+7. Fallback if the daemon is unreachable at run time: leave the box
+   unchecked in **both** PR bodies with the sentence "The first Linux proof
+   is not available: the Docker daemon was unreachable at <timestamp>" —
+   an explicit unchecked box, never a silent omission.
+
+### Non-blocking (fixed in this PR)
+
+**A4 — Trust-boundary comment for the raw bio.** `authors/show.html:19-20`
+prints `{ bio }` (`SafeHTML`) raw where `show.html.erb:30` runs
+`sanitize`. The template language has no non-rendering comment: an HTML
+`<!-- -->` is literal text and ships in the output (ADR 0005 only refuses
+*interpolation* inside one; the port's existing `<!-- … arrives with M3 -->`
+notes do ship), and a shipped comment would land inside the
+`author-profile__bio` div the tests pin. So, exactly as #123's amendment
+placed the `snippet` contract on `PostPageCard.snippet`, the note lives in
+Swift: replace the `///` on `app/models/Identity.swift:15` with two lines —
+"`bio` markdown, rendered at export (#122) with Commonmarker `unsafe:
+false`. Trusted at the importer (`ProseImporter.swift:293`,
+`SafeHTML(trusted:)`) and printed raw by `authors/show.html`; Rails'
+display-time `sanitize` has no counterpart here, same posture as
+`Post.bodyHTML` (#124)." No change to the template, no test.
+
+**A5 — `?page=` out of `Int` range.** `AuthorsController.swift:32-34`: the
+comment says "capped as in `PostsController.index`". Add one sentence:
+"A value Vapor cannot decode as `Int` (non-numeric, or beyond `Int`) is
+`nil` and falls to page 1; Rails' `to_i` would give a bignum and an empty
+page. Deliberate — not a 400." Comment only.
+
+**A6 — PR body wording (prose-swift PR #6, "What", bullet 3).** Replace "a
+zero-post category renders the empty state" with "a zero-post category
+renders the heading and an empty listing (Rails has no empty-state markup
+on this page; the test pins `!contains("empty-state")`)". The AC's wording
+misdescribes Rails; the plan (L136-138 above) and the test are right, the
+PR body should not inherit the misreading into #125's closing comment.
+Done with `gh pr edit 6 --body-file` from a scratchpad copy — the
+implementer may edit the PR body (it is not a push).
+
+**A7 — Replace the tautological `/authors/NoHandle` row.**
+`Tests/AppTests/AuthorsControllerTests.swift:217-227`: no identity has the
+handle `NoHandle`, so that 404 is indistinguishable from `/authors/nope`
+and proves nothing about the `authors` scope on `show`. Decision:
+**replace, not drop** — the gap worth pinning is a handle that *exists* in
+the collection but is outside `Identity.authors`. Change the seed at line
+220 to `Fixtures.identity(name: "Reader", handle: "reader", isAuthor: false)`
+(the `isAuthor:` parameter exists, `Fixtures.swift:62`) and the path list
+to `["/authors/nope", "/authors/Ada", "/authors/reader"]`; rename the test
+to `unknownUppercaseAndNonAuthorHandlesAre404` with the display name
+"unknown, uppercase and non-author handles are 404". If `show` ever
+dropped the `.authors` scope and queried `Identity` directly, the
+`/authors/reader` row would return 200 — a real failure mode (the index
+test already proves the scope for `index`, not for `show`). The
+handle-less exclusion stays proven by the index test, which is the only
+place it is reachable.
+
+**A8 — Nit 1, unreachable `@if let handle`.** `authors/index.html:25-27`:
+under `Identity.authors` the handle is never `nil`, and if it were the
+`<h2>` would render empty where Rails links unconditionally. Fix (one
+line): drop the `@if let` and write
+`<a href={ Routes.authors.path(card.identity.handle ?? "") } class="author-card__name">{ card.identity.name }</a>`,
+the spelling `show.html:4` and `:70` already use. The rendered anchor is
+byte-identical for every seeded author, so no index pin changes.
+
+**A9 — Nit 3, no-write tests never re-read a `Post`.** The documents these
+actions page over are posts; a counter bump on one would pass today.
+`Post: Equatable` (`Post.swift:11`). Add one read before and one
+comparison after in each:
+- `AuthorsControllerTests.swift:230-241` (`neitherActionWrites`): after
+  line 234, `let newest = try await Post.find(\.slug, "a-01", on: db)`
+  (`seedPaging` inserts `a-01`, line 125); after line 239,
+  `#expect(try await Post.find(\.slug, "a-01", on: db) == newest)`.
+- `TaxonomyControllerTests.swift:167-179` (`neitherActionWrites`): after
+  line 172, `let newest = try await Post.find(\.slug, "newest", on: db)`
+  (seeded at line 48); after line 177, the matching `#expect`.
+Both sides round-trip through Mongo (the `a1eeecd` pattern), so the
+millisecond-date false positive cannot recur. `PagesControllerTests`
+already re-reads the `Page` it serves; no change.
+
+### Deferred (not in this PR)
+
+- **`Page.seoDescription` uses `prefix(155)` where Rails is `truncate(155)`**
+  (`app/models/Page.swift:43-46`, pre-existing from #122, not in this PR's
+  hunk; Rails yields 152 characters + `...`, the port 155). Do not change
+  it here. Recommended follow-up (the caller decides whether to file an
+  issue or a ledger box): title "Port: `Page.seoDescription` should
+  truncate like Rails `truncate(155)`", M1, `area:port`, `kind:gap`-style
+  body naming `page.rb:24` and `Page.swift:45`, change
+  `String(bodyPlain.prefix(155))` to `bodyPlain.truncated(to: 155)` (the
+  helper already exists in `Post+View.swift` and is what `bioExcerpt`
+  uses), add a `PageMetaTagsTests`-style pure pin on a 200-character
+  `bodyPlain` (`152 + "..."`) and a line in `PagesControllerTests.
+  liveRendersTitleBodyAndHead` for a page without `metaDescription`. Note
+  that `Post.seoDescription`, if it has the same shape, should be checked
+  in the same follow-up (one grep: `prefix(155)`).
+- **Nit 2, entity table rebuilt per `bioExcerpt` call**
+  (`Identity+Profile.swift:58-63`): deferred — no behavioural effect, a
+  200-character input, and the reviewer graded it "fine"; hoisting it to a
+  `static let` is style only and would move the `&amp;`-last comment away
+  from the loop it explains. Revisit only if a hot path appears.
+
+### Verification (prose-swift, after A1/A4/A5/A7/A8/A9)
+
+1. `swift format lint --strict --recursive app Tests` — clean; run
+   `swift format --in-place --recursive app Tests` first if not.
+2. Full `swift test` with MongoDB up on `localhost:27017` (it is running):
+   **zero skips** (grep the log for `skipped` = 0) and **145 tests in 16
+   suites** — A1, A7 and A9 change rows inside existing cases, so the count
+   does not move; if it does, something was added or lost. `grep -rn
+   "TODO(#125)" app` still empty.
+3. `bin/check` in prose-swift passes; state the result in the PR body.
+4. One commit on `issue-125-authors-categories-tags-pages` with an
+   imperative subject (e.g. "Pin literal routes over the page catch-all
+   and tighten the review nits"), body naming M1 and the attribution
+   line. **Do not push**; the maintainer pushes and re-requests review.
+5. A3 runs against the archive of that commit; the PR #6 body gets the
+   Linux line (or the explicit unchecked box) and the A6 rewording in one
+   `gh pr edit`.
+
+### Verification (cumulus, PR #172)
+
+1. A2's staging procedure; `bin/check` is docs-only here but run it and
+   say so in the PR body.
+2. PR #172 body: update the "Not run" Linux bullet per A3 and add one
+   line "Second commit carries the planner/reviewer memory from this
+   worktree (six files)".
