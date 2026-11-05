@@ -215,7 +215,9 @@ never registers a view by hand. The plugin runs `cumulus-template-compiler`
 once per `.html` in the target; editing one template re-runs only its command.
 The views root is the first `views` directory under the target's directory, and
 the view path after it names the type (`app/views/posts/show.html` →
-`posts/show.html` → `PostsShow`), so an app target's `path:` must contain
+`posts/show.html` → `PostsShow`; the generated file is `PostsShow.swift` in the
+plugin's work directory, so same-named views in different directories coexist,
+ADR 0020), so an app target's `path:` must contain
 `views/`; an `.html` outside any `views/` fails the build. A template is
 reported under two names on purpose: the compiler's own errors carry the real
 absolute path (clickable), while swiftc's errors inside a `{ expr }` carry the

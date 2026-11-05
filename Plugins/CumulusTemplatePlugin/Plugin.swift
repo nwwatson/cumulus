@@ -35,17 +35,30 @@ struct CumulusTemplatePlugin: BuildToolPlugin {
             .sorted { $0.path < $1.path }
 
         var commands: [Command] = []
+        var claimed: [String: (viewPath: String, fileName: String)] = [:]
         for template in templates {
             guard let viewPath = Self.viewPath(of: template, under: root) else {
                 Diagnostics.error(
-                    "\(template.path) is not under a views/ directory; every .html in a target that uses "
+                    "\(template.path): not under a views/ directory; every .html in a target that uses "
                         + "CumulusTemplatePlugin is a template"
                 )
                 continue
             }
-            let output = generated.appendingPathComponent(
-                String(viewPath.dropLast(".html".count)) + ".swift"
-            )
+            guard let fileName = Self.fileName(forViewPath: viewPath) else {
+                Diagnostics.error("\(template.path): nothing nameable remains of the view path \(viewPath)")
+                continue
+            }
+            let key = fileName.lowercased()
+            if let previous = claimed[key] {
+                Diagnostics.error(
+                    "\(template.path): its generated file \(fileName).swift collides with "
+                        + "\(previous.fileName).swift from \(previous.viewPath); generated file names "
+                        + "must be unique ignoring case (ADR 0020)"
+                )
+                continue
+            }
+            claimed[key] = (viewPath, fileName)
+            let output = generated.appendingPathComponent(fileName + ".swift")
             commands.append(
                 .buildCommand(
                     displayName: "Compiling template \(viewPath)",
@@ -67,5 +80,47 @@ struct CumulusTemplatePlugin: BuildToolPlugin {
         let relative = components.dropFirst(root.count)
         guard let views = relative.dropLast().firstIndex(of: "views") else { return nil }
         return relative[(views + 1)...].joined(separator: "/")
+    }
+
+    /// The generated file's name without extension: the qualified name of the
+    /// type the template compiles to (`posts/show.html` → `PostsShow`,
+    /// `layouts/public.html` → `Layouts.Public`).
+    ///
+    /// SwiftPM compiles every output of this plugin into the target's one
+    /// module and requires every source's *basename* to be unique, so mirroring
+    /// the views tree (`authors/show.swift`, `categories/show.swift`) fails the
+    /// build. Two views share a file name iff their type names are equal
+    /// ignoring case — type names are case-sensitive, macOS's default
+    /// filesystem is not — so the caller refuses case-folded duplicates with a
+    /// diagnostic naming both views (ADR 0020).
+    ///
+    /// Restates `TemplateTypeName.derive(fromViewPath:)` (ADR 0007) because
+    /// plugins cannot import package targets: drop `.html`; a leading
+    /// `components/` is dropped and a leading `layouts/` is dropped and
+    /// prefixes `Layouts.`; split on `/`, `-`, `_`, `.` and whitespace; keep
+    /// `[A-Za-z0-9_]`; capitalise each piece's first character; concatenate; a
+    /// leading digit gains `_`. `nil` when nothing nameable remains. Change
+    /// both together.
+    private static func fileName(forViewPath path: String) -> String? {
+        var body = Substring(path)
+        var prefix = ""
+        if body.hasSuffix(".html") { body = body.dropLast(".html".count) }
+        if body.hasPrefix("components/") {
+            body = body.dropFirst("components/".count)
+        } else if body.hasPrefix("layouts/") {
+            body = body.dropFirst("layouts/".count)
+            prefix = "Layouts."
+        }
+
+        var name = ""
+        for piece in body.split(whereSeparator: {
+            $0 == "/" || $0 == "-" || $0 == "_" || $0 == "." || $0.isWhitespace
+        }) {
+            let cleaned = piece.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }
+            guard let first = cleaned.first else { continue }
+            name += first.uppercased() + String(cleaned.dropFirst())
+        }
+        guard let first = name.first else { return nil }
+        return prefix + (first.isNumber ? "_" + name : name)
     }
 }
