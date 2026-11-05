@@ -23,10 +23,16 @@ The generated file is `Generated/<TemplateTypeName.qualified>.swift`:
 `posts/show.html` → `PostsShow.swift`, `components/card.html` → `Card.swift`,
 `layouts/public.html` → `Layouts.Public.swift`.
 
-- **Exactly as injective as the type name.** Two views collide on file name if
-  and only if they collide on type name, and swiftc already reports that as a
-  redeclaration. The ambiguity `a/b_c.html` vs `a_b/c.html` (both `ABC`) is
-  ADR 0007's own and is not a new failure.
+- **As injective as the type name, up to case.** Two views collide on file name
+  iff their type names are equal ignoring case. Equal names are a redeclaration
+  either way. Names that differ only by case (`notes/r-s-s.html` → `NotesRSS`,
+  `notes/rss.html` → `NotesRss`) are distinct Swift types but one file on a
+  case-insensitive filesystem (macOS APFS by default), where swiftc then
+  reports a misleading `invalid redeclaration`; the plugin therefore refuses
+  any two views whose generated file names are equal ignoring case, on every
+  platform, naming both, so an app that builds on Linux also builds on a Mac.
+  The ambiguity `a/b_c.html` vs `a_b/c.html` (both `ABC`) is ADR 0007's own and
+  is not a new failure.
 - **Deterministic.** A pure function of the view path — no counters or hashes —
   so one template keeps one unchanging output path and incremental builds keep
   working.
@@ -49,8 +55,8 @@ The generated file is `Generated/<TemplateTypeName.qualified>.swift`:
 Type names (ADR 0007), the `#sourceLocation` pragma name (`PragmaFileName`,
 `#fileID` stays `posts.show.html`), codegen and every golden. Only the
 on-disk name moves. ADR 0007 is left as accepted; the claim in the #10 plan
-that the mirrored layout was "unique by construction" was wrong about SwiftPM
-and this record corrects it.
+(`docs/plans/issue-10.md:286`, "unique by construction") that the mirrored
+layout was unique was wrong about SwiftPM and this record corrects it.
 
 ## Pinned by
 
@@ -58,3 +64,8 @@ and this record corrects it.
 `show.html` and `index.html`); it compiles through the real plugin on every
 build and `FixtureTemplateTests.sameBasenameViewsCompileToDistinctTypes`
 renders all four.
+
+The case-folded refusal is **probe-only**: no fixture can carry it (it would
+fail the build it lives in) and no test shells out to `swift build`; the
+before/after probe is recorded in PR #171. `CumulusFixtures` building with
+seven distinct names is the negative control.

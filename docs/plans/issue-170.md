@@ -106,13 +106,20 @@ not change (type names, pragmas, goldens), and the pin.
   remains → `Diagnostics.error` and `continue`, exactly like the
   no-`views`-ancestor branch. Doc comment: why (SwiftPM unique basenames,
   ADR 0020) and that it restates `TemplateTypeName.derive`.
+  *(Amended post-review:)* also a case-folded duplicate check in the loop
+  with its own `Diagnostics.error`, the "exactly as injective" sentence in
+  the `fileName` doc comment corrected, and the L39 diagnostic restated in
+  the `<path>: <message>` format — see Amendment.
 - `Sources/CumulusTemplates/TemplateTypeName.swift` — doc comment only:
   the "`CumulusTemplatePlugin` restates this one sentence" line becomes
   "restates the views-root sentence *and this derivation*, because the
   generated file is named `<qualified>.swift` (ADR 0020) and plugins cannot
   import this module". Keeps the "lives here alone" promise honest.
 - `docs/adr/0020-generated-file-named-for-its-type.md` — new, extends 0007
-  (content above).
+  (content above). *(Amended post-review:)* the first Decision bullet drops
+  the false "exactly" and records the case-insensitive-filesystem limit and
+  the plugin's refusal; "Pinned by" says the refusal is probe-only; the
+  "#10 plan" sentence cites `docs/plans/issue-10.md:286` — see Amendment.
 - `Sources/CumulusFixtures/views/notes/show.html` — new: `@template(note: Note)` + one `<p>{ note.title }</p>`; compiles to `NotesShow`.
 - `Sources/CumulusFixtures/views/authors/show.html` — new: `@template(author: Author)` + `<p>{ author.name }</p>`; `AuthorsShow`. The second `show.html` is the whole point.
 - `Sources/CumulusFixtures/views/notes/index.html` — new: `@template(notes: [Note])` + a `@for` `<li>`; `NotesIndex`.
@@ -163,9 +170,13 @@ the generated app inherits the fix through the plugin).
    produced `multiple producers`, and it is also where `Layouts.Public.swift`
    gets its first case-sensitive outing. The known-harmless `Corrupted JSON`
    line from the `@Model` plugin (ADR 0017) may appear.
+   *(Amended post-review: daemon-availability fallback — see Amendment
+   step A5.)*
 8. `bin/check`; `/preflight`; PR body states the pre-fix failure lines, the
    container result, and the ADR-numbering choice (0020 extends 0007, not
    an edit to 0007/0014 — cite `docs/adr/README.md`).
+9. *(Amended post-review:)* steps A1–A6 in the Amendment section, run on
+   top of the existing commit `7d309eb`.
 
 ## Test Strategy
 
@@ -195,6 +206,11 @@ the generated app inherits the fix through the plugin).
 - A nested consumer-package test (`.package(name:path:)` into a temp dir)
   is **not** added: it would cost a ~3-minute cold build to prove what
   the in-repo fixture proves for free on every run (see Non-Goals).
+- *(Amended post-review:)* the case-folded duplicate refusal is
+  **probe-only** — a scratchpad build, never an in-repo fixture, because a
+  fixture carrying the collision fails the build it lives in. What the
+  repo does pin is the negative control: `CumulusFixtures` (seven distinct
+  generated names) still builds with the check in place. See Amendment.
 
 ## Non-Goals
 
@@ -228,6 +244,14 @@ the generated app inherits the fix through the plugin).
   "unique by construction"; 0020 records the correction.
 - **Do not hash or number outputs** to make them unique — non-deterministic
   or order-dependent names break incrementality and readability.
+- *(Amended post-review:)* **Do not make the duplicate check
+  platform-conditional** (probe the filesystem, `#if os(Linux)`, or
+  `FileManager` case tests). It is unconditional on purpose: an app that
+  builds on Linux but not on a developer's Mac is the worse outcome. Do not
+  move it into `cumulus-template-compiler` or `CumulusTemplates` either —
+  only the plugin sees every view in the target at once. Do not add a
+  `swift build`-shelling harness to pin it (same cost argument as the
+  consumer-package test above).
 
 ## Risks
 
@@ -247,6 +271,15 @@ the generated app inherits the fix through the plugin).
   #125 rebases onto it and the port build resumes at its plan step 5.
 - Memory-recorded probe recipe (`cumulus-template-compiler <in> <out>
   <view-path>`) is unaffected since the tool does not check the name.
+- *(Amended post-review:)* **Case-insensitive filesystems.** macOS APFS
+  (default, this machine's `/`) folds case, so two type names differing
+  only by case (`NotesRSS` / `NotesRss`) write one file; the injectivity
+  claim was false there and the failure mode was a misleading swiftc
+  redeclaration. Handled by the Amendment's check. Linux is unaffected.
+- *(Amended post-review:)* **Docker daemon down** at review time (and at
+  amendment time: `docker info` fails). The container proof may have to
+  be deferred to #125's rebase build; the PR body must say so as an
+  unchecked item, never silently.
 
 ## Complexity Assessment
 
@@ -257,3 +290,196 @@ investigation (which scheme, both build systems, the `main.swift` trap) is
 done above and recorded in ADR 0020; the implementer verifies, not
 discovers. The only reason to keep `medium` would be the mandatory
 container run, which is routine for any `Plugins/` change.
+
+## Amendment (post-review)
+
+Review of PR #171 (`7d309eb`): no blocking findings, two should-fix, two
+nits. The sections above are left as written; the `*(Amended post-review:)*`
+lines in Files to Touch / Order / Test Strategy / Non-Goals / Risks point
+here. Complexity stays **low**. Everything below lands as one further
+commit on the PR branch; nothing in the already-merged-looking parts of the
+diff (fixtures, test case, skill sentence, ledger box) changes.
+
+### Finding 1 — the "exactly as injective as the type name" claim is false on case-insensitive filesystems
+
+**Fact (reviewer's probe, re-checked by reading the plugin):** type names
+are case-sensitive, macOS APFS is not (this machine's `/` and
+`/System/Volumes/Data` are both "APFS", the default case-insensitive
+personality). `notes/r-s-s.html` → `NotesRSS` and `notes/rss.html` →
+`NotesRss` are two distinct Swift types, but both commands write one
+`Generated/NotesRss.swift` (last writer wins); swiftbuild compiles that
+one file under two paths and reports `invalid redeclaration of 'NotesRSS'`
+— a type the developer declared once. Before #171 these two views emitted
+`r-s-s.swift` and `rss.swift` and built, so this is a (contrived,
+macOS-only, loud) regression class, and ADR 0020 L26-28 plus the
+`fileName` doc comment at Plugin.swift L81-83 deny it exists.
+
+**Decision: correct the claim AND add the case-folded check.** Reasons,
+weighed against "no speculative features" and minimal size:
+
+- It is not a feature; it is the error message for a hazard *this PR
+  introduced*. Doc-only would leave a Mac developer (every Prose developer
+  builds on a Mac; Linux is the deploy target) staring at a redeclaration
+  of a type that exists once, with the real cause written only in an ADR.
+- Cost is ~8 lines inside the loop the plugin already owns, using the
+  `Diagnostics.error` + `continue` shape its two sibling errors already
+  use. No new machinery, no new target, nothing added to `CumulusTemplates`
+  (which stays dependency-free and untouched).
+- It is **unconditional** (fires on Linux too, where the files would in
+  fact coexist). Deliberate: a view pair that builds in the container but
+  not on the developer's machine is the worse outcome, and "generated file
+  names are unique ignoring case" is a rule a developer can state. See the
+  amended Non-Goal.
+- Side benefit: a *true* type-name collision (`a/b_c.html` vs `a_b/c.html`,
+  both `ABC`) now also stops in the plugin with both view paths named,
+  instead of two commands racing to write one output file. ADR 0007's
+  "swiftc reports it as a redeclaration" stays true for hand-written
+  Swift; for two templates the plugin now reports it first.
+
+**Plugin change (`Plugins/CumulusTemplatePlugin/Plugin.swift`):**
+
+- In `createBuildCommands`, before the `for` loop:
+  `var claimed: [String: (viewPath: String, fileName: String)] = [:]`
+  keyed by `fileName.lowercased()`. After the `fileName` guard:
+
+  ```swift
+  let key = fileName.lowercased()
+  if let previous = claimed[key] {
+      Diagnostics.error(
+          "\(template.path): its generated file \(fileName).swift collides with "
+              + "\(previous.fileName).swift from \(previous.viewPath); generated file names "
+              + "must be unique ignoring case (ADR 0020)"
+      )
+      continue
+  }
+  claimed[key] = (viewPath, fileName)
+  ```
+
+  Templates are already sorted by path, so which of the pair is reported
+  is deterministic (the later path in sort order). Truth table for the
+  message: same name, same case (`ABC.swift` vs `ABC.swift`) — "collides
+  with ABC.swift from a/b_c.html; must be unique ignoring case" is true;
+  same name, different case (`NotesRSS.swift` vs `NotesRss.swift`) — true.
+  No direction word, no second construct named, so no further cases.
+  Exact wording is the implementer's to keep or tighten, but it must
+  contain both view identities (the erroring template's path and the
+  earlier template's view path) and the phrase "ignoring case".
+- `fileName(forViewPath:)` doc comment, replace the sentence "The type name
+  is already unique per view (a collision is a redeclaration swiftc
+  reports), so naming the file for it is exactly as collision-free (ADR
+  0020)." with: "Two views share a file name iff their type names are
+  equal ignoring case — type names are case-sensitive, macOS's default
+  filesystem is not — so the caller refuses case-folded duplicates with a
+  diagnostic naming both views (ADR 0020)."
+- The `fileName` function body itself is unchanged (the 49-path + 200 000
+  random-string differential against `TemplateTypeName.derive` found 0
+  mismatches; do not touch it).
+
+**ADR 0020 change (`docs/adr/0020-generated-file-named-for-its-type.md`,
+unmerged so still editable — this is not an edit to an accepted record):**
+
+- Replace the first Decision bullet with, in substance: **"As injective as
+  the type name, up to case.** Two views collide on file name iff their
+  type names are equal ignoring case. Equal names are a redeclaration
+  either way. Names that differ only by case (`notes/r-s-s.html` →
+  `NotesRSS`, `notes/rss.html` → `NotesRss`) are distinct Swift types but
+  one file on a case-insensitive filesystem (macOS APFS by default), where
+  swiftc then reports a misleading `invalid redeclaration`; the plugin
+  therefore refuses any two views whose generated file names are equal
+  ignoring case, on every platform, naming both, so an app that builds on
+  Linux also builds on a Mac. The ambiguity `a/b_c.html` vs `a_b/c.html`
+  (both `ABC`) is ADR 0007's own and is not a new failure."
+- "Pinned by": append "The case-folded refusal is **probe-only**: no
+  fixture can carry it (it would fail the build it lives in) and no test
+  shells out to `swift build`; the before/after probe is recorded in PR
+  #171. `CumulusFixtures` building with seven distinct names is the
+  negative control."
+- Keep the status line's date; the record has not been accepted on
+  `master` yet.
+
+**How it is tested — honestly:** the plugin cannot be unit-tested (it
+imports only `PackagePlugin`/Foundation and runs inside SwiftPM), and a
+positive fixture is impossible by construction (the diagnostic is a build
+failure). So:
+
+- *Pinned in-repo:* the negative control only — `swift build` of the root
+  package still emits exactly the seven `Generated/*.swift` files and no
+  plugin diagnostic; `FixtureTemplateTests` (21 cases) still green.
+- *Probe-only, in the scratchpad, never in the repo* (step A2 below): the
+  old misleading error becoming the new clear one, both first lines pasted
+  into the PR body.
+- Nothing new is extracted into `CumulusTemplates`; `CodegenTests` already
+  pins `derive`'s own nameable/unnameable behaviour and is untouched.
+
+### Finding 2 — Linux container build not run
+
+At amendment time `docker info` fails too (daemon down). Plan: step A5
+below — check once, run if up, otherwise record explicitly.
+
+### Nit — two diagnostic formats in one loop
+
+Make all three plugin diagnostics `<absolute path>: <message>`, matching
+the compiler tool's own `file:line:col: error:` lines. L39-43 becomes
+`"\(template.path): not under a views/ directory; every .html in a target
+that uses CumulusTemplatePlugin is a template"`. Nothing pins the old
+spelling (grep of `Sources`, `Tests`, `Plugins`, `docs/adr`, the skill:
+only Plugin.swift itself; `docs/plans/issue-10.md:282` is historical and
+stays). The new duplicate diagnostic above already uses this format.
+
+### Nit — cite the #10 plan line
+
+Verified: `docs/plans/issue-10.md:286` is the line that reads "(mirrors
+the directory shape, unique by construction; the". ADR 0020 "What does not
+change": "the claim in the #10 plan" → "the claim in the #10 plan
+(`docs/plans/issue-10.md:286`, 'unique by construction')". The cite
+supports the sentence as written; nothing else to drop.
+
+### Amended order of operations (on top of `7d309eb`)
+
+- **A1. Before-probe (scratchpad only).** `git archive HEAD | tar -x -C
+  <scratchpad>/probe-170-before` (HEAD = `7d309eb`, pre-amendment plugin).
+  Add `Sources/CumulusFixtures/views/notes/rss.html` and
+  `notes/r-s-s.html`, each `@template()` + `<p>x</p>` (the fixture's
+  `notes/show.html` shows the shape; props are not needed). `swift build`
+  there; expect `error: invalid redeclaration of 'NotesRSS'` (swiftbuild)
+  and confirm `Generated/` holds one `NotesRss.swift`. The scratchpad is on
+  the APFS data volume, i.e. case-insensitive — that is the point. Paste
+  the first error line into the PR body.
+- **A2. Plugin edit** — the check, the doc-comment correction, the L39
+  format change. `swift build` in the worktree: seven generated files, no
+  diagnostic, zero warnings. `swift format lint --strict` on Plugin.swift.
+- **A3. After-probe.** Stage, then `git archive "$(git write-tree)" | tar
+  -x -C <scratchpad>/probe-170-after`; same two views; `swift build`;
+  expect the first error line to be the plugin's
+  `…/notes/rss.html: its generated file NotesRss.swift collides with
+  NotesRSS.swift from notes/r-s-s.html; …` (sort order puts `r-s-s.html`
+  before `rss.html`, so `rss.html` is the one reported) and **no**
+  `invalid redeclaration`. Also re-run the no-`views` probe
+  (`views/_.html` at the target root is the nameless case; a root-level
+  `.html` outside `views/` is the no-views case) to see the reformatted
+  L39 line once. Paste the plugin line into the PR body. Delete both
+  probe trees.
+- **A4. ADR 0020** edits (bullet, Pinned by, cite). `swift test --filter
+  CumulusFixturesTests` still 21/21.
+- **A5. Container proof, conditionally.** Run `docker info` once. Do NOT
+  start Docker Desktop or any app. If it answers, run step 7 as written
+  (`git archive "$(git write-tree)"` into a `swift:6.2-noble` container,
+  fresh scratch path, `swift build --build-tests`; the `Corrupted JSON`
+  line is harmless per ADR 0017) and paste the result. If it does not,
+  the PR body carries an explicit unchecked item:
+  `- [ ] swift:6.2-noble container build (plan step 7) — Docker daemon
+  unavailable; the first Linux proof is #125's rebase build`, and the
+  merge commit body repeats that sentence. Never a silent omission; never
+  a tick without the run.
+- **A6.** `bin/check`; `/preflight`; PR body gains the A1/A3 lines, the
+  A5 item, and one sentence on the decision (check added, unconditional,
+  probe-only). Stage explicit paths — the worktree also carries
+  uncommitted `#125` files (`docs/plans/issue-125.md`, agent-memory edits)
+  that are not part of this PR.
+
+### What the amendment does not change
+
+The four fixture views, `FixtureTemplateTests`, every golden,
+`TemplateTypeName.swift`, the skill sentence (it makes no injectivity
+claim), the fixture README, the ledger box, and complexity (**low**: ~8
+plugin lines, two doc edits, one ADR paragraph, two scratch builds).

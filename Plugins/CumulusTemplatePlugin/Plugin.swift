@@ -35,10 +35,11 @@ struct CumulusTemplatePlugin: BuildToolPlugin {
             .sorted { $0.path < $1.path }
 
         var commands: [Command] = []
+        var claimed: [String: (viewPath: String, fileName: String)] = [:]
         for template in templates {
             guard let viewPath = Self.viewPath(of: template, under: root) else {
                 Diagnostics.error(
-                    "\(template.path) is not under a views/ directory; every .html in a target that uses "
+                    "\(template.path): not under a views/ directory; every .html in a target that uses "
                         + "CumulusTemplatePlugin is a template"
                 )
                 continue
@@ -47,6 +48,16 @@ struct CumulusTemplatePlugin: BuildToolPlugin {
                 Diagnostics.error("\(template.path): nothing nameable remains of the view path \(viewPath)")
                 continue
             }
+            let key = fileName.lowercased()
+            if let previous = claimed[key] {
+                Diagnostics.error(
+                    "\(template.path): its generated file \(fileName).swift collides with "
+                        + "\(previous.fileName).swift from \(previous.viewPath); generated file names "
+                        + "must be unique ignoring case (ADR 0020)"
+                )
+                continue
+            }
+            claimed[key] = (viewPath, fileName)
             let output = generated.appendingPathComponent(fileName + ".swift")
             commands.append(
                 .buildCommand(
@@ -78,9 +89,10 @@ struct CumulusTemplatePlugin: BuildToolPlugin {
     /// SwiftPM compiles every output of this plugin into the target's one
     /// module and requires every source's *basename* to be unique, so mirroring
     /// the views tree (`authors/show.swift`, `categories/show.swift`) fails the
-    /// build. The type name is already unique per view (a collision is a
-    /// redeclaration swiftc reports), so naming the file for it is exactly as
-    /// collision-free (ADR 0020).
+    /// build. Two views share a file name iff their type names are equal
+    /// ignoring case — type names are case-sensitive, macOS's default
+    /// filesystem is not — so the caller refuses case-folded duplicates with a
+    /// diagnostic naming both views (ADR 0020).
     ///
     /// Restates `TemplateTypeName.derive(fromViewPath:)` (ADR 0007) because
     /// plugins cannot import package targets: drop `.html`; a leading
