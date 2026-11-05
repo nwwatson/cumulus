@@ -14,8 +14,9 @@
 /// - **Views root.** The views root is the first `views` directory beneath the
 ///   target's directory, and a view path is everything after it
 ///   (`app/views/posts/show.html` → `posts/show.html`);
-///   `CumulusTemplatePlugin` restates this one sentence because plugins cannot
-///   import this module.
+///   `CumulusTemplatePlugin` restates this one sentence *and this derivation*,
+///   because it names the generated file `<qualified>.swift` (ADR 0020) and
+///   plugins cannot import this module.
 /// - **Flat.** The view path names one flat type (`admin/posts/index.html` →
 ///   `AdminPostsIndex`); see `derive(fromViewPath:)` for the characters.
 /// - **`components/`.** A leading `components/` segment is dropped, so

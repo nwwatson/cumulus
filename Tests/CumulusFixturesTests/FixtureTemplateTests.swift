@@ -72,4 +72,19 @@ struct FixtureTemplateTests {
         }
         #expect(html.contains("<link rel=\"stylesheet\" href=\"/assets/fixture-0123456789abcdef.css\">"))
     }
+
+    /// Two views with the same file name in different directories — the shape
+    /// of every Rails-style app — must build in one target. SwiftPM requires
+    /// unique basenames among a module's sources, so the plugin names each
+    /// generated file for its type, not its view path (plugin output naming,
+    /// #170, ADR 0020).
+    @Test("same-basename views compile to distinct types")
+    func sameBasenameViewsCompileToDistinctTypes() {
+        let note = Note(id: ObjectID(), title: "Ada", body: "x", author: Author(name: "Lovelace"))
+        let author = Author(name: "Lovelace")
+        #expect(NotesShow(note: note).renderedHTML() == "\n<p>Ada</p>\n")
+        #expect(AuthorsShow(author: author).renderedHTML() == "\n<p>Lovelace</p>\n")
+        #expect(NotesIndex(notes: [note]).renderedHTML() == "\n<ul>\n\n<li>Ada</li>\n\n</ul>\n")
+        #expect(AuthorsIndex(authors: [author]).renderedHTML() == "\n<ul>\n\n<li>Lovelace</li>\n\n</ul>\n")
+    }
 }

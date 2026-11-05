@@ -39,6 +39,11 @@ engine ships so its own test suite has something real to boot.
   `Greeting`.
 - **One page** — `views/pages/home.html`, compiled to `PagesHome`, which uses
   both the layout and the component.
+- **Two same-basename pairs** — `views/notes/show.html` / `views/authors/show.html`
+  and `views/notes/index.html` / `views/authors/index.html`, compiled to
+  `NotesShow`, `AuthorsShow`, `NotesIndex`, `AuthorsIndex`. They exist only to
+  integration-test the plugin's output naming (#170, ADR 0020); nothing routes
+  to them.
 
 `CumulusFixtures.configure(_:)` wires the controllers into an `Application`
 with `app.cumulus.routes(Routes.self)`, the way a dummy app's
