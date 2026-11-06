@@ -78,3 +78,15 @@ against the ADR's issue assignments; when a criterion of yours breaks a
 pulled-forward step, the minimal fix belongs in your plan (follow the ADR's
 *decision*, note the moved *assignment* in Understanding and the PR body)
 rather than waiting for the issue the ADR named.
+
+**An accepted ADR is not an implemented one (added 2026-11-06, #126):**
+a `needs-adr` gap issue can be closed by the `/design-api` PR that
+accepts its ADR with no implementation issue ever filed (#118 → ADR 0012:
+accepted 2026-09-24, zero code on master six weeks later — no
+`XMLTemplate`, plugin still `.html`-only). The ledger ticks it "via
+`/design-api` → ADR 000N" and nothing follows, unlike #101/#111 which
+spawned #102/#104/#106 and #112–#114. Before planning any issue whose
+"Blocked By" names a design issue, `grep -rn` the ADR's named types in
+`Sources`/`Plugins`; if absent, the plan's first step is "file the
+implementation issue (scope = the ADR's Consequences, reconciled with
+later ADRs — e.g. 0020's type-named outputs) and stop".
