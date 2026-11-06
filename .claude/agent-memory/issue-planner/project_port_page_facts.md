@@ -1,6 +1,6 @@
 ---
 name: cumulus-port-page-facts
-description: Verified facts for planning any port issue that writes a controller action + page (#124–#126, M2 admin pages) — the DSL action type is existential so two-template actions return `any AsyncResponseEncodable`, Prose's index shows the hero during search, no HTML 404 page in M1, no command counter, Predicate `!=` has no optional-value overload, `Identity.byID(on:)` is not an API, port test-database strategy (dedicated DB + `configure` split), text index needs in-process `db prepare`, ledger tick convention for port issues
+description: Verified facts for planning any port issue that writes a controller action + page (#124–#127, M2 admin pages) — the DSL action type is existential so two-template actions return `any AsyncResponseEncodable`, Prose's index shows the hero during search, no HTML 404 page in M1, no command counter, Predicate `!=` has no optional-value overload, `Identity.byID(on:)` is not an API, port test-database strategy (dedicated DB per Mongo suite + `configure` split), text index needs in-process `db prepare`, ledger tick convention; export has no `bio_plain`, Rails `strip_tags` is entity-encoded html_safe, ActionText `present?` = plain text, `/feed`/`/up` are catch-all-captured until #126/#127, Rails card markup differs per page (never reuse `PostCard`)
 metadata:
   type: project
 ---
@@ -77,8 +77,66 @@ plan and the ledger tick (#123: "Plan … and tick it in the M1 ledger"),
 since nothing under `Sources/` changes; the cumulus PR waits for the
 prose-swift PR.
 
+**Added 2026-11-04 while planning #125 (authors/categories/tags/pages):**
+- **Swift Testing runs suites in parallel; `.serialized` is per suite.**
+  Every Mongo suite that drops collections needs its own database name
+  (`prose_swift_<suite>_test`), never a shared one — #125 adds a
+  `database:` parameter to `PostsTestDatabase.withApp`.
+- **The export has no `bio_plain`** (`prose_export.rb:75` emits only
+  `bio_html`, nil when blank; so Rails `bio.present?` ≡ `bioHTML != nil`).
+  Tag-stripping for `strip_tags(bio_html).truncate(n)` is app code. Rails
+  `strip_tags` (actionview 8.1 `sanitize_helper.rb:139`) returns the
+  entity-*encoded* text `html_safe`, so Rails truncates the encoded string
+  and leaks `&amp;` into JSON-LD; a port that decodes the five Commonmarker
+  entities (`&amp;` last) diverges only at that boundary — note it, don't
+  copy the wart. Commonmarker (`unsafe: false`) is the only bio renderer.
+- **ActionText `present?` is `to_plain_text`-based** (`rich_text.rb:92`),
+  so `if page.content.present?` ports as `!bodyPlain.isBlank`.
+- **Rails card markup differs per page**: `posts/_post` (header, author,
+  date, read time, category), `authors/show` (no header, no author),
+  `categories|tags/show` (author + date only). Write each inline over
+  `[PostPageCard]`; never reuse `PostCard` for fidelity.
+- **Catch-all reality in the port**: the table has `feed.xml` (not
+  `/feed`) and no `/up` until #127 (ADR 0019), so `/feed` and `/up` are
+  valid slugs and ARE captured by `Get(":slug")` until those literals
+  land; `Page::RESERVED_SLUGS` is an M2 validation. Issue bodies quoting
+  Rails' `/feed`, `/up`, `/tailwind.css` matrix are stale — assets live at
+  `/assets/…`. ADR 0010 §3: literal beats parameter at every segment, no
+  backtracking (`/categories`, `/tags` 404, never reach pages),
+  constraint failure is 404 with the stock JSON body.
+- `Resources.path()` asserts `index != nil` in debug (`Resources.swift:65`)
+  — add `index:` to a declaration before any template links the
+  collection path.
+- Mongo's default sort and SQLite's BINARY collation are both byte order,
+  so `order(:name)` ports as `sort(\.name)` with no collation work.
+
 **Why:** #124's issue body carried seven stale API spellings and one
 behaviour claim contrary to the Rails source; each cost a checkout read.
+
+**Added 2026-11-05 while amending #125 post-review:**
+- **Reviewer file:line numbers are diff-relative** (e.g. "L569-608" in a
+  146-line test file). Re-locate every cited line by grep/content before
+  planning around it; cite current-file lines in the amendment.
+- **Trust-boundary notes go in Swift `///`, never in an `.html`.** The
+  template language has no non-rendering comment: `<!-- -->` is literal
+  text and ships in the output (ADR 0005 refuses only interpolation
+  inside one), so a comment next to a raw `SafeHTML` print would land
+  inside the pinned markup. #123 put the `snippet` contract on
+  `PostPageCard.snippet`; put model-level trust notes on the model field.
+- **Literal-vs-slug ordering is only proven by a seeded valid slug that is
+  also a literal route**, with body pins (a distinguishable page title
+  like `PAGE-<slug>`) — status alone passes either way. In prose-swift
+  those slugs are `authors`, `posts`, `categories`, `tags`.
+- **A 404 row for a slug nobody has is tautological**; the meaningful row
+  is a document that exists but sits outside the scope the action queries
+  (`isAuthor: false` with a real handle).
+- **Docker reachability varies per session**: `docker info` failed at PR
+  time and succeeded a day later without starting Docker Desktop. Re-check
+  once before declaring the Linux probe unavailable; the fallback is an
+  explicit unchecked box in both PR bodies.
+- Agent-memory edits made on a port worktree have gone uncommitted three
+  PRs running (#123–#125): plan the memory commit (six-ish files, staged
+  by explicit path, same cumulus PR) as a numbered step, not a reminder.
 
 **How to apply:** cite for #125/#126 and any M2 page issue. Related:
 [[cumulus-port-view-facts]], [[cumulus-port-repo-facts]],

@@ -51,6 +51,36 @@ native). Re-verify on a new toolchain before citing as current.
   shows `-primary-file` lines instead), so "count tool runs" scripts are
   build-system specific.
 
+**Plugin output naming (verified 2026-11-04, Swift 6.4, both build systems, #170):**
+- SwiftPM requires a **unique basename across every source of a module,
+  plugin outputs included** (`show.swift.o` is derived from it):
+  swiftbuild `error: filename "show.swift" used twice`, native `couldn't
+  build …/show.swift.o because of multiple producers`. The #10 plan's
+  "mirrors the directory shape, unique by construction" was wrong; the
+  output file is named for the type (`Generated/<TypeName>.swift`, ADR
+  0020 extends 0007). Dotted basenames (`a.show.swift`,
+  `Layouts.Public.swift`) build fine on both systems.
+- **Type-named outputs are only injective up to case on macOS.** APFS
+  default (`/` and the data volume, incl. the scratchpad) is
+  case-insensitive, so `NotesRSS` / `NotesRss` (distinct types) write one
+  `NotesRss.swift` and swiftc reports a misleading `invalid redeclaration`
+  (reviewer probe, #171). Any "collision-free iff the type name is" claim
+  about on-disk names is false without "ignoring case". A plugin-side
+  refusal of case-folded duplicate names is **probe-only**: a fixture
+  carrying it fails the build it lives in, so the pin is the negative
+  control (fixture target still builds) plus a scratchpad before/after
+  build pasted into the PR body.
+- A plugin-emitted **`main.swift` in an executable target** is top-level
+  code under the **native** build system only (`'main' attribute cannot
+  be used in a module that contains top-level code`); swiftbuild accepts
+  it. Any scheme that can emit a lowercase `main.swift` breaks Linux
+  builds of `cumulus new` apps — capitalised type names sidestep it.
+- Under `--build-system native`, editing *only* the plugin source did not
+  always regenerate outputs (the stale binary/outputs ran); use a fresh
+  `--scratch-path` when probing plugin-naming changes on native.
+- Scratch probe shape: ~40-line package (plugin + 5-line tool + target with
+  nested `.html`), ~1 min per variant; sed the scheme between runs.
+
 **Why:** PRD §6's "inner loop dies" risk was the reason #10 was sized
 `complexity:high`; the experiment retired it, and these facts should not be
 re-derived (or re-doubted) by #12/#13/#26 planners.

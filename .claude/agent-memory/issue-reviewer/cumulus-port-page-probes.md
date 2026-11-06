@@ -79,7 +79,42 @@ helpers; the only real defects are Ruby-conditional misreads and
 vacuous "absent" assertions, and both are caught by the seed/sentinel
 checks above in minutes.
 
-**How to apply:** #125 (authors/categories/tags/pages), #126
-(feed/sitemap/robots), every M2 admin page. Related:
-[[cumulus-port-layout-probes]], [[cumulus-review-workflow]],
+**How to apply:** #126 (feed/sitemap/robots), #127, every M2 admin page.
+Related: [[cumulus-port-layout-probes]], [[cumulus-review-workflow]],
 [[cumulus-query-builder-probes]].
+
+**Third port review (#125, prose-swift PR #6, clean, 2026-11-05) — what
+it added:**
+- **Scratch probe DB rule:** a scratch Mongo suite must NOT reuse another
+  suite's database when run under plain `swift test` — suites run in
+  parallel and the real suite drops the collections mid-request
+  (`site_settings is empty … error:true` 500s that look like app bugs).
+  Creating a new `prose_swift_<x>_test` name is classifier-denied ("use
+  only existing test databases"); the workable shape is an existing
+  suite's DB + `swift test --filter ZZScratchProbe` so nothing else runs.
+  `#expect(cond, page)` needs `"\(page)"` — a bare `String` is not a
+  `Comment`.
+- **Catch-all "re-asserted against the real route table" check:** the
+  only rows that prove literal-beats-parameter are a *valid slug* that is
+  also a *literal single-segment route* — in prose-swift that is `authors`
+  and `posts` (seed a page with that slug, GET the literal, assert the
+  listing not the page). `feed.xml` cannot be a slug and `/assets/…` is
+  middleware, so a matrix made only of those proves nothing about order.
+  Probed: literal wins; `/categories` and `/tags` (show-only `Resources`)
+  are 404 and never reach the page; `/feed` + `/feed/` serve a page until
+  #126/#127 add the literals (grade "not met as written, documented
+  deviation" — same reading as #112/#152).
+- **Pagination junk probe** (`?page=-1`, `1.5`, 24-digit, empty, `2abc`):
+  Vapor `query[Int.self]` → nil → page 1, all 200. Exact multiple of ten:
+  no `load-more`, page 2 = empty state.
+- **Escaping probe** that settled (f): name/handle/URL/title with `<b>`,
+  `"`, `&` through every page; `JSONLD.swift` replaces `<`/`>`/`&` with
+  `\u00xx` after encoding so breakout is impossible; the only raw spot is
+  `SafeHTML` bio/body (`authors/show.html` `{ bio }`), where Rails runs
+  `sanitize` at display time and the port trusts the importer — note as
+  Non-blocking, same posture as #124's `bodyHTML`.
+- **`bioExcerpt` is grapheme-safe** (iterates `Character`, `prefix` on
+  `String`); 250×`é` and 250×ZWJ-emoji both yield 200 Characters.
+- Sibling-issue hand-off comments WERE posted this time (#126, #127,
+  2026-11-05) — the recurring gap from #123/#124 closed. Uncommitted
+  planner + reviewer memory in the worktree recurred (third time).
