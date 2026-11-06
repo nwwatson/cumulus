@@ -172,7 +172,12 @@ public struct HTMLBuffer: Sendable {
 
     /// Finds contiguous UTF-8 storage for `string` and escapes into
     /// `storage`, falling back to a one-time copy when none is available.
-    private static func appendEscaped(_ string: String, into storage: inout [UInt8]) {
+    ///
+    /// The one escaper in CumulusView: `XMLBuffer` is its second caller
+    /// (ADR 0012), so an XML document escapes exactly as an HTML page does
+    /// and the escaper is never duplicated. Internal, not `package` — both
+    /// callers live in this module.
+    static func appendEscaped(_ string: String, into storage: inout [UInt8]) {
         let appended = string.utf8.withContiguousStorageIfAvailable { bytes in
             Self.appendEscaped(bytes, into: &storage)
             return true
