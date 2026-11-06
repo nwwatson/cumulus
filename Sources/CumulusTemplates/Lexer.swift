@@ -5,11 +5,20 @@
 /// brace-delimited control flow, ADR 0002), and every Swift payload is
 /// captured verbatim — the lexer delimits constructs, it never interprets the
 /// Swift inside them.
+///
+/// The format (ADR 0012) changes two things and nothing else. `.txt` runs
+/// with the markup scanner off: a `<` before a capitalised word is text, not a
+/// component tag. And every non-HTML format passes the stream through
+/// `LineTrimmer`, which drops lines holding only directive syntax. `@`-words,
+/// `{ }`, the `\{ \}` escapes and every `LexError` are the same in all four.
 public struct Lexer: Sendable {
     public let source: String
+    /// The template's format, which the compiler reads from its view path.
+    public let format: TemplateFormat
 
-    public init(source: String) {
+    public init(source: String, format: TemplateFormat = .html) {
         self.source = source
+        self.format = format
     }
 
     /// Scans the whole template and stops at the first construct it cannot
@@ -18,8 +27,9 @@ public struct Lexer: Sendable {
     /// that are fine — `TemplateCompiler` records the decision and reports this
     /// one error beside whatever else the run produced.
     public func tokenize() throws(LexError) -> [Token] {
-        var scanner = TemplateScanner(source: source)
-        return try scanner.scan()
+        var scanner = TemplateScanner(source: source, format: format)
+        let tokens = try scanner.scan()
+        return format.trimsDirectiveLines ? LineTrimmer.apply(tokens) : tokens
     }
 }
 
@@ -33,9 +43,11 @@ private struct TemplateScanner {
     private var text: String = ""
     private var runStart: Int = 0
     private var textPosition = SourcePosition(line: 1, column: 1, offset: 0)
+    private let format: TemplateFormat
 
-    init(source: String) {
+    init(source: String, format: TemplateFormat) {
         cursor = Cursor(source)
+        self.format = format
     }
 
     mutating func scan() throws(LexError) -> [Token] {
@@ -243,8 +255,9 @@ private struct TemplateScanner {
     /// A `<` opens a component only when a capitalized ASCII name follows it,
     /// optionally after `/`. Every other `<` — `<div>`, `<!DOCTYPE`, `<!--`,
     /// `a < b` inside a `<script>` — is text, which is what keeps ordinary
-    /// HTML out of the lexer's way.
+    /// HTML out of the lexer's way. In `.txt` no `<` is a tag at all.
     private var isComponentTag: Bool {
+        guard format.scansMarkup else { return false }
         let offset = cursor.peek(1) == "/" ? 2 : 1
         guard let character = cursor.peek(offset) else { return false }
         return character.isUppercase && character.isASCII

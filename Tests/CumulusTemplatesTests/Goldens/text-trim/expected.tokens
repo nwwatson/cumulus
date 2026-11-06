@@ -1,0 +1,15 @@
+1:1 template      1:11 "block: Bool, comment: String, sitemapURL: String"
+2:1 interpolation "comment"
+2:12 text          "\nUser-agent: *\n"
+4:1 directive     @if "block"
+4:11 blockOpen
+5:1 text          "Disallow: /\n"
+6:1 blockClose
+6:2 text          " "
+6:3 directive     @else ""
+6:9 blockOpen
+7:1 text          "Allow: /\nDisallow: /admin/\nDisallow: /mcp\n"
+10:1 blockClose
+11:1 text          "# <Robot> is literal here, and so are { braces }\n\nSitemap: "
+13:10 interpolation "sitemapURL"
+13:24 text          "\n"

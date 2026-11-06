@@ -913,3 +913,255 @@ struct LexerFullSyntaxTests {
         )
     }
 }
+
+/// The lexer per template format (ADR 0012): `.txt` runs with the markup
+/// scanner off, and every non-HTML format drops the lines that hold only
+/// directive syntax — the `@template(…)` line included (`LineTrimmer`).
+@Suite("Lexer formats")
+struct LexerFormatTests {
+    private func kinds(_ source: String, _ format: TemplateFormat) throws -> [TokenKind] {
+        try Lexer(source: source, format: format).tokenize().map { $0.kind.unpinningPayloadPosition }
+    }
+
+    /// The robots template ADR 0012 ports, byte for byte.
+    static let robots = """
+        @template(blockCrawlers: Bool, sitemapURL: String)
+        User-agent: *
+        @if blockCrawlers {
+        Disallow: /
+        } @else {
+        Allow: /
+        Disallow: /admin/
+        Disallow: /mcp
+        }
+
+        Sitemap: { sitemapURL }
+
+        """
+
+    @Test("text mode lexes a capitalised tag as text")
+    func textModeTreatsCapitalisedTagsAsText() throws {
+        #expect(
+            try kinds(#"<Card title="x">hi</Card> <Robot/>"#, .txt) == [
+                .text(#"<Card title="x">hi</Card> <Robot/>"#)
+            ]
+        )
+    }
+
+    @Test("text mode keeps directives, interpolations and brace escapes")
+    func textModeKeepsDirectivesInterpolationsAndEscapes() throws {
+        #expect(
+            try kinds(#"a \{b\} { x } @if y {z}"#, .txt) == [
+                .text("a {b} "),
+                .interpolation("x"),
+                .text(" "),
+                .directive(keyword: .if, control: "y"),
+                .blockOpen,
+                .text("z"),
+                .blockClose,
+            ]
+        )
+    }
+
+    @Test("text mode keeps the lexer's errors")
+    func textModeKeepsLexErrors() {
+        #expect(
+            throws: LexError.unterminatedInterpolation(
+                position: SourcePosition(line: 1, column: 3, offset: 2))
+        ) {
+            try Lexer(source: "a { b", format: .txt).tokenize()
+        }
+    }
+
+    /// Codegen, not the lexer, refuses a component in XML — with ADR 0012's
+    /// "components are HTML-only" rather than a buffer-type mismatch.
+    @Test("XML mode still lexes a capitalised tag as a component")
+    func xmlModeStillLexesComponents() throws {
+        #expect(
+            try kinds("<Card />", .rss) == [
+                .componentOpen(name: "Card"),
+                .componentTagEnd(selfClosing: true),
+            ]
+        )
+    }
+
+    @Test("the line break that ends the @template line is dropped")
+    func headerLineBreakIsDropped() throws {
+        let tokens = try Lexer(source: "@template(a: Int)\n<?xml?>\n", format: .xml).tokenize()
+        #expect(
+            tokens.map { $0.kind.unpinningPayloadPosition } == [
+                .templateHeader(.unpinned("a: Int")),
+                .text("<?xml?>\n"),
+            ]
+        )
+        #expect(tokens[1].position == SourcePosition(line: 2, column: 1, offset: 18))
+    }
+
+    @Test("a directive-only line is dropped with its indentation and line break")
+    func directiveOnlyLineIsDroppedWithItsIndentation() throws {
+        let tokens = try Lexer(source: "<a>\n  @if x {\n  <b/>\n  }\n</a>\n", format: .xml).tokenize()
+        #expect(
+            tokens.map(\.kind) == [
+                .text("<a>\n"),
+                .directive(keyword: .if, control: "x"),
+                .blockOpen,
+                .text("  <b/>\n"),
+                .blockClose,
+                .text("</a>\n"),
+            ]
+        )
+        #expect(tokens[3].position == SourcePosition(line: 3, column: 1, offset: 14))
+        #expect(tokens[5].position == SourcePosition(line: 5, column: 1, offset: 25))
+    }
+
+    /// `} @else {` lexes as `}`, a `" "` text token, `@else` and `{`: the
+    /// space is part of the directive line, not content on it.
+    @Test("a } @else { line, space token included, is dropped")
+    func elseLineWithSpaceTokenIsDropped() throws {
+        #expect(
+            try kinds("@if x {\na\n} @else {\nb\n}\n", .txt) == [
+                .directive(keyword: .if, control: "x"),
+                .blockOpen,
+                .text("a\n"),
+                .blockClose,
+                .text(" "),
+                .directive(keyword: .else, control: ""),
+                .blockOpen,
+                .text("b\n"),
+                .blockClose,
+            ]
+        )
+    }
+
+    @Test("a closing brace alone on its line is dropped")
+    func closingBraceAloneIsDropped() throws {
+        #expect(
+            try kinds("@if x {\na\n}\nb", .txt) == [
+                .directive(keyword: .if, control: "x"),
+                .blockOpen,
+                .text("a\n"),
+                .blockClose,
+                .text("b"),
+            ]
+        )
+    }
+
+    @Test("a directive with text after it on its line is kept")
+    func directiveFollowedByTextOnItsLineIsKept() throws {
+        #expect(
+            try kinds("@if x { a\n}\n", .txt) == [
+                .directive(keyword: .if, control: "x"),
+                .blockOpen,
+                .text(" a\n"),
+                .blockClose,
+            ]
+        )
+        #expect(
+            try kinds("x @for i in xs {\ny\n}\n", .txt) == [
+                .text("x "),
+                .directive(keyword: .for, control: "i in xs"),
+                .blockOpen,
+                .text("\ny\n"),
+                .blockClose,
+            ]
+        )
+    }
+
+    /// An interpolation is output, not directive syntax: its line stays.
+    @Test("a line holding only an interpolation is kept")
+    func interpolationOnlyLineIsKept() throws {
+        #expect(
+            try kinds("a\n  { x }\nb\n", .txt) == [
+                .text("a\n  "),
+                .interpolation("x"),
+                .text("\nb\n"),
+            ]
+        )
+    }
+
+    /// Exactly one line break goes with a directive line: a blank line after
+    /// it is the author's and stays.
+    @Test("a blank line after a directive line is kept")
+    func secondBlankLineIsKept() throws {
+        let tokens = try Lexer(source: "@template(a: Int)\n\n<?xml?>", format: .rss).tokenize()
+        #expect(tokens.map(\.kind).dropFirst() == [.text("\n<?xml?>")])
+        #expect(tokens[1].position == SourcePosition(line: 2, column: 1, offset: 18))
+    }
+
+    /// `\r\n` is one `Character`, so it is one line break and one step of
+    /// `offset`, exactly as `Cursor` counts it.
+    @Test("a CRLF line break goes with its directive line")
+    func crlfLineBreakIsDropped() throws {
+        let tokens = try Lexer(source: "@template(a: Int)\r\n@if a > 0 {\r\nx\r\n}\r\n", format: .txt)
+            .tokenize()
+        #expect(
+            tokens.map { $0.kind.unpinningPayloadPosition } == [
+                .templateHeader(.unpinned("a: Int")),
+                .directive(keyword: .if, control: "a > 0"),
+                .blockOpen,
+                .text("x\r\n"),
+                .blockClose,
+            ]
+        )
+        #expect(tokens[3].position == SourcePosition(line: 3, column: 1, offset: 30))
+    }
+
+    @Test("a directive line at the end of the file needs no line break")
+    func groupAtEndOfFileWithoutNewline() throws {
+        #expect(
+            try kinds("@if x {\na\n  }", .txt) == [
+                .directive(keyword: .if, control: "x"),
+                .blockOpen,
+                .text("a\n"),
+                .blockClose,
+            ]
+        )
+        #expect(
+            try kinds("@if x {\na\n}  \t", .txt) == [
+                .directive(keyword: .if, control: "x"),
+                .blockOpen,
+                .text("a\n"),
+                .blockClose,
+            ]
+        )
+    }
+
+    @Test("the text after a dropped line break starts on the next line")
+    func followingTextPositionAdvances() throws {
+        let tokens = try Lexer(source: "@template(a: Int) \t \nx { a }", format: .txt).tokenize()
+        #expect(tokens[1].kind == .text("x "))
+        #expect(tokens[1].position == SourcePosition(line: 2, column: 1, offset: 21))
+        #expect(tokens[2].position == SourcePosition(line: 2, column: 3, offset: 23))
+    }
+
+    @Test("the robots template trims to ADR 0012's bytes")
+    func robotsTraceMatchesTheADR() throws {
+        #expect(
+            try kinds(Self.robots, .txt) == [
+                .templateHeader(.unpinned("blockCrawlers: Bool, sitemapURL: String")),
+                .text("User-agent: *\n"),
+                .directive(keyword: .if, control: "blockCrawlers"),
+                .blockOpen,
+                .text("Disallow: /\n"),
+                .blockClose,
+                .text(" "),
+                .directive(keyword: .else, control: ""),
+                .blockOpen,
+                .text("Allow: /\nDisallow: /admin/\nDisallow: /mcp\n"),
+                .blockClose,
+                .text("\nSitemap: "),
+                .interpolation("sitemapURL"),
+                .text("\n"),
+            ]
+        )
+    }
+
+    /// HTML keeps today's whitespace (ADR 0012 rejected unifying it).
+    @Test("HTML mode is untouched")
+    func htmlModeIsUntouched() throws {
+        let html = try Lexer(source: Self.robots, format: .html).tokenize()
+        #expect(html == (try Lexer(source: Self.robots).tokenize()))
+        #expect(html[1].kind == .text("\nUser-agent: *\n"))
+        #expect(html.count == 14)
+    }
+}

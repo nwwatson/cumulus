@@ -1,0 +1,5 @@
+<!-- props: children, a slot — deliberately broken: a slot prop, a layout, a component and a children render, each HTML-only and refused once -->
+@template(children: Slot)
+@layout(Layouts.Public(title: "t"))
+<Card title="x" />
+@children

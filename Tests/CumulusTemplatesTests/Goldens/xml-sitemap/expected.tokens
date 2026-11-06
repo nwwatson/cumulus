@@ -1,0 +1,10 @@
+1:1 template      1:11 "baseURL: String, tags: [Tag]"
+2:1 text          "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n  <!-- props: baseURL, the site root; tags, one url each -->\n"
+5:3 directive     @for "tag in tags"
+5:20 blockOpen
+6:1 text          "  <url>\n    <loc>"
+7:10 interpolation "baseURL"
+7:21 interpolation "tag.path"
+7:33 text          "</loc>\n  </url>\n"
+9:3 blockClose
+10:1 text          "</urlset>\n"

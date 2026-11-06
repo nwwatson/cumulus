@@ -21,7 +21,7 @@ struct CompiledGoldenParityTests {
     /// The number of mirrored copies, pinned so a discovery that resolves
     /// nothing reports red instead of running zero parameterised cases. Bump it
     /// when a copy is deliberately added or removed.
-    static let expectedMirroredCount = 28
+    static let expectedMirroredCount = 31
 
     static let testsRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // CumulusViewTests
@@ -527,6 +527,94 @@ struct CompiledGoldenRenderTests {
                 <p>résumé</p>
                 """
             )
+        )
+    }
+}
+
+/// The non-HTML goldens (ADR 0012), compiled and rendered: the conformance
+/// codegen emits is the one CumulusView declares, the trim rules give the
+/// bytes a crawler or feed reader sees, and the buffer decides the escaping.
+@Suite("Compiled goldens render: XML and text")
+struct CompiledNonHTMLGoldenRenderTests {
+    @Test("the feed's first byte is its prolog, and its HTML body is escaped as XML text")
+    func feedRendersFromItsProlog() {
+        let xml = XmlFeed(
+            posts: [
+                Post(title: "A & B", body: SafeHTML(trusted: "<p>x &amp; y</p>"), subtitle: "Sub"),
+                Post(title: "C"),
+            ],
+            tags: [Tag(name: "swift", path: "/t/swift", slug: "swift")]
+        ).renderedXML()
+
+        #expect(xml.hasPrefix(#"<?xml version="1.0" encoding="UTF-8"?>"# + "\n<rss"))
+        #expect(
+            xml == """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+                  <!-- props: posts, one item each; tags, the categories every item carries -->
+                  <channel>
+                    <atom:link href="https://example.com/feed" rel="self" type="application/rss+xml"/>
+                    <item>
+                      <title>A &amp; B</title>
+                      <description>Sub</description>
+                      <content:encoded>&lt;p&gt;x &amp;amp; y&lt;/p&gt;</content:encoded>
+                      <category label="swift"/>
+                    </item>
+                    <item>
+                      <title>C</title>
+                      <content:encoded></content:encoded>
+                      <category label="swift"/>
+                    </item>
+                  </channel>
+                </rss>
+
+                """
+        )
+    }
+
+    @Test("the media type is the extension's")
+    func mediaTypeIsTheExtensions() {
+        #expect(XmlFeed.mediaType == .rss)
+        #expect(XmlSitemap.mediaType == .xml)
+    }
+
+    @Test("the sitemap renders with its default namespace and an escaped URL")
+    func sitemapRenders() {
+        let xml = XmlSitemap(
+            baseURL: "https://example.com",
+            tags: [Tag(name: "a", path: "/t/a?x=1&y=2", slug: "a")]
+        ).renderedXML()
+
+        #expect(
+            xml == """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+                  <!-- props: baseURL, the site root; tags, one url each -->
+                  <url>
+                    <loc>https://example.com/t/a?x=1&amp;y=2</loc>
+                  </url>
+                </urlset>
+
+                """
+        )
+    }
+
+    /// ADR 0012's robots bytes, plus the fixture's three extras: the
+    /// interpolation-only first line, the literal `<Robot>` and braces. The
+    /// blank line before `Sitemap:` and the final newline are the author's;
+    /// a `&` in a URL is not escaped in `text/plain`.
+    @Test("the robots text renders both branches byte for byte")
+    func robotsRendersBothBranches() {
+        let sitemap = "https://example.com/sitemap.xml?a=1&b=2"
+        let tail = "# <Robot> is literal here, and so are { braces }\n\nSitemap: \(sitemap)\n"
+
+        #expect(
+            TextTrim(block: true, comment: "# robots", sitemapURL: sitemap).renderedText()
+                == "# robots\nUser-agent: *\nDisallow: /\n" + tail
+        )
+        #expect(
+            TextTrim(block: false, comment: "# robots", sitemapURL: sitemap).renderedText()
+                == "# robots\nUser-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /mcp\n" + tail
         )
     }
 }

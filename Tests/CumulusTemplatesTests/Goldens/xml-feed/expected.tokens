@@ -1,0 +1,25 @@
+1:1 template      1:11 "posts: [Post], tags: [Tag]"
+2:1 text          "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\" xmlns:content=\"http://purl.org/rss/1.0/modules/content/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n  <!-- props: posts, one item each; tags, the categories every item carries -->\n  <channel>\n    <atom:link href=\"https://example.com/feed\" rel=\"self\" type=\"application/rss+xml\"/>\n"
+7:5 directive     @for "post in posts"
+7:24 blockOpen
+8:1 text          "    <item>\n      <title>"
+9:14 interpolation "post.title"
+9:28 text          "</title>\n"
+10:7 directive     @if "let subtitle = post.subtitle"
+10:40 blockOpen
+11:1 text          "      <description>"
+11:20 interpolation "subtitle"
+11:32 text          "</description>\n"
+12:7 blockClose
+13:1 text          "      <content:encoded>"
+13:24 interpolation "post.body.value"
+13:43 text          "</content:encoded>\n"
+14:7 directive     @for "tag in tags"
+14:24 blockOpen
+15:1 text          "      <category label=\""
+15:24 interpolation "tag.name"
+15:36 text          "\"/>\n"
+16:7 blockClose
+17:1 text          "    </item>\n"
+18:5 blockClose
+19:1 text          "  </channel>\n</rss>\n"

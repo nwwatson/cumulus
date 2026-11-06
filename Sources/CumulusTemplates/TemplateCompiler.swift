@@ -14,13 +14,21 @@
 /// them, and warnings are reported whenever a tree exists, errors or not. A
 /// run therefore reports at most one lexer or parser error, or every codegen
 /// error; and it never yields Swift when it reports any error.
+///
+/// The view path's extension is the template's format (ADR 0012): `.html`,
+/// `.xml`, `.rss` or `.txt` (`TemplateFormat`), which picks the lexer's mode
+/// and what codegen emits. A non-HTML file whose path starts with
+/// `components/` or `layouts/` is refused before codegen as
+/// `CodegenError.htmlOnlyDirectory` — components and layouts are HTML-only —
+/// and, like an unnameable path, yields that one error and no Swift.
 public struct TemplateCompiler: Sendable {
     /// The template's full text, exactly as read from the file; diagnostics
     /// take their source snippets from it.
     public let source: String
-    /// The view path relative to the views root (`posts/show.html`): it
-    /// names the generated type (`TemplateTypeName.derive` — `PostsShow`, or
-    /// `Layouts.Public` for `layouts/public.html`), and by default also the
+    /// The view path relative to the views root (`posts/show.html`): its
+    /// extension is the format, it names the generated type
+    /// (`TemplateTypeName.derive` — `PostsShow`, or `Layouts.Public` for
+    /// `layouts/public.html`), and by default it is also the
     /// `#sourceLocation(file:)` and every diagnostic's `file`.
     public let path: String
     /// What the generated `#sourceLocation(file:)` pragmas and the header
@@ -51,11 +59,15 @@ public struct TemplateCompiler: Sendable {
         self.diagnosticsFile = diagnosticsFile ?? path
     }
 
+    /// The template's format, read from `path`'s extension (ADR 0012): it
+    /// picks the lexer's mode and the conformance codegen emits.
+    public var format: TemplateFormat { TemplateFormat(viewPath: path) }
+
     /// Runs every stage it can and returns what they produced.
     public func compile() -> Result {
         let tokens: [Token]
         do {
-            tokens = try Lexer(source: source).tokenize()
+            tokens = try Lexer(source: source, format: format).tokenize()
         } catch {
             return result(swift: nil, errors: [error], warnings: [])
         }
@@ -76,9 +88,24 @@ public struct TemplateCompiler: Sendable {
             return result(swift: nil, errors: [error], warnings: [])
         }
 
-        let output = TemplateCodegen(ast: ast, typeName: typeName, sourceFile: pragmaFile).compile()
+        // Components and layouts are HTML-only (ADR 0012): a non-HTML file in
+        // their directories is refused by its place, and codegen is skipped
+        // as for an unnameable path. First segment, exact spelling — the rule
+        // `TemplateTypeName` applies to the same two directories.
+        if !format.isHTML, Self.htmlOnlyDirectories.contains(where: { path.hasPrefix($0) }) {
+            return result(
+                swift: nil, errors: [CodegenError.htmlOnlyDirectory(path: path, format: format)], warnings: []
+            )
+        }
+
+        let output = TemplateCodegen(
+            ast: ast, typeName: typeName, sourceFile: pragmaFile, format: format
+        ).compile()
         return result(swift: output.swift, errors: output.errors, warnings: output.warnings)
     }
+
+    /// The directories whose templates are HTML by definition.
+    private static let htmlOnlyDirectories = ["components/", "layouts/"]
 
     private func result(
         swift: String?,

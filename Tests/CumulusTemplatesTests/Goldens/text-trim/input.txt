@@ -1,0 +1,13 @@
+@template(block: Bool, comment: String, sitemapURL: String)
+{ comment }
+User-agent: *
+@if block {
+Disallow: /
+} @else {
+Allow: /
+Disallow: /admin/
+Disallow: /mcp
+}
+# <Robot> is literal here, and so are \{ braces \}
+
+Sitemap: { sitemapURL }
