@@ -1,0 +1,12 @@
+@template(baseURL: String, notes: [Note])
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  @for note in notes {
+  <url>
+    <loc>{ baseURL }/notes/{ note.title }</loc>
+    @if note.pinned {
+    <priority>1.0</priority>
+    }
+  </url>
+  }
+</urlset>

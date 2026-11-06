@@ -87,4 +87,71 @@ struct FixtureTemplateTests {
         #expect(NotesIndex(notes: [note]).renderedHTML() == "\n<ul>\n\n<li>Ada</li>\n\n</ul>\n")
         #expect(AuthorsIndex(authors: [author]).renderedHTML() == "\n<ul>\n\n<li>Lovelace</li>\n\n</ul>\n")
     }
+
+    /// `views/feeds/notes.rss` compiled through the real plugin to an
+    /// `XMLTemplate` (#173, ADR 0012): the prolog is byte 0, every
+    /// directive-only line is gone, and interpolations take the XML escaper.
+    @Test("feed renders through the plugin")
+    func feedRendersThroughThePlugin() {
+        let note = Note(
+            id: ObjectID(), title: "A <b>bold</b> note", body: "Fish & chips", author: Author(name: "Ada"))
+        let xml = FeedsNotes(siteName: "Fixture", baseURL: "https://example.com", notes: [note]).renderedXML()
+        #expect(
+            xml
+                == "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                + "<rss version=\"2.0\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n"
+                + "  <channel>\n"
+                + "    <title>Fixture</title>\n"
+                + "    <link>https://example.com/</link>\n"
+                + "    <item>\n"
+                + "      <title>A &lt;b&gt;bold&lt;/b&gt; note</title>\n"
+                + "      <description>Fish &amp; chips</description>\n"
+                + "      <dc:creator>Ada</dc:creator>\n"
+                + "      <guid>https://example.com/notes/A &lt;b&gt;bold&lt;/b&gt; note</guid>\n"
+                + "    </item>\n"
+                + "  </channel>\n"
+                + "</rss>\n"
+        )
+        #expect(FeedsNotes.mediaType == .rss)
+    }
+
+    /// `views/sitemaps/notes.xml` is an `XMLTemplate` with the `.xml` media
+    /// type; the `@if` inside the loop trims like the loop itself (#173).
+    @Test("sitemap renders through the plugin")
+    func sitemapRendersThroughThePlugin() {
+        let notes = [
+            Note(id: ObjectID(), title: "Ada", body: "x", pinned: true, author: Author(name: "Ada")),
+            Note(id: ObjectID(), title: "Grace", body: "y", author: Author(name: "Grace")),
+        ]
+        #expect(
+            SitemapsNotes(baseURL: "https://example.com", notes: notes).renderedXML()
+                == "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                + "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
+                + "  <url>\n"
+                + "    <loc>https://example.com/notes/Ada</loc>\n"
+                + "    <priority>1.0</priority>\n"
+                + "  </url>\n"
+                + "  <url>\n"
+                + "    <loc>https://example.com/notes/Grace</loc>\n"
+                + "  </url>\n"
+                + "</urlset>\n"
+        )
+        #expect(SitemapsNotes.mediaType == .xml)
+    }
+
+    /// `views/robots/index.txt` is a `TextTemplate`: both branches render
+    /// byte-exactly — the author's blank line kept, the final newline kept,
+    /// and the URL's `&` verbatim, not escaped (#173, ADR 0012).
+    @Test("robots renders both branches")
+    func robotsRendersBothBranches() {
+        let sitemapURL = "https://example.com/sitemap.xml?a=1&b=2"
+        #expect(
+            RobotsIndex(blockCrawlers: true, sitemapURL: sitemapURL).renderedText()
+                == "User-agent: *\nDisallow: /\n\nSitemap: https://example.com/sitemap.xml?a=1&b=2\n"
+        )
+        #expect(
+            RobotsIndex(blockCrawlers: false, sitemapURL: sitemapURL).renderedText()
+                == "User-agent: *\nAllow: /\nDisallow: /admin/\n\nSitemap: https://example.com/sitemap.xml?a=1&b=2\n"
+        )
+    }
 }
