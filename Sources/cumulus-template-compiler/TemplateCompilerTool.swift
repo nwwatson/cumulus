@@ -2,14 +2,15 @@ import CumulusTemplates
 import Foundation
 
 /// The executable `CumulusTemplatePlugin` runs once per template: compiles one
-/// `.html` file to one Swift file.
+/// `.html`, `.xml`, `.rss` or `.txt` file to one Swift file.
 ///
 /// ```
-/// cumulus-template-compiler <input.html> <output.swift> <view-path>
+/// cumulus-template-compiler <input.html|.xml|.rss|.txt> <output.swift> <view-path>
 /// ```
 ///
-/// `input.html` is the template's real path and `view-path` its path relative
-/// to the views root (`posts/show.html`), which names the generated type. The
+/// `input` is the template's real path and `view-path` its path relative to
+/// the views root (`posts/show.html`, `feeds/index.rss`), which names the
+/// generated type and, by its extension, fixes the format (ADR 0012). The
 /// generated Swift is written to `output.swift` — parent directories created —
 /// only when the template compiles; every diagnostic, warnings included, goes
 /// to standard error as `Diagnostic.render` prints it, and any error (or a
@@ -20,7 +21,7 @@ import Foundation
 /// template, before the app is compiled.
 ///
 /// One template is named two ways on purpose. The tool's own diagnostics carry
-/// `input.html` — the real absolute path SwiftPM hands the plugin, the same
+/// `input` — the real absolute path SwiftPM hands the plugin, the same
 /// spelling swiftc uses for ordinary sources — so a build log's
 /// `file:line:col: error:` line is editor-clickable. The generated
 /// `#sourceLocation(file:)` pragmas carry `PragmaFileName.derive(fromViewPath:)`
@@ -37,7 +38,8 @@ struct TemplateCompilerTool {
         exit(run(arguments: Array(CommandLine.arguments.dropFirst()), standardError: .standardError))
     }
 
-    static let usage = "usage: cumulus-template-compiler <input.html> <output.swift> <view-path>"
+    static let usage =
+        "usage: cumulus-template-compiler <input\(TemplateFormat.extensions.joined(separator: "|"))> <output.swift> <view-path>"
 
     /// Runs one compilation and returns the process exit status: 0 when the
     /// Swift was written, 1 otherwise.

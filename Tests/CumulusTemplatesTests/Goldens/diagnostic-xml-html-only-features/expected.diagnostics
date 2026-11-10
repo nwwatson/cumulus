@@ -1,0 +1,12 @@
+diagnostic-xml-html-only-features.rss:2:11: error: 'children: Slot' is HTML-only — a .rss template declares no slots
+    2 | @template(children: Slot)
+      |           ^
+diagnostic-xml-html-only-features.rss:3:1: error: '@layout(…)' is HTML-only — a .rss template has no layout; write the whole document here
+    3 | @layout(Layouts.Public(title: "t"))
+      | ^
+diagnostic-xml-html-only-features.rss:4:1: error: '<Card>' is HTML-only — a .rss template cannot call a component; write the markup inline
+    4 | <Card title="x" />
+      | ^
+diagnostic-xml-html-only-features.rss:5:1: error: '@children' is HTML-only — a .rss template declares no slots
+    5 | @children
+      | ^

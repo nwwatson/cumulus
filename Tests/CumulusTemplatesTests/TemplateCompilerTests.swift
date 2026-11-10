@@ -46,6 +46,69 @@ struct TemplateCompilerTests {
         #expect(error == .unnameablePath(path: "///.html"))
     }
 
+    /// Components and layouts are HTML-only (ADR 0012), so a non-HTML file
+    /// there is refused by its path, with no Swift — as `unnameablePath` is.
+    @Test(
+        "a non-HTML file under components/ is refused",
+        arguments: ["components/card.rss", "components/forms/field.xml", "components/x.txt"]
+    )
+    func aNonHTMLFileUnderComponentsIsRefused(path: String) throws {
+        let result = TemplateCompiler(source: "<p>x</p>\n", path: path).compile()
+
+        #expect(result.swift == nil)
+        let error = try #require(result.errors.first as? CodegenError)
+        #expect(result.errors.count == 1)
+        #expect(error == .htmlOnlyDirectory(path: path, format: TemplateFormat(viewPath: path)))
+        #expect(error.message.hasSuffix("move the file out of components/"))
+        #expect(result.diagnostics.map(\.position.description) == ["1:1"])
+    }
+
+    @Test(
+        "a non-HTML file under layouts/ is refused",
+        arguments: ["layouts/feed.rss", "layouts/admin/sitemap.xml", "layouts/robots.txt"]
+    )
+    func aNonHTMLFileUnderLayoutsIsRefused(path: String) throws {
+        let result = TemplateCompiler(source: "x\n", path: path).compile()
+
+        #expect(result.swift == nil)
+        #expect(result.errors.count == 1)
+        let error = try #require(result.errors.first as? CodegenError)
+        #expect(error == .htmlOnlyDirectory(path: path, format: TemplateFormat(viewPath: path)))
+        #expect(error.message.hasSuffix("move the file out of layouts/"))
+    }
+
+    /// Only the first segment, exactly spelled, is special — as for type names.
+    @Test(
+        "a non-HTML file elsewhere is not refused by its directory",
+        arguments: [
+            "admin/components/x.rss", "Layouts/feed.xml", "feeds/layouts.txt", "components/card.html",
+        ]
+    )
+    func directoryRefusalIsFirstSegmentOnly(path: String) {
+        #expect(TemplateCompiler(source: "x\n", path: path).compile().swift != nil)
+    }
+
+    @Test("the format comes from the view path")
+    func formatComesFromTheViewPath() throws {
+        let source = "@template(a: String)\n<Card />{ a }\n"
+        let rss = TemplateCompiler(source: source, path: "feeds/index.rss").compile()
+        #expect(rss.errors.map(\.message).first?.hasPrefix("'<Card>' is HTML-only — a .rss template") == true)
+
+        let txt = try #require(TemplateCompiler(source: source, path: "robots/index.txt").compile().swift)
+        #expect(txt.contains("struct RobotsIndex: TextTemplate {"))
+        #expect(txt.contains(#"buffer.raw("<Card />")"#))
+
+        let xml = try #require(
+            TemplateCompiler(source: "<urlset/>", path: "sitemaps/index.xml").compile().swift
+        )
+        #expect(
+            xml.contains("struct SitemapsIndex: XMLTemplate {\n    static let mediaType: XMLMediaType = .xml")
+        )
+
+        #expect(TemplateCompiler(source: source, path: "feeds/index.rss").format == .rss)
+        #expect(TemplateCompiler(source: source, path: "posts/show.html").format == .html)
+    }
+
     @Test("every codegen error is reported")
     func codegenErrorsAreAllReported() {
         let result = TemplateCompiler(
@@ -110,7 +173,8 @@ struct TemplateCompilerTests {
     /// (or Swift beside one) without this failing.
     @Test("Swift is nil exactly when an error was reported", arguments: GoldenFixture.all)
     func swiftIsNilExactlyWhenAnErrorWasReported(fixture: GoldenFixture) throws {
-        let result = TemplateCompiler(source: try fixture.source(), path: "\(fixture.name).html").compile()
+        let result = TemplateCompiler(source: try fixture.source(), path: GoldenCompiler.path(of: fixture))
+            .compile()
 
         #expect((result.swift == nil) == result.hasErrors)
     }
@@ -175,7 +239,7 @@ struct TemplateCompilerTests {
     @Test("omitting pragmaFile and diagnosticsFile is the same as passing path", arguments: GoldenFixture.all)
     func defaultsAreThePath(fixture: GoldenFixture) throws {
         let source = try fixture.source()
-        let path = "\(fixture.name).html"
+        let path = GoldenCompiler.path(of: fixture)
         let implicit = TemplateCompiler(source: source, path: path).compile()
         let explicit = TemplateCompiler(
             source: source, path: path, pragmaFile: path, diagnosticsFile: path

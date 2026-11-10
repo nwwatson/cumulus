@@ -1,0 +1,4 @@
+# props: none — deliberately broken: a layout, a fill and a slot, each HTML-only and refused once
+@layout(Layouts.Public(title: "t"))
+@fill(head) { }
+@slot(head)

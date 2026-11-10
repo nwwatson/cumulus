@@ -1,0 +1,3 @@
+diagnostic-xml-interpolation-in-prolog.xml:2:31: error: An interpolation cannot sit inside a comment, a <!DOCTYPE>, a <![CDATA[ section, the <! that opens one, or a <?…?> instruction such as <?xml …?> — a runtime value could complete the closer together with the text after it, so move the interpolation outside or delete it
+    2 | <?xml version="1.0" encoding="{ enc }"?>
+      |                               ^

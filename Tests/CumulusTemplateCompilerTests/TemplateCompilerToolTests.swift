@@ -38,6 +38,36 @@ struct TemplateCompilerToolTests {
         }
     }
 
+    /// The format comes from the view path, not the input's file name: the
+    /// plugin passes both, and the view path is what an app's type is named
+    /// from (ADR 0012).
+    @Test("compiles a text template through the tool")
+    func compilesATextTemplateThroughTheTool() throws {
+        try Self.withTemporaryDirectory { directory in
+            let input = directory.appendingPathComponent("index.txt")
+            try Self.golden("text-trim", input: "input.txt").write(
+                to: input, atomically: true, encoding: .utf8)
+            let output = directory.appendingPathComponent("RobotsIndex.swift")
+
+            let run = Self.run([input.path, output.path, "robots/index.txt"])
+
+            #expect(run.status == 0)
+            #expect(run.stderr.isEmpty)
+            let swift = try String(contentsOf: output, encoding: .utf8)
+            #expect(swift.contains("struct RobotsIndex: TextTemplate {"))
+            #expect(swift.contains("func render(into buffer: inout TextBuffer, context: RenderContext) {"))
+            #expect(swift.contains(#"#sourceLocation(file: "robots.index.txt", line: 1)"#))
+        }
+    }
+
+    @Test("the usage names every template extension")
+    func usageNamesEveryTemplateExtension() {
+        #expect(
+            TemplateCompilerTool.usage
+                == "usage: cumulus-template-compiler <input.html|.xml|.rss|.txt> <output.swift> <view-path>"
+        )
+    }
+
     @Test("fails and writes nothing on a compile error")
     func failsAndWritesNothingOnACompileError() throws {
         try Self.withTemporaryDirectory { directory in
@@ -112,9 +142,9 @@ struct TemplateCompilerToolTests {
 
     // MARK: Helpers
 
-    private static func golden(_ name: String) throws -> String {
+    private static func golden(_ name: String, input: String = "input.html") throws -> String {
         try String(
-            contentsOf: goldens.appendingPathComponent(name).appendingPathComponent("input.html"),
+            contentsOf: goldens.appendingPathComponent(name).appendingPathComponent(input),
             encoding: .utf8
         )
     }

@@ -10,7 +10,8 @@
 /// `children: Slot` declaration behind it or outside element content, and a
 /// component call outside element content or passed `children` as an
 /// attribute (ADR 0004), and a named slot rendered or filled where ADR 0009
-/// does not allow it.
+/// does not allow it, and an HTML-only construct — or file — in an XML or
+/// text template (ADR 0012).
 ///
 /// Nothing here is a *type* error. Wrong prop types, unknown members and
 /// mistyped conditions are the Swift compiler's job downstream, reached at the
@@ -131,11 +132,23 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
     /// one (ADR 0009); a component's named slot is passed as a value
     /// (`head={ … }`). Position: the `@fill`.
     case fillInComponentBody(name: String, component: String, position: SourcePosition)
+    /// `<Card />`, `@layout(…)`, `@children`, `@slot(head)`, `@fill(head)` or a
+    /// `children: Slot` / `head: Slot?` prop in an `.xml`, `.rss` or `.txt`
+    /// template. Components, layouts and slots are HTML-only (ADR 0012): an
+    /// XML or text body has no `Slot` to render into, so the refusal names
+    /// the construct rather than leaving swiftc to report a buffer-type
+    /// mismatch. Rails analogue: none — a `.xml.builder` can render any
+    /// partial. Position: the construct's `<` or `@`, or the prop's label.
+    case htmlOnlyConstruct(construct: HTMLOnlyConstruct, format: TemplateFormat, position: SourcePosition)
+    /// `components/x.rss` or `layouts/feed.txt` — a non-HTML file where only
+    /// components and layouts live, both HTML-only (ADR 0012). Position: 1:1,
+    /// like `unnameablePath` — the fault is the file's place, not its text.
+    case htmlOnlyDirectory(path: String, format: TemplateFormat)
 
     /// Where to point the caret.
     public var position: SourcePosition {
         switch self {
-        case .unnameablePath:
+        case .unnameablePath, .htmlOnlyDirectory:
             return SourcePosition(line: 1, column: 1, offset: 0)
         case .interpolationInsideTag(let position), .partialUnquotedAttributeValue(let position),
             .interpolationInAmbiguousContext(let position),
@@ -147,7 +160,7 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
         case .undeclaredSlot(_, let position), .childrenNamedInSlot(_, let position),
             .slotOutsideContent(_, let position), .fillWithoutLayout(_, let position),
             .fillOutOfPlace(_, let position), .duplicateFill(_, _, let position),
-            .fillInComponentBody(_, _, let position):
+            .fillInComponentBody(_, _, let position), .htmlOnlyConstruct(_, _, let position):
             return position
         }
     }
@@ -181,9 +194,10 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
                 """
         case .interpolationInComment:
             return """
-                An interpolation cannot sit inside a comment, a <!DOCTYPE>, a <![CDATA[ section or \
-                the <! that opens one — a runtime value could complete the closer together with the \
-                text after it, so move the interpolation outside or delete it
+                An interpolation cannot sit inside a comment, a <!DOCTYPE>, a <![CDATA[ section, \
+                the <! that opens one, or a <?…?> instruction such as <?xml …?> — a runtime value \
+                could complete the closer together with the text after it, so move the \
+                interpolation outside or delete it
                 """
         case .interpolationInScript:
             return """
@@ -265,6 +279,54 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
                 '@fill(\(name))' inside <\(component)> is not supported — pass a component's named \
                 slot as a value (\(name)={ … }) until a Prose component needs a fill block (ADR 0009)
                 """
+        case .htmlOnlyConstruct(let construct, let format, _):
+            let template = "a .\(format.rawValue) template"
+            switch construct {
+            case .component(let name):
+                return
+                    "'<\(name)>' is HTML-only — \(template) cannot call a component; write the markup inline"
+            case .layout:
+                return "'@layout(…)' is HTML-only — \(template) has no layout; write the whole document here"
+            case .children, .slot, .fill, .slotProp:
+                return "'\(construct.spelling)' is HTML-only — \(template) declares no slots"
+            }
+        case .htmlOnlyDirectory(let path, _):
+            let directory = path.split(separator: "/", maxSplits: 1).first.map { "\($0)/" } ?? path
+            return """
+                '\(path)' is HTML-only territory — components and layouts are .html; move the file \
+                out of \(directory)
+                """
+        }
+    }
+}
+
+/// A construct only an HTML template may use (ADR 0012), named as
+/// `CodegenError.htmlOnlyConstruct` quotes it.
+public enum HTMLOnlyConstruct: Equatable, Sendable {
+    /// `<Card …>` — a component call.
+    case component(name: String)
+    /// `@layout(…)`.
+    case layout
+    /// `@children`.
+    case children
+    /// `@slot(head)`.
+    case slot(name: String)
+    /// `@fill(head) { … }`.
+    case fill(name: String)
+    /// A slot prop in the `@template` header: `children: Slot`, or a named
+    /// slot such as `head: Slot?` — the only two shapes the parser lets a
+    /// `Slot` prop take.
+    case slotProp(label: String)
+
+    /// The construct as the template spells it.
+    var spelling: String {
+        switch self {
+        case .component(let name): return "<\(name)>"
+        case .layout: return "@layout(…)"
+        case .children: return "@children"
+        case .slot(let name): return "@slot(\(name))"
+        case .fill(let name): return "@fill(\(name))"
+        case .slotProp(let label): return label == "children" ? "children: Slot" : "\(label): Slot?"
         }
     }
 }

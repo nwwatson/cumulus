@@ -43,7 +43,7 @@ enum GoldenCompiler {
     /// instead, not `<name>/input.html` and not the view path: a
     /// `#sourceLocation(file:)` whose last path component repeats inside one
     /// module warns about a clashing `#fileID`, and every fixture's input is
-    /// `input.html`.
+    /// `input.<ext>`.
     static func compile(_ fixture: GoldenFixture, source: String) -> TemplateCompiler.Result {
         TemplateCompiler(
             source: source,
@@ -53,25 +53,32 @@ enum GoldenCompiler {
         ).compile()
     }
 
-    /// The file name every diagnostic and pragma carries: `<fixture>.html`
-    /// (`layout-basic/layouts/public.html` for a subdirectory companion,
+    /// The file name every diagnostic and pragma carries: `<fixture>.<ext>`
+    /// with the input's own extension (`xml-feed.rss`;
+    /// `layout-basic/layouts/public.html` for a subdirectory companion,
     /// unique in the module).
     static func path(of fixture: GoldenFixture) -> String {
-        "\(fixture.name).html"
+        "\(fixture.name).\(fixture.inputExtension)"
     }
 
+    /// The token and AST stages lex in `format` — the one the driver read from
+    /// the fixture's view path — so they describe what the driver saw: a
+    /// non-HTML stream already trimmed, a `.txt` one lexed with the markup
+    /// scanner off.
     static func produce(
         _ stage: GoldenStage,
         source: String,
+        format: TemplateFormat,
         compiled: TemplateCompiler.Result
     ) -> String? {
+        let lexer = Lexer(source: source, format: format)
         switch stage {
         case .tokens:
             // A throw only means the stage is unavailable: the driver has
             // already reported it as a diagnostic.
-            return (try? Lexer(source: source).tokenize()).map { describe($0) }
+            return (try? lexer.tokenize()).map { describe($0) }
         case .ast:
-            return (try? Parser(tokens: try Lexer(source: source).tokenize()).parse()).map { describe($0) }
+            return (try? Parser(tokens: try lexer.tokenize()).parse()).map { describe($0) }
         case .swift:
             return compiled.swift
         case .html:
