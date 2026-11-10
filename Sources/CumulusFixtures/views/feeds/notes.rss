@@ -1,0 +1,16 @@
+@template(siteName: String, baseURL: String, notes: [Note])
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>{ siteName }</title>
+    <link>{ baseURL }/</link>
+    @for note in notes {
+    <item>
+      <title>{ note.title }</title>
+      <description>{ note.body }</description>
+      <dc:creator>{ note.author.name }</dc:creator>
+      <guid>{ baseURL }/notes/{ note.title }</guid>
+    </item>
+    }
+  </channel>
+</rss>

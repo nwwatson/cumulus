@@ -44,6 +44,12 @@ engine ships so its own test suite has something real to boot.
   `NotesShow`, `AuthorsShow`, `NotesIndex`, `AuthorsIndex`. They exist only to
   integration-test the plugin's output naming (#170, ADR 0020); nothing routes
   to them.
+- **Three non-HTML templates** — `views/feeds/notes.rss`,
+  `views/sitemaps/notes.xml` and `views/robots/index.txt`, compiled to
+  `FeedsNotes` (`XMLTemplate`, `.rss`), `SitemapsNotes` (`XMLTemplate`,
+  `.xml`) and `RobotsIndex` (`TextTemplate`). They exist to integration-test
+  ADR 0012 through the real plugin (#173), and `FixtureTemplateTests` pins
+  their bodies byte for byte; nothing routes to them.
 
 `CumulusFixtures.configure(_:)` wires the controllers into an `Application`
 with `app.cumulus.routes(Routes.self)`, the way a dummy app's
@@ -63,7 +69,9 @@ load-bearing for a real integration test is noise in both places.
 It grows only when a subsystem has nowhere else to be integration-tested —
 no unit-level test elsewhere in the repo can prove it end to end (booting an
 app, running a template through the real plugin, round-tripping a model
-against a real Mongo). When you add to it:
+against a real Mongo). The non-HTML templates (#173) are the latest case:
+only the real plugin proves that `.rss`, `.xml` and `.txt` under `views/` are
+discovered and compiled. When you add to it:
 
 - Name the subsystem and the issue in the addition's doc comment or commit
   message.

@@ -136,7 +136,7 @@ real cost is visible.
 - [ ] #166 — Gap: compiled templates can't name Foundation/CumulusData types (`ObjectID`, `Calendar`, `Date`) — via `/design-api`; prose-swift works around it with `PostPageCard` and `Today` (follow-up from #123)
 - [ ] #168 — Gap: `Root`/`Get` refuse an action returning `any AsyncResponseEncodable` that `Resources` accepts — via `/design-api`; prose-swift works around it with `PostsIndexResponse` (follow-up from #124)
 - [x] #170 — Gap: template plugin output names collide for same-basename views (`authors/show.html` vs `categories/show.html`) — blocks #125 (found building #125)
-- [ ] #173 — Implement ADR 0012: `.xml`/`.rss`/`.txt` templates, `XMLTemplate`/`TextTemplate`, `RenderedXML`/`RenderedText` — blocks #126 (the implementation #118 never had)
+- [x] #173 — Implement ADR 0012: `.xml`/`.rss`/`.txt` templates, `XMLTemplate`/`TextTemplate`, `RenderedXML`/`RenderedText` — blocks #126 (the implementation #118 never had)
 
 ## Filed — 2026-09-24 (`/expand-milestone M1 file`)
 

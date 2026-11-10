@@ -141,3 +141,31 @@ behaviour claim contrary to the Rails source; each cost a checkout read.
 **How to apply:** cite for #125/#126 and any M2 page issue. Related:
 [[cumulus-port-view-facts]], [[cumulus-port-repo-facts]],
 [[cumulus-routes-dsl-facts]], [[cumulus-fixture-and-test-facts]].
+
+**Added 2026-11-06 while planning #126 (feed/sitemap/robots):**
+- **Rails `*_url` helpers in controller-rendered views are request-derived**
+  (`ActionController::UrlFor#url_options` → `request.host`/port/protocol),
+  not `APP_HOST`; in Prose `APP_HOST` is only mailer `default_url_options`,
+  SMTP domain and `config.hosts` (`production.rb:59/69/91`). So #123's
+  `Current.baseURL` (X-Forwarded-Proto + Host) IS the faithful port; an
+  issue criterion asking for a `SITE_URL` env / boot failure is not Prose
+  behaviour — decline it in the plan, don't add a second origin source.
+- ActiveSupport `TimeWithZone#rfc822` in UTC prints `+0000`
+  (`Fri, 05 Jan 2024 10:00:07 +0000`, verified with `bundle exec ruby` in
+  prose-rails); bare Ruby `Time#rfc2822` prints `-0000`. `iso8601` drops
+  fractional seconds. prose-rails has `bundle` working for such probes
+  (no DB needed for ActiveSupport one-liners).
+- Rails serves each format route at both `/feed` and `/feed.xml`
+  (`get "feed" … defaults: { format: :xml }`); the layout links
+  `feed_path(format: :xml)` = `/feed.xml`, robots prints
+  `sitemap_url(format: :xml)`. The port needs six literal `Get`s; the DSL
+  only rejects duplicate method+path (`RouteError.duplicate`), not a
+  reused action.
+- prose-swift still ships the generator's `public/robots.txt` stub and
+  `FileMiddleware` precedes routing — a dynamic `/robots.txt` requires
+  deleting it; pin the absence of the stub's `robotstxt.org` comment.
+- `XMLParser` on Linux is `FoundationXML` (`#if canImport(FoundationXML)`);
+  `Post.live` ignores `visibility`, so members-only live posts are in the
+  Rails feed too (pin, don't fix).
+- Templates cannot name `ObjectID` (#166) — the ADR 0012 sketch's
+  `[ObjectID: Identity]` prop needs an app-side item type (`FeedItem`).

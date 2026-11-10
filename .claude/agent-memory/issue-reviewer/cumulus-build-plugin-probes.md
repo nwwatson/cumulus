@@ -100,3 +100,31 @@ Three probes that paid off, all without touching the worktree:
   `nothing nameable` diagnostic.
 - Stale pre-fix `Generated/<dir>/<name>.swift` files stay in `.build` with
   no warning and are not compiled; expected per #10.
+
+**Four-extension discovery (PR #176 for #173 PR C, clean, 2026-11-06).**
+Same git-archive scratch recipe, ~4 min cold then seconds per rebuild:
+
+- SwiftPM's `warning: '<pkg>': found N file(s) which are unhandled` is a
+  *package-loading* diagnostic (printed before "Building for debugging…"),
+  not swiftc's: it predates the plugin change (the base plugin warned on 6
+  files, the PR plugin on 3 — the templates it now claims drop off the
+  list), and the root package with `treatAllWarnings(as: .error)` still
+  exits 0. Any future "the plugin skips X, does it warn-as-error?" worry
+  is settled by that one counterfactual rebuild; do not re-derive it.
+- Collision probe: `views/notes/index.rss` beside `notes/index.html` →
+  exit 1, one error naming both files; `views/feeds/index.RSS` → no
+  `FeedsIndexRSS.swift`, listed as unhandled; strays outside `views/` →
+  silent skip. Both shapes of the reworded message read true.
+- The differential fuzz (plugin `fileName` vs `derive`, 300k strings incl.
+  `.rss.html`, `.html.rss`, `.txt.txt`, `.HTML`, dotfiles) gave zero
+  mismatches; `first(where:)` vs longest-suffix `max` are equivalent
+  because no template extension is a suffix of another.
+- Still no test ties the plugin's `extensions` literal to
+  `TemplateFormat.extensions`, and `TemplateFormat(viewPath:)` falls back
+  to `.html` for an unknown extension, so a plugin-only fifth format would
+  compile as HTML silently. Reported as Should Fix (read Plugin.swift via
+  `#filePath` in CumulusTemplatesTests, or make the tool refuse unknown
+  extensions). Check whether it landed before the next format PR.
+- `.build/debug/cumulus-template-compiler <in> <out.swift> <viewPath>` is
+  the cheapest way to verify a SKILL.md example: `grep raw\|text(` on the
+  output shows the trim/escape result without a package build.
