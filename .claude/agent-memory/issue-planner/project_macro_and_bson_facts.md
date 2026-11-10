@@ -103,6 +103,25 @@ planning #102. Re-verify on a toolchain bump.
 - `encodeIfPresent(nil)` omits the key; `decodeIfPresent` handles both
   missing and null.
 
+**Unresolvable-KeyPath trap and KeyPath rendering (probed 2026-11-10, #134)**
+- Every path-taking ODM API (operators, factories, `sorted`,
+  `count(groupedBy:)`, `Index.init`/`.text`) funnels through
+  `Predicate<M>.path(_:)`, whose `preconditionFailure` interpolates
+  `\(M.self)` and `\(keyPath)`. No test pins that trap; CumulusDataTests
+  comments saying "Swift Testing has no death tests" are stale (exit tests
+  work, see [[cumulus-request-scope-and-exit-test-facts]]).
+- `"\(keyPath)"` for an optional chain `\K.t?.x` prints `\K.t?.x?`
+  (trailing `?`) on 6.4.2 macOS and 6.2.4 Linux, debug and `-O`. A computed
+  component (`\K.tags.count`) prints by name on macOS but
+  `<computed 0x… (Int)>` on Linux — never pin or promise the full KeyPath
+  spelling in a message; assert the stable prefix.
+- A property-level marker cannot rescue a type-info diagnostic: the macro
+  could diagnose only the *marked* property, the unmarked one stays
+  invisible unless the marker is made mandatory. Use this argument before
+  proposing "add a marker so the macro can see it".
+- "Erratum" to an accepted ADR = a short `extends` record (0014 is the
+  model); no accepted ADR has ever been edited in place.
+
 **Why:** #102 planning spent ~45 minutes on these; #104/#106/#121/#122 and
 M2's dirty-tracking macro sit on the same facts.
 
