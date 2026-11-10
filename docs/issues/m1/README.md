@@ -112,7 +112,7 @@ parallel and unblock everything. Drafts appear by slug until filed.
 - [x] #123 — port-public-layout-and-components
 - [x] #124 — port-posts-index-and-show
 - [x] #125 — port-authors-categories-tags-pages
-- [ ] #126 — port-feed-sitemap-robots
+- [x] #126 — port-feed-sitemap-robots
 - [ ] #127 — m1-demo-production-deploy
 - [ ] Run the demo end to end (`bin/demo-m1` against the real export)
 - [ ] Tick epic #18
