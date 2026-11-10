@@ -137,6 +137,7 @@ real cost is visible.
 - [ ] #168 — Gap: `Root`/`Get` refuse an action returning `any AsyncResponseEncodable` that `Resources` accepts — via `/design-api`; prose-swift works around it with `PostsIndexResponse` (follow-up from #124)
 - [x] #170 — Gap: template plugin output names collide for same-basename views (`authors/show.html` vs `categories/show.html`) — blocks #125 (found building #125)
 - [x] #173 — Implement ADR 0012: `.xml`/`.rss`/`.txt` templates, `XMLTemplate`/`TextTemplate`, `RenderedXML`/`RenderedText` — blocks #126 (the implementation #118 never had)
+- [ ] #179 — Gap: `XMLBuffer` passes XML-forbidden control characters through, so one bad title makes the feed ill-formed (Builder substitutes `*`) — found reviewing #126
 
 ## Filed — 2026-09-24 (`/expand-milestone M1 file`)
 
