@@ -1,8 +1,9 @@
 import Foundation
 import Testing
 
-/// Compile-time guarantees of the query builder (#104, ADR 0013 §3) and the
-/// routes DSL (#112, ADR 0010 §1 and §7, the `routes-` fixtures) that no
+/// Compile-time guarantees of the query builder (#104, ADR 0013 §3), the
+/// routes DSL (#112, ADR 0010 §1 and §7, the `routes-` fixtures) and the
+/// non-HTML buffers (#173, ADR 0012, the `view-` fixture) that no
 /// runtime test can pin: each fixture under `CompileFail/` is handed to
 /// `swiftc -typecheck` against the `CumulusData` module `swift build` just
 /// produced, and must fail at its marked line.
@@ -74,6 +75,17 @@ struct CompileFailTests {
         try Self.expectCompileFailure(
             fixture: "routes-get-without-placeholder-path.swift",
             naming: ["cannot conform to 'LosslessStringConvertible'"]
+        )
+    }
+
+    @Test(
+        "SafeHTML does not reach an XMLBuffer",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func safeHTMLDoesNotReachAnXMLBuffer() throws {
+        try Self.expectCompileFailure(
+            fixture: "view-safehtml-into-xml-buffer.swift",
+            naming: ["requires that 'SafeHTML' conform to 'CustomStringConvertible'"]
         )
     }
 
