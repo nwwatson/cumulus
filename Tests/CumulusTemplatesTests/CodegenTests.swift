@@ -66,6 +66,56 @@ struct TemplateTypeNameTests {
         #expect(try TemplateTypeName.derive(fromViewPath: "posts/show.html").namespace == nil)
     }
 
+    /// ADR 0012 extends ADR 0007: the type is the view path minus its template
+    /// extension, whichever of the four it is — and only the last one.
+    @Test(
+        "any template extension is dropped, and only the last one",
+        arguments: [
+            ("feeds/index.rss", "FeedsIndex"),
+            ("robots/index.txt", "RobotsIndex"),
+            ("sitemaps/index.xml", "SitemapsIndex"),
+            ("posts/show.html", "PostsShow"),
+            ("a/b.rss.html", "ABRss"),
+            ("a/b.html.rss", "ABHtml"),
+        ]
+    )
+    func templateExtensionIsDropped(path: String, expected: String) throws {
+        #expect(try TemplateTypeName.derive(fromViewPath: path).qualified == expected)
+    }
+
+    /// Refusing a non-HTML layout is the compiler's job (`htmlOnlyDirectory`),
+    /// not the name's: `derive` stays a pure function of the path.
+    @Test("a non-HTML path under layouts/ still derives a Layouts name")
+    func nonHTMLLayoutPathStillDerives() throws {
+        #expect(try TemplateTypeName.derive(fromViewPath: "layouts/feed.xml").qualified == "Layouts.Feed")
+        #expect(try TemplateTypeName.derive(fromViewPath: "components/card.txt").qualified == "Card")
+    }
+
+    @Test(
+        "the format is read from the view path's last extension",
+        arguments: [
+            ("posts/show.html", TemplateFormat.html),
+            ("feeds/index.rss", .rss),
+            ("sitemaps/index.xml", .xml),
+            ("robots/index.txt", .txt),
+            ("a/b.rss.html", .html),
+            ("posts/show", .html),
+            ("notes.json", .html),
+        ]
+    )
+    func formatFromViewPath(path: String, expected: TemplateFormat) {
+        #expect(TemplateFormat(viewPath: path) == expected)
+    }
+
+    @Test("the format's derived properties")
+    func formatProperties() {
+        #expect(TemplateFormat.extensions == [".html", ".xml", ".rss", ".txt"])
+        #expect(TemplateFormat.html.isHTML && !TemplateFormat.html.trimsDirectiveLines)
+        #expect(TemplateFormat.allCases.filter(\.trimsDirectiveLines) == [.xml, .rss, .txt])
+        #expect(TemplateFormat.allCases.filter(\.scansMarkup) == [.html, .xml, .rss])
+        #expect(TemplateFormat.allCases.map(\.mediaType) == [nil, "xml", "rss", nil])
+    }
+
     @Test("a layouts/ path with nothing nameable after the prefix is rejected")
     func rejectsUnnameableLayoutPath() {
         #expect(throws: CodegenError.unnameablePath(path: "layouts/.html")) {
@@ -249,6 +299,295 @@ struct CodegenStructureTests {
         try TemplateCodegen(
             ast: ast, typeName: TemplateTypeName(name: typeName), sourceFile: "posts/show.html"
         ).emit()
+    }
+}
+
+/// The conformance, buffer and `mediaType` each format emits, and which
+/// formats judge markup context (ADR 0012).
+@Suite("Codegen formats")
+struct CodegenFormatTests {
+    private func codegen(_ source: String, _ format: TemplateFormat, typeName: String) throws
+        -> TemplateCodegen
+    {
+        TemplateCodegen(
+            ast: try Parser(tokens: Lexer(source: source, format: format).tokenize()).parse(),
+            typeName: TemplateTypeName(name: typeName),
+            sourceFile: "view.\(format.rawValue)",
+            format: format
+        )
+    }
+
+    /// `mediaType` is codegen's line, not the template's, so it sits before
+    /// the first prop pragma and carries none.
+    @Test("an .rss template is an XMLTemplate with an rss mediaType")
+    func rssEmitsXMLTemplateWithRssMediaType() throws {
+        let swift = try codegen(
+            "@template(posts: [Post])\n<?xml version=\"1.0\"?>\n", .rss, typeName: "FeedsIndex"
+        ).emit()
+
+        #expect(
+            swift.contains(
+                """
+                struct FeedsIndex: XMLTemplate {
+                    static let mediaType: XMLMediaType = .rss
+                #sourceLocation(file: "view.rss", line: 1)
+                    let posts: [Post]
+                #sourceLocation()
+
+                    func render(into buffer: inout XMLBuffer, context: RenderContext) {
+                        buffer.raw("<?xml version=\\"1.0\\"?>\\n")
+                    }
+                }
+                """
+            )
+        )
+    }
+
+    @Test("an .xml template is an XMLTemplate with an xml mediaType")
+    func xmlEmitsXMLTemplateWithXmlMediaType() throws {
+        let swift = try codegen("<urlset/>", .xml, typeName: "SitemapsIndex").emit()
+
+        #expect(
+            swift.contains(
+                """
+                struct SitemapsIndex: XMLTemplate {
+                    static let mediaType: XMLMediaType = .xml
+
+                    func render(into buffer: inout XMLBuffer, context: RenderContext) {
+                """
+            )
+        )
+    }
+
+    @Test("a .txt template is a TextTemplate with no mediaType")
+    func txtEmitsTextTemplate() throws {
+        let swift = try codegen("@template(a: Int)\nx", .txt, typeName: "RobotsIndex").emit()
+
+        #expect(
+            swift.contains(
+                """
+                struct RobotsIndex: TextTemplate {
+                #sourceLocation(file: "view.txt", line: 1)
+                    let a: Int
+                #sourceLocation()
+
+                    func render(into buffer: inout TextBuffer, context: RenderContext) {
+                        buffer.raw("x")
+                    }
+                }
+                """
+            )
+        )
+        #expect(!swift.contains("mediaType"))
+    }
+
+    /// A `text/plain` body is not markup, so no interpolation is judged
+    /// against a markup context or quoted; XML keeps the HTML rules.
+    @Test("a .txt template never consults the markup context")
+    func txtIgnoresMarkupContext() throws {
+        let source = "@template(x: String)\na <b { x } <!-- { x } -->\n"
+        let text = try codegen(source, .txt, typeName: "T").compile()
+        let swift = try #require(text.swift)
+        #expect(swift.contains("buffer.raw(\"a <b \")"))
+        #expect(!swift.contains("\\\""))
+
+        #expect(
+            try codegen(source, .xml, typeName: "T").errors() == [
+                .interpolationInsideTag(position: SourcePosition(line: 2, column: 6, offset: 26)),
+                .interpolationInsideTag(position: SourcePosition(line: 2, column: 17, offset: 37)),
+            ]
+        )
+    }
+
+    @Test("an XML template quotes a whole unquoted attribute value as HTML does")
+    func xmlKeepsAttributeQuoting() throws {
+        let swift = try codegen("@template(x: String)\n<link href={ x }/>", .rss, typeName: "T").emit()
+
+        #expect(swift.contains(#"buffer.raw("<link href=\"")"#))
+        #expect(swift.contains("buffer.text(x)"))
+        #expect(swift.contains(#"buffer.raw("\"/>")"#))
+    }
+
+    /// One HTML-only construct, the format it is written in, and every
+    /// diagnostic the file gets — `line:col message` — in walk order. Each
+    /// source ends in a second refusal (`@children`), which proves the walk
+    /// records the first and keeps going.
+    struct HTMLOnlyCase: Sendable, CustomTestStringConvertible {
+        let source: String
+        let format: TemplateFormat
+        let expected: [String]
+
+        var testDescription: String { "\(format.rawValue): \(source.split(separator: "\n")[0])" }
+    }
+
+    static let htmlOnlyCases: [HTMLOnlyCase] = [
+        HTMLOnlyCase(
+            source: "<Card title=\"x\" />\n@children",
+            format: .rss,
+            expected: [
+                "1:1 '<Card>' is HTML-only — a .rss template cannot call a component; write the markup inline",
+                "2:1 '@children' is HTML-only — a .rss template declares no slots",
+            ]
+        ),
+        HTMLOnlyCase(
+            source: "@layout(Layouts.Public(title: \"t\"))\n@children",
+            format: .rss,
+            expected: [
+                "1:1 '@layout(…)' is HTML-only — a .rss template has no layout; write the whole document here",
+                "2:1 '@children' is HTML-only — a .rss template declares no slots",
+            ]
+        ),
+        HTMLOnlyCase(
+            source: "@layout(Layouts.Public(title: \"t\"))\n@children",
+            format: .txt,
+            expected: [
+                "1:1 '@layout(…)' is HTML-only — a .txt template has no layout; write the whole document here",
+                "2:1 '@children' is HTML-only — a .txt template declares no slots",
+            ]
+        ),
+        HTMLOnlyCase(
+            source: "@children\n@children",
+            format: .xml,
+            expected: [
+                "1:1 '@children' is HTML-only — a .xml template declares no slots",
+                "2:1 '@children' is HTML-only — a .xml template declares no slots",
+            ]
+        ),
+        HTMLOnlyCase(
+            source: "@slot(head)\n@children",
+            format: .txt,
+            expected: [
+                "1:1 '@slot(head)' is HTML-only — a .txt template declares no slots",
+                "2:1 '@children' is HTML-only — a .txt template declares no slots",
+            ]
+        ),
+        HTMLOnlyCase(
+            source: "@slot(head)\n@children",
+            format: .rss,
+            expected: [
+                "1:1 '@slot(head)' is HTML-only — a .rss template declares no slots",
+                "2:1 '@children' is HTML-only — a .rss template declares no slots",
+            ]
+        ),
+        HTMLOnlyCase(
+            source: "@fill(head) { x }\n@children",
+            format: .rss,
+            expected: [
+                "1:1 '@fill(head)' is HTML-only — a .rss template declares no slots",
+                "2:1 '@children' is HTML-only — a .rss template declares no slots",
+            ]
+        ),
+        HTMLOnlyCase(
+            source: "@fill(head) { x }\n@children",
+            format: .txt,
+            expected: [
+                "1:1 '@fill(head)' is HTML-only — a .txt template declares no slots",
+                "2:1 '@children' is HTML-only — a .txt template declares no slots",
+            ]
+        ),
+        HTMLOnlyCase(
+            source: "@template(head: Slot?, children: Slot)\n@children",
+            format: .rss,
+            expected: [
+                "1:11 'head: Slot?' is HTML-only — a .rss template declares no slots",
+                "1:24 'children: Slot' is HTML-only — a .rss template declares no slots",
+                "2:1 '@children' is HTML-only — a .rss template declares no slots",
+            ]
+        ),
+        HTMLOnlyCase(
+            source: "@template(head: Slot?, children: Slot)\n@children",
+            format: .txt,
+            expected: [
+                "1:11 'head: Slot?' is HTML-only — a .txt template declares no slots",
+                "1:24 'children: Slot' is HTML-only — a .txt template declares no slots",
+                "2:1 '@children' is HTML-only — a .txt template declares no slots",
+            ]
+        ),
+    ]
+
+    @Test("an HTML-only construct is refused, once, and the walk goes on", arguments: htmlOnlyCases)
+    func htmlOnlyConstructIsRefused(_ htmlOnly: HTMLOnlyCase) throws {
+        let output = try codegen(htmlOnly.source, htmlOnly.format, typeName: "T").compile()
+
+        #expect(output.swift == nil)
+        #expect(output.errors.map { "\($0.position) \($0.message)" } == htmlOnly.expected)
+        // A refused `children: Slot` or `head: Slot?` is not also an unused one.
+        #expect(output.warnings.isEmpty)
+    }
+
+    /// In `.txt` a capitalised tag is text (the scanner is off), so there is
+    /// no component to refuse.
+    @Test("a .txt template's capitalised tag is text, not a refused component")
+    func txtComponentTagIsText() throws {
+        let swift = try codegen("<Card title=\"x\" />", .txt, typeName: "T").emit()
+        #expect(swift.contains(#"buffer.raw("<Card title=\"x\" />")"#))
+    }
+
+    @Test("the HTML-only messages name each construct and format")
+    func htmlOnlyMessages() {
+        let position = SourcePosition(line: 1, column: 1, offset: 0)
+        let component = CodegenError.htmlOnlyConstruct(
+            construct: .component(name: "Card"), format: .xml, position: position)
+        #expect(
+            component.message
+                == "'<Card>' is HTML-only — a .xml template cannot call a component; write the markup inline"
+        )
+        #expect(
+            CodegenError.htmlOnlyDirectory(path: "components/x.rss", format: .rss).message
+                == """
+                'components/x.rss' is HTML-only territory — components and layouts are .html; move the \
+                file out of components/
+                """
+        )
+        #expect(
+            CodegenError.htmlOnlyDirectory(path: "layouts/feed.txt", format: .txt).message
+                == """
+                'layouts/feed.txt' is HTML-only territory — components and layouts are .html; move the \
+                file out of layouts/
+                """
+        )
+        #expect(CodegenError.htmlOnlyDirectory(path: "layouts/feed.txt", format: .txt).position == position)
+    }
+
+    /// `<?` opens a bogus comment (ADR 0005), so the XML prolog is refused
+    /// exactly as before; only the message grew to say so.
+    @Test("an interpolation in the <?xml …?> prolog is refused, and the message names it")
+    func prologInterpolationIsRefusedAsAComment() throws {
+        let errors = try codegen(
+            "@template(enc: String)\n<?xml version=\"1.0\" encoding=\"{ enc }\"?>", .xml, typeName: "T"
+        ).errors()
+
+        let brace = SourcePosition(line: 2, column: 31, offset: 53)
+        #expect(errors == [.interpolationInComment(position: brace)])
+        #expect(
+            errors.first?.message == """
+                An interpolation cannot sit inside a comment, a <!DOCTYPE>, a <![CDATA[ section, the <! \
+                that opens one, or a <?…?> instruction such as <?xml …?> — a runtime value could complete \
+                the closer together with the text after it, so move the interpolation outside or delete it
+                """
+        )
+    }
+
+    /// The tripwire beside the goldens: spelling `.html` out changes nothing.
+    @Test("the HTML format is byte-identical to the default")
+    func htmlFormatIsByteIdentical() throws {
+        let source = try String(
+            contentsOf: GoldenCorpus.goldens.appendingPathComponent("template-header/input.html"),
+            encoding: .utf8
+        )
+        let expected = try String(
+            contentsOf: GoldenCorpus.goldens.appendingPathComponent("template-header/expected.swift"),
+            encoding: .utf8
+        )
+        let explicit = TemplateCodegen(
+            ast: try Parser(tokens: Lexer(source: source, format: .html).tokenize()).parse(),
+            typeName: TemplateTypeName(name: "TemplateHeader"),
+            sourceFile: "template-header.html",
+            format: .html
+        ).compile()
+
+        #expect(explicit.swift == expected)
+        #expect(explicit.warnings.isEmpty)
     }
 }
 

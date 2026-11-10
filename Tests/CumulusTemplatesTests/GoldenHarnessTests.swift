@@ -308,6 +308,45 @@ struct GoldenHarnessTests {
         #expect(swift.contains(#"#sourceLocation(file: "companion/layouts/wrapper.html", line: 1)"#))
     }
 
+    /// A primary is `input.<ext>` for any template extension (ADR 0012): the
+    /// fixture compiles under `<name>.<ext>`, so the format comes from the same
+    /// view path an app's would, and the pragmas and diagnostics carry it.
+    @Test("a non-HTML primary is discovered and named with its extension")
+    func aNonHTMLPrimaryIsDiscoveredAndNamedWithItsExtension() throws {
+        let discovered = GoldenFixture.discover(in: GoldenCorpus.harnessFixtures)
+        let text = try #require(discovered.first { $0.name == "text-primary" })
+        #expect(!discovered.contains { $0.name.hasPrefix("text-primary/") })
+        #expect(text.inputFileName == "input.txt")
+        #expect(text.viewPath == "text-primary.txt")
+        #expect(GoldenCompiler.path(of: text) == "text-primary.txt")
+        #expect(fixture("text-primary").inputFileName == "input.txt")
+        #expect(GoldenRunner.check(text).isEmpty)
+
+        let swift = try #require(try GoldenRunner.compile(text).stages[.swift])
+        #expect(swift.contains(#"#sourceLocation(file: "text-primary.txt", line: 1)"#))
+        #expect(swift.contains("struct TextPrimary: TextTemplate {"))
+    }
+
+    @Test("two primaries in one fixture is a failure")
+    func twoPrimariesInOneFixtureIsAFailure() throws {
+        let scratch = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("cumulus-golden-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.copyItem(at: fixture("passing").directory, to: scratch)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        try "<h1>{ post.title }</h1>\n".write(
+            to: scratch.appendingPathComponent("input.txt"), atomically: true, encoding: .utf8)
+
+        let copy = GoldenFixture(name: "passing", directory: scratch)
+        let failures = GoldenRunner.check(copy)
+        #expect(failures.count == 1)
+        let message = try #require(failures.first)
+        #expect(message.contains("input.html, input.txt"))
+        #expect(message.contains("exactly one"))
+        // Update mode cannot bless either input, so it fails rather than
+        // silently skipping the fixture.
+        #expect(throws: GoldenFixture.AmbiguousPrimary.self) { try GoldenRunner.update(copy) }
+    }
+
     /// A warning is a diagnostic like any other: a fixture that compiles and
     /// warns with no `expected.diagnostics` checked in is a failure rather
     /// than a silent pass. No false positive on a warning-free fixture:

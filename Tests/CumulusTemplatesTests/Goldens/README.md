@@ -2,7 +2,9 @@
 
 One directory per case, each exercising exactly one feature of the syntax
 (docs/adr/0002, docs/adr/0004). `input.html` — plus any companion templates it
-needs — is the compiler's input. Beside it sit the expectations, one file per
+needs — is the compiler's input; a non-HTML fixture's primary is `input.xml`,
+`input.rss` or `input.txt` instead (ADR 0012, see "Formats" below), and a
+directory may hold exactly one primary. Beside it sit the expectations, one file per
 stage, all plain text so they read in a PR diff:
 
 | File | Stage | Landed by |
@@ -57,8 +59,11 @@ diagnostic-unclosed-block.html:3:3: error: Unclosed '@for' block — expected '}
       |   ^
 ```
 
-The file is the fixture's name with `.html` appended (`<fixture>.html`), the
-same string codegen writes into `#sourceLocation(file:)`. The real plugin
+The file is the fixture's name with its input's extension appended
+(`<fixture>.html`, or `xml-feed.rss` for an `input.rss`), the same string
+codegen writes into `#sourceLocation(file:)`. The extension is also the
+fixture's format: the harness compiles every primary under the view path
+`<fixture>.<ext>`. The real plugin
 passes two different strings — the template's absolute path to diagnostics and
 `PragmaFileName`'s dotted view path (`posts.show.html`) to the pragma. The
 lexer and the parser report at most one error per file; codegen reports every
@@ -78,9 +83,10 @@ which runs `swiftc` on generated code.
 `expected.swift` is the emitter's byte-exact contract: the file header, the
 `#sourceLocation` pragma pairs, the literal encoding of text, the indentation,
 and the `break` codegen writes into an otherwise empty `@case`. The pragma
-`file:` is the fixture's name with a `.html` suffix (`codegen-props.html`), not
-`<name>/input.html`: a `#fileID` whose last path component repeats inside one
-module is a compiler warning, and every fixture's input is `input.html`.
+`file:` is the fixture's name with its input's extension (`codegen-props.html`,
+`text-trim.txt`), not `<name>/input.html`: a `#fileID` whose last path
+component repeats inside one module is a compiler warning, and every fixture's
+input is `input.<ext>`.
 
 | Fixture | Pins | Mirrored in the compiled corpus |
 |---|---|---|
@@ -104,6 +110,9 @@ module is a compiler warning, and every fixture's input is `input.html`.
 | `component-call` | a component tag is an init call plus `.render(into:context:)`: expression and literal attributes in source order, a body as a trailing `children: Slot { buffer, context in … }`, a self-closing call with no arguments, and a multi-line tag as one statement under the open tag's line | no — headerless, and `comment` is free |
 | `component-children` | ADR 0004's pinned input: a `@for` compiled inside the card's slot closure, and `<Card title="Empty" />` passing no `children:` so the companion `components/card.html` (a `Layout`) renders its `.empty` default | yes (both) |
 | `component-nested` | components compose: `components/panel.html` calls `components/badge.html` in each arm of an `@if` and renders the caller's children with `@children`; the page passes a body holding another component call | yes (all three) |
+| `xml-feed` | ADR 0012's feed shape as `input.rss`: an `XMLTemplate` with `static let mediaType: XMLMediaType = .rss` over an `XMLBuffer`; the `<?xml …?>` prolog is the first byte of the first literal; `<rss>` with three namespace attributes, the self-closing `<atom:link …/>`, `<content:encoded>{ post.body.value }</content:encoded>` (a `SafeHTML` body unwrapped on purpose, then escaped), `@for`, `@if let` and `{ tag.name }` in a quoted attribute; every directive line vanished with its indentation and line break | yes |
+| `xml-sitemap` | `input.xml`: the same conformance with `mediaType = .xml`, a default-namespace root and an indented `@for` | yes |
+| `text-trim` | `input.txt`: ADR 0012's robots template as a `TextTemplate` over a `TextBuffer`, plus a line holding only `{ comment }` (kept), a literal `<Robot>` (text — the scanner is off) and `\{ \}` (still escapes); the header's line break, the `@if`, `} @else {` and `}` lines are gone, the blank line before `Sitemap:` stays | yes |
 
 Two classes of fixture pin no `expected.swift`: the `diagnostic-*` fixtures
 are rejected before or during codegen, and a PENDING fixture (below) pins no
@@ -248,6 +257,36 @@ readings until the element's end tag. An interpolation inside `<title>`,
 `<noscript>`, where `src="{ pixel }"` compiles), and is refused as an element
 name inside a partly written end tag. `codegen-text-regions` pins the legal
 side of all of this.
+
+### Formats
+
+A fixture's input extension is its format (ADR 0012): `.html` is a `Template`,
+`.xml` and `.rss` an `XMLTemplate`, `.txt` a `TextTemplate`. `.xml` and `.rss`
+lex and scan exactly as HTML does, so every refusal above holds in them
+(`{ }` inside `<?xml …?>` is a bogus comment:
+`diagnostic-xml-interpolation-in-prolog`); `.txt` has the markup scanner off,
+so `<` and any capitalised word after it are text, while `@`-directives,
+`{ }` and `\{ \}` work as everywhere. The token and AST stages are lexed in
+the fixture's format, so they show the stream the driver saw.
+
+Every non-HTML format drops the lines that hold only directive syntax, with
+their indentation and *one* line break: the `@template(…)` line, `@if … {`,
+`} @else {`, `@for … {`, `}` and the like (`LineTrimmer`, Erubi's `trim`). A
+line holding `{ x }`, even alone, stays; a blank line stays; the file's final
+newline stays. `xml-feed`, `xml-sitemap` and `text-trim` pin it; HTML keeps
+its whitespace, so no `.html` golden moved when the rule landed.
+
+Components, `@layout`, `@children`, `@slot`, `@fill` and `Slot`/`Slot?` header
+props are HTML-only: in a non-HTML format each is refused once, with
+`'<Card>' is HTML-only — a .rss template …`, and nothing else fires on it — no
+unused-slot warning, no fill-placement error. `diagnostic-xml-html-only-features`
+(a slot prop, a layout, a component and `@children`, four errors) and
+`diagnostic-text-html-only-features` (a layout, a fill and a slot, three) pin
+the set. A non-HTML file under `components/` or `layouts/` is refused by its
+path, and is unit-tested in `TemplateCompilerTests`: companions are `.html`
+only, so the harness has no way to compile one. In a `.txt` input a props
+comment would be output, so `text-trim` carries none; and an `<!-- … -->` before
+an XML prolog would precede `<?xml`, so the XML fixtures put theirs after it.
 
 ## The compiled corpus
 

@@ -35,7 +35,9 @@ enum GoldenRunner {
         output.diagnostics = diagnostics.isEmpty ? nil : Diagnostic.render(diagnostics)
 
         for stage in GoldenStage.allCases {
-            if let produced = GoldenCompiler.produce(stage, source: source, compiled: result) {
+            let format = TemplateFormat(viewPath: fixture.viewPath)
+            if let produced = GoldenCompiler.produce(stage, source: source, format: format, compiled: result)
+            {
                 output.stages[stage] = produced
             } else {
                 output.unavailable.insert(stage)
@@ -48,6 +50,13 @@ enum GoldenRunner {
 
     /// Returns one message per mismatch. Empty means the fixture passes.
     static func check(_ fixture: GoldenFixture) -> [String] {
+        if !fixture.conflictingPrimaries.isEmpty {
+            return [
+                GoldenFixture.AmbiguousPrimary(
+                    fixture: fixture.name, primaries: fixture.conflictingPrimaries
+                ).description
+            ]
+        }
         if fixture.pendingReason != nil { return checkPending(fixture) }
 
         let output: Output
@@ -179,6 +188,11 @@ enum GoldenRunner {
     /// fixed (#68; Goldens/README.md, "Working on these").
     @discardableResult
     static func update(_ fixture: GoldenFixture) throws -> [String] {
+        // Two primaries: either blessing would pin an input nobody chose.
+        if !fixture.conflictingPrimaries.isEmpty {
+            throw GoldenFixture.AmbiguousPrimary(
+                fixture: fixture.name, primaries: fixture.conflictingPrimaries)
+        }
         // A pending fixture is waiting on a stage that cannot run; blessing
         // whatever today's compiler makes of it would pin nonsense.
         if fixture.pendingReason != nil { return [] }

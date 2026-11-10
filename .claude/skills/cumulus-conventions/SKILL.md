@@ -207,18 +207,82 @@ Rules that must hold in every template you write:
   `(head as Slot?)?.render(…)`, which reads an `@if let head` binding when one
   is in scope (ADR 0014). The full rule is ADR 0009.
 
+### Non-HTML templates (ADR 0012)
+
+The same language writes XML and plain text; the file extension picks the
+type, the buffer and the `Content-Type` (Rails: `index.xml.builder`,
+`index.text.erb`):
+
+| Extension | Compiles to | Buffer | `Content-Type` |
+|---|---|---|---|
+| `.html` | `Template` | `HTMLBuffer` | `text/html; charset=utf-8` |
+| `.xml` | `XMLTemplate` (`mediaType == .xml`) | `XMLBuffer` | `application/xml; charset=utf-8` |
+| `.rss` | `XMLTemplate` (`mediaType == .rss`) | `XMLBuffer` | `application/rss+xml; charset=utf-8` |
+| `.txt` | `TextTemplate` | `TextBuffer` | `text/plain; charset=utf-8` |
+
+```html
+<!-- app/views/robots/index.txt → RobotsIndex: TextTemplate -->
+@template(blockCrawlers: Bool, sitemapURL: String)
+User-agent: *
+@if blockCrawlers {
+Disallow: /
+} @else {
+Allow: /
+}
+
+Sitemap: { sitemapURL }
+```
+
+- The type is the view path minus its extension: `feeds/index.rss` is
+  `FeedsIndex`, `robots/index.txt` is `RobotsIndex`. So `feeds/index.html` and
+  `feeds/index.rss` cannot coexist — both name `FeedsIndex`, and the build
+  fails naming both files. There is no `as:` and no `Accept` negotiation: a
+  route serves one format.
+- In XML, `{ }` escapes with the HTML five-entity escaper (well-formed XML).
+  `SafeHTML` does not reach an `XMLBuffer`: `{ post.bodyHTML }` in a `.rss`
+  does not compile; write `{ post.bodyHTML.value }`, which escapes (an HTML
+  body in `<content:encoded>` renders `&lt;p&gt;…`, entities double-escaped
+  on purpose). There is no `SafeXML` and no raw door beyond literals. In
+  `.txt`, `{ }` appends verbatim — a URL's `&` stays `&`.
+- Whitespace differs from HTML. The line break ending the `@template(…)` line
+  is not output, so `<?xml` on line 2 is byte 0. A line holding only
+  directive syntax (`@if … {`, `} @else {`, `@for … {`, `@switch … {`,
+  `@case …`, `@default`, `}`, plus indentation) vanishes with its line break
+  — Erubi's `trim`. A line holding `{ x }` stays, even alone; blank lines and
+  the file's final newline stay; CRLF trims the same way. HTML keeps today's
+  whitespace.
+- `.xml`/`.rss` use the HTML markup scanner unchanged: the `<?xml …?>`
+  prolog, namespaced names (`dc:creator`) and self-closing elements are fine;
+  `{ }` inside `<?xml …?>` is an error (write the prolog literally);
+  attribute rules are HTML's (`href="{ base }/feed"`). A capitalised tag is a
+  component call, and components are HTML-only — so capitalised XML element
+  names are unavailable. `.txt` has the scanner off: `<` and capitalised
+  words are literal; `@`-directives, `{ }` and `\{` `\}` work as in HTML.
+- Components, `@layout`, `@children`, `@slot`/`@fill` and `Slot` props are
+  HTML-only: each is a template-compiler error in `.xml`/`.rss`/`.txt`, and so
+  is any non-HTML file under `components/` or `layouts/`.
+- In tests, `FeedsIndex(…).renderedXML()` and `RobotsIndex(…).renderedText()`
+  return the response's exact bytes, beside `renderedHTML()`. There is no
+  framework date helper — an RFC 822 date is app code.
+
 ### How templates get compiled
 
 A target opts in with one line in `Package.swift` —
 `plugins: [.plugin(name: "CumulusTemplatePlugin", package: "cumulus")]` — and
 never registers a view by hand. The plugin runs `cumulus-template-compiler`
-once per `.html` in the target; editing one template re-runs only its command.
+once per template in the target — every `.html`, `.xml`, `.rss` and `.txt`
+under `views/`, matched by exact lower-case extension (ADR 0012); editing one
+template re-runs only its command.
 The views root is the first `views` directory under the target's directory, and
-the view path after it names the type (`app/views/posts/show.html` →
+the view path minus its extension names the type (`app/views/posts/show.html` →
 `posts/show.html` → `PostsShow`; the generated file is `PostsShow.swift` in the
 plugin's work directory, so same-named views in different directories coexist,
 ADR 0020), so an app target's `path:` must contain
-`views/`; an `.html` outside any `views/` fails the build. A template is
+`views/`; an `.html` outside any `views/` fails the build, while an `.xml`,
+`.rss` or `.txt` outside `views/` is ignored (those are routinely fixtures and
+resources). Two views naming one type — `feeds/index.html` beside
+`feeds/index.rss`, or names that differ only by case (`NotesRSS`, `NotesRss`) —
+fail the build with an error naming both files and the type. A template is
 reported under two names on purpose: the compiler's own errors carry the real
 absolute path (clickable), while swiftc's errors inside a `{ expr }` carry the
 dotted view path (`posts.show.html:2:`), because a real path makes swiftc warn
@@ -289,7 +353,15 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   explicit and typed. `render` takes no request; `Rendered<Page>` renders
   when Vapor encodes the response, with `Content-Type: text/html;
   charset=utf-8`, and builds the `RenderContext` there — the request never
-  reaches a template.
+  reaches a template. The same `render` takes a non-HTML template (ADR 0012):
+  `render(FeedsIndex(…))` returns `RenderedXML<FeedsIndex>` with
+  `application/rss+xml; charset=utf-8` for a `.rss` or
+  `application/xml; charset=utf-8` for a `.xml`, and `render(RobotsIndex(…))`
+  returns `RenderedText<RobotsIndex>` with `text/plain; charset=utf-8`. The
+  action still returns `some AsyncResponseEncodable`; never hand-build a
+  `Response` for a feed or `robots.txt`. The template's extension does not
+  create a route — register `Get("robots.txt", …)` and `Get("sitemap.xml", …)`
+  literally.
 - Routes (ADR 0010, #112): `enum Routes: RouteDefinition`
   in `app/config/routes.swift`, registered with
   `try app.cumulus.routes(Routes.self)`. A route you link to is a

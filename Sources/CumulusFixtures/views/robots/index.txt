@@ -1,0 +1,10 @@
+@template(blockCrawlers: Bool, sitemapURL: String)
+User-agent: *
+@if blockCrawlers {
+Disallow: /
+} @else {
+Allow: /
+Disallow: /admin/
+}
+
+Sitemap: { sitemapURL }

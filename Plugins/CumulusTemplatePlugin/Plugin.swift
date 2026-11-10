@@ -1,8 +1,13 @@
 import Foundation
 import PackagePlugin
 
-/// Compiles every `.html` template in a target to Swift, one build command per
+/// Compiles every template in a target to Swift, one build command per
 /// template, by running `cumulus-template-compiler` (ADR 0002).
+///
+/// A template is a `.html`, `.xml`, `.rss` or `.txt` file (ADR 0012), matched
+/// by its exact lower-case extension — `index.RSS` is not a template of any
+/// format. The extension picks what the file compiles to (`Template`,
+/// `XMLTemplate` or `TextTemplate`); the compiler reads it from the view path.
 ///
 /// An app opts a target in with one line —
 /// `plugins: [.plugin(name: "CumulusTemplatePlugin", package: "cumulus")]` —
@@ -21,27 +26,46 @@ import PackagePlugin
 /// sentence lives in `TemplateTypeName`'s doc: plugins cannot import package
 /// targets, so the rule is restated here rather than shared. An `.html` with
 /// no `views` ancestor is an error, not a skip — in a target that uses this
-/// plugin, every `.html` is a template.
+/// plugin, every `.html` is a template. An `.xml`, `.rss` or `.txt` with no
+/// `views` ancestor is skipped silently: those extensions are routinely
+/// fixtures and resources (ADR 0012).
+///
+/// The generated file is named for the type, and the type is the view path
+/// minus its template extension, so `feeds/index.html` and `feeds/index.rss`
+/// both name `FeedsIndex` — a stem collision the plugin refuses, naming both
+/// files, with the same check that refuses two views whose type names differ
+/// only by case (ADR 0012, 0020).
 @main
 struct CumulusTemplatePlugin: BuildToolPlugin {
+    /// The template extensions, without the dot. Restates
+    /// `TemplateFormat.extensions` (plugins cannot import package targets);
+    /// change both together.
+    private static let extensions = ["html", "xml", "rss", "txt"]
+
     func createBuildCommands(context: PluginContext, target: Target) async throws -> [Command] {
         guard let module = target as? SourceModuleTarget else { return [] }
         let tool = try context.tool(named: "cumulus-template-compiler").url
         let generated = context.pluginWorkDirectoryURL.appendingPathComponent("Generated", isDirectory: true)
         let root = module.directoryURL.standardizedFileURL.pathComponents
 
-        let templates = module.sourceFiles(withSuffix: ".html")
-            .map(\.url)
-            .sorted { $0.path < $1.path }
+        // `pathExtension ==` pins the match to the exact lower-case extension
+        // whatever `sourceFiles(withSuffix:)`'s case rule is, so `index.RSS`
+        // is never compiled (and never compiled as HTML).
+        let templates = Self.extensions.flatMap { ext in
+            module.sourceFiles(withSuffix: "." + ext).map(\.url).filter { $0.pathExtension == ext }
+        }
+        .sorted { $0.path < $1.path }
 
         var commands: [Command] = []
         var claimed: [String: (viewPath: String, fileName: String)] = [:]
         for template in templates {
             guard let viewPath = Self.viewPath(of: template, under: root) else {
-                Diagnostics.error(
-                    "\(template.path): not under a views/ directory; every .html in a target that uses "
-                        + "CumulusTemplatePlugin is a template"
-                )
+                if template.pathExtension == "html" {
+                    Diagnostics.error(
+                        "\(template.path): not under a views/ directory; every .html in a target that uses "
+                            + "CumulusTemplatePlugin is a template"
+                    )
+                }
                 continue
             }
             guard let fileName = Self.fileName(forViewPath: viewPath) else {
@@ -51,9 +75,9 @@ struct CumulusTemplatePlugin: BuildToolPlugin {
             let key = fileName.lowercased()
             if let previous = claimed[key] {
                 Diagnostics.error(
-                    "\(template.path): its generated file \(fileName).swift collides with "
-                        + "\(previous.fileName).swift from \(previous.viewPath); generated file names "
-                        + "must be unique ignoring case (ADR 0020)"
+                    "\(template.path): compiles to \(fileName) (\(fileName).swift), the same type ignoring "
+                        + "case as \(previous.fileName) from \(previous.viewPath) — two views may not name "
+                        + "one type, and names must also differ ignoring case (ADR 0007, 0012, 0020)"
                 )
                 continue
             }
@@ -84,7 +108,8 @@ struct CumulusTemplatePlugin: BuildToolPlugin {
 
     /// The generated file's name without extension: the qualified name of the
     /// type the template compiles to (`posts/show.html` → `PostsShow`,
-    /// `layouts/public.html` → `Layouts.Public`).
+    /// `feeds/index.rss` → `FeedsIndex`, `layouts/public.html` →
+    /// `Layouts.Public`).
     ///
     /// SwiftPM compiles every output of this plugin into the target's one
     /// module and requires every source's *basename* to be unique, so mirroring
@@ -95,16 +120,19 @@ struct CumulusTemplatePlugin: BuildToolPlugin {
     /// diagnostic naming both views (ADR 0020).
     ///
     /// Restates `TemplateTypeName.derive(fromViewPath:)` (ADR 0007) because
-    /// plugins cannot import package targets: drop `.html`; a leading
-    /// `components/` is dropped and a leading `layouts/` is dropped and
-    /// prefixes `Layouts.`; split on `/`, `-`, `_`, `.` and whitespace; keep
-    /// `[A-Za-z0-9_]`; capitalise each piece's first character; concatenate; a
-    /// leading digit gains `_`. `nil` when nothing nameable remains. Change
-    /// both together.
+    /// plugins cannot import package targets: drop one trailing template
+    /// extension (`.html`, `.xml`, `.rss` or `.txt` — only the last, ADR
+    /// 0012); a leading `components/` is dropped and a leading `layouts/` is
+    /// dropped and prefixes `Layouts.`; split on `/`, `-`, `_`, `.` and
+    /// whitespace; keep `[A-Za-z0-9_]`; capitalise each piece's first
+    /// character; concatenate; a leading digit gains `_`. `nil` when nothing
+    /// nameable remains. Change both together.
     private static func fileName(forViewPath path: String) -> String? {
         var body = Substring(path)
         var prefix = ""
-        if body.hasSuffix(".html") { body = body.dropLast(".html".count) }
+        if let ext = extensions.first(where: { body.hasSuffix("." + $0) }) {
+            body = body.dropLast(ext.count + 1)
+        }
         if body.hasPrefix("components/") {
             body = body.dropFirst("components/".count)
         } else if body.hasPrefix("layouts/") {

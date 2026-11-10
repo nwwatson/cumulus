@@ -1,0 +1,9 @@
+diagnostic-text-html-only-features.txt:2:1: error: '@layout(…)' is HTML-only — a .txt template has no layout; write the whole document here
+    2 | @layout(Layouts.Public(title: "t"))
+      | ^
+diagnostic-text-html-only-features.txt:3:1: error: '@fill(head)' is HTML-only — a .txt template declares no slots
+    3 | @fill(head) { }
+      | ^
+diagnostic-text-html-only-features.txt:4:1: error: '@slot(head)' is HTML-only — a .txt template declares no slots
+    4 | @slot(head)
+      | ^

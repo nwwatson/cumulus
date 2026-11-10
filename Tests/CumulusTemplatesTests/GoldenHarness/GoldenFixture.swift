@@ -1,3 +1,4 @@
+import CumulusTemplates
 import Foundation
 import Testing
 
@@ -27,8 +28,11 @@ enum GoldenCorpus {
 /// One golden case: a template in a fixture directory and the expectation
 /// files for whichever compiler stages are checked in.
 ///
-/// A directory's `input.html` is its primary fixture, named after the
-/// directory. Any other `.html` beside it is a *companion* template the
+/// A directory's `input.<ext>` is its primary fixture, named after the
+/// directory, where `<ext>` is any template extension — `html`, `xml`, `rss` or
+/// `txt` (ADR 0012) — and exactly one may exist: two primaries in one directory
+/// is a harness failure (`AmbiguousPrimary`). Any other `.html` beside it is a
+/// *companion* template the
 /// primary needs — `GoldenHarnessFixtures/companion/part.html` — and is a
 /// fixture of its own, named `<directory>/<stem>`, whose expectations carry
 /// its stem as a prefix (`part.expected.swift`). An `.html` one directory
@@ -37,7 +41,9 @@ enum GoldenCorpus {
 /// (`layouts/public.expected.swift`) — compiled by its fixture-relative view
 /// path, so `layouts/` derives `Layouts.Public` as it does in an app (and
 /// `components/` derives the bare `Card`, `Panel`, `Badge`). Primary and
-/// companions share the directory's `PENDING` marker.
+/// companions share the directory's `PENDING` marker. Companions are `.html`
+/// only: components and layouts are HTML-only, so a non-HTML one has nothing to
+/// compile.
 struct GoldenFixture: Sendable, CustomTestStringConvertible {
     let name: String
     let directory: URL
@@ -47,27 +53,73 @@ struct GoldenFixture: Sendable, CustomTestStringConvertible {
     /// `"<stem>."` for a companion, `"<dir>/<stem>."` for one in a
     /// subdirectory.
     let expectationPrefix: String
+    /// Every `input.<ext>` in the directory when there is more than one —
+    /// which one is the fixture is unknowable, so check mode fails it and
+    /// update mode refuses it. Empty for a well-formed fixture.
+    let conflictingPrimaries: [String]
 
+    /// - Parameter inputFileName: The template to compile, relative to
+    ///   `directory`; `nil` means the directory's primary, `input.<ext>`.
     init(
         name: String,
         directory: URL,
-        inputFileName: String = "input.html",
+        inputFileName: String? = nil,
         expectationPrefix: String = ""
     ) {
         self.name = name
         self.directory = directory
-        self.inputFileName = inputFileName
         self.expectationPrefix = expectationPrefix
+        if let inputFileName {
+            self.inputFileName = inputFileName
+            self.conflictingPrimaries = []
+        } else {
+            let primaries = Self.primaries(in: directory)
+            // No primary at all reads as `input.html`, which check mode then
+            // reports as unreadable — the failure a missing input always was.
+            self.inputFileName = primaries.first ?? "input.html"
+            self.conflictingPrimaries = primaries.count > 1 ? primaries : []
+        }
     }
 
     var testDescription: String { name }
 
-    /// The view path the template is compiled under, which names its type:
-    /// `"<dir>/<stem>.html"` for a companion in a subdirectory
-    /// (`layouts/public.html` → `Layouts.Public`), `"<name>.html"` otherwise
-    /// (`companion/part.html` → `CompanionPart`).
+    /// The input's extension, which is its format: `html` for every
+    /// companion, any of the four for a primary.
+    var inputExtension: String {
+        URL(fileURLWithPath: inputFileName).pathExtension
+    }
+
+    /// The view path the template is compiled under, which names its type and
+    /// fixes its format: `"<dir>/<stem>.html"` for a companion in a
+    /// subdirectory (`layouts/public.html` → `Layouts.Public`),
+    /// `"<name>.<ext>"` otherwise (`companion/part.html` → `CompanionPart`,
+    /// `text-primary.txt` → `TextPrimary`, a `TextTemplate`).
     var viewPath: String {
-        inputFileName.contains("/") ? inputFileName : "\(name).html"
+        inputFileName.contains("/") ? inputFileName : "\(name).\(inputExtension)"
+    }
+
+    /// Thrown by update mode for a fixture with more than one primary: it
+    /// cannot know which input to bless.
+    struct AmbiguousPrimary: Error, CustomStringConvertible {
+        let fixture: String
+        let primaries: [String]
+
+        var description: String {
+            """
+            \(fixture): holds \(primaries.joined(separator: ", ")) — a fixture has exactly one \
+            primary input; delete all but one.
+            """
+        }
+    }
+
+    /// The file names a primary may have, one per template extension.
+    static let primaryFileNames = TemplateFormat.extensions.map { "input\($0)" }
+
+    /// The primaries present in `directory`, in `primaryFileNames` order.
+    private static func primaries(in directory: URL) -> [String] {
+        primaryFileNames.filter { name in
+            FileManager.default.fileExists(atPath: directory.appendingPathComponent(name).path)
+        }
     }
 
     var inputURL: URL { directory.appendingPathComponent(inputFileName) }
@@ -130,7 +182,7 @@ struct GoldenFixture: Sendable, CustomTestStringConvertible {
         let entries = contents(of: directory)
         let companions =
             entries
-            .filter { $0.pathExtension == "html" && $0.lastPathComponent != "input.html" }
+            .filter { $0.pathExtension == "html" && !primaryFileNames.contains($0.lastPathComponent) }
             .map { url in
                 let stem = url.deletingPathExtension().lastPathComponent
                 return GoldenFixture(

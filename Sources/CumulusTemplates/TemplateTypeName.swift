@@ -17,6 +17,10 @@
 ///   `CumulusTemplatePlugin` restates this one sentence *and this derivation*,
 ///   because it names the generated file `<qualified>.swift` (ADR 0020) and
 ///   plugins cannot import this module.
+/// - **Extension.** The name is the view path minus its template extension
+///   (ADR 0012 extends 0007): `feeds/index.rss` → `FeedsIndex`,
+///   `robots/index.txt` → `RobotsIndex`. Two views with one stem
+///   (`feeds/index.html`, `feeds/index.rss`) therefore name one type.
 /// - **Flat.** The view path names one flat type (`admin/posts/index.html` →
 ///   `AdminPostsIndex`); see `derive(fromViewPath:)` for the characters.
 /// - **`components/`.** A leading `components/` segment is dropped, so
@@ -51,7 +55,10 @@ public struct TemplateTypeName: Equatable, Sendable {
 
     /// Derives the type name for a view path *relative to the views root*.
     ///
-    /// A trailing `.html` is dropped, and so is a leading `components/` or
+    /// The type is the view path minus its template extension (ADR 0012
+    /// extends 0007): one trailing `.html`, `.xml`, `.rss` or `.txt`
+    /// (`TemplateFormat.extensions`) is dropped — only the last, so
+    /// `feed.rss.html` is `FeedRss` — and so is a leading `components/` or
     /// `layouts/` segment — only the first segment, and only when it is
     /// exactly `components` or `layouts` (`admin/components/x.html` →
     /// `AdminComponentsX`); `layouts/` puts the result in the `Layouts`
@@ -66,7 +73,10 @@ public struct TemplateTypeName: Equatable, Sendable {
     public static func derive(fromViewPath path: String) throws(CodegenError) -> TemplateTypeName {
         var body = Substring(path)
         var namespace: String?
-        if body.hasSuffix(".html") { body = body.dropLast(".html".count) }
+        let suffixes = TemplateFormat.extensions.filter { body.hasSuffix($0) }
+        if let suffix = suffixes.max(by: { $0.count < $1.count }) {
+            body = body.dropLast(suffix.count)
+        }
         if body.hasPrefix(componentsPrefix) {
             body = body.dropFirst(componentsPrefix.count)
         } else if body.hasPrefix(layoutsPrefix) {
