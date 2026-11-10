@@ -169,3 +169,22 @@ behaviour claim contrary to the Rails source; each cost a checkout read.
   Rails feed too (pin, don't fix).
 - Templates cannot name `ObjectID` (#166) — the ADR 0012 sketch's
   `[ObjectID: Identity]` prop needs an app-side item type (`FeedItem`).
+
+**Added 2026-11-09 while amending #126 after #173 landed:**
+- **The main cumulus checkout lags merged master** (it was two days and
+  four PRs behind). Every port plan's step 0 needs
+  `git -C ../cumulus pull` + `merge-base --is-ancestor <sha> HEAD`, not
+  just "be on master".
+- `XMLParser` differs by platform on malformed input: `parse()` is `false`
+  on both, but `parserDidEndDocument` still fires on Linux (6.2.4). Assert
+  on `parse()` only, with a negative control.
+- Verified on macOS 6.4 and Linux 6.2.4: the `Date.VerbatimFormatStyle`
+  rfc822 spelling (`weekday: .abbreviated`, `day: .twoDigits`, `hour:
+  .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)`, literal
+  ` +0000`, `en_US_POSIX`/`.gmt`) and `formatted(.iso8601)` both truncate
+  fractional seconds, as Rails does.
+- Non-HTML directive-line trimming reproduces Rails' Builder `indent: 2`
+  layout exactly when each directive sits on its own line; Rails serves
+  the feed as `application/xml` (ADR 0012 divergence 4 makes it rss+xml).
+- `cumulus dev` watches all of `app/` with no extension filter, so new
+  template formats rebuild without a watcher change.

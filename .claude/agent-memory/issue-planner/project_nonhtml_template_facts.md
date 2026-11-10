@@ -69,3 +69,28 @@ goldens, compiled corpus) → plugin + fixtures + skill + ledger tick — each
 compiler. Related: [[cumulus-golden-harness-contract]],
 [[cumulus-build-plugin-facts]], [[cumulus-codegen-contract]],
 [[cumulus-issue-overlap]].
+
+**Added 2026-11-09 after #173 merged (PRs #174–#177, master `ab0a4be`) —
+the list above is pre-implementation; these are the merged facts:**
+- Merged spellings: `render<Document: XMLTemplate>(_ document:, status:) ->
+  RenderedXML<Document>` / `RenderedText<Document>` (stored property is
+  `document`, not `page`); `static let mediaType: XMLMediaType = .rss|.xml`;
+  `renderedXML(context:)` / `renderedText(context:)`. The plugin restates
+  the four extensions (pinned to `TemplateFormat.allCases` by
+  `PluginExtensionsTests`), matches exact lower-case, skips non-HTML files
+  outside `views/` silently.
+- SwiftPM's "found N unhandled file(s)" is a package-loading warning, not
+  swiftc's: it is not promoted by `treatAllWarnings(as: .error)` and fires
+  for skipped strays (`index.RSS`, non-HTML outside `views/`).
+- `XMLBuffer.text` passes C0 control characters through (ill-formed XML);
+  Rails' Builder replaces them. Known, undecided (#174 review nit).
+- **Whole-document probe recipe without a package build:** compile
+  templates with `.build/debug/cumulus-template-compiler`, build
+  `Sources/CumulusView/*.swift` as a static lib (`swiftc -parse-as-library
+  -emit-module -emit-library -static -module-name CumulusView -package-name
+  cumulus`), add stand-in models/`Routes` in a stub file, link and print
+  `renderedXML()`. Seconds, and gives byte-exact bodies to quote in a plan.
+- A stacked-PR chain can strand: #175/#176 merged into their parent
+  branches after #174 landed, so only PR A reached master until recovery
+  PR #177. Before calling a prerequisite "merged", check `origin/master`
+  for the code, not the PR state.
