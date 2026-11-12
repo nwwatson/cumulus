@@ -1,0 +1,9 @@
+<!-- props: font: SafeCSS, size: Double, weight: Int, accent: SafeCSS? — inside HTML <style> every interpolation is buffer.css; the same value in a style attribute, and in <title>, is buffer.text -->
+@template(font: SafeCSS, size: Double, weight: Int, accent: SafeCSS?)
+<title>{ font }</title>
+<style>:root \{ --font-display: { font }; \}</style>
+<style>
+  h1 \{ font-size: { size }rem; font-weight: { weight }; color: { accent }; \}
+</style>
+<noscript><style>h1 \{ font-family: { font }; \}</style></noscript>
+<h1 style="font-family: { font }">x</h1>

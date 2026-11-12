@@ -1,12 +1,12 @@
-1:1 text          "<!-- props: all String — what stays legal around comments, scripts and text elements: closers end comments, a static script, plain text element content, quoted values after them -->\n"
+1:1 text          "<!-- props: String, except c: SafeCSS — what stays legal around comments, scripts and text elements: closers end comments, a static script, plain text element content, quoted values after them -->\n"
 2:1 template
 2:11   prop          z: String
 2:22   prop          y: String
 2:33   prop          mode: String
 2:47   prop          title: String
 2:62   prop          body: String
-2:76   prop          c: String
-2:86 text          "\n<!--> <a href="
+2:76   prop          c: SafeCSS
+2:87 text          "\n<!--> <a href="
 3:15 interpolation "z"
 3:20 text          ">\n<!-- x --!> <b title="
 4:22 interpolation "y"

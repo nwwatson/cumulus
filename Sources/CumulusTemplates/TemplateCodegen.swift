@@ -32,10 +32,15 @@
 /// `<title>`, `<textarea>`, `<style>` or similar start tag enters a text region
 /// in HTML content but not inside inline SVG — the context forks and codegen
 /// emits only what every fork agrees on, refusing the rest with
-/// `CodegenError.interpolationInTextElement`. Three regions are recognised but
-/// never judged from inside, because a runtime value could finish their closer
-/// together with the literal text after it: an interpolation in a comment,
-/// bogus comment, `<!DOCTYPE>` or CDATA section is
+/// `CodegenError.interpolationInTextElement`. In HTML the text elements split
+/// (ADR 0021): `<style>` content is emitted as `buffer.css(expr)`, which takes
+/// only `SafeCSS` and numbers, because a browser never entity-decodes it; an
+/// interpolation in `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>` or
+/// `<plaintext>` content is `CodegenError.interpolationInRawText`; `<title>`,
+/// `<textarea>` and `<noscript>` content stays `buffer.text`. Three regions
+/// are recognised but never judged from inside, because a runtime value could
+/// finish their closer together with the literal text after it: an
+/// interpolation in a comment, bogus comment, `<!DOCTYPE>` or CDATA section is
 /// `CodegenError.interpolationInComment`, and one inside `<script>` (or after a
 /// `<script>` containing `<!--`) is `CodegenError.interpolationInScript`.
 ///
@@ -147,8 +152,10 @@
 /// as the struct's first line — its own, so it carries no pragma; `.txt` is a
 /// `TextTemplate` over `TextBuffer`. Nothing else in the walk changes for XML:
 /// the markup scanner runs unchanged, so its refusals hold (`{ }` inside
-/// `<?xml …?>` is `interpolationInComment`). A `.txt` body is never markup,
-/// so `MarkupContext` is never scanned or consulted and every interpolation
+/// `<?xml …?>` is `interpolationInComment`), except ADR 0021's text-element
+/// split, which is HTML-only: XML reads no element's content as RAWTEXT, so
+/// `<style>` and `<xmp>` content stay `buffer.text`. A `.txt` body is never
+/// markup, so `MarkupContext` is never scanned or consulted and every interpolation
 /// is a plain `buffer.text(expr)`. In every non-HTML format a component call,
 /// `@layout`, `@children`, `@slot`, `@fill` and a `Slot`/`Slot?` header prop
 /// are each `CodegenError.htmlOnlyConstruct`, recorded once and emitting
@@ -237,8 +244,10 @@ public struct TemplateCodegen: Sendable {
     ///   `.interpolationInComment` and `.interpolationInScript` for one inside
     ///   a comment, DOCTYPE, CDATA section or script;
     ///   `.interpolationInTextElement` for one a text element's two readings
-    ///   place differently; `.htmlOnlyConstruct` for a component, layout or
-    ///   slot construct in a non-HTML format. When there are several, the
+    ///   place differently; `.interpolationInRawText` for one inside
+    ///   `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>` or `<plaintext>`;
+    ///   `.htmlOnlyConstruct` for a component, layout or slot construct in a
+    ///   non-HTML format. When there are several, the
     ///   first in walk order — the first `errors()` returns.
     public func emit() throws(CodegenError) -> String {
         let output = compile()
@@ -863,9 +872,11 @@ public struct TemplateCodegen: Sendable {
                 )
             case .interpolation(let swift):
                 // A `.txt` body is never markup: every interpolation is a
-                // plain `text`, judged against nothing.
-                let (quoted, refusal) =
-                    format.scansMarkup ? needsQuotes(context.verdict, at: node.position) : (false, nil)
+                // plain `text`, judged against nothing. XML and RSS keep every
+                // text element plain; only HTML splits them (ADR 0021).
+                let verdict: MarkupContext.Verdict? =
+                    format.scansMarkup ? (format.isHTML ? context.verdict : context.uniformVerdict) : nil
+                let (quoted, refusal) = verdict.map { needsQuotes($0, at: node.position) } ?? (false, nil)
                 if let refusal {
                     // Recorded, never scanned: the context stays where an
                     // accepted interpolation's would, so what follows is
@@ -881,7 +892,11 @@ public struct TemplateCodegen: Sendable {
                 }
                 flush(&pending, indent: indent, into: &lines)
                 lines.append(pragma(at: node.position))
-                lines.append("\(indentation(indent))buffer.text(\(swift))")
+                // Inside `<style>` the call is `css`: overload resolution then
+                // accepts `SafeCSS` and numbers and reports anything else on
+                // this line (ADR 0021).
+                let method = verdict == .css ? "css" : "text"
+                lines.append("\(indentation(indent))buffer.\(method)(\(swift))")
                 lines.append("#sourceLocation()")
                 if quoted {
                     // Seeded, not flushed: the closing quote coalesces with
@@ -973,17 +988,17 @@ public struct TemplateCodegen: Sendable {
     ///
     /// - Returns: `quoted` is `true` when the interpolation is a whole unquoted attribute
     ///   value on every path, which codegen quotes; `false` for element text,
-    ///   already-quoted values and the content of `<title>`, `<textarea>`,
-    ///   `<style>` and similar elements with no end tag in progress, all of
-    ///   which are emitted exactly as they were before this rule existed.
-    ///   `refusal` is the error for a position no quoting can rescue, in which
-    ///   case `quoted` is meaningless.
+    ///   already-quoted values, the content of `<title>`, `<textarea>` and
+    ///   `<noscript>` with no end tag in progress, all of which are emitted
+    ///   exactly as they were before this rule existed, and `<style>` content,
+    ///   which is emitted as `css` (ADR 0021). `refusal` is the error for a
+    ///   position no quoting can rescue, in which case `quoted` is meaningless.
     private func needsQuotes(
         _ verdict: MarkupContext.Verdict,
         at position: SourcePosition
     ) -> (quoted: Bool, refusal: CodegenError?) {
         switch verdict {
-        case .plain:
+        case .plain, .css:
             return (false, nil)
         case .quoted:
             return (true, nil)
@@ -1004,6 +1019,10 @@ public struct TemplateCodegen: Sendable {
             // letters, spaces, `=` and `/` alone, so a value here can spell or
             // finish a whole tag.
             return (false, .interpolationAsElementName(position: position))
+        case .refuse(.rawText):
+            // `<xmp>{ x }</xmp>`: content a browser reads undecoded, where an
+            // escaped value arrives corrupted and no value belongs.
+            return (false, .interpolationInRawText(position: position))
         case .refuse:
             // No path refuses in a plain, quoted or ambiguous state; if one
             // ever did, refusing is the safe direction.

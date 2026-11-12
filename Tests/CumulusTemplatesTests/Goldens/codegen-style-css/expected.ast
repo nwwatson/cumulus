@@ -1,0 +1,21 @@
+1:1 text          "<!-- props: font: SafeCSS, size: Double, weight: Int, accent: SafeCSS? — inside HTML <style> every interpolation is buffer.css; the same value in a style attribute, and in <title>, is buffer.text -->\n"
+2:1 template
+2:11   prop          font: SafeCSS
+2:26   prop          size: Double
+2:40   prop          weight: Int
+2:53   prop          accent: SafeCSS? optional
+2:70 text          "\n<title>"
+3:8 interpolation "font"
+3:16 text          "</title>\n<style>:root { --font-display: "
+4:33 interpolation "font"
+4:41 text          "; }</style>\n<style>\n  h1 { font-size: "
+6:20 interpolation "size"
+6:28 text          "rem; font-weight: "
+6:46 interpolation "weight"
+6:56 text          "; color: "
+6:65 interpolation "accent"
+6:75 text          "; }\n</style>\n<noscript><style>h1 { font-family: "
+8:37 interpolation "font"
+8:45 text          "; }</style></noscript>\n<h1 style=\"font-family: "
+9:25 interpolation "font"
+9:33 text          "\">x</h1>\n"

@@ -1,0 +1,15 @@
+diagnostic-interpolation-in-raw-text.html:4:6: error: An interpolation cannot sit inside <xmp>, <iframe>, <noembed>, <noframes> or <plaintext> — in HTML a browser reads their content without decoding entities, so an escaped value would arrive corrupted; move the value out of the element or onto an attribute
+    4 | <xmp>{ a }</xmp>
+      |      ^
+diagnostic-interpolation-in-raw-text.html:5:9: error: An interpolation cannot sit inside <xmp>, <iframe>, <noembed>, <noframes> or <plaintext> — in HTML a browser reads their content without decoding entities, so an escaped value would arrive corrupted; move the value out of the element or onto an attribute
+    5 | <iframe>{ a }</iframe>
+      |         ^
+diagnostic-interpolation-in-raw-text.html:6:10: error: An interpolation cannot sit inside <xmp>, <iframe>, <noembed>, <noframes> or <plaintext> — in HTML a browser reads their content without decoding entities, so an escaped value would arrive corrupted; move the value out of the element or onto an attribute
+    6 | <noembed>{ a }</noembed>
+      |          ^
+diagnostic-interpolation-in-raw-text.html:7:11: error: An interpolation cannot sit inside <xmp>, <iframe>, <noembed>, <noframes> or <plaintext> — in HTML a browser reads their content without decoding entities, so an escaped value would arrive corrupted; move the value out of the element or onto an attribute
+    7 | <noframes>{ a }</noframes>
+      |           ^
+diagnostic-interpolation-in-raw-text.html:8:12: error: An interpolation cannot sit inside <xmp>, <iframe>, <noembed>, <noframes> or <plaintext> — in HTML a browser reads their content without decoding entities, so an escaped value would arrive corrupted; move the value out of the element or onto an attribute
+    8 | <plaintext>{ a }
+      |            ^
