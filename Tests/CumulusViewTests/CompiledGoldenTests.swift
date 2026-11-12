@@ -572,6 +572,21 @@ struct CompiledNonHTMLGoldenRenderTests {
         )
     }
 
+    @Test("forbidden control characters in a title and a tag are substituted, and the feed parses")
+    func feedSubstitutesForbiddenCharacters() {
+        let xml = XmlFeed(
+            posts: [Post(title: "ctl\u{0B}x\u{00}y\u{1F}z")],
+            tags: [Tag(name: "t\u{FFFE}g", path: "/t/tg", slug: "tg")]
+        ).renderedXML()
+
+        #expect(xml.contains("<title>ctl\u{FFFD}x\u{FFFD}y\u{FFFD}z</title>"))
+        #expect(xml.contains("label=\"t\u{FFFD}g\""))
+        let forbidden = (Array(0x00...0x08) + [0x0B, 0x0C] + Array(0x0E...0x1F) + [0xFFFE, 0xFFFF])
+            .compactMap { Unicode.Scalar($0 as UInt32) }
+        #expect(!xml.unicodeScalars.contains(where: forbidden.contains))
+        #expect(isWellFormedXML(xml))
+    }
+
     @Test("the media type is the extension's")
     func mediaTypeIsTheExtensions() {
         #expect(XmlFeed.mediaType == .rss)

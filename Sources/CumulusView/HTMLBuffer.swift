@@ -156,7 +156,7 @@ public struct HTMLBuffer: Sendable {
     public static func escape(_ string: String) -> String {
         var escaped: [UInt8] = []
         escaped.reserveCapacity(string.utf8.count)
-        appendEscaped(string, into: &escaped)
+        appendEscaped(string, into: &escaped, replacingXMLForbidden: false)
         return String(decoding: escaped, as: UTF8.self)
     }
 
@@ -167,7 +167,7 @@ public struct HTMLBuffer: Sendable {
     /// for is < 0x80, and every byte of a multi-byte scalar is >= 0x80, so a
     /// scalar is never split.
     private mutating func appendEscaped(_ string: String) {
-        Self.appendEscaped(string, into: &storage)
+        Self.appendEscaped(string, into: &storage, replacingXMLForbidden: false)
     }
 
     /// Finds contiguous UTF-8 storage for `string` and escapes into
@@ -177,9 +177,16 @@ public struct HTMLBuffer: Sendable {
     /// (ADR 0012), so an XML document escapes exactly as an HTML page does
     /// and the escaper is never duplicated. Internal, not `package` — both
     /// callers live in this module.
-    static func appendEscaped(_ string: String, into storage: inout [UInt8]) {
+    ///
+    /// `replacingXMLForbidden` is the XML caller's request (ADR 0022): in the
+    /// same pass, also replace each code point XML 1.0 forbids with U+FFFD.
+    /// HTML callers pass `false` and their output is unchanged. It is passed
+    /// explicitly at every call site so a new caller has to choose.
+    static func appendEscaped(
+        _ string: String, into storage: inout [UInt8], replacingXMLForbidden: Bool
+    ) {
         let appended = string.utf8.withContiguousStorageIfAvailable { bytes in
-            Self.appendEscaped(bytes, into: &storage)
+            Self.appendEscaped(bytes, into: &storage, replacingXMLForbidden: replacingXMLForbidden)
             return true
         }
         if appended == nil {
@@ -187,12 +194,14 @@ public struct HTMLBuffer: Sendable {
             // bridged `NSString` holding non-ASCII is the common case. Copy
             // the bytes once, then take the same path.
             Array(string.utf8).withUnsafeBufferPointer { bytes in
-                Self.appendEscaped(bytes, into: &storage)
+                Self.appendEscaped(bytes, into: &storage, replacingXMLForbidden: replacingXMLForbidden)
             }
         }
     }
 
-    private static func appendEscaped(_ bytes: UnsafeBufferPointer<UInt8>, into storage: inout [UInt8]) {
+    private static func appendEscaped(
+        _ bytes: UnsafeBufferPointer<UInt8>, into storage: inout [UInt8], replacingXMLForbidden: Bool
+    ) {
         var runStart = 0
         for index in bytes.indices {
             let entity: StaticString
@@ -202,6 +211,25 @@ public struct HTMLBuffer: Sendable {
             case UInt8(ascii: ">"): entity = "&gt;"
             case UInt8(ascii: "\""): entity = "&quot;"
             case UInt8(ascii: "'"): entity = "&#39;"
+            case 0x00...0x08, 0x0B, 0x0C, 0x0E...0x1F:
+                // A forbidden C0 control: a single UTF-8 byte.
+                guard replacingXMLForbidden else { continue }
+                entity = "\u{FFFD}"
+            case 0xEF:
+                // U+FFFE is EF BF BE and U+FFFF is EF BF BF. EF is only ever a
+                // lead byte (continuations are 80...BF), so this cannot match
+                // inside another scalar (U+1FFFE is F0 9F BF BE).
+                guard replacingXMLForbidden,
+                    index + 2 < bytes.count,
+                    bytes[index + 1] == 0xBF,
+                    bytes[index + 2] == 0xBE || bytes[index + 2] == 0xBF
+                else { continue }
+                if index > runStart {
+                    storage.append(contentsOf: UnsafeBufferPointer(rebasing: bytes[runStart..<index]))
+                }
+                storage.append(contentsOf: [0xEF, 0xBF, 0xBD])
+                runStart = index + 3
+                continue
             default: continue
             }
             if index > runStart {
