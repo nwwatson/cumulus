@@ -88,8 +88,9 @@ Rules that must hold in every template you write:
   SafeHTML (sanitized upstream).
 - Outside `<style>` (below), `{ }` accepts `String`, `SafeHTML`, anything
   `CustomStringConvertible` (`Int`, `Double`, `Bool`, `Date`, `UUID`, …), and
-  optionals of those; `nil` renders nothing. A model or a raw-value enum does NOT compile — spell out
-  the field (`{ post.title }`, `{ post.status.rawValue }`).
+  optionals of those; `nil` renders nothing. Inside `<style>` only a
+  `SafeCSS?` is accepted as an optional. A model or a raw-value enum does NOT
+  compile — spell out the field (`{ post.title }`, `{ post.status.rawValue }`).
 - `name={ expr }` on an ordinary tag is quoted for you — codegen emits
   `name="…"` because escaping alone cannot make an unquoted value safe. A
   value longer than one expression must be written quoted:
@@ -130,7 +131,11 @@ Rules that must hold in every template you write:
   escaped alternative is an attribute, `style="font-family: { x }"`, which
   takes any value. Every `</` a `SafeCSS` holds is written `<\/`. CSS braces
   in a template are written `\{ \}`:
-  `<style>:root \{ --font: { font }; \}</style>`.
+  `<style>:root \{ --font: { font }; \}</style>`. An optional number or
+  string (`Double?`, `Int?`, `String?`) is not accepted inside `<style>` —
+  swiftc reports `no exact matches in call to instance method 'css'` (or a
+  `SafeCSS?` conversion error for `String?`); unwrap it with `??` or
+  `@if let`.
 - Control flow is literal Swift after `@` (`@if let`, `@for … where`,
   ternaries inside braces). Never invent template-only syntax.
 - `@case` and `@default` live directly inside a `@switch` block — nothing but

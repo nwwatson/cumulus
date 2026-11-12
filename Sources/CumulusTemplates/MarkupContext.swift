@@ -129,7 +129,10 @@ struct MarkupContext: Equatable {
         /// `<style>` content with no closer in progress, and every other path
         /// is in element text or in `<noscript>` content. That path set is
         /// HTML `<style>` and inline-SVG `<style>` alike; the scanner cannot
-        /// tell them apart, and the record accepts that limit.
+        /// tell them apart, and the record accepts that limit. The same path
+        /// set also comes from a one-armed directive such as
+        /// `@if(x) <style> @end { c }`, which also gets css: that is accepted
+        /// under ADR 0021 ("beside element text"), not a bug.
         case css
         /// Wrap the escaped value in quotes: every path is at the start of an
         /// attribute value.

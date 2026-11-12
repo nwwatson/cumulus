@@ -283,6 +283,28 @@ struct HTMLBufferCSSTests {
         #expect(!buffer.content.contains("</style"))
     }
 
+    /// An empty value appends nothing and leaves a trailing `<` in place, so
+    /// the next call still sees it.
+    @Test func emptySafeCSSAppendsNothingAndKeepsTheTrailingLessThan() {
+        var buffer = HTMLBuffer()
+        buffer.raw("a<")
+        buffer.css(SafeCSS(trusted: ""))
+        #expect(buffer.content == "a<")
+        buffer.css(SafeCSS(trusted: "/style>"))
+        #expect(buffer.content == #"a<\/style>"#)
+    }
+
+    /// `nil` and empty values between the `<` and the `/` write nothing, so
+    /// the carry survives them.
+    @Test func closerCannotBeSpelledAcrossNilAndEmptyCalls() {
+        var buffer = HTMLBuffer()
+        buffer.css(SafeCSS(trusted: "a<"))
+        buffer.css(nil as SafeCSS?)
+        buffer.css(SafeCSS(trusted: ""))
+        buffer.css(SafeCSS(trusted: "/style>"))
+        #expect(buffer.content == #"a<\/style>"#)
+    }
+
     @Test func aLeadingSlashAfterAnythingButALessThanIsUntouched() {
         var buffer = HTMLBuffer()
         buffer.raw("<style>")

@@ -508,3 +508,62 @@ byte.
 medium — the runtime half is small and fully probed, but the verdict split
 touches the code that decides escaping, changes four existing pins on purpose,
 and carries three interpretation points that need the maintainer's sign-off.
+
+## Amendment 1 — review round 1 on PR #182 (2026-11-12)
+
+Source: the issue-reviewer's findings posted on PR #182 (no Blocking findings,
+one Should Fix, five nits). The maintainer asked for this follow-up. Every step
+below stays inside ADR 0021 as accepted: no new overloads, no verdict changes,
+no golden changes.
+
+### Files to Touch
+
+- `.claude/skills/cumulus-conventions/SKILL.md`
+- `Tests/CumulusViewTests/HTMLBufferTests.swift`
+- `Sources/CumulusTemplates/MarkupContext.swift` (doc comment only)
+- `.claude/agent-memory/issue-reviewer/` (commit the reviewer's two existing
+  uncommitted notes as they stand; do not edit them)
+
+### Order of Operations
+
+1. **Should Fix: optional numbers inside `<style>`.** In the `<style>` bullet
+   of `cumulus-conventions` (around SKILL.md:124-133), add one sentence: an
+   optional (`Double?`, `Int?`, `String?`) is not accepted inside `<style>`,
+   swiftc reports `no exact matches in call to instance method 'css'` (or a
+   `SafeCSS?` conversion error for `String?`), and the fix is to unwrap with
+   `??` or `@if let`. Also make the general "`{ }` accepts … optionals of
+   those" bullet (around :89-91) point at this exception, so the two don't
+   contradict each other. Do NOT add optional `css` overloads; ADR 0021's
+   table is the contract.
+2. **Nit: SKILL.md:91 line length.** Reflow the line of about 100 characters
+   to the file's prevailing width while making step 1's edit.
+3. **Nit: untested shapes.** In `HTMLBufferTests.swift`'s `"HTMLBuffer css"`
+   suite, add:
+   (a) an empty `SafeCSS(trusted: "")` row that appends nothing and leaves a
+       trailing `<` already in the buffer intact;
+   (b) a three-call carry: `css(SafeCSS(trusted: "a<"))`, then
+       `css(nil as SafeCSS?)`, then `css(SafeCSS(trusted: ""))`, then
+       `css(SafeCSS(trusted: "/style>"))`, which must produce `a<\/style>`.
+   Confirm each new test fails if `var previous = storage.last` is replaced by
+   `var previous: UInt8? = nil` (revert the mutation afterwards; say in the
+   report that you checked).
+4. **Nit: `Verdict.css` doc comment.** Extend it by half a sentence: the same
+   path set also comes from a one-armed directive such as
+   `@if(x) <style> @end { c }`, which also gets `css`. That is accepted under
+   ADR 0021 ("beside element text") and is not a bug to fix. Doc only.
+5. Run `swift format` / lint and the affected suites, then commit (imperative
+   subject; body names M1 and "review round 1 on PR #182"; end with
+   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`).
+
+### Non-Goals (this amendment)
+
+- `docs/PRD.md:120` ("Raw output only via the `SafeHTML` type"): the PRD's
+  syntax section is marked locked. ADR 0021 is the record that extends it, as
+  ADR 0005 did. Leave it unchanged.
+- The hand-mirrored `css` overloads in the `SourceLocationTests` stub: covered
+  by `CompileFailTests` against the real module. No change.
+- Any change to verdicts, goldens, error messages or the overload set.
+
+### Complexity Assessment
+
+low — docs and tests only, plus one doc comment.
