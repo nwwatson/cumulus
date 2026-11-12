@@ -216,3 +216,93 @@ struct HTMLBufferInterpolationTests {
         }
     }
 #endif
+
+/// `</` rows for `css(_:)`: every one written `<\/`, and nothing else touched.
+/// Non-ASCII sits either side of the rewrite so a scalar split would show.
+private let cssCloserRows: [(input: String, expected: String)] = [
+    ("</style>", #"<\/style>"#),
+    ("</STYLE>", #"<\/STYLE>"#),
+    ("a</b</c", #"a<\/b<\/c"#),
+    ("<", "<"),
+    ("/", "/"),
+    ("<<//", #"<<\//"#),
+    ("é</日本", #"é<\/日本"#),
+]
+
+/// Interpolation inside `<style>` (ADR 0021, #165): trusted by type, written
+/// without HTML escaping, and never able to spell the element's closer.
+@Suite("HTMLBuffer css")
+struct HTMLBufferCSSTests {
+    @Test func safeCSSIsWrittenByteForByte() {
+        var buffer = HTMLBuffer()
+        buffer.css(SafeCSS(trusted: "\"Playfair Display\", Georgia, serif; a & b > 'c'"))
+        #expect(buffer.content == "\"Playfair Display\", Georgia, serif; a & b > 'c'")
+        #expect(!buffer.content.contains("&quot;"))
+    }
+
+    @Test(arguments: cssCloserRows)
+    func closerIsAlwaysEscaped(row: (input: String, expected: String)) {
+        var buffer = HTMLBuffer()
+        buffer.css(SafeCSS(trusted: row.input))
+        #expect(buffer.content == row.expected)
+    }
+
+    @Test func optionalSafeCSSRendersValueOrNothing() {
+        var none = HTMLBuffer()
+        none.css(SafeCSS?.none)
+        #expect(none.content == "")
+
+        var some = HTMLBuffer()
+        some.css(SafeCSS?(SafeCSS(trusted: "a</b")))
+        var plain = HTMLBuffer()
+        plain.css(SafeCSS(trusted: "a</b"))
+        #expect(some.content == plain.content)
+    }
+
+    /// `Float(0.1)` is the reason the floating-point overload describes the
+    /// value itself rather than converting it to `Double` first.
+    @Test func numbersAreWrittenAsTheirDescription() {
+        var buffer = HTMLBuffer()
+        buffer.css(700)
+        buffer.raw(" ")
+        buffer.css(UInt8(255))
+        buffer.raw(" ")
+        buffer.css(2.5)
+        buffer.raw(" ")
+        buffer.css(Float(0.1))
+        #expect(buffer.content == "700 255 2.5 0.1")
+    }
+
+    /// A rewrite inside each value alone would let `{ a }{ b }` spell the
+    /// closer across two calls, so `css` also reads the buffer's last byte.
+    @Test func closerCannotBeSpelledAcrossTwoCalls() {
+        var buffer = HTMLBuffer()
+        buffer.css(SafeCSS(trusted: "a<"))
+        buffer.css(SafeCSS(trusted: "/style>"))
+        #expect(buffer.content == #"a<\/style>"#)
+        #expect(!buffer.content.contains("</style"))
+    }
+
+    @Test func aLeadingSlashAfterAnythingButALessThanIsUntouched() {
+        var buffer = HTMLBuffer()
+        buffer.raw("<style>")
+        buffer.css(SafeCSS(trusted: "/* x */"))
+        #expect(buffer.content == "<style>/* x */")
+    }
+}
+
+#if canImport(Darwin)
+    @Suite("HTMLBuffer css bridged strings")
+    struct HTMLBufferCSSBridgedStringTests {
+        /// A bridged, non-ASCII `NSString` exposes no contiguous UTF-8, so
+        /// `css` takes its fallback copy and must write the same bytes.
+        @Test func bridgedValueTakesTheFallbackAndMatches() {
+            let bridged = NSString(string: "é</日本") as String
+            #expect(bridged.utf8.withContiguousStorageIfAvailable { _ in true } == nil)
+
+            var buffer = HTMLBuffer()
+            buffer.css(SafeCSS(trusted: bridged))
+            #expect(buffer.content == #"é<\/日本"#)
+        }
+    }
+#endif
