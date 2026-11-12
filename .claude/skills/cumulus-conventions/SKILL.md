@@ -86,10 +86,11 @@ Rules that must hold in every template you write:
 - `{ expr }` is Swift, HTML-escaped unless the value is `SafeHTML`. There is
   no raw()/unsafe helper — if you need raw output, the value's type must be
   SafeHTML (sanitized upstream).
-- `{ }` accepts `String`, `SafeHTML`, anything `CustomStringConvertible`
-  (`Int`, `Double`, `Bool`, `Date`, `UUID`, …), and optionals of those; `nil`
-  renders nothing. A model or a raw-value enum does NOT compile — spell out
-  the field (`{ post.title }`, `{ post.status.rawValue }`).
+- Outside `<style>` (below), `{ }` accepts `String`, `SafeHTML`, anything
+  `CustomStringConvertible` (`Int`, `Double`, `Bool`, `Date`, `UUID`, …), and
+  optionals of those; `nil` renders nothing. Inside `<style>` only a
+  `SafeCSS?` is accepted as an optional. A model or a raw-value enum does NOT
+  compile — spell out the field (`{ post.title }`, `{ post.status.rawValue }`).
 - `name={ expr }` on an ordinary tag is quoted for you — codegen emits
   `name="…"` because escaping alone cannot make an unquoted value safe. A
   value longer than one expression must be written quoted:
@@ -115,10 +116,26 @@ Rules that must hold in every template you write:
   after it. Pass a value to a script through a `data-` attribute the script
   reads — `<html data-theme-mode={ mode }>` read with
   `document.documentElement.dataset.themeMode`, or a Stimulus
-  `data-*-value={ … }` — exactly as Prose's controllers do. Inside `<style>`,
-  `<title>` and `<textarea>` it is legal where nothing before it in the
-  element looks like a tag or a quote (`<title>{ title }</title>`); write
-  `src="{ x }"` rather than `src={ x }` inside `<noscript>`.
+  `data-*-value={ … }` — exactly as Prose's controllers do. Inside `<title>`
+  and `<textarea>` it is legal where nothing before it in the element looks
+  like a tag or a quote (`<title>{ title }</title>`); write `src="{ x }"`
+  rather than `src={ x }` inside `<noscript>`. Inside `<xmp>`, `<iframe>`,
+  `<noembed>`, `<noframes>` and `<plaintext>` it is a compile error (an
+  attribute on the tag, `<iframe src={ url }>`, is fine).
+- Inside `<style>` a value must be `SafeCSS` or a number (ADR 0021): a
+  browser never entity-decodes `<style>`, so `{ }` there compiles to
+  `buffer.css(…)`, not the escaping `text`. Validate the value in the model
+  and wrap it once, `SafeCSS(trusted: "\"\(name)\", Georgia, serif")`
+  (Rails: `tag.style(css.html_safe)`); a `String`, `SafeHTML` or `Bool` there
+  is a compile error at the template line naming `SafeCSS(trusted:)`. The
+  escaped alternative is an attribute, `style="font-family: { x }"`, which
+  takes any value. Every `</` a `SafeCSS` holds is written `<\/`. CSS braces
+  in a template are written `\{ \}`:
+  `<style>:root \{ --font: { font }; \}</style>`. An optional number or
+  string (`Double?`, `Int?`, `String?`) is not accepted inside `<style>` —
+  swiftc reports `no exact matches in call to instance method 'css'` (or a
+  `SafeCSS?` conversion error for `String?`); unwrap it with `??` or
+  `@if let`.
 - Control flow is literal Swift after `@` (`@if let`, `@for … where`,
   ternaries inside braces). Never invent template-only syntax.
 - `@case` and `@default` live directly inside a `@switch` block — nothing but

@@ -21,7 +21,7 @@ struct CompiledGoldenParityTests {
     /// The number of mirrored copies, pinned so a discovery that resolves
     /// nothing reports red instead of running zero parameterised cases. Bump it
     /// when a copy is deliberately added or removed.
-    static let expectedMirroredCount = 31
+    static let expectedMirroredCount = 32
 
     static let testsRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // CumulusViewTests
@@ -265,7 +265,9 @@ struct CompiledGoldenRenderTests {
 
     /// Hostile on purpose: a space in an unquoted value would add an
     /// attribute, a quote would end one, and `<` would open a tag or finish
-    /// a text element's end tag.
+    /// a text element's end tag. `c` is `SafeCSS` (ADR 0021): written as-is
+    /// inside `<style>`, a wrongly trusted value still cannot close the
+    /// element, because `</` is written `<\/`.
     @Test("values around comments, a static script and text elements are quoted or escaped in place")
     func textRegionsQuoteAndEscape() {
         let hostile = "zz\" onxx=1 </title></textarea></style><b>"
@@ -275,7 +277,7 @@ struct CompiledGoldenRenderTests {
             mode: "x onmouseover=1",
             title: hostile,
             body: hostile,
-            c: hostile
+            c: SafeCSS(trusted: "red; } </style><script>x")
         ).renderedHTML()
         let escaped = "zz&quot; onxx=1 &lt;/title&gt;&lt;/textarea&gt;&lt;/style&gt;&lt;b&gt;"
 
@@ -288,13 +290,38 @@ struct CompiledGoldenRenderTests {
                 <script>var m = document.documentElement.dataset.themeMode;</script>
                 <title>\(escaped)</title>
                 <textarea name="body">\(escaped)</textarea>
-                <style>.a { color: \(escaped) }</style>
+                <style>.a { color: red; } <\\/style><script>x }</style>
                 <a href="\(escaped)">
                 """
             )
         )
         #expect(!html.contains("<b>"))
         #expect(!html.contains("</title></textarea>"))
+        #expect(!html.contains("</style><script>"))
+    }
+
+    /// The issue's probe (#165): a font stack's quotes reach the stylesheet
+    /// as quotes inside `<style>`, while the same value is HTML-escaped in
+    /// `<title>` and in a `style="…"` attribute, where the browser decodes
+    /// it. A `nil` `SafeCSS?` writes nothing.
+    @Test("interpolations inside style are CSS, and the same value elsewhere is escaped")
+    func styleInterpolationsAreCSS() {
+        let html = CodegenStyleCss(
+            font: SafeCSS(trusted: "\"Playfair Display\", Georgia, serif"),
+            size: 2.5,
+            weight: 700,
+            accent: nil
+        ).renderedHTML()
+
+        #expect(
+            html.contains("<style>:root { --font-display: \"Playfair Display\", Georgia, serif; }</style>"))
+        #expect(html.contains("h1 { font-size: 2.5rem; font-weight: 700; color: ; }"))
+        #expect(
+            html.contains(
+                "<noscript><style>h1 { font-family: \"Playfair Display\", Georgia, serif; }</style>"))
+        #expect(html.contains("<title>&quot;Playfair Display&quot;, Georgia, serif</title>"))
+        #expect(
+            html.contains("<h1 style=\"font-family: &quot;Playfair Display&quot;, Georgia, serif\">x</h1>"))
     }
 
     @Test("text on both sides of the header is one coalesced literal")

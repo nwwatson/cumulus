@@ -99,7 +99,8 @@ input is `input.<ext>`.
 | `codegen-escaping-by-type` | every interpolation is one `buffer.text` — `String`, `SafeHTML` and an optional are indistinguishable in the emitted Swift | yes |
 | `codegen-attribute-interpolation` | an unquoted attribute value gains the quotes codegen inserts; quoted values pass through; a quote opened in an `@if` closes inside the block | yes |
 | `codegen-conditional-attribute-value` | an `@if` supplying one of two whole attribute values: each arm quotes its own, and the join leaves the tag where both arms left it | yes |
-| `codegen-text-regions` | what stays legal around comments, scripts and text elements: `<!-->` and `--!>` end a comment, a static `<script>` and a `data-` attribute replace an interpolated script, `<title>`/`<textarea>`/`<style>` content is plain, and values after them are quoted | yes |
+| `codegen-text-regions` | what stays legal around comments, scripts and text elements: `<!-->` and `--!>` end a comment, a static `<script>` and a `data-` attribute replace an interpolated script, `<title>`/`<textarea>` content is plain, `<style>` content is `buffer.css` of a `SafeCSS` prop, and values after them are quoted | yes |
+| `codegen-style-css` | ADR 0021: every interpolation in HTML `<style>` content is `buffer.css` — the issue's font stack, a `Double`, an `Int`, a `SafeCSS?`, and `<noscript><style>` — while the same `SafeCSS` in `<title>` and in a `style="…"` attribute is `buffer.text` | yes |
 | `layout-basic` | a page's `@layout(…)` wraps its whole body in the layout's `Slot`; the companion `layouts/public.html` is `Layouts.Public`, emitted inside `extension Layouts { … }`, a `Layout` with `var children: Slot = .empty` rendering `@children` in `<main>` | yes (both) |
 | `template-header` | pins the shape of a layout that declares its own `@layout`; `layout-nested` pins the chain; `children` is emitted last | yes |
 | `layout-children-twice` | `@children` twice, once inside an `@if`, is two `children.render` statements | yes |
@@ -250,13 +251,29 @@ The ten elements whose start tag switches the tokenizer into a text region —
 `<script>`, `<title>`, `<textarea>`, `<style>`, `<xmp>`, `<iframe>`,
 `<noembed>`, `<noframes>`, `<noscript>` and `<plaintext>` — do so in HTML
 content but not inside inline SVG or MathML, so the scanner keeps both
-readings until the element's end tag. An interpolation inside `<title>`,
-`<textarea>`, `<style>` and the rest compiles when both readings agree
-(`<title>{ title }</title>`), is refused when they place it differently
-(`diagnostic-interpolation-in-text-element`: `src={ pixel }` inside
-`<noscript>`, where `src="{ pixel }"` compiles), and is refused as an element
-name inside a partly written end tag. `codegen-text-regions` pins the legal
-side of all of this.
+readings until the element's end tag. In HTML their content splits three
+ways (ADR 0021):
+
+- Inside `<title>`, `<textarea>` and `<noscript>` an interpolation is
+  `buffer.text` and compiles when both readings agree
+  (`<title>{ title }</title>`); it is refused when they place it differently
+  (`diagnostic-interpolation-in-text-element`: `src={ pixel }` inside
+  `<noscript>`, where `src="{ pixel }"` compiles).
+- Inside `<style>` it is `buffer.css`, which takes only `SafeCSS` and numbers,
+  because a browser never entity-decodes RAWTEXT. That holds beside element
+  text — HTML and inline-SVG `<style>` alike, which the scanner cannot tell
+  apart — and beside `<noscript>` content; beside any other reading
+  (`<title><style>`, `<style>a<b x="`) it is refused as a text-element
+  disagreement. `codegen-style-css` pins the legal side: numbers, an
+  optional, `<noscript><style>`, and the same value escaped in `<title>` and a
+  `style="…"` attribute.
+- Inside `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>` and `<plaintext>` it
+  is refused outright (`diagnostic-interpolation-in-raw-text`, which also
+  shows that an attribute on `<iframe>` still compiles).
+
+In every one of them an interpolation inside a partly written end tag is
+refused as an element name. `codegen-text-regions` pins the legal side of the
+comment, script and text-element rules together.
 
 ### Formats
 
@@ -264,7 +281,9 @@ A fixture's input extension is its format (ADR 0012): `.html` is a `Template`,
 `.xml` and `.rss` an `XMLTemplate`, `.txt` a `TextTemplate`. `.xml` and `.rss`
 lex and scan exactly as HTML does, so every refusal above holds in them
 (`{ }` inside `<?xml …?>` is a bogus comment:
-`diagnostic-xml-interpolation-in-prolog`); `.txt` has the markup scanner off,
+`diagnostic-xml-interpolation-in-prolog`) except ADR 0021's text-element split,
+which is HTML-only: XML reads no element's content as RAWTEXT, so `<style>`
+and `<xmp>` content there is `buffer.text`, as `<title>`'s is; `.txt` has the markup scanner off,
 so `<` and any capitalised word after it are text, while `@`-directives,
 `{ }` and `\{ \}` work as everywhere. The token and AST stages are lexed in
 the fixture's format, so they show the stream the driver saw.

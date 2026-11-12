@@ -85,7 +85,10 @@ struct MarkupContext: Equatable {
         /// `</tit`, even the whole `</title` awaiting its delimiter — the path
         /// reports `elementName` instead: a value there could finish the end
         /// tag. That includes an ordinary `<` in the text (`<title>a <{ x }`),
-        /// which, like `x<y` in element text, needs `&lt;`.
+        /// which, like `x<y` in element text, needs `&lt;`. What a path here
+        /// wants depends on the element (ADR 0021): RCDATA and `<noscript>`
+        /// content is plain, `<style>` content is css, and the content of
+        /// the other RAWTEXT/PLAINTEXT elements is refused in this state.
         case rawText(closer: String)
         /// Inside `<script>`, or anywhere after a `<script>` whose content
         /// contains `<!--`. No interpolation may sit here.
@@ -119,14 +122,25 @@ struct MarkupContext: Equatable {
     /// What codegen may do with an interpolation here, agreed by every path.
     enum Verdict: Equatable, Sendable {
         /// Emit the escaped value as it stands: every path is in element
-        /// text, a quoted value, or text-element content with no closer in
-        /// progress.
+        /// text, a quoted value, or `<title>`, `<textarea>` or `<noscript>`
+        /// content with no closer in progress.
         case plain
+        /// Emit the value as CSS (`buffer.css`, ADR 0021): a path is in
+        /// `<style>` content with no closer in progress, and every other path
+        /// is in element text or in `<noscript>` content. That path set is
+        /// HTML `<style>` and inline-SVG `<style>` alike; the scanner cannot
+        /// tell them apart, and the record accepts that limit. The same path
+        /// set also comes from a one-armed directive such as
+        /// `@if(x) <style> @end { c }`, which also gets css: that is accepted
+        /// under ADR 0021 ("beside element text"), not a bug.
+        case css
         /// Wrap the escaped value in quotes: every path is at the start of an
         /// attribute value.
         case quoted
         /// Refuse. The state names why: `.script` and `.comment` when any path
-        /// is inside such a region; otherwise the in-tag or element-name state
+        /// is inside such a region; `.rawText` when any path is inside
+        /// `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>` or `<plaintext>`
+        /// content (ADR 0021); otherwise the in-tag or element-name state
         /// every path refuses in.
         case refuse(State)
         /// Refuse, because the paths want different emissions.
@@ -181,30 +195,67 @@ struct MarkupContext: Equatable {
         return first
     }
 
-    /// What codegen may do with an interpolation at this point. The combine
-    /// rule's order is load-bearing for the message, not only for safety:
+    /// What codegen may do with an interpolation at this point in an HTML
+    /// template. The combine rule's order is load-bearing for the message,
+    /// not only for safety:
     ///
     /// 1. any path inside a script → refuse as `.script`;
     /// 2. else any path inside a comment, bogus comment, DOCTYPE or CDATA
     ///    section → refuse as `.comment`;
     /// 3. else any `unknown` path → ambiguous (arms);
-    /// 4. else every path wants the same emission → that emission;
-    /// 5. else every path refuses → refuse, in the first path's state;
-    /// 6. else, if the set holds a text-element fork → ambiguous (text element);
-    /// 7. else → ambiguous (arms).
+    /// 4. else any path inside `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>`
+    ///    or `<plaintext>` content → refuse as `.rawText` (ADR 0021);
+    /// 5. else any path inside `<style>` content → css when every other path
+    ///    is in element text or in `<noscript>` content with no closer in
+    ///    progress, otherwise ambiguous (text element) (ADR 0021);
+    /// 6. else every path wants the same emission → that emission;
+    /// 7. else every path refuses → refuse, in the first path's state;
+    /// 8. else, if the set holds a text-element fork → ambiguous (text element);
+    /// 9. else → ambiguous (arms).
     ///
     /// Plain is only ever returned when every path is individually plain, so
     /// whichever path models the browser sees an inert escaped string.
     var verdict: Verdict {
         let emissions = paths.map(\.emission)
+        if let refusal = Self.regionRefusal(in: emissions) { return refusal }
+        for case .refuse(.rawText(let closer)) in emissions { return .refuse(.rawText(closer: closer)) }
+        if emissions.contains(.css) {
+            let othersAreText = paths.allSatisfy { path in
+                path.emission == .css || path.state == .text
+                    || path.state == .rawText(closer: Path.noscriptCloser)
+            }
+            return othersAreText ? .css : .ambiguous(.textElement)
+        }
+        return combine(emissions)
+    }
+
+    /// The verdict for an XML or RSS template, which runs the same scanner
+    /// over an `XMLBuffer` that has no `css`: rules 1–3 and 6–9 of `verdict`,
+    /// with every text element's content plain, as it was before ADR 0021.
+    /// XML has no RAWTEXT elements, so the split does not apply there.
+    var uniformVerdict: Verdict {
+        let emissions = paths.map(\.uniformEmission)
+        if let refusal = Self.regionRefusal(in: emissions) { return refusal }
+        return combine(emissions)
+    }
+
+    /// Rules 1–3, shared by both verdicts: the regions never judged from
+    /// inside, then the poison path.
+    private static func regionRefusal(in emissions: [Path.Emission]) -> Verdict? {
         if emissions.contains(.refuse(.script)) { return .refuse(.script) }
         if emissions.contains(.refuse(.comment)) { return .refuse(.comment) }
         if emissions.contains(.unknown) { return .ambiguous(.arms) }
+        return nil
+    }
 
+    /// The last rules of both verdicts: agreement, a shared refusal, then the
+    /// disagreement that chooses the message.
+    private func combine(_ emissions: [Path.Emission]) -> Verdict {
         let first = emissions[0]
         if emissions.allSatisfy({ $0 == first }) {
             switch first {
             case .plain: return .plain
+            case .css: return .css
             case .quoted: return .quoted
             case .refuse(let state): return .refuse(state)
             case .unknown: return .ambiguous(.arms)
@@ -362,6 +413,7 @@ struct MarkupContext: Equatable {
         /// What a single path wants codegen to do.
         enum Emission: Equatable {
             case plain
+            case css
             case quoted
             case refuse(State)
             case unknown
@@ -415,7 +467,30 @@ struct MarkupContext: Equatable {
             }
         }
 
+        /// What this path wants in an HTML template, where the content of a
+        /// text element is split by element (ADR 0021): `<style>` content is
+        /// css; `<title>`, `<textarea>` and `<noscript>` content is plain, as
+        /// before; and the content of the other RAWTEXT/PLAINTEXT elements is
+        /// refused, because the browser reads it undecoded and it has no use
+        /// for a value.
         var emission: Emission {
+            guard case .rawText(let closer) = state else { return uniformEmission }
+            switch closer {
+            case "</style":
+                return .css
+            case "</title", "</textarea", Path.noscriptCloser:
+                return .plain
+            default:
+                // `</xmp`, `</iframe`, `</noembed`, `</noframes`,
+                // `</plaintext` — and any region added later, until it is
+                // decided: refusing is the safe direction.
+                return .refuse(state)
+            }
+        }
+
+        /// What this path wants when every text element's content is plain —
+        /// the emission before ADR 0021, kept for XML and RSS.
+        var uniformEmission: Emission {
             switch state {
             case .text, .quotedValue, .rawText:
                 return .plain
@@ -726,6 +801,10 @@ struct MarkupContext: Equatable {
         }
 
         private static let scriptCloser = "</script"
+
+        /// `<noscript>`'s closer: its content is allowed beside `<style>`'s
+        /// (ADR 0021) — css is right on both of its readings.
+        static let noscriptCloser = "</noscript"
 
         /// The delimiter after a fully matched closer puts the path inside that
         /// end tag, exactly where a path in data that read the same end tag

@@ -1,5 +1,5 @@
-<!-- props: all String — what stays legal around comments, scripts and text elements: closers end comments, a static script, plain text element content, quoted values after them -->
-@template(z: String, y: String, mode: String, title: String, body: String, c: String)
+<!-- props: String, except c: SafeCSS — what stays legal around comments, scripts and text elements: closers end comments, a static script, plain text element content, quoted values after them -->
+@template(z: String, y: String, mode: String, title: String, body: String, c: SafeCSS)
 <!--> <a href={ z }>
 <!-- x --!> <b title={ y }>
 <html data-theme-mode={ mode }>
