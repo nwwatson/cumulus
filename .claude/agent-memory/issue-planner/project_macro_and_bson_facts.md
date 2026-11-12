@@ -103,6 +103,38 @@ planning #102. Re-verify on a toolchain bump.
 - `encodeIfPresent(nil)` omits the key; `decodeIfPresent` handles both
   missing and null.
 
+**Unresolvable-KeyPath trap and KeyPath rendering (probed 2026-11-10, #134)**
+- Every path-taking ODM API (operators, factories, `sorted`,
+  `count(groupedBy:)`, `Index.init`/`.text`) funnels through
+  `Predicate<M>.path(_:)`, whose `preconditionFailure` interpolates
+  `\(M.self)` and `\(keyPath)`. No test pins that trap; CumulusDataTests
+  comments saying "Swift Testing has no death tests" are stale (exit tests
+  work, see [[cumulus-request-scope-and-exit-test-facts]]).
+- **A `preconditionFailure` message prints in debug builds only.** Probed
+  as the real trap (not a `print`) on 6.4.2 macOS and 6.2.4
+  `swift:6.2-noble`: debug prints `Fatal error: <message>`; `-O` prints no
+  message (0 bytes on macOS, only the `*** Signal 5` backtrace banner on
+  Linux), exit 133 either way. The app Dockerfile builds `-c release`, so
+  never write "traps with <message>" / "names the model" in an ADR, doc
+  comment or plan without "in debug builds". An exit test asserting on
+  stderr passes under `swift test` and fails under `swift test -c
+  release`. (`fatalError` does print under `-O`; that is a code change,
+  not a wording fix.) A plan that probes a trap message must run the trap
+  in both configurations; probing the interpolation with `print` is how
+  #134's plan shipped a false sentence into ADR 0021 (review of #181).
+- The *interpolation* `"\(keyPath)"` for an optional chain `\K.t?.x`
+  renders `\K.t?.x?` (trailing `?`) on 6.4.2 macOS and 6.2.4 Linux, debug
+  and `-O` — a fact about the string, not about what a trap prints. A computed
+  component (`\K.tags.count`) prints by name on macOS but
+  `<computed 0x… (Int)>` on Linux — never pin or promise the full KeyPath
+  spelling in a message; assert the stable prefix.
+- A property-level marker cannot rescue a type-info diagnostic: the macro
+  could diagnose only the *marked* property, the unmarked one stays
+  invisible unless the marker is made mandatory. Use this argument before
+  proposing "add a marker so the macro can see it".
+- "Erratum" to an accepted ADR = a short `extends` record (0014 is the
+  model); no accepted ADR has ever been edited in place.
+
 **Why:** #102 planning spent ~45 minutes on these; #104/#106/#121/#122 and
 M2's dirty-tracking macro sit on the same facts.
 

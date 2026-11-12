@@ -123,7 +123,7 @@ parallel and unblock everything. Drafts appear by slug until filed.
 Add a box here for every `kind:gap` the port files, so the milestone's
 real cost is visible.
 
-- [ ] #134 — Gap: optional `@Embedded` diagnostic (follow-up from #102)
+- [x] #134 — Gap: optional `@Embedded` diagnostic (follow-up from #102) → ADR 0021
 - [ ] #136 — Chore: macro diagnostics from the #102 review (conformance, `id` forms, `let` defaults, multi-binding, container name)
 - [ ] #139 — Gap: `Predicate`/`SortOrder` ambiguous with Foundation in Vapor-importing files — via `/design-api` (follow-up from #104)
 - [ ] #141 — Chore: an open component inside a nested `@fill` blames the enclosing directive (follow-up from #29)
@@ -138,6 +138,7 @@ real cost is visible.
 - [x] #170 — Gap: template plugin output names collide for same-basename views (`authors/show.html` vs `categories/show.html`) — blocks #125 (found building #125)
 - [x] #173 — Implement ADR 0012: `.xml`/`.rss`/`.txt` templates, `XMLTemplate`/`TextTemplate`, `RenderedXML`/`RenderedText` — blocks #126 (the implementation #118 never had)
 - [ ] #179 — Gap: `XMLBuffer` passes XML-forbidden control characters through, so one bad title makes the feed ill-formed (Builder substitutes `*`) — found reviewing #126
+- [ ] #180 — Chore: pin the unresolvable-KeyPath trap with an exit test (follow-up from #134)
 
 ## Filed — 2026-09-24 (`/expand-milestone M1 file`)
 

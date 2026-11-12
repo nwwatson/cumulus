@@ -107,4 +107,30 @@ diff of swift-syntax at two tags (`count == 0` early return), `curl -sL -o
 which only runs `swift format lint` — check which job a YAML comment is
 attached to before accepting a "pointer note" criterion.
 
+**"Traps with <message>" is a debug-only fact (#181 for #134, ADR 0021,
+2026-11-10).** `preconditionFailure`/`precondition` print nothing under
+`-O` (macOS: silent exit 133; noble 6.2.4: only the `*** Signal 5`
+backtrace), and `AppTemplate/Dockerfile` builds `-c release`. A plan that
+says "probed debug and -O, identical" usually probed the *string
+interpolation*, not the trap. For any ADR/doc sentence quoting a trap
+message, compile a 10-line replica with and without `-O` on both
+toolchains (the Docker image `swift:6.2-noble` is local; ~1 min). Graded
+Blocking on a never-edited ADR when unqualified; the decision itself
+stood (the trap is deterministic at construction, so dev/tests hit it).
+Everything else in that PR was true; the citation checks that paid off
+were suite-resolved test names, the fixture's non-nil optional, a Python
+byte-compare of the quoted literal, and a grep of the sibling
+`prose-swift/app/models` for "no Prose pull".
+
+**#181 round 2 (2026-11-10) was clean.** The fix reworded one ADR line
+before merge (allowed: the never-edited rule binds from merge). What to
+check on such a reword: `git diff <r1-sha> HEAD -- docs/adr` is one line;
+each new clause against code (`AppTemplate/Dockerfile` really says
+`swift build -c release`); the hedge ("expected to surface", not "will");
+re-run the trap replica on both toolchains. Linux `-O -g` backtrace does
+show `path(_:)` and the caller's file:line but no model/KeyPath text, so
+"names neither the model nor the path" holds. Deferred doc-comment fixes
+landed as a *comment* on the follow-up issue, not its body — flag as
+non-blocking each time.
+
 Related: [[cumulus-review-workflow]], [[cumulus-dev-supervisor-probes]].
