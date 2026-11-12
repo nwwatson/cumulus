@@ -225,7 +225,12 @@ struct MarkupContextTests {
         arguments: [
             ("<title>", MarkupContext.Verdict.plain),
             ("<textarea><a x=\"", .plain),
-            ("<style>.a ", .plain),
+            // ADR 0021: `<style>` content is CSS, on the RAWTEXT path beside
+            // element text — HTML and inline SVG alike, which the scanner
+            // cannot tell apart — and beside `<noscript>` content.
+            ("<style>.a ", .css),
+            ("<svg><style>.a ", .css),
+            ("<noscript><style>.a ", .css),
             ("<noscript><img src=\"", .plain),
             ("<!-->", .plain),
             ("<a href=", .quoted),
@@ -262,7 +267,20 @@ struct MarkupContextTests {
             ("<style>a<b x=", .ambiguous(.textElement)),
             ("<textarea><a x=\" </textarea><b href=", .ambiguous(.textElement)),
             ("<noscript><img src=", .ambiguous(.textElement)),
-            ("<plaintext><a href=", .ambiguous(.textElement)),
+            // ADR 0021: a css path beside anything but element text or
+            // `<noscript>` content is the text-element disagreement.
+            ("<title><style>", .ambiguous(.textElement)),
+            ("<style>a<b x=\"", .ambiguous(.textElement)),
+            // ADR 0021: the other RAWTEXT/PLAINTEXT elements are refused
+            // whatever the other reading says.
+            ("<plaintext><a href=", .refuse(.rawText(closer: "</plaintext"))),
+            ("<xmp>", .refuse(.rawText(closer: "</xmp"))),
+            ("<iframe>", .refuse(.rawText(closer: "</iframe"))),
+            ("<noembed>", .refuse(.rawText(closer: "</noembed"))),
+            ("<noframes>", .refuse(.rawText(closer: "</noframes"))),
+            ("<plaintext>", .refuse(.rawText(closer: "</plaintext"))),
+            ("<iframe src=", .quoted),
+            ("<xmp>x</xmp><a href=", .quoted),
         ]
     )
     func verdicts(text: String, expected: MarkupContext.Verdict) {
@@ -270,6 +288,17 @@ struct MarkupContextTests {
         context.scan(text)
 
         #expect(context.verdict == expected)
+    }
+
+    /// XML and RSS run the same scanner over an `XMLBuffer`, which has no
+    /// `css`, so ADR 0021's split is HTML-only: there every text element's
+    /// content keeps the plain verdict.
+    @Test("the uniform verdict keeps every text element plain", arguments: ["<style>.a ", "<xmp>"])
+    func uniformVerdictKeepsTextElementsPlain(text: String) {
+        var context = MarkupContext()
+        context.scan(text)
+
+        #expect(context.uniformVerdict == .plain)
     }
 
     @Test(
@@ -321,8 +350,9 @@ struct MarkupContextTests {
     /// Where `@children` may sit: a slot emits markup, not an escaped value,
     /// so it needs every path in element text. The text-element rows
     /// (`<title>`, `<textarea>`, `<style>`, `<noscript>`, `<plaintext>`) are
-    /// the ones that separate this predicate from `verdict == .plain`, which
-    /// holds there.
+    /// the ones that separate this predicate from the verdict, which accepts
+    /// an escaped value in the first four (plain, or css in `<style>`) and
+    /// refuses one in `<plaintext>` for a different reason (ADR 0021).
     @Test(
         "element text is every path in the data state",
         arguments: [

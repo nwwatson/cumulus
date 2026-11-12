@@ -132,7 +132,7 @@ real cost is visible.
 - [ ] #156 — ADR: decide the asset subsystem namespace, `app.assets` vs `app.cumulus.assets` (follow-up from #116)
 - [ ] #158 — Chore: importmap/vendoring review nits (follow-up from #117)
 - [x] #161 — Gap: insert(on:) per ADR 0013 §11 (follow-up from #121)
-- [ ] #165 — Gap: `{ expr }` inside `<style>` is HTML-escaped but RAWTEXT is never entity-decoded — via `/design-api` (follow-up from #123)
+- [x] #165 — Gap: `{ expr }` inside `<style>` is HTML-escaped but RAWTEXT is never entity-decoded — via `/design-api` (follow-up from #123)
 - [ ] #166 — Gap: compiled templates can't name Foundation/CumulusData types (`ObjectID`, `Calendar`, `Date`) — via `/design-api`; prose-swift works around it with `PostPageCard` and `Today` (follow-up from #123)
 - [ ] #168 — Gap: `Root`/`Get` refuse an action returning `any AsyncResponseEncodable` that `Resources` accepts — via `/design-api`; prose-swift works around it with `PostsIndexResponse` (follow-up from #124)
 - [x] #170 — Gap: template plugin output names collide for same-basename views (`authors/show.html` vs `categories/show.html`) — blocks #125 (found building #125)

@@ -27,3 +27,4 @@
 - [Port page probes](cumulus-port-page-probes.md) — #124/#125 clean; AC-contradicts-Rails = documented deviation; ranking seed; bodyHTML≠bodyPlain sentinel; scratch-DB parallel-drop trap + --filter recipe; literal-vs-valid-slug is the only ordering proof; JSONLD \u00xx escape; uncommitted memory recurs.
 - [Non-HTML buffer probes](cumulus-nonhtml-buffer-probes.md) — #174 (#173 PR A) clean; tail hides test bundles (count "Test run with"); zsh ${=MM} for hand swiftc; A5 substring is 6.4.2 wording, 6.2 unverified.
 - [Line trimmer probes](cumulus-line-trimmer-probes.md) — #175 (#173 PR B) clean; text-only position recompute, Character offsets (CRLF +1), lone \r not a LB, .txt never scans markup, shared-"\n" double-cut, scratch-probe traps.
+- [Style/SafeCSS probes](cumulus-style-css-probes.md) — #182 (#165, ADR 0021) clean; scratchpad swiftc overload loop against built CumulusView; optional shapes miss the unavailable message; one-armed @if = SVG path set.

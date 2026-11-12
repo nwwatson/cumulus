@@ -6,7 +6,9 @@
 /// an interpolation sitting
 /// somewhere inside a tag, or standing in for its name, or inside a comment, a
 /// script, or an element whose content a browser might read as markup, that
-/// escaping alone cannot make safe (ADR 0002), and a `@children` with no
+/// escaping alone cannot make safe (ADR 0002), an interpolation inside an
+/// element whose content a browser reads without decoding entities and that
+/// has no use for a value (ADR 0021), and a `@children` with no
 /// `children: Slot` declaration behind it or outside element content, and a
 /// component call outside element content or passed `children` as an
 /// attribute (ADR 0004), and a named slot rendered or filled where ADR 0009
@@ -68,6 +70,15 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
     /// (or, for `<noscript>`, with scripting off), where the two readings place
     /// the interpolation differently. Position: the interpolation's `{`.
     case interpolationInTextElement(position: SourcePosition)
+    /// `<xmp>{ x }</xmp>` — an interpolation inside `<xmp>`, `<iframe>`,
+    /// `<noembed>`, `<noframes>` or `<plaintext>`. In HTML a browser reads
+    /// their content as RAWTEXT or PLAINTEXT, never entity-decoded, so an
+    /// HTML-escaped value would arrive corrupted, and none of them needs a
+    /// value (ADR 0021; `<style>` takes `SafeCSS` instead). The message
+    /// names all five rather than one: when directive arms open different
+    /// elements, a single name would be false on some arm. Position: the
+    /// interpolation's `{`.
+    case interpolationInRawText(position: SourcePosition)
     /// `@children` in a template whose `@template` header declares no
     /// `children: Slot` prop, or that has no header at all. Rails analogue:
     /// none — `yield` needs no declaration; ADR 0004 makes the slot a typed
@@ -154,7 +165,8 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
             .interpolationInAmbiguousContext(let position),
             .interpolationAsElementName(let position), .interpolationInComment(let position),
             .interpolationInScript(let position), .interpolationInTextElement(let position),
-            .undeclaredChildren(let position), .childrenOutsideContent(let position),
+            .interpolationInRawText(let position), .undeclaredChildren(let position),
+            .childrenOutsideContent(let position),
             .componentOutsideContent(_, let position), .slotPassedAsAttribute(_, let position):
             return position
         case .undeclaredSlot(_, let position), .childrenNamedInSlot(_, let position),
@@ -213,6 +225,13 @@ public enum CodegenError: TemplateDiagnostic, Equatable, Sendable {
                 off for <noscript>), and the two readings place this interpolation differently — \
                 quote the value (name="{ expr }"); if it is not an attribute value, or the content \
                 before it opens a tag or a quote that is never closed, move the value outside the element
+                """
+        case .interpolationInRawText:
+            return """
+                An interpolation cannot sit inside <xmp>, <iframe>, <noembed>, <noframes> or \
+                <plaintext> — in HTML a browser reads their content without decoding entities, so \
+                an escaped value would arrive corrupted; move the value out of the element or onto \
+                an attribute
                 """
         case .undeclaredChildren:
             return """

@@ -14,11 +14,11 @@ struct CodegenTextRegions: Template {
 #sourceLocation(file: "codegen-text-regions.html", line: 2)
     let body: String
 #sourceLocation(file: "codegen-text-regions.html", line: 2)
-    let c: String
+    let c: SafeCSS
 #sourceLocation()
 
     func render(into buffer: inout HTMLBuffer, context: RenderContext) {
-        buffer.raw("<!-- props: all String — what stays legal around comments, scripts and text elements: closers end comments, a static script, plain text element content, quoted values after them -->\n\n<!--> <a href=\"")
+        buffer.raw("<!-- props: String, except c: SafeCSS — what stays legal around comments, scripts and text elements: closers end comments, a static script, plain text element content, quoted values after them -->\n\n<!--> <a href=\"")
 #sourceLocation(file: "codegen-text-regions.html", line: 3)
         buffer.text(z)
 #sourceLocation()
@@ -40,7 +40,7 @@ struct CodegenTextRegions: Template {
 #sourceLocation()
         buffer.raw("</textarea>\n<style>.a { color: ")
 #sourceLocation(file: "codegen-text-regions.html", line: 9)
-        buffer.text(c)
+        buffer.css(c)
 #sourceLocation()
         buffer.raw(" }</style>\n<a href=\"")
 #sourceLocation(file: "codegen-text-regions.html", line: 10)

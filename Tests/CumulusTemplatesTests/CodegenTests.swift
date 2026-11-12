@@ -152,6 +152,7 @@ struct TemplateTypeNameTests {
             CodegenError.interpolationInComment(position: Self.position),
             CodegenError.interpolationInScript(position: Self.position),
             CodegenError.interpolationInTextElement(position: Self.position),
+            CodegenError.interpolationInRawText(position: Self.position),
             CodegenError.undeclaredChildren(position: Self.position),
             CodegenError.childrenOutsideContent(position: Self.position),
             CodegenError.componentOutsideContent(name: "Card", position: Self.position),
@@ -397,6 +398,18 @@ struct CodegenFormatTests {
                 .interpolationInsideTag(position: SourcePosition(line: 2, column: 17, offset: 37)),
             ]
         )
+    }
+
+    /// ADR 0021's split is HTML-only: `XMLBuffer` has no `css`, and XML
+    /// reads no element's content as RAWTEXT.
+    @Test("an XML template keeps text for style and xmp content")
+    func xmlKeepsTextInsideTextElements() throws {
+        let swift = try codegen(
+            "@template(a: String)\n<style>{ a }</style><xmp>{ a }</xmp>", .rss, typeName: "T"
+        ).emit()
+
+        #expect(swift.ranges(of: "buffer.text(a)").count == 2)
+        #expect(!swift.contains("buffer.css"))
     }
 
     @Test("an XML template quotes a whole unquoted attribute value as HTML does")
@@ -2572,7 +2585,6 @@ struct CodegenAttributeContextTests {
         arguments: [
             ("<title>", "</title>"),
             ("<textarea>", "</textarea>"),
-            ("<style>.a { color: ", " }</style>"),
             ("<noscript><img src=\"", "\"></noscript>"),
         ]
     )
@@ -2587,6 +2599,57 @@ struct CodegenAttributeContextTests {
         #expect(appendCount(in: swift) == 2)
         #expect(swift.contains("buffer.raw(\"\(encoded(before))\")"))
         #expect(swift.contains("buffer.raw(\"\(encoded(after))\")"))
+    }
+
+    /// ADR 0021: inside `<style>` the value is CSS, so the call is `css` —
+    /// overload resolution then accepts only `SafeCSS` and numbers. The
+    /// braces are literal text by the time the tree is hand-built.
+    @Test("style content is emitted as css, with the runs around it untouched")
+    func styleContentIsEmittedAsCSS() throws {
+        let swift = try emit([
+            .text("<style>.a { color: "), .interpolation(swift: "x"), .text(" }</style>"),
+        ])
+
+        #expect(swift.contains("buffer.css(x)"))
+        #expect(!swift.contains("buffer.text(x)"))
+        #expect(appendCount(in: swift) == 2)
+        #expect(swift.contains(#"buffer.raw("<style>.a { color: ")"#))
+        #expect(swift.contains(#"buffer.raw(" }</style>")"#))
+    }
+
+    @Test(
+        "an interpolation inside a RAWTEXT or PLAINTEXT element other than style is refused",
+        arguments: ["xmp", "iframe", "noembed", "noframes", "plaintext"]
+    )
+    func rawTextElementContentIsRefused(element: String) {
+        #expect(throws: CodegenError.interpolationInRawText(position: Self.position)) {
+            try emit([.text("<\(element)>"), .interpolation(swift: "x"), .text("</\(element)>")])
+        }
+    }
+
+    @Test("an attribute on an iframe is still an ordinary attribute value")
+    func iframeAttributeIsStillQuoted() throws {
+        let swift = try emit([.text("<iframe src="), .interpolation(swift: "z"), .text("></iframe>")])
+
+        #expect(swift.contains(#"buffer.raw("<iframe src=\"")"#))
+        #expect(swift.contains("buffer.text(z)"))
+        #expect(swift.contains(#"buffer.raw("\"></iframe>")"#))
+    }
+
+    /// ADR 0021: a css reading beside one that is neither element text nor
+    /// `<noscript>` content — RCDATA, or a quoted value — has no emission that
+    /// is right on both.
+    @Test(
+        "style content beside a reading that is not element text is refused",
+        arguments: [
+            ("<title><style>", "</style></title>"),
+            ("<style>a<b x=\"", "\"></style>"),
+        ]
+    )
+    func styleBesideANonTextReadingIsRefused(before: String, after: String) {
+        #expect(throws: CodegenError.interpolationInTextElement(position: Self.position)) {
+            try emit([.text(before), .interpolation(swift: "x"), .text(after)])
+        }
     }
 
     /// The braces are literal text by the time the tree is hand-built — in a

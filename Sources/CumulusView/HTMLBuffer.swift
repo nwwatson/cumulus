@@ -12,7 +12,9 @@
 /// except for `SafeHTML`, which is raw by type). That is ADR 0002's XSS
 /// policy expressed as an API: the only markup that can reach the page
 /// unescaped is text a developer typed into a source file, or a value someone
-/// explicitly wrapped in `SafeHTML`.
+/// explicitly wrapped in `SafeHTML`. Inside `<style>`, which a browser never
+/// entity-decodes, generated code calls `css` instead, which takes only
+/// `SafeCSS` and numbers (ADR 0021).
 ///
 /// Storage is UTF-8 bytes, not a `String`, so every append is a memcpy: a
 /// `StaticString` chunk copies its bytes directly, and escaping writes into
@@ -141,6 +143,92 @@ public struct HTMLBuffer: Sendable {
         raw(value)
     }
 
+    /// Trusted CSS inside `<style>`: written without HTML escaping, except that
+    /// every `</` is written `<\/` (ADR 0021).
+    ///
+    /// Generated code calls `css` for every `{ expr }` in `<style>` content,
+    /// where a browser never entity-decodes, so escaping would corrupt the
+    /// stylesheet. In a CSS string `\/` is `/`, and `</` is not valid CSS
+    /// outside one, so the rewrite changes no well-formed stylesheet — and no
+    /// value, even a wrongly trusted one, can end the `<style>` element. A
+    /// value whose first byte is `/` written straight after a `<` already in
+    /// the buffer gets the same treatment, so `{ a }{ b }` cannot spell the
+    /// closer across two calls either. One residual is documented, not fixed:
+    /// a value ending in `<` followed by *template* text that begins
+    /// `/style>`, a closer the developer typed without its `<`.
+    ///
+    /// Rails analogue: `tag.style(css.html_safe)` — with the trust carried by
+    /// the type rather than a flag.
+    public mutating func css(_ value: SafeCSS) {
+        appendCSS(value.value)
+    }
+
+    /// Trusted CSS for an optional; `nil` writes nothing.
+    ///
+    /// Rails analogue: `<%= nil %>` renders the empty string.
+    public mutating func css(_ value: SafeCSS?) {
+        guard let value else { return }
+        appendCSS(value.value)
+    }
+
+    /// An integer inside `<style>` (`font-weight: { weight };`), written as
+    /// its `description`. Digits and a sign need neither escaping nor trust.
+    ///
+    /// Rails analogue: `<%= 700 %>` inside a `<style>` block.
+    public mutating func css(_ value: some BinaryInteger) {
+        storage.append(contentsOf: value.description.utf8)
+    }
+
+    /// A floating-point number inside `<style>` (`font-size: { size }rem;`),
+    /// written as `String(describing:)` gives it — `BinaryFloatingPoint` does
+    /// not promise a `description`, and converting to `Double` first would
+    /// print `Float(0.1)` as `0.10000000149011612`.
+    ///
+    /// Rails analogue: `<%= 2.5 %>` inside a `<style>` block.
+    public mutating func css(_ value: some BinaryFloatingPoint) {
+        storage.append(contentsOf: String(describing: value).utf8)
+    }
+
+    /// Refused: a `String` inside `<style>`. Exists only to carry the
+    /// diagnostic, which swiftc reports on the template's line.
+    @available(
+        *,
+        unavailable,
+        message:
+            "a String inside <style> is written without HTML decoding — validate it and wrap it in SafeCSS(trusted:), or move the value to a style=\"…\" attribute"
+    )
+    public mutating func css(_ value: String) {}
+
+    /// Refused: a `Substring` inside `<style>`, for the same reason as a
+    /// `String`.
+    @available(
+        *,
+        unavailable,
+        message:
+            "a Substring inside <style> is written without HTML decoding — validate it and wrap it in SafeCSS(trusted:), or move the value to a style=\"…\" attribute"
+    )
+    public mutating func css(_ value: Substring) {}
+
+    /// Refused: `SafeHTML` inside `<style>`. Sanitized markup is not safe
+    /// CSS; the two trust domains do not mix.
+    @available(
+        *,
+        unavailable,
+        message:
+            "SafeHTML is trusted as HTML, not as CSS — wrap validated CSS in SafeCSS(trusted:), or move the value to a style=\"…\" attribute"
+    )
+    public mutating func css(_ value: SafeHTML) {}
+
+    /// Refused: any other describable value (`Bool`, `Date`, an app enum)
+    /// inside `<style>`.
+    @available(
+        *,
+        unavailable,
+        message:
+            "only SafeCSS and numbers are written inside <style> — validate the value and wrap it in SafeCSS(trusted:), or move it to a style=\"…\" attribute"
+    )
+    public mutating func css(_ value: some CustomStringConvertible) {}
+
     /// HTML-escape a string: `&`, `<`, `>`, `"`, and `'` become entities.
     ///
     /// Correct for element text and for single- or double-quoted attribute
@@ -189,6 +277,40 @@ public struct HTMLBuffer: Sendable {
             Array(string.utf8).withUnsafeBufferPointer { bytes in
                 Self.appendEscaped(bytes, into: &storage)
             }
+        }
+    }
+
+    /// Writes trusted CSS into `storage`, `</` as `<\/` — including a `/` at
+    /// the start of `string` when the buffer already ends in `<`. Same
+    /// contiguous-storage fallback as `appendEscaped`, and the same reason it
+    /// never splits a scalar: `<` and `/` are ASCII.
+    private mutating func appendCSS(_ string: String) {
+        let appended = string.utf8.withContiguousStorageIfAvailable { bytes in
+            Self.appendCSS(bytes, into: &storage)
+            return true
+        }
+        if appended == nil {
+            Array(string.utf8).withUnsafeBufferPointer { bytes in
+                Self.appendCSS(bytes, into: &storage)
+            }
+        }
+    }
+
+    private static func appendCSS(_ bytes: UnsafeBufferPointer<UInt8>, into storage: inout [UInt8]) {
+        var previous = storage.last
+        var runStart = 0
+        for index in bytes.indices {
+            let byte = bytes[index]
+            defer { previous = byte }
+            guard byte == UInt8(ascii: "/"), previous == UInt8(ascii: "<") else { continue }
+            if index > runStart {
+                storage.append(contentsOf: UnsafeBufferPointer(rebasing: bytes[runStart..<index]))
+            }
+            storage.append(UInt8(ascii: "\\"))
+            runStart = index
+        }
+        if runStart < bytes.count {
+            storage.append(contentsOf: UnsafeBufferPointer(rebasing: bytes[runStart...]))
         }
     }
 

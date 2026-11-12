@@ -264,6 +264,38 @@ struct SourceLocationTests {
         #expect(result.status == 0, "\(result.stderr)")
     }
 
+    // MARK: Interpolation inside <style> (#165, ADR 0021)
+    //
+    // Codegen emits `buffer.css(…)` inside `<style>` and has no type
+    // information; the overload set decides legality. These pin that swiftc
+    // reports a refused value on the template's line — the line only, never
+    // the column, which is the generated statement's. That the real module's
+    // overloads refuse and accept the same shapes is `CompileFailTests`' job
+    // (the `view-css-` fixtures).
+
+    @Test(
+        "a String inside style is unavailable, reported at the template's line",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func aStringInsideStyleIsUnavailableAtTheTemplateLine() throws {
+        try Self.expectTypeError(
+            in: "@template(font: String)\n<p>x</p>\n<style>:root \\{ --font-display: { font }; \\}</style>",
+            reportedAt: "posts/show.html:3:",
+            naming: "'css' is unavailable"
+        )
+    }
+
+    @Test(
+        "a SafeCSS inside style typechecks",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func aSafeCSSInsideStyleTypechecks() throws {
+        let result = try Self.typecheck(
+            "@template(font: SafeCSS)\n<p>x</p>\n<style>:root \\{ --font-display: { font }; \\}</style>"
+        )
+        #expect(result.status == 0, "\(result.stderr)")
+    }
+
     // MARK: Named slots (#29, ADR 0009, ADR 0014)
     //
     // The template compiler cannot see a layout's header, so filling a slot
@@ -511,6 +543,22 @@ struct SourceLocationTests {
             public init() {}
             public mutating func raw(_ literal: StaticString) {}
             public mutating func text(_ value: String) {}
+            public mutating func css(_ value: SafeCSS) {}
+            public mutating func css(_ value: SafeCSS?) {}
+            public mutating func css(_ value: some BinaryInteger) {}
+            public mutating func css(_ value: some BinaryFloatingPoint) {}
+            @available(*, unavailable, message: "a String inside <style> is written without HTML decoding — validate it and wrap it in SafeCSS(trusted:), or move the value to a style=\\\"…\\\" attribute")
+            public mutating func css(_ value: String) {}
+            @available(*, unavailable, message: "a Substring inside <style> is written without HTML decoding — validate it and wrap it in SafeCSS(trusted:), or move the value to a style=\\\"…\\\" attribute")
+            public mutating func css(_ value: Substring) {}
+            @available(*, unavailable, message: "only SafeCSS and numbers are written inside <style> — validate the value and wrap it in SafeCSS(trusted:), or move it to a style=\\\"…\\\" attribute")
+            public mutating func css(_ value: some CustomStringConvertible) {}
+        }
+
+        public struct SafeCSS: Sendable, Hashable, CustomStringConvertible {
+            let value: String
+            public init(trusted value: String) { self.value = value }
+            public var description: String { value }
         }
 
         public struct RenderContext {

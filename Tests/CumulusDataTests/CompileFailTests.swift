@@ -2,8 +2,9 @@ import Foundation
 import Testing
 
 /// Compile-time guarantees of the query builder (#104, ADR 0013 §3), the
-/// routes DSL (#112, ADR 0010 §1 and §7, the `routes-` fixtures) and the
-/// non-HTML buffers (#173, ADR 0012, the `view-` fixture) that no
+/// routes DSL (#112, ADR 0010 §1 and §7, the `routes-` fixtures), the
+/// non-HTML buffers (#173, ADR 0012, the `view-` fixtures) and `HTMLBuffer.css`
+/// inside `<style>` (#165, ADR 0021, the `view-css-` fixtures) that no
 /// runtime test can pin: each fixture under `CompileFail/` is handed to
 /// `swiftc -typecheck` against the `CumulusData` module `swift build` just
 /// produced, and must fail at its marked line.
@@ -86,6 +87,50 @@ struct CompileFailTests {
         try Self.expectCompileFailure(
             fixture: "view-safehtml-into-xml-buffer.swift",
             naming: ["requires that 'SafeHTML' conform to 'CustomStringConvertible'"]
+        )
+    }
+
+    @Test(
+        "a String inside style does not compile, and the message names the remedy",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func cssOfAStringDoesNotCompile() throws {
+        try Self.expectCompileFailure(
+            fixture: "view-css-string.swift",
+            naming: ["'css' is unavailable", "a String inside <style>", "SafeCSS(trusted:)", "style="]
+        )
+    }
+
+    @Test(
+        "a Substring inside style does not compile, and the message names the remedy",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func cssOfASubstringDoesNotCompile() throws {
+        try Self.expectCompileFailure(
+            fixture: "view-css-substring.swift",
+            naming: ["'css' is unavailable", "a Substring inside <style>", "SafeCSS(trusted:)", "style="]
+        )
+    }
+
+    @Test(
+        "SafeHTML inside style does not compile, and the message names the remedy",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func cssOfSafeHTMLDoesNotCompile() throws {
+        try Self.expectCompileFailure(
+            fixture: "view-css-safehtml.swift",
+            naming: ["'css' is unavailable", "SafeHTML is trusted as HTML", "SafeCSS(trusted:)", "style="]
+        )
+    }
+
+    @Test(
+        "any other describable value inside style does not compile, and the message names the remedy",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func cssOfADescribableValueDoesNotCompile() throws {
+        try Self.expectCompileFailure(
+            fixture: "view-css-describable.swift",
+            naming: ["'css' is unavailable", "only SafeCSS and numbers", "SafeCSS(trusted:)", "style="]
         )
     }
 

@@ -1,0 +1,8 @@
+<!-- props: a: String — deliberately broken: an interpolation inside each element whose content HTML reads without decoding entities; the attribute spellings compile -->
+@template(a: String)
+<iframe src={ a } title="{ a }"></iframe>
+<xmp>{ a }</xmp>
+<iframe>{ a }</iframe>
+<noembed>{ a }</noembed>
+<noframes>{ a }</noframes>
+<plaintext>{ a }
