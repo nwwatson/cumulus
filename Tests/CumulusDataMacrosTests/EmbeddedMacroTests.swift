@@ -27,14 +27,14 @@ struct EmbeddedMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    headingFont = try c.decodeIfPresent(String.self, forKey: .headingFont) ?? "Playfair Display"
-                    headingFontSize = try c.decodeIfPresent(Double.self, forKey: .headingFontSize) ?? 2.25
+                    self.headingFont = try c.decodeIfPresent(String.self, forKey: .headingFont) ?? "Playfair Display"
+                    self.headingFontSize = try c.decodeIfPresent(Double.self, forKey: .headingFontSize) ?? 2.25
                 }
 
                 func encode(to encoder: any Encoder) throws {
                     var c = encoder.container(keyedBy: CodingKeys.self)
-                    try c.encode(headingFont, forKey: .headingFont)
-                    try c.encode(headingFontSize, forKey: .headingFontSize)
+                    try c.encode(self.headingFont, forKey: .headingFont)
+                    try c.encode(self.headingFontSize, forKey: .headingFontSize)
                 }
 
                 static var fieldKeyPaths: [PartialKeyPath<Typography>] {
@@ -85,12 +85,12 @@ struct EmbeddedMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    id = try c.decodeIfPresent(String.self, forKey: .id)
+                    self.id = try c.decodeIfPresent(String.self, forKey: .id)
                 }
 
                 func encode(to encoder: any Encoder) throws {
                     var c = encoder.container(keyedBy: CodingKeys.self)
-                    try c.encodeIfPresent(id, forKey: .id)
+                    try c.encodeIfPresent(self.id, forKey: .id)
                 }
 
                 static var fieldKeyPaths: [PartialKeyPath<Link>] {
@@ -100,6 +100,102 @@ struct EmbeddedMacroExpansionTests {
                 static func fieldPath(_ keyPath: PartialKeyPath<Link>) -> CumulusData.FieldPath? {
                     if keyPath == \\Link.id {
                         return "id"
+                    }
+                    return nil
+                }
+            }
+            """)
+    }
+
+    @Test func handWrittenConformanceEmitsNoClause() {
+        expandsTo(
+            """
+            @Embedded
+            struct E: Embedded, Equatable {
+                var x = 1
+            }
+            """,
+            """
+            struct E: Embedded, Equatable {
+                var x = 1
+            }
+
+            extension E {
+                enum CodingKeys: String, CodingKey {
+                    case x
+                }
+
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: CodingKeys.self)
+                    self.x = try c.decodeIfPresent(Int.self, forKey: .x) ?? 1
+                }
+
+                func encode(to encoder: any Encoder) throws {
+                    var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(self.x, forKey: .x)
+                }
+
+                static var fieldKeyPaths: [PartialKeyPath<E>] {
+                    var paths: [PartialKeyPath<E>] = [\\E.x]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\E.x)
+                    return paths
+                }
+
+                static func fieldPath(_ keyPath: PartialKeyPath<E>) -> CumulusData.FieldPath? {
+                    if keyPath == \\E.x {
+                        return "x"
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\E.x, prefix: "x") {
+                        return path
+                    }
+                    return nil
+                }
+            }
+            """, compilerAddsConformance: false)
+    }
+
+    /// The required-`id` rule is `@Model`'s alone: here a default applies as
+    /// for any other field.
+    @Test func defaultedIDIsAnOrdinaryField() {
+        expandsTo(
+            """
+            @Embedded
+            struct Link {
+                var id: String = ""
+            }
+            """,
+            """
+            struct Link {
+                var id: String = ""
+            }
+
+            extension Link: CumulusData.Embedded {
+                enum CodingKeys: String, CodingKey {
+                    case id
+                }
+
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: CodingKeys.self)
+                    self.id = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
+                }
+
+                func encode(to encoder: any Encoder) throws {
+                    var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(self.id, forKey: .id)
+                }
+
+                static var fieldKeyPaths: [PartialKeyPath<Link>] {
+                    var paths: [PartialKeyPath<Link>] = [\\Link.id]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Link.id)
+                    return paths
+                }
+
+                static func fieldPath(_ keyPath: PartialKeyPath<Link>) -> CumulusData.FieldPath? {
+                    if keyPath == \\Link.id {
+                        return "id"
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Link.id, prefix: "id") {
+                        return path
                     }
                     return nil
                 }
@@ -145,6 +241,48 @@ struct EmbeddedMacroDiagnosticTests {
                 DiagnosticSpec(
                     message:
                         "stored property 'accent' needs a type annotation or a literal initializer '@Embedded' can read",
+                    line: 3, column: 9)
+            ])
+    }
+
+    @Test func refusesMultipleBindings() {
+        expandsTo(
+            """
+            @Embedded
+            struct Theme {
+                var a, b: Int
+            }
+            """,
+            """
+            struct Theme {
+                var a, b: Int
+            }
+            """,
+            diagnostics: [
+                DiagnosticSpec(
+                    message:
+                        "'@Embedded' reads one stored property per declaration; declare 'a', 'b' separately",
+                    line: 3, column: 9)
+            ])
+    }
+
+    @Test func refusesALetWithADefault() {
+        expandsTo(
+            """
+            @Embedded
+            struct Theme {
+                let x: Int = 5
+            }
+            """,
+            """
+            struct Theme {
+                let x: Int = 5
+            }
+            """,
+            diagnostics: [
+                DiagnosticSpec(
+                    message:
+                        "stored property 'x' is a 'let' with a default value, which '@Embedded' cannot decode; declare it with 'var'",
                     line: 3, column: 9)
             ])
     }

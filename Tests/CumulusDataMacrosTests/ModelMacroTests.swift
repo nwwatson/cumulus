@@ -3,7 +3,10 @@ import Testing
 
 /// `@Model`'s expansion, pinned from the tool's formatted output. The
 /// `Category` pin is ADR 0013's listing ("What `@Model` expands to") —
-/// same declarations, laid out by `BasicFormat` rather than on one line.
+/// same declarations, laid out by `BasicFormat` rather than on one line —
+/// and the pin adds the `_cumulusEmbeddedFieldPath` lines on top of the
+/// listing, plus the `self.` the generated assignments and `encode` arguments
+/// carry so a property named `c` cannot shadow the container.
 @Suite("@Model expansion")
 struct ModelMacroExpansionTests {
     @Test func categoryExpandsAsInADR0013() {
@@ -38,20 +41,20 @@ struct ModelMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    id = try c.decode(ObjectID.self, forKey: .id)
-                    name = try c.decode(String.self, forKey: .name)
-                    slug = try c.decode(String.self, forKey: .slug)
-                    description = try c.decodeIfPresent(String.self, forKey: .description)
-                    position = try c.decodeIfPresent(Int.self, forKey: .position) ?? 0
+                    self.id = try c.decode(ObjectID.self, forKey: .id)
+                    self.name = try c.decode(String.self, forKey: .name)
+                    self.slug = try c.decode(String.self, forKey: .slug)
+                    self.description = try c.decodeIfPresent(String.self, forKey: .description)
+                    self.position = try c.decodeIfPresent(Int.self, forKey: .position) ?? 0
                 }
 
                 func encode(to encoder: any Encoder) throws {
                     var c = encoder.container(keyedBy: CodingKeys.self)
-                    try c.encode(id, forKey: .id)
-                    try c.encode(name, forKey: .name)
-                    try c.encode(slug, forKey: .slug)
-                    try c.encodeIfPresent(description, forKey: .description)
-                    try c.encode(position, forKey: .position)
+                    try c.encode(self.id, forKey: .id)
+                    try c.encode(self.name, forKey: .name)
+                    try c.encode(self.slug, forKey: .slug)
+                    try c.encodeIfPresent(self.description, forKey: .description)
+                    try c.encode(self.position, forKey: .position)
                 }
 
                 static func fieldPath(_ keyPath: PartialKeyPath<Category>) -> CumulusData.FieldPath? {
@@ -111,12 +114,12 @@ struct ModelMacroExpansionTests {
 
                 public init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    id = try c.decode(ObjectID.self, forKey: .id)
+                    self.id = try c.decode(ObjectID.self, forKey: .id)
                 }
 
                 public func encode(to encoder: any Encoder) throws {
                     var c = encoder.container(keyedBy: CodingKeys.self)
-                    try c.encode(id, forKey: .id)
+                    try c.encode(self.id, forKey: .id)
                 }
 
                 public static func fieldPath(_ keyPath: PartialKeyPath<Tag>) -> CumulusData.FieldPath? {
@@ -155,14 +158,14 @@ struct ModelMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    id = try c.decode(ObjectID.self, forKey: .id)
-                    value = try c.decode(String.self, forKey: .value)
+                    self.id = try c.decode(ObjectID.self, forKey: .id)
+                    self.value = try c.decode(String.self, forKey: .value)
                 }
 
                 func encode(to encoder: any Encoder) throws {
                     var c = encoder.container(keyedBy: CodingKeys.self)
-                    try c.encode(id, forKey: .id)
-                    try c.encode(value, forKey: .value)
+                    try c.encode(self.id, forKey: .id)
+                    try c.encode(self.value, forKey: .value)
                 }
 
                 static func fieldPath(_ keyPath: PartialKeyPath<Key>) -> CumulusData.FieldPath? {
@@ -215,18 +218,18 @@ struct ModelMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    id = try c.decode(ObjectID.self, forKey: .id)
-                    subtitle = try c.decodeIfPresent(String.self, forKey: .subtitle) ?? "Untitled"
-                    summary = try c.decodeIfPresent(String.self, forKey: .summary)
-                    tagIDs = try c.decodeIfPresent([ObjectID].self, forKey: .tagIDs) ?? []
+                    self.id = try c.decode(ObjectID.self, forKey: .id)
+                    self.subtitle = try c.decodeIfPresent(String.self, forKey: .subtitle) ?? "Untitled"
+                    self.summary = try c.decodeIfPresent(String.self, forKey: .summary)
+                    self.tagIDs = try c.decodeIfPresent([ObjectID].self, forKey: .tagIDs) ?? []
                 }
 
                 func encode(to encoder: any Encoder) throws {
                     var c = encoder.container(keyedBy: CodingKeys.self)
-                    try c.encode(id, forKey: .id)
-                    try c.encodeIfPresent(subtitle, forKey: .subtitle)
-                    try c.encodeIfPresent(summary, forKey: .summary)
-                    try c.encode(tagIDs, forKey: .tagIDs)
+                    try c.encode(self.id, forKey: .id)
+                    try c.encodeIfPresent(self.subtitle, forKey: .subtitle)
+                    try c.encodeIfPresent(self.summary, forKey: .summary)
+                    try c.encode(self.tagIDs, forKey: .tagIDs)
                 }
 
                 static func fieldPath(_ keyPath: PartialKeyPath<Page>) -> CumulusData.FieldPath? {
@@ -292,14 +295,14 @@ struct ModelMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    id = try c.decode(ObjectID.self, forKey: .id)
-                    title = try c.decode(String.self, forKey: .title)
+                    self.id = try c.decode(ObjectID.self, forKey: .id)
+                    self.title = try c.decode(String.self, forKey: .title)
                 }
 
                 func encode(to encoder: any Encoder) throws {
                     var c = encoder.container(keyedBy: CodingKeys.self)
-                    try c.encode(id, forKey: .id)
-                    try c.encode(title, forKey: .title)
+                    try c.encode(self.id, forKey: .id)
+                    try c.encode(self.title, forKey: .title)
                 }
 
                 static func fieldPath(_ keyPath: PartialKeyPath<Post>) -> CumulusData.FieldPath? {
@@ -316,6 +319,63 @@ struct ModelMacroExpansionTests {
                 }
             }
             """)
+    }
+
+    /// A struct that already writes `: Model` gets no second conformance (the
+    /// compiler passes no `protocols`). Also pins two rules at once: a
+    /// defaulted, qualified `id` still decodes with plain `decode` — the
+    /// default is for new values, never for a stored document — and `self.`
+    /// keeps a property named `c` apart from the generated container.
+    @Test func handWrittenConformanceEmitsNoClause() {
+        expandsTo(
+            """
+            @Model("things")
+            struct Thing: Model {
+                var id: CumulusData.ObjectID = ObjectID()
+                var c: String
+            }
+            """,
+            """
+            struct Thing: Model {
+                var id: CumulusData.ObjectID = ObjectID()
+                var c: String
+            }
+
+            extension Thing {
+                static var collection: String {
+                    "things"
+                }
+
+                enum CodingKeys: String, CodingKey {
+                    case id = "_id", c
+                }
+
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: CodingKeys.self)
+                    self.id = try c.decode(CumulusData.ObjectID.self, forKey: .id)
+                    self.c = try c.decode(String.self, forKey: .c)
+                }
+
+                func encode(to encoder: any Encoder) throws {
+                    var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(self.id, forKey: .id)
+                    try c.encode(self.c, forKey: .c)
+                }
+
+                static func fieldPath(_ keyPath: PartialKeyPath<Thing>) -> CumulusData.FieldPath? {
+                    if keyPath == \\Thing.id {
+                        return "_id"
+                    }
+                    if keyPath == \\Thing.c {
+                        return "c"
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Thing.c, prefix: "c") {
+                        return path
+                    }
+                    return nil
+                }
+            }
+            """, compilerAddsConformance: false)
     }
 }
 
@@ -428,6 +488,154 @@ struct ModelMacroDiagnosticTests {
                     message:
                         "stored property 'y' needs a type annotation or a literal initializer '@Model' can read",
                     line: 5, column: 9),
+            ])
+    }
+
+    @Test func refusesMultipleBindings() {
+        expandsTo(
+            """
+            @Model("things")
+            struct Thing {
+                var id: ObjectID
+                private var a, b: Int
+                var p = 1, q = 2
+            }
+            """,
+            """
+            struct Thing {
+                var id: ObjectID
+                private var a, b: Int
+                var p = 1, q = 2
+            }
+            """,
+            diagnostics: [
+                DiagnosticSpec(
+                    message:
+                        "'@Model' reads one stored property per declaration; declare 'a', 'b' separately",
+                    line: 4, column: 17),
+                DiagnosticSpec(
+                    message:
+                        "'@Model' reads one stored property per declaration; declare 'p', 'q' separately",
+                    line: 5, column: 9),
+            ])
+    }
+
+    /// A `let` with an initializer cannot be decoded into; `y` is also
+    /// unreadable, and both must be fixed.
+    @Test func refusesALetWithADefault() {
+        expandsTo(
+            """
+            @Model("things")
+            struct Thing {
+                var id: ObjectID
+                let x: Int = 5
+                let y = Status.draft
+            }
+            """,
+            """
+            struct Thing {
+                var id: ObjectID
+                let x: Int = 5
+                let y = Status.draft
+            }
+            """,
+            diagnostics: [
+                DiagnosticSpec(
+                    message:
+                        "stored property 'x' is a 'let' with a default value, which '@Model' cannot decode; declare it with 'var'",
+                    line: 4, column: 9),
+                DiagnosticSpec(
+                    message:
+                        "stored property 'y' is a 'let' with a default value, which '@Model' cannot decode; declare it with 'var'",
+                    line: 5, column: 9),
+                DiagnosticSpec(
+                    message:
+                        "stored property 'y' needs a type annotation or a literal initializer '@Model' can read",
+                    line: 5, column: 9),
+            ])
+    }
+
+    @Test func multiBindingIDIsNotAlsoReportedMissing() {
+        expandsTo(
+            """
+            @Model("things")
+            struct Thing {
+                var id, other: ObjectID
+            }
+            """,
+            """
+            struct Thing {
+                var id, other: ObjectID
+            }
+            """,
+            diagnostics: [
+                DiagnosticSpec(
+                    message:
+                        "'@Model' reads one stored property per declaration; declare 'id', 'other' separately",
+                    line: 3, column: 9)
+            ])
+    }
+
+    @Test func unreadableIDIsNotAlsoReportedMissing() {
+        expandsTo(
+            """
+            @Model("things")
+            struct Thing {
+                var id = ObjectID()
+            }
+            """,
+            """
+            struct Thing {
+                var id = ObjectID()
+            }
+            """,
+            diagnostics: [
+                DiagnosticSpec(
+                    message:
+                        "stored property 'id' needs a type annotation or a literal initializer '@Model' can read",
+                    line: 3, column: 9)
+            ])
+    }
+
+    @Test func letIDWithADefaultIsReportedOnce() {
+        expandsTo(
+            """
+            @Model("things")
+            struct Thing {
+                let id: ObjectID = ObjectID()
+            }
+            """,
+            """
+            struct Thing {
+                let id: ObjectID = ObjectID()
+            }
+            """,
+            diagnostics: [
+                DiagnosticSpec(
+                    message:
+                        "stored property 'id' is a 'let' with a default value, which '@Model' cannot decode; declare it with 'var'",
+                    line: 3, column: 9)
+            ])
+    }
+
+    /// Accepting a default did not widen the accepted types.
+    @Test func refusesTheDriverSpellingOfTheIDType() {
+        expandsTo(
+            """
+            @Model("things")
+            struct Thing {
+                var id: ObjectId = ObjectId()
+            }
+            """,
+            """
+            struct Thing {
+                var id: ObjectId = ObjectId()
+            }
+            """,
+            diagnostics: [
+                DiagnosticSpec(
+                    message: "'@Model' struct 'Thing' needs a stored property 'id: ObjectID'", line: 2,
+                    column: 8)
             ])
     }
 }

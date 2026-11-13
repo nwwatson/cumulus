@@ -22,7 +22,10 @@ struct MacroDiagnostic: DiagnosticMessage {
     static let collectionNotALiteral = MacroDiagnostic(
         "collectionNotALiteral", "'@Model' needs its collection name as a string literal")
 
-    /// `@Model` on a struct without `id: ObjectID`.
+    /// `@Model` on a struct without a stored instance property
+    /// `id: ObjectID` (also spelled `CumulusData.ObjectID`, and which may
+    /// carry a default): none declared, `id` computed or `static`, or `id`
+    /// of another type (`String`, `ObjectId`, `ObjectID?`).
     static func missingID(_ typeName: String) -> MacroDiagnostic {
         MacroDiagnostic(
             "missingID", "'@Model' struct '\(typeName)' needs a stored property 'id: ObjectID'")
@@ -33,5 +36,22 @@ struct MacroDiagnostic: DiagnosticMessage {
         MacroDiagnostic(
             "unreadableProperty",
             "stored property '\(name)' needs a type annotation or a literal initializer '@\(macro)' can read")
+    }
+
+    /// One declaration with several bindings (`var a, b: Int`): the macro
+    /// reads one stored property per declaration.
+    static func multipleBindings(_ names: [String], macro: String) -> MacroDiagnostic {
+        let list = names.map { "'\($0)'" }.joined(separator: ", ")
+        return MacroDiagnostic(
+            "multipleBindings",
+            "'@\(macro)' reads one stored property per declaration; declare \(list) separately")
+    }
+
+    /// A `let` with an initializer: it cannot be assigned in `init(from:)`.
+    static func letWithDefault(_ name: String, macro: String) -> MacroDiagnostic {
+        MacroDiagnostic(
+            "letWithDefault",
+            "stored property '\(name)' is a 'let' with a default value, which '@\(macro)' cannot decode; declare it with 'var'"
+        )
     }
 }

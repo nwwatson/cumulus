@@ -20,31 +20,25 @@ struct ModelMacro: ExtensionMacro {
             context.diagnose(Diagnostic(node: node, message: MacroDiagnostic.collectionNotALiteral))
             return []
         }
-        let scanned = StoredProperties(of: structDecl, macro: "Model", in: context)
-        let hasID = structDecl.memberBlock.members.contains { member in
-            guard let variable = member.decl.as(VariableDeclSyntax.self),
-                !variable.modifiers.contains(where: { $0.name.tokenKind == .keyword(.static) }),
-                variable.bindings.count == 1, let binding = variable.bindings.first
-            else { return false }
-            return binding.pattern.as(IdentifierPatternSyntax.self)?.identifier.text == "id"
-                && binding.typeAnnotation?.type.trimmedDescription == "ObjectID"
-                && binding.initializer == nil && binding.accessorBlock == nil
-        }
-        if !hasID {
+        let properties = StoredProperties(of: structDecl, macro: "Model", in: context)
+        if !properties.hasObjectID && !properties.reportedNames.contains("id") {
             context.diagnose(
                 Diagnostic(node: structDecl.name, message: MacroDiagnostic.missingID(structDecl.name.text)))
         }
-        guard let properties = scanned, hasID else { return [] }
+        guard !properties.reportedAny, properties.hasObjectID else { return [] }
 
         let typeName = type.trimmedDescription
         let members = [
             "\(properties.access)static var collection: String {\n    \(collection)\n}",
             properties.codingKeys(idKey: "_id"),
-            properties.initFromDecoder,
+            properties.initFromDecoder(idKey: "_id"),
             properties.encodeToEncoder,
             properties.fieldPath(type: typeName, idKey: "_id"),
         ]
-        return [extensionDecl("extension \(typeName): CumulusData.Model {\n\(extensionBody(members))\n}")]
+        // The compiler passes `protocols` empty when the struct already
+        // declares `Model`; a second conformance would be a redundant one.
+        let conformance = protocols.isEmpty ? "" : ": CumulusData.Model"
+        return [extensionDecl("extension \(typeName)\(conformance) {\n\(extensionBody(members))\n}")]
     }
 
     /// The single string-literal argument, as written; `nil` for anything

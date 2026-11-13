@@ -57,6 +57,65 @@ private func minimalDocument() -> Document {
     ]
 }
 
+/// Declaration shapes the macro must expand around: a hand-written `Model`
+/// conformance (no second one is added), a qualified and defaulted `id`, and
+/// properties named like the generated locals. Building this file is the
+/// proof; the macro-expansion tests do not run on Linux.
+@Model("shapes")
+private struct Shape: Model, Equatable {
+    var id: CumulusData.ObjectID = ObjectID()
+    var c: String
+    var decoder: Int = 1
+    var encoder: Int = 2
+}
+
+@Embedded
+private struct Pair: Embedded, Equatable {
+    var c: String = "c"
+}
+
+/// Only `Codable` is written, so the macro must still add `Model`.
+@Model("plain")
+private struct Plain: Codable {
+    var id: ObjectID
+}
+
+@Suite("@Model declaration shapes")
+struct ModelMacroShapeTests {
+    @Test func handWrittenConformanceCompilesAndRoundTrips() throws {
+        let original = Shape(c: "x", decoder: 3, encoder: 4)
+        let document = try BSONEncoder().encode(original)
+        #expect(document["_id"] is ObjectId)
+        #expect(document["c"] as? String == "x")
+        #expect(try BSONDecoder().decode(Shape.self, from: document) == original)
+        #expect(Shape.fieldPath(\Shape.c)?.string == "c")
+        #expect(Shape.fieldPath(\Shape.id)?.string == "_id")
+
+        let pair = try BSONDecoder().decode(Pair.self, from: [:] as Document)
+        #expect(pair == Pair())
+        #expect(Pair.fieldPath(\Pair.c)?.string == "c")
+    }
+
+    @Test func defaultedIDIsOmittedFromTheMemberwiseInitializer() {
+        #expect(Shape(c: "a").id != Shape(c: "a").id)
+    }
+
+    /// The default mints an id for a new value; a stored document always has
+    /// `_id`, so a decode without it must throw, not mint a second id.
+    @Test func defaultedIDIsStillRequiredOnDecode() throws {
+        var document = try BSONEncoder().encode(Shape(c: "x"))
+        document["_id"] = nil
+        #expect(throws: (any Error).self) {
+            try BSONDecoder().decode(Shape.self, from: document)
+        }
+    }
+
+    @Test func codableOnlyStructStillGetsTheModelConformance() {
+        let type: any Model.Type = Plain.self
+        #expect(type.collection == "plain")
+    }
+}
+
 @Suite("@Model at runtime")
 struct ModelMacroRuntimeTests {
     @Test func memberwiseInitializerSurvives() {

@@ -17,17 +17,19 @@ struct EmbeddedMacro: ExtensionMacro {
             context.diagnose(Diagnostic(node: node, message: MacroDiagnostic.notAStruct("Embedded")))
             return []
         }
-        guard let properties = StoredProperties(of: structDecl, macro: "Embedded", in: context) else {
-            return []
-        }
+        let properties = StoredProperties(of: structDecl, macro: "Embedded", in: context)
+        guard !properties.reportedAny else { return [] }
         let typeName = type.trimmedDescription
         let members = [
             properties.codingKeys(idKey: nil),
-            properties.initFromDecoder,
+            properties.initFromDecoder(idKey: nil),
             properties.encodeToEncoder,
             properties.fieldKeyPaths(type: typeName),
             properties.fieldPath(type: typeName, idKey: nil),
         ]
-        return [extensionDecl("extension \(typeName): CumulusData.Embedded {\n\(extensionBody(members))\n}")]
+        // The compiler passes `protocols` empty when the struct already
+        // declares `Embedded`; a second conformance would be a redundant one.
+        let conformance = protocols.isEmpty ? "" : ": CumulusData.Embedded"
+        return [extensionDecl("extension \(typeName)\(conformance) {\n\(extensionBody(members))\n}")]
     }
 }
