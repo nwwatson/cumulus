@@ -26,36 +26,78 @@ struct StoredProperties {
     /// protocol requirements.
     let access: String
 
-    /// Scans `structDecl`'s stored properties, reporting every one whose
-    /// type cannot be read from the syntax; `nil` when any was reported.
-    init?(of structDecl: StructDeclSyntax, macro: String, in context: some MacroExpansionContext) {
+    /// Whether the scan reported a diagnostic; the macro then emits nothing.
+    let reportedAny: Bool
+
+    /// The names of the bindings the scan reported, so `@Model` does not
+    /// also say `id` is missing when it was refused for another reason.
+    let reportedNames: Set<String>
+
+    /// Scans `structDecl`'s stored properties, reporting every declaration
+    /// the macro cannot read: several bindings in one declaration, a `let`
+    /// with an initializer, and a type that cannot be read from the syntax.
+    init(of structDecl: StructDeclSyntax, macro: String, in context: some MacroExpansionContext) {
         var properties: [StoredProperty] = []
-        var readable = true
+        var reportedNames: Set<String> = []
+        var reportedAny = false
         for member in structDecl.memberBlock.members {
             guard let variable = member.decl.as(VariableDeclSyntax.self),
                 !variable.modifiers.contains(where: { $0.name.tokenKind == .keyword(.static) })
             else { continue }
             if variable.bindings.count > 1 {
-                for binding in variable.bindings {
-                    Self.reportUnreadable(binding, macro: macro, in: context)
-                }
-                readable = false
+                let names = variable.bindings.map { Self.name(of: $0) }
+                context.diagnose(
+                    Diagnostic(
+                        node: variable.bindings,
+                        message: MacroDiagnostic.multipleBindings(names, macro: macro)))
+                reportedNames.formUnion(names)
+                reportedAny = true
                 continue
             }
             guard let binding = variable.bindings.first, !Self.isComputed(binding) else { continue }
+            var refused = false
+            if variable.bindingSpecifier.tokenKind == .keyword(.let), binding.initializer != nil {
+                context.diagnose(
+                    Diagnostic(
+                        node: binding,
+                        message: MacroDiagnostic.letWithDefault(Self.name(of: binding), macro: macro)))
+                refused = true
+            }
             guard let property = Self.read(binding) else {
                 Self.reportUnreadable(binding, macro: macro, in: context)
-                readable = false
+                reportedNames.insert(Self.name(of: binding))
+                reportedAny = true
+                continue
+            }
+            if refused {
+                reportedNames.insert(Self.name(of: binding))
+                reportedAny = true
                 continue
             }
             properties.append(property)
         }
-        guard readable else { return nil }
         self.properties = properties
+        self.reportedAny = reportedAny
+        self.reportedNames = reportedNames
         self.access =
             structDecl.modifiers
             .first { [.keyword(.public), .keyword(.package)].contains($0.name.tokenKind) }
             .map { "\($0.name.text) " } ?? ""
+    }
+
+    /// `@Model`'s `id`: a non-optional `ObjectID` (or `CumulusData.ObjectID`);
+    /// a default is allowed, the writer's business. The type text is compared
+    /// without whitespace, so `CumulusData . ObjectID` still counts.
+    var hasObjectID: Bool {
+        properties.contains { property in
+            guard property.key == "id", !property.isOptional else { return false }
+            return ["ObjectID", "CumulusData.ObjectID"].contains(
+                property.decodedType.filter { !$0.isWhitespace })
+        }
+    }
+
+    private static func name(of binding: PatternBindingSyntax) -> String {
+        binding.pattern.trimmedDescription
     }
 
     /// A binding with a getter (or any accessor but `willSet`/`didSet`) is
@@ -142,15 +184,20 @@ struct StoredProperties {
         return "\(access)enum CodingKeys: String, CodingKey {\n    case \(cases.joined(separator: ", "))\n}"
     }
 
-    /// `init(from:)`: a declared default applies when the key is missing.
-    var initFromDecoder: String {
+    /// `init(from:)`: a declared default applies when the key is missing —
+    /// except for `@Model`'s `id` (`idKey` non-nil), whose default mints an
+    /// id for a new value and must never stand in for a stored document's
+    /// `_id`. Assignments go through `self.` so a property named like the
+    /// local container `c` is not shadowed.
+    func initFromDecoder(idKey: String?) -> String {
         var lines = ["let c = try decoder.container(keyedBy: CodingKeys.self)"]
         for property in properties {
-            let call =
-                property.isOptional || property.defaultValue != nil ? "decodeIfPresent" : "decode"
+            let required = idKey != nil && property.key == "id"
+            let defaultValue = required ? nil : property.defaultValue
+            let call = property.isOptional || defaultValue != nil ? "decodeIfPresent" : "decode"
             var line =
-                "\(property.name) = try c.\(call)(\(property.decodedType).self, forKey: .\(property.name))"
-            if let defaultValue = property.defaultValue { line += " ?? \(defaultValue)" }
+                "self.\(property.name) = try c.\(call)(\(property.decodedType).self, forKey: .\(property.name))"
+            if let defaultValue { line += " ?? \(defaultValue)" }
             lines.append(line)
         }
         return block("\(access)init(from decoder: any Decoder) throws", lines)
@@ -162,7 +209,7 @@ struct StoredProperties {
         var lines = ["var c = encoder.container(keyedBy: CodingKeys.self)"]
         for property in properties {
             let call = property.isOptional ? "encodeIfPresent" : "encode"
-            lines.append("try c.\(call)(\(property.name), forKey: .\(property.name))")
+            lines.append("try c.\(call)(self.\(property.name), forKey: .\(property.name))")
         }
         return block("\(access)func encode(to encoder: any Encoder) throws", lines)
     }
