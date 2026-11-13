@@ -29,3 +29,13 @@ run the exact command on the exact toolchain and quote the count. When the
 re-probe contradicts the issue, write the Understanding as a stop with the
 options and their measured costs; do not plan around the false criterion.
 Related: [[probe-language-claims]], [[cumulus-issue-overlap]].
+
+**Second instance (2026-11-12, #179):** the issue said "Rails' Builder
+replaces them with `*`" and made `*` an acceptance criterion alongside
+"compare with real Builder output". The installed gem substitutes U+FFFD
+(`*` is a Ruby 1.8 branch). The rule extends to claims about what *Rails or
+a gem* does: read the gem source and run it through the app's bundle before
+the claim becomes a criterion. When the caller explicitly wants a full plan,
+write it against the measured behaviour with a blocking step-0 gate naming
+the contradicting criteria and the one-constant cost of the other choice —
+never pick silently.

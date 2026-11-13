@@ -25,9 +25,21 @@ public enum XMLMediaType: Sendable {
 ///
 /// Generated code calls `raw` for static template chunks and `text` for
 /// every `{ expr }`. `text` uses `HTMLBuffer`'s five-character escaper —
-/// there is one escaper in CumulusView, not two. Everything it produces is
-/// well-formed XML: `&amp;`, `&lt;`, `&gt;` and `&quot;` are predefined XML
-/// entities and `&#39;` is a numeric character reference.
+/// there is one escaper in CumulusView, not two — and, in the same pass,
+/// replaces each character XML 1.0 forbids with U+FFFD REPLACEMENT CHARACTER:
+/// U+0000–U+0008, U+000B, U+000C, U+000E–U+001F, U+FFFE and U+FFFF. So
+/// whatever value is interpolated, the text it adds is well-formed XML:
+/// `&amp;`, `&lt;`, `&gt;` and `&quot;` are predefined XML entities, `&#39;`
+/// is a numeric character reference, and nothing else it emits is illegal.
+/// Tab, LF, CR and every other character pass through.
+///
+/// Rails analogue: `Builder::XChar.encode`, which does the same
+/// substitution (builder 3.3.0, ADR 0022). Two deliberate differences: the
+/// framework does not transliterate U+0080–U+009F to Windows-1252, and it
+/// escapes `"` and `'` in element text as well.
+///
+/// `raw(_:)` is not covered: a `StaticString` literal is the author's text
+/// and is appended verbatim.
 ///
 /// This buffer must not gain, without an ADR:
 /// - **a `SafeHTML` overload of `text` or `raw`.** Trust in `SafeHTML` means
@@ -84,7 +96,7 @@ public struct XMLBuffer: Sendable {
     /// Rails analogue: builder's `xml.title(post.title)`, which escapes the
     /// text it is given.
     public mutating func text(_ value: String) {
-        HTMLBuffer.appendEscaped(value, into: &storage)
+        appendEscaped(value)
     }
 
     /// Escaped dynamic output for anything displayable — `Int`, `Bool`,
@@ -93,7 +105,7 @@ public struct XMLBuffer: Sendable {
     ///
     /// Rails analogue: builder calling `to_s` on a value, then escaping it.
     public mutating func text(_ value: some CustomStringConvertible) {
-        HTMLBuffer.appendEscaped(value.description, into: &storage)
+        appendEscaped(value.description)
     }
 
     /// Escaped dynamic output for an optional; `nil` renders nothing.
@@ -101,6 +113,13 @@ public struct XMLBuffer: Sendable {
     /// Rails analogue: builder renders `nil` as the empty string.
     public mutating func text<Value: CustomStringConvertible>(_ value: Value?) {
         guard let value else { return }
-        HTMLBuffer.appendEscaped(value.description, into: &storage)
+        appendEscaped(value.description)
+    }
+
+    /// The one call every `text` overload makes, so they cannot drift: the
+    /// shared escaper in XML mode (five entities plus U+FFFD for characters
+    /// XML forbids; ADR 0022).
+    private mutating func appendEscaped(_ string: String) {
+        HTMLBuffer.appendEscaped(string, into: &storage, replacingXMLForbidden: true)
     }
 }

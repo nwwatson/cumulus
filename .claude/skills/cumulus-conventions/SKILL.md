@@ -255,7 +255,10 @@ Sitemap: { sitemapURL }
   `feeds/index.rss` cannot coexist — both name `FeedsIndex`, and the build
   fails naming both files. There is no `as:` and no `Accept` negotiation: a
   route serves one format.
-- In XML, `{ }` escapes with the HTML five-entity escaper (well-formed XML).
+- In XML, `{ }` escapes with the HTML five-entity escaper and replaces each
+  character XML 1.0 forbids (U+0000–U+0008, U+000B, U+000C, U+000E–U+001F,
+  U+FFFE, U+FFFF) with U+FFFD, as Builder does (ADR 0022), so the result is
+  well-formed. Literals (`raw`) and `.txt` output are not touched.
   `SafeHTML` does not reach an `XMLBuffer`: `{ post.bodyHTML }` in a `.rss`
   does not compile; write `{ post.bodyHTML.value }`, which escapes (an HTML
   body in `<content:encoded>` renders `&lt;p&gt;…`, entities double-escaped
