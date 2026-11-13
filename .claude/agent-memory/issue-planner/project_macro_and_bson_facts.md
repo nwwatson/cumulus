@@ -142,3 +142,36 @@ M2's dirty-tracking macro sit on the same facts.
 that round-trips through BSON, and any plan proposing a compile-time
 diagnostic from a macro. Related: [[cumulus-fixture-and-test-facts]],
 [[probe-language-claims]], [[cumulus-swiftpm-consumer-facts]].
+
+**Extension-macro conformances, scan diagnostics, expansion-buffer errors
+(probed 2026-11-12 on a patched scratch copy, #136; 6.4.2 macOS and
+6.2.4 `swift:6.2-noble`)**
+- `conformingTo protocols` is **empty** when the struct already writes the
+  conformance (`@Model struct T: Model`) and non-empty when it writes only
+  a refined-from protocol (`: Codable`). Both toolchains. Emitting the
+  clause unconditionally gives `macro expansion @Model:1:31: error:
+  redundant conformance`.
+- swift-syntax's test `MacroSystem` passes `MacroSpec(type:conformances:)`
+  **verbatim** — no filtering against the inheritance clause, and the
+  default is `[]`. A macro that honours `protocols` needs the test helper
+  to pass the conformance, or every pin loses its clause. Any plan that
+  touches this must change the helper first, as its own verifiable step.
+- `Diagnostic(node: variable.bindings, …)` reports at the first binding
+  name (column after `private var `), not at the modifier.
+- Definite-initialization errors in an expansion (`immutable value
+  'self.x' may only be initialized once`) are emitted after type checking,
+  so any other error in the module hides them — isolate the shape (or use
+  `swiftc -emit-sil`) before saying "no error".
+- Generated `init(from:)`/`encode(to:)` locals shadow stored properties:
+  a property named like the container breaks **both** functions, and
+  `self.` is needed on the encode argument too. `decoder`/`encoder`
+  properties are fine once `self.`-qualified.
+- A default that names a static member unqualified (`static let d = 3;
+  var x: Int = d`) is valid Swift but fails when copied into a generated
+  init (`static member 'd' cannot be used on instance of type`). Unfixed
+  as of #136; no syntax-only fix (macro cannot tell static from global).
+- Scratch-probe cost: `git archive HEAD | tar -x` + `swift build
+  --build-tests` cold = ~4 min on macOS; rebuild after a macro patch =
+  15 s; the same tree piped by `tar` into `swift:6.2-noble` builds with
+  tests in ~3 min. Cheap enough to run every either/or choice before
+  planning it.
