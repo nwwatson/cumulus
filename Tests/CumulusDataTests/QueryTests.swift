@@ -31,7 +31,7 @@ private struct Article: Equatable {
 }
 
 // No text index: `Plain.where(…).text(_:)` traps naming the model (ADR
-// 0016 §3) — documented on `Query.text`, not pinned (no death tests).
+// 0016 §3) — documented on `Query.text`, not pinned by an exit test.
 @Model("unsearchable")
 private struct Plain {
     var id: ObjectID
