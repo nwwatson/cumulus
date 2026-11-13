@@ -44,3 +44,32 @@ before trusting the gate, and check that the `docs/issues/m1/README.md`
 #173 box is ticked only by PR C (plan: "only C ticks the ledger"). Related:
 [[cumulus-view-runtime-probes]], [[cumulus-controller-bridge-review]],
 [[cumulus-review-workflow]].
+
+**PR #183 (#179, ADR 0022: XML-forbidden characters become U+FFFD,
+2026-11-12) was clean, no Blocking.** The check that settled it, cheaper
+and stronger than mutants: `git archive HEAD Sources/CumulusView` and
+`git archive master Sources/CumulusView` into the scratchpad, compile each
+with one probe `main.swift` into an executable (`swiftc -O -swift-version 6
+-package-name cumulus -parse-as-library -D HEADBUILD -o probe-head
+head/Sources/CumulusView/*.swift probe/main.swift` — same module, so
+`internal`/`private`-adjacent API is reachable; CumulusView has no
+dependencies). The probe walks all 1,112,064 scalars in five neighbour
+contexts, compares `XMLBuffer.text` to a scalar-level reference, and dumps
+`HTMLBuffer.text`/`escape` bytes to a file; `cmp` of the HEAD and master
+dumps is the literal proof of "HTMLBuffer output is byte-identical".
+About 2 minutes including both builds.
+
+- The Builder replay one-liner in ADR 0022 runs as written from
+  `~/Projects/full-stack-vapor/prose-rails` (`bundle exec`, ruby 3.4.4,
+  builder 3.3.0) and reproduced the ADR's rows exactly (31 → U+FFFD, 27 C1
+  → Windows-1252). Builder also emits `&#10;` for LF in attribute values;
+  Cumulus deliberately does not (ADR 0022 scope fence).
+- "Whatever is interpolated is well-formed" holds only because the compiler
+  refuses `{ }` inside comments, CDATA, DOCTYPE and `<?…?>` (probe:
+  `cumulus-template-compiler` on `<!-- { x } -->` exits 1). If that refusal
+  is ever relaxed, the `XMLBuffer` doc claim becomes false (`--`, `]]>`).
+- Unverified by me: "Linux's `XMLParser` accepts forbidden controls inside
+  attribute values" (comment in `Tests/CumulusViewTests/XMLWellFormedness.swift`);
+  the orchestrator's container run only shows the suite is green there.
+- The task asked for a review file again; constraints still say inline
+  only ([[cumulus-review-workflow]]).

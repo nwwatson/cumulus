@@ -94,3 +94,31 @@ the list above is pre-implementation; these are the merged facts:**
   branches after #174 landed, so only PR A reached master until recovery
   PR #177. Before calling a prerequisite "merged", check `origin/master`
   for the code, not the PR state.
+
+**Added 2026-11-12 while planning #179 (XML-forbidden characters) —
+Rails Builder and `XMLParser` facts, all measured:**
+- **Builder's substitute is U+FFFD, not `*`.** `Builder::XChar::REPLACEMENT_CHAR`
+  is `"�"` on every Ruby with `String#encode` (1.9+); `*` is the Ruby
+  1.8 fallback. Supersedes the "Builder replaces them" bullet above, and the
+  issue body's `*`. Full sweep on builder 3.3.0 / Ruby 3.4.4: exactly the 29
+  forbidden C0 controls + U+FFFE + U+FFFF become U+FFFD; 27 C1 controls
+  (U+0080–U+009F minus 81/8D/8F/90/9D) are transliterated to Windows-1252
+  characters; U+007F and other noncharacters pass. Builder escapes only
+  `& < >` in text (`"`, LF, CR also in attributes) — byte comparison with
+  Cumulus is only valid for quote-free inputs.
+- **Replaying Builder locally:** `cd ~/Projects/full-stack-vapor/prose-rails
+  && bundle exec ruby -e 'require "builder"; …'` works (rbenv 3.4.4, gem at
+  `~/.rbenv/versions/3.4.4/lib/ruby/gems/3.4.0/gems/builder-3.3.0`). Keep the
+  `-e` body ASCII-only (`\uXXXX` escapes) — a literal non-ASCII byte in a
+  zsh single-quoted `-e` is a Ruby syntax error.
+- **`XMLParser` differs by platform inside attribute values:** Linux
+  `FoundationXML` (swift:6.2-noble) accepts raw U+0001–U+001F/U+FFFE/U+FFFF
+  in an attribute value; macOS rejects them. In element text both reject
+  all 31. Negative controls go in element text. `FoundationXML` needs no
+  package dependency (bare `swiftc` links it in the container).
+- The shared escaper is `HTMLBuffer.appendEscaped(_:into:)` (internal String
+  overload + private byte scanner); `XMLBuffer` is its only other caller,
+  `TextBuffer` never calls it. No escaper benchmark exists in the repo.
+- A behaviour fix that falsifies a sentence in an accepted ADR gets an
+  `extends` record in the same PR (0022 planned for #179), even with "no new
+  API surface".
