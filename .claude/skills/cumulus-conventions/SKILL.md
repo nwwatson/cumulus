@@ -311,7 +311,9 @@ about a conflicting `#fileID` for every pair of views sharing a file name
 - Models are structs: `@Model("posts") struct Post { var id: ObjectID; … }`.
   `id` maps to `_id` by convention — there is no `@ID`. Declared defaults
   (`var featured = false`) apply when a stored document lacks the key, so a
-  new defaulted field needs no backfill.
+  new defaulted field needs no backfill. `id` may be declared
+  `var id: ObjectID = ObjectID()`; that default is for new values only —
+  decoding a document without `_id` still throws.
 - Embedded documents: mark the *type* `@Embedded struct Typography { … }` and
   hold it non-optionally (`var typography: Typography`); its fields query as
   `\.typography.headingFont`. PREFER embedding over references when data is
