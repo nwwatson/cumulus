@@ -377,6 +377,222 @@ struct ModelMacroExpansionTests {
             }
             """, compilerAddsConformance: false)
     }
+
+    /// A default that is one bare name of a static declared in the struct's
+    /// body is emitted as `Self.<name>`; `z`'s `e` is not declared static
+    /// there (an extension static looks the same) and is copied verbatim.
+    @Test func staticMemberDefaultIsQualifiedWithSelf() {
+        expandsTo(
+            """
+            @Model("settings")
+            struct Settings {
+            static let d = 3, f = 4
+            static var `default`: Int { 9 }
+            var id: ObjectID
+            var x: Int = d
+            var y: Int = `default`
+            var z: Int = e
+            var w: Int? = f
+            }
+            """,
+            """
+            struct Settings {
+            static let d = 3, f = 4
+            static var `default`: Int { 9 }
+            var id: ObjectID
+            var x: Int = d
+            var y: Int = `default`
+            var z: Int = e
+            var w: Int? = f
+            }
+
+            extension Settings: CumulusData.Model {
+                static var collection: String {
+                    "settings"
+                }
+
+                enum CodingKeys: String, CodingKey {
+                    case id = "_id", x, y, z, w
+                }
+
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: CodingKeys.self)
+                    self.id = try c.decode(ObjectID.self, forKey: .id)
+                    self.x = try c.decodeIfPresent(Int.self, forKey: .x) ?? Self.d
+                    self.y = try c.decodeIfPresent(Int.self, forKey: .y) ?? Self.`default`
+                    self.z = try c.decodeIfPresent(Int.self, forKey: .z) ?? e
+                    self.w = try c.decodeIfPresent(Int.self, forKey: .w) ?? Self.f
+                }
+
+                func encode(to encoder: any Encoder) throws {
+                    var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(self.id, forKey: .id)
+                    try c.encode(self.x, forKey: .x)
+                    try c.encode(self.y, forKey: .y)
+                    try c.encode(self.z, forKey: .z)
+                    try c.encodeIfPresent(self.w, forKey: .w)
+                }
+
+                static func fieldPath(_ keyPath: PartialKeyPath<Settings>) -> CumulusData.FieldPath? {
+                    if keyPath == \\Settings.id {
+                        return "_id"
+                    }
+                    if keyPath == \\Settings.x {
+                        return "x"
+                    }
+                    if keyPath == \\Settings.y {
+                        return "y"
+                    }
+                    if keyPath == \\Settings.z {
+                        return "z"
+                    }
+                    if keyPath == \\Settings.w {
+                        return "w"
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Settings.x, prefix: "x") {
+                        return path
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Settings.y, prefix: "y") {
+                        return path
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Settings.z, prefix: "z") {
+                        return path
+                    }
+                    return nil
+                }
+            }
+            """)
+    }
+
+    /// The `__macro_local_…` spellings are swift-syntax 602.0.0's test
+    /// context; a bump may change them (a re-bless, not a behaviour change).
+    @Test func defaultNamingAGeneratedLocalRenamesIt() {
+        expandsTo(
+            """
+            @Model("shadowed")
+            struct Shadowed {
+            var id: ObjectID
+            var x: Int = c
+            var y: Int = decoder + 1
+            }
+            """,
+            """
+            struct Shadowed {
+            var id: ObjectID
+            var x: Int = c
+            var y: Int = decoder + 1
+            }
+
+            extension Shadowed: CumulusData.Model {
+                static var collection: String {
+                    "shadowed"
+                }
+
+                enum CodingKeys: String, CodingKey {
+                    case id = "_id", x, y
+                }
+
+                init(from __macro_local_7decoderfMu_: any Decoder) throws {
+                    let __macro_local_1cfMu_ = try __macro_local_7decoderfMu_.container(keyedBy: CodingKeys.self)
+                    self.id = try __macro_local_1cfMu_.decode(ObjectID.self, forKey: .id)
+                    self.x = try __macro_local_1cfMu_.decodeIfPresent(Int.self, forKey: .x) ?? c
+                    self.y = try __macro_local_1cfMu_.decodeIfPresent(Int.self, forKey: .y) ?? decoder + 1
+                }
+
+                func encode(to encoder: any Encoder) throws {
+                    var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(self.id, forKey: .id)
+                    try c.encode(self.x, forKey: .x)
+                    try c.encode(self.y, forKey: .y)
+                }
+
+                static func fieldPath(_ keyPath: PartialKeyPath<Shadowed>) -> CumulusData.FieldPath? {
+                    if keyPath == \\Shadowed.id {
+                        return "_id"
+                    }
+                    if keyPath == \\Shadowed.x {
+                        return "x"
+                    }
+                    if keyPath == \\Shadowed.y {
+                        return "y"
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Shadowed.x, prefix: "x") {
+                        return path
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Shadowed.y, prefix: "y") {
+                        return path
+                    }
+                    return nil
+                }
+            }
+            """)
+    }
+
+    /// Any identifier token spelled like a generated local renames it, even
+    /// one that is not a reference to it (`.decoder`): the scan
+    /// over-approximates on purpose, since a rename is harmless and a missed
+    /// reference is not. Interpolation and backticks are seen.
+    @Test func anyMentionOfALocalNameRenamesIt() {
+        expandsTo(
+            """
+            @Model("mentioned")
+            struct Mentioned {
+            var id: ObjectID
+            var s: String = "\\(`c`)"
+            var k: Kind = .decoder
+            }
+            """,
+            """
+            struct Mentioned {
+            var id: ObjectID
+            var s: String = "\\(`c`)"
+            var k: Kind = .decoder
+            }
+
+            extension Mentioned: CumulusData.Model {
+                static var collection: String {
+                    "mentioned"
+                }
+
+                enum CodingKeys: String, CodingKey {
+                    case id = "_id", s, k
+                }
+
+                init(from __macro_local_7decoderfMu_: any Decoder) throws {
+                    let __macro_local_1cfMu_ = try __macro_local_7decoderfMu_.container(keyedBy: CodingKeys.self)
+                    self.id = try __macro_local_1cfMu_.decode(ObjectID.self, forKey: .id)
+                    self.s = try __macro_local_1cfMu_.decodeIfPresent(String.self, forKey: .s) ?? "\\(`c`)"
+                    self.k = try __macro_local_1cfMu_.decodeIfPresent(Kind.self, forKey: .k) ?? .decoder
+                }
+
+                func encode(to encoder: any Encoder) throws {
+                    var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(self.id, forKey: .id)
+                    try c.encode(self.s, forKey: .s)
+                    try c.encode(self.k, forKey: .k)
+                }
+
+                static func fieldPath(_ keyPath: PartialKeyPath<Mentioned>) -> CumulusData.FieldPath? {
+                    if keyPath == \\Mentioned.id {
+                        return "_id"
+                    }
+                    if keyPath == \\Mentioned.s {
+                        return "s"
+                    }
+                    if keyPath == \\Mentioned.k {
+                        return "k"
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Mentioned.s, prefix: "s") {
+                        return path
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Mentioned.k, prefix: "k") {
+                        return path
+                    }
+                    return nil
+                }
+            }
+            """)
+    }
 }
 
 /// Every refusal reports at the offending line and emits no extension, so
@@ -614,6 +830,69 @@ struct ModelMacroDiagnosticTests {
                 DiagnosticSpec(
                     message:
                         "stored property 'id' is a 'let' with a default value, which '@Model' cannot decode; declare it with 'var'",
+                    line: 3, column: 9)
+            ])
+    }
+
+    @Test func backtickedLetIDWithADefaultIsReportedOnce() {
+        expandsTo(
+            """
+            @Model("things")
+            struct Thing {
+                let `id`: ObjectID = ObjectID()
+            }
+            """,
+            """
+            struct Thing {
+                let `id`: ObjectID = ObjectID()
+            }
+            """,
+            diagnostics: [
+                DiagnosticSpec(
+                    message:
+                        "stored property '`id`' is a 'let' with a default value, which '@Model' cannot decode; declare it with 'var'",
+                    line: 3, column: 9)
+            ])
+    }
+
+    @Test func backtickedMultiBindingIDIsNotAlsoReportedMissing() {
+        expandsTo(
+            """
+            @Model("things")
+            struct Thing {
+                var `id`, other: ObjectID
+            }
+            """,
+            """
+            struct Thing {
+                var `id`, other: ObjectID
+            }
+            """,
+            diagnostics: [
+                DiagnosticSpec(
+                    message:
+                        "'@Model' reads one stored property per declaration; declare '`id`', 'other' separately",
+                    line: 3, column: 9)
+            ])
+    }
+
+    @Test func backtickedUnreadableIDIsNotAlsoReportedMissing() {
+        expandsTo(
+            """
+            @Model("things")
+            struct Thing {
+                var `id` = ObjectID()
+            }
+            """,
+            """
+            struct Thing {
+                var `id` = ObjectID()
+            }
+            """,
+            diagnostics: [
+                DiagnosticSpec(
+                    message:
+                        "stored property '`id`' needs a type annotation or a literal initializer '@Model' can read",
                     line: 3, column: 9)
             ])
     }

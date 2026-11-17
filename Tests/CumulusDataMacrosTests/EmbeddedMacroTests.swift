@@ -202,6 +202,113 @@ struct EmbeddedMacroExpansionTests {
             }
             """)
     }
+
+    @Test func staticNamedLikeTheContainerIsQualifiedNotRenamed() {
+        expandsTo(
+            """
+            @Embedded
+            struct Box {
+                static let c = 1
+                var x: Int = c
+            }
+            """,
+            """
+            struct Box {
+                static let c = 1
+                var x: Int = c
+            }
+
+            extension Box: CumulusData.Embedded {
+                enum CodingKeys: String, CodingKey {
+                    case x
+                }
+
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: CodingKeys.self)
+                    self.x = try c.decodeIfPresent(Int.self, forKey: .x) ?? Self.c
+                }
+
+                func encode(to encoder: any Encoder) throws {
+                    var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(self.x, forKey: .x)
+                }
+
+                static var fieldKeyPaths: [PartialKeyPath<Box>] {
+                    var paths: [PartialKeyPath<Box>] = [\\Box.x]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Box.x)
+                    return paths
+                }
+
+                static func fieldPath(_ keyPath: PartialKeyPath<Box>) -> CumulusData.FieldPath? {
+                    if keyPath == \\Box.x {
+                        return "x"
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Box.x, prefix: "x") {
+                        return path
+                    }
+                    return nil
+                }
+            }
+            """)
+    }
+
+    @Test func onlyTheNamedLocalIsRenamed() {
+        expandsTo(
+            """
+            @Embedded
+            struct Pair {
+                var x: Int = decoder
+                var y: Int = 1
+            }
+            """,
+            """
+            struct Pair {
+                var x: Int = decoder
+                var y: Int = 1
+            }
+
+            extension Pair: CumulusData.Embedded {
+                enum CodingKeys: String, CodingKey {
+                    case x, y
+                }
+
+                init(from __macro_local_7decoderfMu_: any Decoder) throws {
+                    let c = try __macro_local_7decoderfMu_.container(keyedBy: CodingKeys.self)
+                    self.x = try c.decodeIfPresent(Int.self, forKey: .x) ?? decoder
+                    self.y = try c.decodeIfPresent(Int.self, forKey: .y) ?? 1
+                }
+
+                func encode(to encoder: any Encoder) throws {
+                    var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(self.x, forKey: .x)
+                    try c.encode(self.y, forKey: .y)
+                }
+
+                static var fieldKeyPaths: [PartialKeyPath<Pair>] {
+                    var paths: [PartialKeyPath<Pair>] = [\\Pair.x, \\Pair.y]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Pair.x)
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Pair.y)
+                    return paths
+                }
+
+                static func fieldPath(_ keyPath: PartialKeyPath<Pair>) -> CumulusData.FieldPath? {
+                    if keyPath == \\Pair.x {
+                        return "x"
+                    }
+                    if keyPath == \\Pair.y {
+                        return "y"
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Pair.x, prefix: "x") {
+                        return path
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Pair.y, prefix: "y") {
+                        return path
+                    }
+                    return nil
+                }
+            }
+            """)
+    }
 }
 
 @Suite("@Embedded diagnostics")

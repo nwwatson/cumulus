@@ -139,8 +139,9 @@ real cost is visible.
 - [x] #173 — Implement ADR 0012: `.xml`/`.rss`/`.txt` templates, `XMLTemplate`/`TextTemplate`, `RenderedXML`/`RenderedText` — blocks #126 (the implementation #118 never had)
 - [x] #179 — Gap: `XMLBuffer` passes XML-forbidden control characters through, so one bad title makes the feed ill-formed (Builder substitutes U+FFFD) — found reviewing #126
 - [x] #180 — Chore: pin the unresolvable-KeyPath trap with an exit test (follow-up from #134)
-- [ ] #186 — Chore: macro diagnostics for defaults naming a static member or a generated local, and a backticked `id` (follow-up from #136)
+- [x] #186 — Chore: macro diagnostics for defaults naming a static member or a generated local, and a backticked `id` (follow-up from #136)
 - [ ] #187 — Chore: qualify the remaining "traps naming the model" doc comments as debug-only (follow-up from #180, found reviewing #185)
+- [ ] #191 — Gap: a nested `@Model`/`@Embedded` struct can't name its enclosing type's members bare, in property types or defaults (found planning #186, confirmed reviewing #188)
 
 ## Filed — 2026-09-24 (`/expand-milestone M1 file`)
 
