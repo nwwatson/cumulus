@@ -225,6 +225,7 @@ struct DatabaseTests {
     }
 
     // `req.db` before `connect()` is a `preconditionFailure` (a programmer
-    // error, like an unresolvable KeyPath, ADR 0013 §2). Swift Testing has no
-    // death tests, so it is documented on `Request.db`, not pinned here.
+    // error, like an unresolvable KeyPath, ADR 0013 §2), documented on
+    // `Request.db` and not pinned here; an exit test could pin it, as
+    // `PredicateTrapTests` does for the unresolvable KeyPath.
 }

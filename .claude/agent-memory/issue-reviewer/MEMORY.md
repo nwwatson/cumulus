@@ -29,3 +29,4 @@
 - [Line trimmer probes](cumulus-line-trimmer-probes.md) — #175 (#173 PR B) clean; text-only position recompute, Character offsets (CRLF +1), lone \r not a LB, .txt never scans markup, shared-"\n" double-cut, scratch-probe traps.
 - [Style/SafeCSS probes](cumulus-style-css-probes.md) — #182 (#165, ADR 0021) clean; scratchpad swiftc overload loop against built CumulusView; optional shapes miss the unavailable message; one-armed @if = SVG path set.
 - [Data macro probes](cumulus-data-macro-probes.md) — #184 (#136) clean; MacroSystem passes conformances verbatim (build of CumulusDataTests is the proof); backticked-name vs key trap; static/global-`c` defaults still unhandled.
+- [Exit-test probes](cumulus-exit-test-probes.md) — #185 (#180) clean; three source mutants for a trap pin; contiguous "<Model> has no…" substring is what catches a dropped model name; unfiled doc-comment follow-up recurs.

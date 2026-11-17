@@ -169,6 +169,7 @@ struct IndexTests {
     // naming the model (documented on `Index.init`), as are a text index's
     // four declaration errors — no field, a field twice, a weight on a field
     // it does not index, a weight below 1 (documented on `Index.text`).
-    // Swift Testing has no death tests, so they are not pinned here — the
-    // stance `DatabaseTests`' closing comment takes for `req.db`.
+    // These declaration errors are documented there and not pinned here; an
+    // exit test (`#expect(processExitsWith:)`) could pin them, as
+    // `PredicateTrapTests` does for the unresolvable KeyPath.
 }

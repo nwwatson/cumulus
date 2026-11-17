@@ -32,6 +32,25 @@ Testing library 2084) and in the `swift:6.2-noble` container (Testing
   verbatim. The closure runs in a child process (no `withApp`, no Mongo,
   no non-Sendable captures). First-use in the repo was planned for #113;
   still run them in the container when a plan relies on them.
+- **Exit tests on a `preconditionFailure` need a `#if DEBUG` stderr gate
+  (probed 2026-11-13, scratch package, 6.4.2 macOS + 6.2.4 noble):**
+  SwiftPM defines `DEBUG` under `swift test` and not under `-c release` on
+  both; `processExitsWith: .failure` passes in both configurations, the
+  message is in stderr only in debug (release: 0 bytes macOS, 56-byte
+  banner Linux). Shape: keep the exit half unconditional, wrap the
+  `standardErrorContent` assertion in `#if DEBUG`, and `_ = result` in
+  `#else` (warnings are errors). `@testable import` compiled under
+  `swift test -c release` in the scratch package without
+  `-enable-testing`; the repo's own release test build is unprobed.
+- Exit-test closures may name file-scope `private` types and write KeyPath
+  literals inline; `\(M.self)` for a private file-scope struct prints the
+  bare name (no discriminator). The repo's exit tests use no `#if os` guard
+  and no trait.
+- A test file importing only `Testing` + `@testable CumulusData` can write
+  `Predicate<M>` unqualified (the #139 ambiguity needs Foundation/Vapor).
+- "No death tests" comments are a recurring stale claim in
+  CumulusDataTests and old plans; grep `death test` over `Tests Sources`
+  rather than trusting an issue's list of files (#180 named two of three).
 - **50-task TaskLocal isolation** inside `withTaskGroup` is sub-millisecond
   — no need for `.running` servers to prove per-request isolation; the
   in-memory `TestingApplicationTester` is `Sendable` and runs the handler

@@ -28,7 +28,9 @@ public struct Predicate<M: Model>: Sendable, CustomStringConvertible {
     /// The filter fragment, rendered for logs and test failures.
     public var description: String { document.debugDescription }
 
-    /// The dotted BSON path of `keyPath`, or a trap naming the model.
+    /// The dotted BSON path of `keyPath`, or a trap. A debug build prints a
+    /// message naming the model first; a release build stops without one
+    /// (ADR 0021).
     static func path(_ keyPath: PartialKeyPath<M>) -> String {
         guard let path = M.fieldPath(keyPath) else {
             preconditionFailure(
