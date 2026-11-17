@@ -38,10 +38,30 @@ and the diagnostic never mentions Cumulus.
   three modules, zero clashes with Foundation (macOS 6.4.2, Linux 6.2.4)
   or Vapor 4.122.1. Whole-surface probe: a file importing the modules with
   one `private typealias _ProbeX = X` per name (unbound generics and
-  protocols are fine, warning-free under `-warnings-as-errors`); "cannot
-  find type" = free, "ambiguous for type lookup" = clash (same wording on
-  both toolchains). Always add controls (`Predicate` resolves, `Zzyzx`
-  does not).
+  protocols are fine, warning-free under `-warnings-as-errors`). Always add
+  controls (`Predicate` resolves, `Zzyzx` does not).
+- **Only "cannot find type" proves a name free; "it compiles beside the
+  Cumulus import" does not** (#190 review round 1, reproduced). A name
+  brought in by a scoped `@_exported import struct M.X` shadows a
+  whole-module type of the same name silently: no ambiguity diagnostic,
+  the Cumulus type is just unreachable unqualified. Vapor's `Exports.swift`
+  does this for 22 names (`ByteBuffer`, `HTTPMethod`, `HTTPHeaders`,
+  `HTTPVersion`, `EventLoop`, …), WebSocketKit for `Foundation.URL`,
+  MongoKitten for `MongoCluster`/`ConnectionSettings`/…. So a pin must
+  import only the foreign modules (not Cumulus) and require the
+  cannot-find set to equal the scanned set, with resolving controls
+  (`Data`, `Request`, `ByteBuffer`). A missing module yields zero
+  cannot-find errors (swiftc stops at `no such module`), so set equality
+  cannot pass vacuously. Mutants for such a pin must include a
+  scoped-re-export name nothing in the repo writes (`HTTPVersion`,
+  `TLSConfiguration`); whole-module names (`IndexPath`) cannot see the gap,
+  and `URL` (51 writers) breaks the build first.
+- Scratch-module mutant without touching Sources: `swiftc -emit-module
+  -parse-as-library -module-name ScratchTwo` with the harness's `-I`/module
+  map flags, then `-I` its directory for the probe file.
+- Scanner patterns: accept `final|indirect|nonisolated` on both sides of
+  the access level (`final public class` is lint-clean) and put
+  `(?!(?:func|var|let|subscript)\b)` before the name capture.
 - **Enumerating the surface:** a column-0 regex over the sources matched
   the `dump-symbol-graph` oracle exactly (one path component + type kind).
   Do not use `DriverBoundaryTests.strippedLines` for it: it trims leading

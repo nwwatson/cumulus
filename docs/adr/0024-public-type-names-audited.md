@@ -31,24 +31,47 @@ with Foundation or Vapor on either platform. Nothing is renamed.**
 ## The pin
 
 `Tests/CumulusDataTests/PublicTypeNameTests.swift` scans the three source
-trees for public top-level type declarations, writes one probe file with
-`import Foundation`, `import Vapor` and the three Cumulus modules plus a
-`private typealias _ProbeX = X` per name, and typechecks it with the
-`CompileFailTests` harness under `-warnings-as-errors`. A new clash fails
-`bin/check` with swiftc's `'X' is ambiguous for type lookup` naming both
-candidates. The probe is generated, not committed: a committed list would
-need a second test to prove it complete, and both would rest on the same
-scanner. A second test pins the MongoKitten set below.
+trees for public top-level type declarations (modifiers such as `final` are
+accepted on either side of the access level) and generates probe files from
+the names it finds, typechecked with the `CompileFailTests` harness. The
+probes are generated, not committed: a committed list would need a second test
+to prove it complete, and both would rest on the same scanner.
 
-Known gaps of the scanner, stated up front: a declaration not at column 0
-(inside `#if`; none exists in the three targets today), `public` alone on its
-own line, a backticked name, and macros (not types). The rule and the pin
-cover the three modules ADR 0023 names only.
+- **The enforcing check: "cannot find".** A file importing only Foundation and
+  Vapor spells every scanned name (plus three controls that must resolve:
+  `Data`, `Request`, `ByteBuffer`) and must report `cannot find type 'X' in
+  scope` for exactly the scanned set. A new clash fails this test, and the
+  failure message names the type. This direction cannot be fooled by
+  shadowing. The positive probe alone is not enough: Vapor and the modules it
+  re-exports bring in some names by a scoped `@_exported import` (`URL`,
+  `ByteBuffer`, `HTTPMethod`, `HTTPHeaders`, ...), and a scoped import
+  shadows a whole-module import, so a Cumulus type with one of those names is
+  not reported as ambiguous. It silently resolves to the other type, and the
+  Cumulus type is unreachable unqualified.
+- **The positive probe.** A file importing the three Cumulus modules, Foundation
+  and Vapor spells every name under `-warnings-as-errors`. It catches
+  whole-module clashes (`'X' is ambiguous for type lookup`) and clashes between
+  two Cumulus modules, which the "cannot find" probe cannot see.
+- **MongoKitten**, both directions, below.
+
+Known gaps of the scanner, stated up front:
+
+- a declaration not at column 0 (inside `#if`; none exists in the three
+  targets today), `public` alone on its own line, a backticked name, and
+  macros (not types);
+- an `@_spi(X) public` type is reported as public and would turn the positive
+  probe red (none exists);
+- the pin runs on the platform `bin/check` runs on, so a clash with a
+  Linux-only Foundation name stays green until the suite is run in a
+  `swift:6.2-noble` container;
+- the rule and the pin cover the three modules ADR 0023 names only.
 
 ## Accepted clashes with MongoKitten
 
 With `import MongoKitten` added, exactly two names are ambiguous
-(MongoKitten 7.16.3, both platforms):
+(MongoKitten 7.16.3, both platforms). With the Cumulus modules not imported,
+exactly those two names resolve beside Foundation, Vapor and MongoKitten and
+the other 46 do not. Both directions are pinned:
 
 | Cumulus type | MongoKitten type |
 |---|---|
@@ -72,8 +95,12 @@ name writes `CumulusData.FieldPath` or `CumulusCore.Group`.
 
 ## When the test fails
 
-- Foundation/Vapor test red: a public type reuses a Foundation or Vapor name.
-  Rename it before merging. Renaming an existing public type is `/design-api`.
-- MongoKitten test red with a new name: either rename, or write a record
+- Foundation/Vapor "cannot find" test red: a public type reuses a name that
+  Foundation, Vapor or a module Vapor re-exports declares. The case it exists
+  for is the silent shadow: nothing else would have reported it. Rename before
+  merging. Renaming an existing public type is `/design-api`.
+- Positive probe red: an ambiguous name (a whole-module clash) or a clash
+  between two Cumulus modules. Same remedy.
+- MongoKitten tests red with a new name: either rename, or write a record
   extending this one before widening the set in the test. A name missing from
   the set means this ADR's table is stale.

@@ -101,6 +101,11 @@ source directories, writes one probe file to a temp directory, and
 typechecks it with the `CompileFailTests` harness. There is no list to keep
 in sync: a new public top-level type is probed the next time the test runs.
 
+**Superseded in part by the Amendment (review round 1) at the end:** a
+must-compile probe alone misses names Vapor re-exports by a scoped import.
+The enforcing check is now a second generated probe that must report
+`cannot find type` for every name beside Foundation and Vapor only.
+
 ## Milestone
 
 M1. The Prose need is the one ADR 0023 names: Prose app files import
@@ -135,6 +140,16 @@ record as ADR 0017 (#149); it does not need `/design-api`.
 - `docs/issues/m1/README.md` — tick the `#190` box (line 144).
 - `.claude/agent-memory/issue-planner/` — the planner's notes changed while
   planning; stage them with the plan (they are versioned on purpose).
+
+**Review round 1 (see Amendment at the end) changes three of these again:**
+
+- `Tests/CumulusDataTests/PublicTypeNameTests.swift` — add the two
+  "cannot find type" probes, widen the scanner pattern, add a count floor.
+- `docs/adr/0024-public-type-names-audited.md` — not merged yet, so it is
+  edited in place: reword "The pin", "Known gaps", the MongoKitten section's
+  opening sentence and "When the test fails".
+- `.claude/agent-memory/issue-planner/project_public_type_naming_facts.md`
+  — already corrected by the planner; stage it.
 
 Not touched: `Package.swift` (the new test file sits in the existing
 `CumulusDataTests` target; nothing new goes under `CompileFail/`),
@@ -260,6 +275,118 @@ internal), `Tests/CumulusDataTests/DriverBoundaryTests.swift` (its
 10. Commit (subject imperative; body says M1), staging explicit paths
     including this plan and `.claude/agent-memory/issue-planner/`.
 
+### Review round 1 steps (start here on a re-run; steps 0–10 are done in 0e67de1)
+
+R0. On branch `issue-190-audit-public-type-names-against-foundation-vapor`
+    at 0e67de1 with a built `.build` (`swift build --build-tests`).
+
+R1. **Widen the scanner pattern** (`declarationPattern`) to:
+
+    ```
+    ^(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:final|indirect|nonisolated)\s+)*(?:public|open)\s+(?:(?:final|indirect|nonisolated)\s+)*(?:struct|class|enum|protocol|actor|typealias)\s+(?!(?:func|var|let|subscript)\b)(\w+)
+    ```
+
+    Two changes: modifiers are accepted before the access level as well as
+    after it, and a negative lookahead stops `public class func a()` from
+    yielding `func`. Lookahead is supported by Swift `Regex`; lookbehind is
+    not. Run over the real tree while planning, this pattern still yields
+    the same 48 names. Extend `scannerMatchesDeclarationShapes` with the
+    rows in Test Strategy. Verify: `swift test --filter PublicTypeNameTests`.
+
+R2. **Count floor.** In `scannerFindsTheKnownSurface` add
+    `#expect(names.count >= 40)` (48 today).
+
+R3. **Refactor the probe helper.** `typecheckProbe` takes the names to
+    write (`names: [String]`) instead of scanning internally, and add
+    `static func names(in stderr: String, matching pattern: String) -> Set<String>`
+    (whole-string `matches(of:)`, capture 1), used by the existing ambiguity
+    test and the new ones. The two existing typecheck tests keep their
+    behavior.
+
+R4. **The Foundation/Vapor "cannot find" probe — the fix for the blocking
+    finding.** New gated test `noPublicTypeNameResolvesInFoundationOrVapor`
+    ("no public top-level type name is declared by Foundation or Vapor").
+    Probe imports are **only** `Foundation` and `Vapor` (no Cumulus module);
+    names are the scanned names plus three controls, `Data`, `Request`,
+    `ByteBuffer`; no `-warnings-as-errors`. Collect
+    `cannot find type '(\w+)' in scope` from stderr and
+    `#expect(found == Set(scannedNames))`. The message lists
+    `Set(scannedNames).subtracting(found)` as "declared or re-exported by
+    Foundation or Vapor: rename before merging (ADR 0023 Decision 4)", and
+    any control that appears in `found` as "has the .build layout moved?".
+    Why the controls: they must resolve (Foundation, Vapor's own module, and
+    a scoped re-export), so set equality proves both modules loaded. A
+    missing module cannot pass either way: swiftc stops at `no such module`
+    and reports zero "cannot find type" errors (probed).
+    Verify: green; 48 of 48 on macOS while planning.
+
+R5. **The MongoKitten "cannot find" probe** (Should Fix 2). New gated test
+    `besideMongoKittenOnlyTheAcceptedNamesResolve`: imports `Foundation`,
+    `Vapor`, `MongoKitten` only, same names and controls, and
+    `#expect(found == Set(scannedNames).subtracting(["FieldPath", "Group"]))`.
+    Probed: 46 cannot-find, exactly `FieldPath` and `Group` resolve. Keep
+    the existing `besideMongoKittenOnlyTheAcceptedNamesClash`: it pins that
+    the two accepted names are *diagnosed* as ambiguous, which is reason 3
+    of the acceptance. Share the accepted set as one `static let`.
+
+R6. **Keep `everyPublicTypeNameIsSpellableBesideFoundationAndVapor`
+    unchanged**, but correct the suite's doc comment: the positive probe
+    catches whole-module clashes and clashes between two Cumulus modules;
+    the "cannot find" probe is the one that enforces Decision 4.
+
+R7. **Mutants** (run each, record in the PR body, `git checkout -- Sources`
+    after; each needs `swift build --build-tests`). Add the line to
+    `Sources/CumulusView/Slot.swift`:
+    - `public struct HTTPVersion {}` — Vapor re-exports it by a scoped
+      import (`Exports.swift:25`). Expected: the R4 test goes **red** naming
+      `HTTPVersion`; the old positive test stays **green**. That pair is the
+      proof of the gap and of the fix; record both outcomes.
+    - `public struct TLSConfiguration {}` — same expectation
+      (`Exports.swift:28`).
+    - `public struct IndexPath {}` — whole-module Foundation name. Both the
+      positive test and the R4 test go red.
+    - `final public class Zzyzx {}` — both stay green, and
+      `publicTopLevelTypeNames()` contains `Zzyzx` (proves R1 on the tree;
+      assert it temporarily or print the list).
+    Do **not** use `URL` or `ByteBuffer` as real mutants: 51 files in
+    `Sources`/`Tests` write `URL` and two write `ByteBuffer`, and any of
+    them that imports CumulusView without Vapor becomes ambiguous and breaks
+    the build before the test runs. `HTTPVersion` and `TLSConfiguration`
+    are written nowhere and go through the same mechanism. `URL` and
+    `ByteBuffer` were covered by the planner's scratch-module run (see
+    Amendment).
+
+R8. **ADR 0024** (edit in place; it is unmerged):
+    - "The pin": describe both checks. The enforcing check is the
+      "cannot find" probe: a file importing only Foundation and Vapor must
+      report `cannot find type 'X' in scope` for every scanned name. Say
+      why the positive probe alone is not enough: a name Vapor or a module
+      it re-exports brings in by a scoped `@_exported import` (`URL`,
+      `ByteBuffer`, `HTTPMethod`, `HTTPHeaders`, …) shadows a Cumulus type
+      of the same name silently, with no ambiguity diagnostic; the Cumulus
+      type is unreachable unqualified. Delete the sentence "A new clash
+      fails `bin/check` with swiftc's `'X' is ambiguous…`" and say instead
+      that a new clash fails the "cannot find" test, which names the type.
+      The positive probe stays for clashes between Cumulus modules.
+    - "Known gaps": drop nothing; add (a) the pin runs on the platform
+      `bin/check` runs on, so a clash with a Linux-only Foundation name
+      stays green until the suite is run in a `swift:6.2-noble` container;
+      (b) an `@_spi` public type is reported as public and would turn the
+      positive probe red (none exists). Remove nothing about modifiers:
+      after R1 `final public class` is matched, so it is not a gap.
+    - MongoKitten section: after "exactly two names are ambiguous", add
+      that with the Cumulus modules not imported, exactly those two names
+      resolve and the other 46 do not, and that both directions are pinned.
+    - "When the test fails": the Foundation/Vapor bullet names the
+      "cannot find" test; add that a silent shadow is the case it exists for.
+    Re-check afterwards that every sentence in "The pin" is true of the
+    test file as written.
+
+R9. `bin/check`; then the step 9 container run, now with six typecheck-or-
+    scan tests in the suite. State both results in the PR body, and state
+    the R7 mutant outcomes. Commit, staging explicit paths including this
+    plan and `.claude/agent-memory/issue-planner/`.
+
 ## Test Strategy
 
 New Swift Testing suite `PublicTypeNameTests` ("Public type names") in
@@ -283,6 +410,24 @@ New Swift Testing suite `PublicTypeNameTests` ("Public type names") in
   fails it.
 - `besideMongoKittenOnlyTheAcceptedNamesClash` — gated the same way. The
   ambiguous set is exactly `FieldPath`, `Group`.
+
+**Review round 1 additions** (suite goes from four tests to six):
+
+- `noPublicTypeNameResolvesInFoundationOrVapor` — gated. The enforcing
+  pin: beside only Foundation and Vapor, the "cannot find type" set equals
+  the scanned set; controls `Data`, `Request`, `ByteBuffer` resolve.
+- `besideMongoKittenOnlyTheAcceptedNamesResolve` — gated. Same direction
+  with MongoKitten: the set equals scanned minus `FieldPath`, `Group`.
+- `scannerMatchesDeclarationShapes` gains rows, all run against the R1
+  pattern while planning. Match: `final public class B {` → `B`;
+  `nonisolated public struct C {` → `C`; `indirect public enum D {` → `D`;
+  `@MainActor final public class H {` → `H`; `public class functional {}`
+  → `functional` (the lookahead must not eat a name that starts with
+  `func`). No match: `public class func a() {`, `public class var b: Int {`,
+  `final class L {}`.
+- `scannerFindsTheKnownSurface` gains `names.count >= 40`.
+- The four existing tests keep their assertions. Nothing else in the repo
+  changes, so no other test or golden is affected.
 
 Planner-run evidence the implementer can rely on: the pattern's output over
 the real tree equals the symbol-graph oracle (48 names); the generated probe
@@ -349,3 +494,55 @@ No generator or template-compiler behavior changes, so no goldens and no
 low — one new test file built from two existing harnesses, one docs-only
 ADR, two doc-comment sentences and a checklist tick; the audit itself is
 already done and found nothing to rename.
+
+## Amendment (review round 1)
+
+PR #192 (commit 0e67de1) was reviewed; one Blocking finding. This section
+records what was verified and what changes. The concrete steps are R0–R9 in
+Order of Operations.
+
+**Blocking 1, confirmed by the planner.** The original pin asked "does a
+file that writes every name typecheck?". That only fails when a clash is
+*ambiguous*. Reproduced with a scratch module that imports Foundation and
+Vapor and declares eight types, then a pin-shaped file importing it beside
+Foundation and Vapor (same flags, `-warnings-as-errors`, Swift 6.4.2):
+
+| Declared name | Positive probe (0e67de1's pin) | "Cannot find" probe (R4) |
+|---|---|---|
+| `IndexPath`, `PlaintextRenderer` | red, ambiguous | red |
+| `URL`, `ByteBuffer`, `HTTPMethod`, `HTTPHeaders`, `HTTPVersion`, `TLSConfiguration` | **green, silent** | red |
+
+`_PURL(string: "x")` compiled in that file, so the alias was Foundation's
+`URL`: the scratch module's type was shadowed without any diagnostic. The
+cause is the scoped re-exports in `vapor/Sources/Vapor/Exports.swift`
+(22 names) and `websocket-kit/Sources/WebSocketKit/Exports.swift`
+(`@_exported import struct Foundation.URL`). The planner's original audit
+was not affected: it used the "cannot find" direction. Only the pin, the
+plan's mutant list (both whole-module names) and ADR 0024's wording were
+wrong. The audit result stands: 48 of 48 cannot-find, no rename, no
+`/design-api`.
+
+**Not re-verified on Linux in this round.** The R4/R5 probes were run on
+macOS only. The "cannot find type" wording and the 48-of-48 Vapor-only
+result were seen on 6.2.4 in the original audit; R9's container run is the
+proof for the new tests.
+
+**Should Fix — all three taken.**
+1. Scanner misses `final public class` / `nonisolated public struct`:
+   widened (R1) rather than recorded as a gap, since it is one regex group.
+2. MongoKitten pin has the same blind spot: add the "cannot find" direction
+   (R5), keep the ambiguity test.
+3. ADR 0024 says the pin runs only on the gate's platform (R8).
+
+**Nits.**
+- Count floor on the vacuity guard: **taken** (R2).
+- `public class func` at column 0 yields `func`: **taken**, as a lookahead
+  in the same pattern edit (R1).
+- `@_spi(X) public struct` reported as public: **declined** as code. No
+  `@_spi` exists in the package, the failure would be a loud red test on the
+  day one is added rather than a silent miss, and handling a shape nobody
+  has written is speculative. Recorded under ADR 0024 "Known gaps" (R8).
+- Planner memory said "ambiguous = clash": **taken**, corrected by the
+  planner in this round.
+- MongoKitten pin and `Group` acceptance past the issue's scope: the
+  reviewer would keep them; **kept**.
