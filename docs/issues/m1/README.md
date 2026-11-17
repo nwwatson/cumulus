@@ -141,7 +141,7 @@ real cost is visible.
 - [x] #180 — Chore: pin the unresolvable-KeyPath trap with an exit test (follow-up from #134)
 - [x] #186 — Chore: macro diagnostics for defaults naming a static member or a generated local, and a backticked `id` (follow-up from #136)
 - [ ] #187 — Chore: qualify the remaining "traps naming the model" doc comments as debug-only (follow-up from #180, found reviewing #185)
-- [ ] #190 — Chore: audit public type names against Foundation and Vapor (ADR 0023 Decision 4; follow-up from #139)
+- [x] #190 — Chore: audit public type names against Foundation and Vapor (ADR 0023 Decision 4; follow-up from #139)
 - [ ] #191 — Gap: a nested `@Model`/`@Embedded` struct can't name its enclosing type's members bare, in property types or defaults (found planning #186, confirmed reviewing #188)
 
 ## Filed — 2026-09-24 (`/expand-milestone M1 file`)
