@@ -49,3 +49,22 @@ a container build (~12 min) and was taken on the implementer's word.
 
 Related: [[cumulus-source-scan-policy-probes]], [[cumulus-doc-contract-review]],
 [[cumulus-query-builder-probes]].
+
+**Round 2 (commit 5ed3d1b, clean, 2026-11-17):** fixed with a second
+generated file importing only Foundation + Vapor that must report `cannot
+find type` for exactly the scanned set (controls `Data`, `Request`,
+`ByteBuffer` must resolve), plus the same direction for MongoKitten.
+Fastest faithful re-check: a temporary `Tests/CumulusDataTests/
+ZZScratchProbe.swift` that calls the suite's own static helpers
+(`typecheckProbe(imports:names:)`, `names(in:matching:)`,
+`declaredTypeName(in:)`) with mutant names appended and prints the set
+differences — one incremental test build, no Sources edit; delete it and
+confirm `git status`. Facts learned: a missing module gives zero cannot-find
+errors, so set equality cannot pass vacuously; stdlib names (`Result`,
+`Duration`, `Task`) also resolve, so the pin is stricter than ADR 0023's
+wording (nit, not a fault); a type named like a module (`Vapor`) reports
+cannot-find and stays green. Residual scanner nits, not worth another
+round: `public class override func` / `public class init` capture a
+keyword at column 0; `public @MainActor final class` and `distributed
+actor` are missed and unlisted. Recurring process miss: the PR body still
+described round 1's pin after the fix commit — check it every round.

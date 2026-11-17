@@ -98,7 +98,11 @@ name writes `CumulusData.FieldPath` or `CumulusCore.Group`.
 - Foundation/Vapor "cannot find" test red: a public type reuses a name that
   Foundation, Vapor or a module Vapor re-exports declares. The case it exists
   for is the silent shadow: nothing else would have reported it. Rename before
-  merging. Renaming an existing public type is `/design-api`.
+  merging. Renaming an existing public type is `/design-api`. The probe is
+  stricter than ADR 0023's wording: the standard library is imported
+  implicitly, so a name it owns (`Result`, `Duration`, `Task`) also turns this
+  test red, though the failure message names only Foundation or Vapor. The
+  remedy is the same: rename.
 - Positive probe red: an ambiguous name (a whole-module clash) or a clash
   between two Cumulus modules. Same remedy.
 - MongoKitten tests red with a new name: either rename, or write a record
