@@ -226,7 +226,7 @@ struct QueryIntegrationTests {
         }
     }
 
-    @Test("array, embedded and or predicates match")
+    @Test("array, embedded and or conditions match")
     func arrayEmbeddedOr() async throws {
         try await withSeed { db, seed async throws in
             #expect(

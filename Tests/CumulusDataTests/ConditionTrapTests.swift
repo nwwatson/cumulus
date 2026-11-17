@@ -17,11 +17,11 @@ private struct Pot {
 // A `preconditionFailure` message prints in debug builds only (ADR 0021), so
 // the stderr assertion is a debug-configuration pin.
 @Suite("Unresolvable KeyPath trap")
-struct PredicateTrapTests {
-    @Test("Predicate.path traps on a path through an optional @Embedded")
+struct ConditionTrapTests {
+    @Test("Condition.path traps on a path through an optional @Embedded")
     func pathThroughAnOptionalEmbeddedTraps() async throws {
         let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
-            _ = Predicate<Pot>.path(\Pot.glaze?.colour)
+            _ = Condition<Pot>.path(\Pot.glaze?.colour)
         }
         #if DEBUG
             let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)

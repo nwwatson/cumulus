@@ -125,7 +125,7 @@ real cost is visible.
 
 - [x] #134 — Gap: optional `@Embedded` diagnostic (follow-up from #102) → ADR 0021
 - [x] #136 — Chore: macro diagnostics from the #102 review (conformance, `id` forms, `let` defaults, multi-binding, container name)
-- [ ] #139 — Gap: `Predicate`/`SortOrder` ambiguous with Foundation in Vapor-importing files — via `/design-api` (follow-up from #104)
+- [x] #139 — Gap: `Predicate`/`SortOrder` ambiguous with Foundation in Vapor-importing files — via `/design-api` (follow-up from #104) → ADR 0023
 - [ ] #141 — Chore: an open component inside a nested `@fill` blames the enclosing directive (follow-up from #29)
 - [ ] #142 — Bug: `cumulus new` copies untracked `.build/` from `AppTemplate` into generated apps (follow-up from #120)
 - [x] #149 — Chore: document the harmless swift-syntax 602.0.0 "Internal Error … Corrupted JSON" build line; keep the prebuilt pin → ADR 0017

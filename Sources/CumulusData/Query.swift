@@ -12,8 +12,8 @@ import MongoKitten
 /// first access (ADR 0013 §3). Every builder returns a new value, so a
 /// scope can be refined without affecting other uses of it.
 public struct Query<M: Model>: Sendable, CustomStringConvertible {
-    /// Each `where` predicate's fragment, in call order.
-    package var predicates: [Document] = []
+    /// Each `where` condition's fragment, in call order.
+    package var conditions: [Document] = []
     /// Sort keys in priority order (`path: 1` or `path: -1`).
     package var sortDocument: Document = [:]
     /// Documents to skip, if any.
@@ -30,18 +30,18 @@ public struct Query<M: Model>: Sendable, CustomStringConvertible {
     /// (ADR 0016 §3). The terminals answer it without a server round trip.
     package var isKnownEmpty: Bool { textSearch == .blank }
 
-    /// The filter document sent to Mongo: `[:]` with no predicates, the one
-    /// predicate as is, otherwise every predicate under `$and` — so two
-    /// predicates on the same field never overwrite each other. A text
+    /// The filter document sent to Mongo: `[:]` with no conditions, the one
+    /// condition as is, otherwise every condition under `$and` — so two
+    /// conditions on the same field never overwrite each other. A text
     /// search adds `$text: { $search: … }` as the last top-level key, beside
     /// them.
     package var filter: Document {
         var filter: Document
-        switch predicates.count {
+        switch conditions.count {
         case 0: filter = [:]
-        case 1: filter = predicates[0]
+        case 1: filter = conditions[0]
         default:
-            filter = ["$and": Predicate<M>.bson(predicates, at: "$and")]
+            filter = ["$and": Condition<M>.bson(conditions, at: "$and")]
         }
         if case .phrases(let search) = textSearch {
             filter["$text"] = ["$search": search] as Document
@@ -77,7 +77,7 @@ public struct Query<M: Model>: Sendable, CustomStringConvertible {
     /// or only `"` — matches nothing and sends nothing: `all`/`first`/`count`/
     /// `exists` return `[]`/`nil`/`0`/`false`, and `find` throws
     /// `ModelNotFound` whose filter omits the search. `$text` cannot sit
-    /// inside `Predicate.or`; `text` is a `Query` method, so an `or`-nested
+    /// inside `Condition.or`; `text` is a `Query` method, so an `or`-nested
     /// search does not compile.
     ///
     /// Rails analogue: Prose's `scope :search` (`search(@query)`, `none` on
@@ -112,11 +112,11 @@ public struct Query<M: Model>: Sendable, CustomStringConvertible {
         return tokens.map { "\"\($0)\"" }.joined(separator: " ")
     }
 
-    /// This query narrowed by every one of `predicates`; repeated calls AND
+    /// This query narrowed by every one of `conditions`; repeated calls AND
     /// together. Rails analogue: `where(...)` chained onto a relation.
-    public func `where`(_ predicates: Predicate<M>...) -> Query {
+    public func `where`(_ conditions: Condition<M>...) -> Query {
         var copy = self
-        copy.predicates += predicates.map(\.document)
+        copy.conditions += conditions.map(\.document)
         return copy
     }
 
@@ -124,9 +124,9 @@ public struct Query<M: Model>: Sendable, CustomStringConvertible {
     /// the first `sort` call is the primary key; sorting a key already
     /// present moves it to the end. Rails analogue:
     /// `order(:position, :title)`, one call per key.
-    public func sort<V>(_ keyPath: KeyPath<M, V>, _ order: SortOrder = .ascending) -> Query {
+    public func sort<V>(_ keyPath: KeyPath<M, V>, _ direction: SortDirection = .ascending) -> Query {
         var copy = self
-        copy.sortDocument[Predicate<M>.path(keyPath)] = order == .ascending ? Int32(1) : Int32(-1)
+        copy.sortDocument[Condition<M>.path(keyPath)] = direction == .ascending ? Int32(1) : Int32(-1)
         return copy
     }
 
@@ -155,7 +155,9 @@ package enum TextSearch: Hashable, Sendable {
 
 /// The direction of one sort key. Rails analogue: `order(published_at:
 /// :desc)`'s `:asc`/`:desc`.
-public enum SortOrder: Sendable {
+///
+/// Not named `SortOrder`: Foundation declares a top-level `SortOrder` (ADR 0023).
+public enum SortDirection: Sendable {
     /// Smallest first (Rails `:asc`); `nil`/missing fields sort first.
     case ascending
     /// Largest first (Rails `:desc`); `nil`/missing fields sort last.

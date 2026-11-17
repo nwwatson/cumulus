@@ -171,5 +171,5 @@ struct IndexTests {
     // it does not index, a weight below 1 (documented on `Index.text`).
     // These declaration errors are documented there and not pinned here; an
     // exit test (`#expect(processExitsWith:)`) could pin them, as
-    // `PredicateTrapTests` does for the unresolvable KeyPath.
+    // `ConditionTrapTests` does for the unresolvable KeyPath.
 }

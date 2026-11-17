@@ -16,6 +16,10 @@ import Testing
 /// control: the same fixture with the marked line removed must typecheck
 /// cleanly. If the layout moves, the control fails loudly instead of the
 /// negative passing on a "missing module" error.
+///
+/// `query-type-names-beside-vapor.swift` (#139, ADR 0023) is the one fixture
+/// that must compile, warning-free; it has no marked line and no control,
+/// because a positive cannot pass vacuously: a missing module fails it.
 @Suite("Compile-fail fixtures")
 struct CompileFailTests {
     /// Whether a `swiftc` on `PATH` runs at all; the suite skips without one,
@@ -25,7 +29,7 @@ struct CompileFailTests {
     }()
 
     @Test(
-        "a predicate on a KeyPath rooted at another model does not compile",
+        "a condition on a KeyPath rooted at another model does not compile",
         .enabled(if: swiftcRuns, "swiftc is not available")
     )
     func wrongRootKeyPathDoesNotCompile() throws {
@@ -53,8 +57,16 @@ struct CompileFailTests {
     func orNestedTextDoesNotCompile() throws {
         try Self.expectCompileFailure(
             fixture: "or-nested-text.swift",
-            naming: ["Query<Post>", "Predicate<Post>"]
+            naming: ["Query<Post>", "Condition<Post>"]
         )
+    }
+
+    @Test(
+        "Condition and SortDirection are spellable beside Foundation and Vapor",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func queryTypeNamesCompileBesideFoundationAndVapor() throws {
+        try Self.expectCompiles(fixture: "query-type-names-beside-vapor.swift")
     }
 
     @Test(
@@ -179,6 +191,18 @@ struct CompileFailTests {
         #expect(
             positive.status == 0,
             "the control (\(fixture) without its \(marker) line) did not typecheck — has the .build layout moved?\n\(positive.stderr)",
+            sourceLocation: sourceLocation)
+    }
+
+    /// Typechecks `fixture` in place, warnings as errors; it must succeed.
+    static func expectCompiles(
+        fixture: String, sourceLocation: SourceLocation = #_sourceLocation
+    ) throws {
+        let fixtureURL = packageRoot.appending(path: "Tests/CumulusDataTests/CompileFail/\(fixture)")
+        let result = try swiftc(typecheckArguments(for: fixtureURL) + ["-warnings-as-errors"])
+        #expect(
+            result.status == 0,
+            "\(fixture) did not typecheck — a name clash in the fixture, or has the .build layout moved?\n\(result.stderr)",
             sourceLocation: sourceLocation)
     }
 

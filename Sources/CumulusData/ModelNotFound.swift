@@ -10,7 +10,7 @@ import Vapor
 public struct ModelNotFound<M: Model>: AbortError, Sendable, CustomStringConvertible {
     /// The filter the `find` sent, rendered as text
     /// (`["$and": [["status": "published"], ["slug": "hello"]]]`) — the
-    /// scope's predicates as well as the found field.
+    /// scope's conditions as well as the found field.
     public let filter: String
 
     package init(query: Query<M>) {

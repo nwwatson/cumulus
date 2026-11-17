@@ -1,19 +1,21 @@
 import MongoKitten
 
 extension Model {
-    /// Documents matching every one of `predicates`. Rails analogue:
+    /// Documents matching every one of `conditions`. Rails analogue:
     /// `Post.where(featured: true)`. Inside a scope body write
     /// `Post.where(...)` — a bare `where` needs backticks.
-    public static func `where`(_ predicates: Predicate<Self>...) -> Query<Self> {
+    public static func `where`(_ conditions: Condition<Self>...) -> Query<Self> {
         var query = Query<Self>()
-        query.predicates = predicates.map(\.document)
+        query.conditions = conditions.map(\.document)
         return query
     }
 
     /// Every document ordered by `keyPath`. Rails analogue:
     /// `Page.order(:position)`.
-    public static func sort<V>(_ keyPath: KeyPath<Self, V>, _ order: SortOrder = .ascending) -> Query<Self> {
-        Query<Self>().sort(keyPath, order)
+    public static func sort<V>(
+        _ keyPath: KeyPath<Self, V>, _ direction: SortDirection = .ascending
+    ) -> Query<Self> {
+        Query<Self>().sort(keyPath, direction)
     }
 
     /// Every document in the collection. Rails analogue: `Post.all.to_a`.

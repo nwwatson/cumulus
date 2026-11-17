@@ -48,7 +48,7 @@ public struct Index<M: Model>: Sendable, Equatable, CustomStringConvertible {
         guard !keys.isEmpty else {
             preconditionFailure("\(M.self).indexes: an Index needs at least one key")
         }
-        let fields = keys.map { FieldPath(Predicate<M>.path($0)) }
+        let fields = keys.map { FieldPath(Condition<M>.path($0)) }
         guard Set(fields).count == fields.count else {
             preconditionFailure(
                 "\(M.self).indexes: an Index names a field twice (\(fields.map(\.string).joined(separator: ", ")))"
@@ -98,7 +98,7 @@ public struct Index<M: Model>: Sendable, Equatable, CustomStringConvertible {
         guard !fields.isEmpty else {
             preconditionFailure("\(M.self).indexes: a text index needs at least one field")
         }
-        let paths = fields.map { FieldPath(Predicate<M>.path($0)) }
+        let paths = fields.map { FieldPath(Condition<M>.path($0)) }
         guard Set(paths).count == paths.count else {
             preconditionFailure(
                 "\(M.self).indexes: a text index names a field twice (\(paths.map(\.string).joined(separator: ", ")))"
@@ -106,7 +106,7 @@ public struct Index<M: Model>: Sendable, Equatable, CustomStringConvertible {
         }
         var resolved: [FieldPath: Int] = [:]
         for (keyPath, weight) in weights {
-            let path = FieldPath(Predicate<M>.path(keyPath))
+            let path = FieldPath(Condition<M>.path(keyPath))
             guard paths.contains(path) else {
                 preconditionFailure(
                     "\(M.self).indexes: a text index weights a field it does not index (\(path.string))")
