@@ -134,6 +134,5 @@ itself.
   type, so it needs no port change.
 - The four `CumulusData.Predicate<Article>` workarounds in
   `Tests/CumulusDataTests/QueryTests.swift` are removed.
-- #121 (the Prose `live` scopes) and #190 (the public-type-name audit)
-  inherit the naming rule in Decision 4; #190 also takes the
-  `FieldPath`/MongoKitten clash observation.
+- #190 (the public-type-name audit) inherits the naming rule in Decision 4
+  and takes the `FieldPath`/MongoKitten clash observation.

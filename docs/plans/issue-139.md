@@ -583,3 +583,23 @@ No Swift source or test changes. The review notes file
 `docs/reviews/issue-139-pr-189.md` and the
 `.claude/agent-memory/issue-reviewer/` files are committed with this round
 as they stand. Do not edit them.
+
+## Review Round 2 Amendments (PR #189, 2026-11-17)
+
+The round 2 review (`docs/reviews/issue-139-pr-189-round-2.md`) found
+nothing blocking and one non-blocking item, and the owner approved fixing
+it. ADR 0023 has not yet reached `master`, so it can still change.
+
+1. **`docs/adr/0023-query-type-names-avoid-foundation.md`, Consequences
+   (lines ~137–139): remove #121.** #121 closed on 2026-10-27, before this
+   ADR was written, so it can't inherit anything. Replace the bullet with:
+   "#190 (the public-type-name audit) inherits the naming rule in Decision
+   4 and takes the `FieldPath`/MongoKitten clash observation." Wrap it like
+   the surrounding text.
+   - Check the rest of the ADR for any other issue named as a *future*
+     owner of work, and confirm each one is open (`gh issue view <n> --json
+     state`). Historical references (#104, #138, #139) are fine. Report any
+     other closed future owner instead of changing it.
+
+No other file changes. `docs/reviews/issue-139-pr-189-round-2.md` and
+`.claude/agent-memory/issue-reviewer/` are committed as they stand.

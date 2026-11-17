@@ -96,3 +96,18 @@ clash bullet above is now history (the names it cites no longer exist).
   unaffected) but only fixable pre-merge.
 - "ADR decision N: issue #M inherits this rule" recurs with no AC box on
   #M (here #109, plus an unfiled `FieldPath`/MongoKitten observation).
+
+**#189 round 2 (db064bd, 2026-11-17) — clean, no Blocking.** Docs-only fix
+round (0 Swift files; `git diff --name-only <r1> <r2> | grep -c '\.swift$'`).
+- **Run `gh issue view N --json state,closedAt` on *every* issue an ADR
+  hands something to, not only the one the finding names.** Round 1 caught
+  the closed #109 but missed that #121, in the same sentence, had also been
+  closed three weeks earlier; it surfaced only in round 2.
+- Name-provenance check for "issue #N's implementation named X":
+  `git log --oneline -S'enum X' master -- Sources` then match the commit to
+  the PR merge (`--merges --grep='#138'`).
+- **The worktree can change under a review.** Mid-review another session
+  started `git merge origin/master` here (MERGE_HEAD present, `UU` on
+  `docs/issues/m1/README.md`). `git status` was clean at the start and
+  dirty later; HEAD had not moved. Re-check `git status` + `git rev-parse
+  HEAD` before the report, say which commit was reviewed, and touch nothing.
