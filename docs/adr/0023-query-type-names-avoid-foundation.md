@@ -1,16 +1,17 @@
 # 0023 — `Condition<M>` and `SortDirection`: query type names that do not collide with Foundation
 
-**Status:** accepted · 2026-11-17 · amends 0013 §3 and §4 (does not supersede it)
+**Status:** accepted · 2026-11-17 · amends 0013 §3 (does not supersede it)
 
-ADR 0013 named the query builder's public types `Predicate<M>` and
-`SortOrder`. Foundation declares top-level types with both names (`Predicate`
-backs `#Predicate`; `SortOrder` is `.forward`/`.reverse`), and Swift puts
-every imported module's types in one flat lookup scope. So any file that
-imports `CumulusData` and Foundation fails as soon as it *writes* either name:
-`'Predicate' is ambiguous for type lookup in this context`. Vapor re-exports
-Foundation (`@_exported import Foundation`), but Vapor isn't needed to
-trigger this: every Prose model file already writes `import Foundation` for
-`Date` (`prose-swift/app/models/Category.swift`, `Page.swift`, …). The
+ADR 0013 named the query builder's condition type `Predicate<M>`, and #104's
+implementation named the direction enum `SortOrder`. Foundation declares
+top-level types with both names (`Predicate` backs `#Predicate`; `SortOrder`
+is `.forward`/`.reverse`), and Swift puts every imported module's types in
+one flat lookup scope. So any file that imports `CumulusData` and Foundation
+fails as soon as it *writes* either name: `'Predicate' is ambiguous for type
+lookup in this context`. Vapor re-exports Foundation (`@_exported import
+Foundation`), but Vapor isn't needed to trigger this: every Prose model
+declaration file already writes `import Foundation` for `Date`
+(`prose-swift/app/models/Category.swift`, `Page.swift`, …). The
 diagnostic doesn't mention Cumulus. Issue #139; found in the #138 review.
 
 Code that never writes the names is unaffected. A leading-dot factory or
@@ -65,8 +66,7 @@ extension Post {
 4. **Naming rule for every public CumulusData/CumulusCore/CumulusView type
    from now on:** a public top-level type must not reuse the name of a
    top-level type in Foundation or Vapor, since app files import them next
-   to Cumulus. #109's public-API audit checks existing names against this
-   rule.
+   to Cumulus. #190 audits existing names against this rule.
 5. **A compile fixture pins it.** The `CompileFailTests` harness (#104)
    typechecks a fixture that imports `CumulusData`, Foundation and Vapor and
    writes `Condition<M>` and `SortDirection` in signatures; it must
@@ -89,7 +89,7 @@ names does.
 ### Spellings in earlier ADRs
 
 ADR 0013 stays as written (accepted ADRs are not edited; docs/adr/README.md).
-Read its §3 and §4 with these substitutions. The same substitutions apply
+Read its §3 with these substitutions. The same substitutions apply
 where ADR 0015 (line 21), ADR 0016 (line 114) and
 `0021-optional-embedded-is-enforced-at-runtime.md` (line 13) write
 `Predicate` / `Predicate<M>.path(_:)`:
@@ -98,7 +98,7 @@ where ADR 0015 (line 21), ADR 0016 (line 114) and
 |---|---|
 | `Predicate<M>` (§3 "Static factories on `Predicate<M>`") | `Condition<M>` |
 | "predicates" passed to `where(_:...)` | conditions |
-| `sort(_:_:)` taking a `SortOrder` (§4) | `sort(_:_:)` taking a `SortDirection` |
+| `SortOrder` (the direction `sort(_:_:)` takes; #104, not ADR 0013) | `SortDirection` |
 
 ## Rejected
 
@@ -134,5 +134,6 @@ itself.
   type, so it needs no port change.
 - The four `CumulusData.Predicate<Article>` workarounds in
   `Tests/CumulusDataTests/QueryTests.swift` are removed.
-- #121 (the Prose `live` scopes) and #109 (the public-API audit) inherit the
-  naming rule in Decision 4.
+- #121 (the Prose `live` scopes) and #190 (the public-type-name audit)
+  inherit the naming rule in Decision 4; #190 also takes the
+  `FieldPath`/MongoKitten clash observation.

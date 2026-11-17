@@ -541,3 +541,45 @@ names, the fixture text and the changed diagnostic already probed on both
 toolchains; the only judgement calls (the must-compile assertion, the
 alias-catching line, the hand-wrapped signature) are settled above. This
 matches the issue's `complexity:low` label.
+
+## Review Round 1 Amendments (PR #189, 2026-11-17)
+
+The review (`docs/reviews/issue-139-pr-189.md`) found nothing blocking. The
+owner approved fixing both non-blocking items. ADR 0023 has not reached
+`master`, so it can still be corrected in this PR. Only these files change:
+
+1. **`docs/adr/0023-query-type-names-avoid-foundation.md`, fix the
+   `SortOrder` attribution.** ADR 0013 never writes `SortOrder`; it writes
+   only `sort(_:_:)` and `.descending`. The name came from #104's
+   implementation.
+   - Reword the opening sentence (lines 5–6) to: "ADR 0013 named the query
+     builder's condition type `Predicate<M>`, and #104's implementation
+     named the direction enum `SortOrder`."
+   - Status line: change "amends 0013 §3 and §4" to "amends 0013 §3".
+   - Substitution table, row at line 101: drop the "(§4)" reference and
+     reword it to `sort(_:_:)`'s direction parameter, e.g. "`SortOrder` (the
+     direction `sort(_:_:)` takes; #104, not ADR 0013) | `SortDirection`".
+   - Read the rest of the file for any other claim that ADR 0013 itself
+     spells `SortOrder`, and fix those the same way.
+2. **ADR 0023, point the follow-up at #190, not #109.** #109 was already
+   closed, so it can't carry the audit. The owner filed #190, "Chore: audit
+   public type names against Foundation and Vapor (ADR 0023 Decision 4)",
+   which also covers the `FieldPath`/MongoKitten clash.
+   - In Decision 4 (around line 68), replace "#109's public-API audit checks
+     existing names against this rule" with "#190 audits existing names
+     against this rule".
+   - In Consequences (around line 137), change the sentence about #121 and
+     #109 so it says #190 inherits the rule and the `FieldPath`/MongoKitten
+     observation. Keep #121 if the sentence still reads correctly.
+3. **ADR 0023 nit, lines 12–13.** Change "every Prose model file already
+   writes `import Foundation`" to "every Prose model declaration file
+   already writes `import Foundation`". Extension files such as
+   `Post+Discoverable.swift` import only `CumulusData`.
+4. **`docs/issues/m1/README.md`, "Follow-ups filed during M1".** Add,
+   unticked, in numeric order after the #179 line:
+   `- [ ] #190 — Chore: audit public type names against Foundation and Vapor (ADR 0023 Decision 4; follow-up from #139)`
+
+No Swift source or test changes. The review notes file
+`docs/reviews/issue-139-pr-189.md` and the
+`.claude/agent-memory/issue-reviewer/` files are committed with this round
+as they stand. Do not edit them.
