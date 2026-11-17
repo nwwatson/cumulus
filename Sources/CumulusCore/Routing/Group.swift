@@ -16,6 +16,9 @@ import Vapor
 ///     Get("up", HealthController.show)  // no filters
 /// }
 /// ```
+///
+/// MongoKitten also declares a `Group`: a file that imports both must write
+/// `CumulusCore.Group` (ADR 0024).
 public struct Group: RouteContent {
     let filters: [any BeforeFilter]
     let body: RouteList

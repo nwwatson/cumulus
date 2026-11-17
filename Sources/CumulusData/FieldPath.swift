@@ -5,6 +5,9 @@
 /// the path comes from the `@Model`/`@Embedded` declaration at compile time
 /// (ADR 0013 §2), so a renamed property can never leave a stale string
 /// behind.
+///
+/// MongoKitten also declares a `FieldPath`: a file that imports both must write
+/// `CumulusData.FieldPath` (ADR 0024).
 public struct FieldPath: Hashable, Sendable, ExpressibleByStringLiteral, CustomStringConvertible {
     /// The path as Mongo spells it, segments joined with `.`.
     public let string: String
