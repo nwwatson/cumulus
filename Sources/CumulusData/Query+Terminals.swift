@@ -87,7 +87,7 @@ extension Query {
     /// The `$group` stage's body, shared by the pipeline the terminal sends
     /// and the one `groupPipeline(for:)` shows.
     private func groupStage<V>(for keyPath: KeyPath<M, V>) -> Document {
-        ["_id": "$" + Predicate<M>.path(keyPath), "count": ["$sum": Int32(1)] as Document]
+        ["_id": "$" + Condition<M>.path(keyPath), "count": ["$sum": Int32(1)] as Document]
     }
 
     /// Every read goes through here, so `all`, `first` and `exists` apply

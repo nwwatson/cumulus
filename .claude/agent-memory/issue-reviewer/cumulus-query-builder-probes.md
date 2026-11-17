@@ -68,3 +68,46 @@ the review recipes below are what caught / cleared things.
 refused-port run; for any new compile-fail fixture, read the negative's
 stderr by hand and confirm the error line is the marked one (not an import
 line). Related: [[cumulus-review-workflow]], [[cumulus-codegen-probes]].
+
+## PR #189 (#139, ADR 0023 rename, 2026-11-17) — clean, no Blocking
+
+`Predicate<M>` → `Condition<M>`, `SortOrder` → `SortDirection`; the Foundation
+clash bullet above is now history (the names it cites no longer exist).
+
+- **Must-compile fixture review recipe** (`CompileFail/query-type-names-beside-vapor.swift`,
+  `expectCompiles`): a ~10-line zsh script replicating
+  `typecheckArguments` + `-warnings-as-errors` runs any scratch copy in
+  ~1 s. Three scratch mutants settle non-vacuity without touching Sources:
+  (a) drop `import Vapor` → must fail (`Request` not in scope: proves the
+  import is load-bearing); (b) old names in the signatures → conversion
+  errors; (c) "re-added alias": build two one-line shim modules in the
+  scratchpad (`public enum SortOrder`, `public struct Predicate<M>`),
+  `-I` them, add `import ShimX` → the fixture's last line fails with
+  "ambiguous for type lookup". The shim is a proxy for a CumulusData alias
+  (lookup ambiguity is module-agnostic) and avoids a 5-minute patched build.
+- **"Update ADR N's spellings" AC vs never-edit rule:** graded "not met as
+  written, accepted deviation" — the superseding ADR's "Spellings in
+  earlier ADRs" table is the house form (ADR 0013 itself has one for
+  0006/0010/0012). Verify each cited `file (line N)` with grep.
+- **Issue-body provenance leaks into the ADR:** #139 said "ADR 0013 names
+  `SortOrder`"; ADR 0013 never writes it (only `sort(_:_:)` / `.descending`;
+  #104's code chose the name). ADR 0023 repeated it. `grep -n` the old ADR
+  for every name a new ADR attributes to it. Non-blocking here (decision
+  unaffected) but only fixable pre-merge.
+- "ADR decision N: issue #M inherits this rule" recurs with no AC box on
+  #M (here #109, plus an unfiled `FieldPath`/MongoKitten observation).
+
+**#189 round 2 (db064bd, 2026-11-17) — clean, no Blocking.** Docs-only fix
+round (0 Swift files; `git diff --name-only <r1> <r2> | grep -c '\.swift$'`).
+- **Run `gh issue view N --json state,closedAt` on *every* issue an ADR
+  hands something to, not only the one the finding names.** Round 1 caught
+  the closed #109 but missed that #121, in the same sentence, had also been
+  closed three weeks earlier; it surfaced only in round 2.
+- Name-provenance check for "issue #N's implementation named X":
+  `git log --oneline -S'enum X' master -- Sources` then match the commit to
+  the PR merge (`--merges --grep='#138'`).
+- **The worktree can change under a review.** Mid-review another session
+  started `git merge origin/master` here (MERGE_HEAD present, `UU` on
+  `docs/issues/m1/README.md`). `git status` was clean at the start and
+  dirty later; HEAD had not moved. Re-check `git status` + `git rev-parse
+  HEAD` before the report, say which commit was reviewed, and touch nothing.

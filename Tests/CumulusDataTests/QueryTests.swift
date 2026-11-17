@@ -43,12 +43,12 @@ private let someID = ObjectID()
 private let presentID: ObjectID? = someID
 private let absentID: ObjectID? = nil
 
-@Suite("Predicate documents")
-struct PredicateDocumentTests {
+@Suite("Condition documents")
+struct ConditionDocumentTests {
     // One statement per case: a single array literal of ~30 operator
     // expressions is more than the type checker solves in reasonable time.
-    fileprivate static let cases: [(CumulusData.Predicate<Article>, Document)] = {
-        var cases: [(CumulusData.Predicate<Article>, Document)] = []
+    fileprivate static let cases: [(Condition<Article>, Document)] = {
+        var cases: [(Condition<Article>, Document)] = []
         cases.append((\.title == "a", ["title": "a"]))
         cases.append((\.featured != true, ["featured": ["$ne": true] as Document]))
         cases.append((\.position < 3, ["position": ["$lt": 3] as Document]))
@@ -90,14 +90,14 @@ struct PredicateDocumentTests {
     }()
 
     @Test("each operator and factory emits its filter fragment", arguments: cases)
-    fileprivate func emitsItsFragment(predicate: CumulusData.Predicate<Article>, expected: Document) {
-        #expect(predicate.document == expected)
+    fileprivate func emitsItsFragment(condition: Condition<Article>, expected: Document) {
+        #expect(condition.document == expected)
     }
 
     @Test("the description is the fragment")
     func descriptionIsTheFragment() {
-        let predicate: CumulusData.Predicate<Article> = \.title == "a"
-        #expect(predicate.description == #"["title": "a"]"#)
+        let condition: Condition<Article> = \.title == "a"
+        #expect(condition.description == #"["title": "a"]"#)
     }
 }
 
@@ -109,13 +109,13 @@ struct QueryCompositionTests {
         #expect(Query<Article>().sortDocument == [:])
     }
 
-    @Test("one predicate is the filter as is")
-    func onePredicate() {
+    @Test("one condition is the filter as is")
+    func oneCondition() {
         #expect(Article.where(\.featured == true).filter == ["featured": true])
     }
 
-    @Test("several predicates AND under $and")
-    func severalPredicatesAnd() {
+    @Test("several conditions AND under $and")
+    func severalConditionsAnd() {
         let query = Article.where(\.featured == true, \.position > 2)
         #expect(
             query.filter == [
@@ -124,15 +124,15 @@ struct QueryCompositionTests {
             ])
     }
 
-    @Test("repeated where calls AND like one call with every predicate")
+    @Test("repeated where calls AND like one call with every condition")
     func repeatedWhereCallsAnd() {
         let chained = Article.where(\.featured == true).where(\.position > 2)
         let single = Article.where(\.featured == true, \.position > 2)
         #expect(chained.filter == single.filter)
     }
 
-    @Test("two predicates on one field are both kept")
-    func samFieldPredicatesAreKept() {
+    @Test("two conditions on one field are both kept")
+    func samFieldConditionsAreKept() {
         let query = Article.where(\.position >= 2, \.position <= 5)
         #expect(
             query.filter == [
@@ -148,7 +148,7 @@ struct QueryCompositionTests {
         let featured = someID
         let query = Article.where(.in(\.status, [.published, .scheduled]), \.publishedAt <= .now)
             .where(\.id != featured)
-        #expect(query.predicates.count == 3)
+        #expect(query.conditions.count == 3)
     }
 
     @Test("sort keys keep call order, ascending by default")
@@ -185,7 +185,7 @@ struct QueryCompositionTests {
     func buildersDoNotMutate() {
         let base = Article.where(\.featured == true)
         _ = base.where(\.position > 1).sort(\.title).skip(1).limit(2)
-        #expect(base.predicates.count == 1)
+        #expect(base.conditions.count == 1)
         #expect(base.sortDocument == [:])
         #expect(base.skipCount == nil && base.limitCount == nil)
     }
@@ -208,7 +208,7 @@ struct QueryCompositionTests {
     func queryIsSendable() async {
         let query = Article.where(\.featured == true)
         // Compile-time pin: capturing it in a @Sendable closure compiles.
-        let task = Task { @Sendable in query.predicates.count }
+        let task = Task { @Sendable in query.conditions.count }
         #expect(await task.value == 1)
     }
 
@@ -232,7 +232,7 @@ struct QueryCompositionTests {
         #expect(Query<Article>.searchString(input) == nil)
     }
 
-    @Test("text adds a top-level $text key beside the other predicates")
+    @Test("text adds a top-level $text key beside the other conditions")
     func textAddsATopLevelTextKey() {
         let search: Document = ["$search": "\"swift\""]
         let alone = Query<Article>().text("swift").filter

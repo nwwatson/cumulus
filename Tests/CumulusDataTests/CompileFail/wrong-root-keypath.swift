@@ -1,5 +1,5 @@
 // Compile-fail fixture for CompileFailTests (#104, ADR 0013 §3): a
-// predicate on a KeyPath rooted at another model must not compile. The
+// condition on a KeyPath rooted at another model must not compile. The
 // line marked `COMPILE-FAIL` is the one error; the test also typechecks
 // this file with that line removed, which must succeed warning-free.
 // Excluded from the CumulusDataTests target in Package.swift.

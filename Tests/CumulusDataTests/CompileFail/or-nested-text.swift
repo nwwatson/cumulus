@@ -1,7 +1,7 @@
 // Compile-fail fixture for CompileFailTests (#108, ADR 0016 §3): a text
 // search nested in `or` must not compile. `$text` under `$or` is a server
 // error in Mongo itself; Cumulus makes it unspellable, because `text` is a
-// `Query` method and `Predicate.or` takes `Predicate`s. The line marked
+// `Query` method and `Condition.or` takes `Condition`s. The line marked
 // `COMPILE-FAIL` is the one error; the test also typechecks this file with
 // that line removed, which must succeed warning-free. Excluded from the
 // CumulusDataTests target in Package.swift.
