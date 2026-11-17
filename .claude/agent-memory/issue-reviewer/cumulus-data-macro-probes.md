@@ -22,12 +22,27 @@ carrying into the next macro review:
   misses the backticked spelling, so `` let `id`: ObjectID = ObjectID() ``
   gets the let-with-default error plus a second "needs a stored property
   id" error. Filed as a nit on #184; grep for new name-string comparisons.
-- **Known unhandled shapes (pre-existing, not regressions):** a default
-  naming a static member unqualified (`static let d = 3; var x: Int = d`)
-  or a global called `c` — both are copied verbatim after `??` into the
-  generated init and fail/mis-resolve in the expansion buffer; tuple
-  patterns get the unreadable-property message. The static one was named
-  in PR #184's body as "not filed" — check whether an issue exists yet.
+- **Known unhandled shapes after #186 (PR #188, 2026-11-17, clean):** a
+  body static reached through a non-bare default (`c + 1`, `[d]`) and any
+  extension static written bare still fail in the expansion (out of scope
+  by the issue; doc says write `Self.member`); a `@Model`/`@Embedded`
+  nested in another type cannot name outer members bare (unfiled at #188);
+  tuple patterns get the unreadable-property message. Fixed by #188: bare
+  body statics become `Self.d`, `c`/`decoder` are renamed via
+  `makeUniqueName` only when a default mentions that spelling, and
+  `reportedNames` is backtick-stripped.
+- **Mutant recipe for default-splice PRs** (git-archive scratch copy, cold
+  `swift build --build-tests` about 2.5 min, then under 1 min each):
+  replace the `statics.contains(...)` test with `false`; replace each
+  `makeUniqueName` ternary with the plain name; un-strip one
+  `reportedNames` insert. The first two must break the *CumulusDataTests
+  build* (that is the Linux-visible proof), the third must fail the
+  backticked-id pins. Runtime fixtures must assert values, not just
+  compile: `"\(c)"` captures the container silently.
+- **Variant pins are not always compiled.** #188 pinned `.decoder`,
+  `` "\(`c`)" `` and a decoder-only rename in the macro tests without a
+  CumulusDataTests fixture; a ZZProbe file in the scratch copy showed they
+  work. Grade as met plus Should Fix, and run the probe.
 - **AC reading:** "Category pin does not change except item 5's
   assignments" was met with `self.` on the `encode(to:)` arguments too;
   that is part of the same fix (a local `var c` shadows the property in

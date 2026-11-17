@@ -175,3 +175,32 @@ diagnostic from a macro. Related: [[cumulus-fixture-and-test-facts]],
   15 s; the same tree piped by `tar` into `swift:6.2-noble` builds with
   tests in ~3 min. Cheap enough to run every either/or choice before
   planning it.
+
+**Defaults copied into generated code, `makeUniqueName`, lookup (probed
+2026-11-17 on a patched scratch copy, #186; 6.4.2 macOS and 6.2.4
+`swift:6.2-noble`)**
+- `context.makeUniqueName("x")` is accepted by the real compiler as a
+  local `let` name **and as a parameter's internal name**
+  (`init(from <unique>: any Decoder)`), both toolchains. In swift-syntax
+  602's test context the spelling is `__macro_local_<len><base>fMu_`
+  (`__macro_local_1cfMu_`, `__macro_local_7decoderfMu_`), deterministic.
+- A user expression spliced into a generated function body can capture a
+  generated local **silently**: `var s: String = "\(c)"` with a global `c`
+  compiles and decodes the container's description. A "does it compile"
+  probe is not enough for splice-capture questions; run it.
+- Rename-vs-diagnose rule of thumb: a token scan that over-approximates
+  is harmless when it only triggers a rename (any name works) and harmful
+  when it triggers a diagnostic or a rewrite (`.c`, `Foo(c:)`, closure
+  locals are false positives). String interpolation is real tokens in the
+  tree, so a token scan sees `"\(c)"`.
+- Unqualified lookup in a property initializer stops at the type's static
+  member: global `let d = 5` + `static let d = "s"` + `var x: Int = d` is
+  a type error, not a fallback to the global. So `d` → `Self.d` is a
+  faithful rewrite when the body declares `static d`.
+- **An extension of a nested type cannot see the enclosing type's members
+  bare.** `struct Outer { enum Kind…; @Embedded struct Inner { var k: Kind
+  = .a } }` fails in the expansion with `cannot find 'Kind' in scope`
+  (types and defaults both). Unfixed and unfiled as of #186's plan.
+- Scratch build timings this run: macOS cold `swift build --build-tests`
+  2 m 21 s; container cold 7 m 6 s (slower than the 3 min noted above —
+  budget 10 min and run it in the background).

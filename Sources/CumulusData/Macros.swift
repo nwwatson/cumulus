@@ -32,6 +32,11 @@ public typealias ObjectID = ObjectId
 /// string, integer, float or Boolean literal initializer, is declared one per
 /// declaration (not `var a, b: Int`), and is a `var` when it has a default (a
 /// `let` with an initializer cannot be decoded into).
+///
+/// A default may be a bare name of a `static` member declared in the struct's
+/// body (`var x: Int = limit`); the macro writes it `Self.limit` in
+/// `init(from:)`. A static declared in an extension is invisible to a macro,
+/// so write the default `Self.member` there.
 @attached(
     extension, conformances: Model,
     names: named(collection), named(CodingKeys), named(init(from:)), named(encode(to:)),

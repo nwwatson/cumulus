@@ -90,3 +90,10 @@ spawned #102/#104/#106 and #112–#114. Before planning any issue whose
 `Sources`/`Plugins`; if absent, the plan's first step is "file the
 implementation issue (scope = the ADR's Consequences, reconciled with
 later ADRs — e.g. 0020's type-named outputs) and stop".
+
+**Earlier plans can live in issue comments (2026-11-17, #186):** the
+pipeline may have posted a full plan as an issue comment in a previous run
+without committing `docs/plans/issue-<n>.md`. Run `gh issue view <n> --json
+comments` before designing. Treat such a plan as claims to re-probe, not
+as settled: re-running #186's probes confirmed its design and also turned
+up a silent-wrong-value case and a nested-type gap it had not found.

@@ -15,6 +15,23 @@ struct StoredProperty {
     let isArray: Bool
     /// The initializer expression, verbatim, when the property declares one.
     let defaultValue: String?
+    /// The identifier tokens (backticks stripped) of `defaultValue`, empty
+    /// when the default was rewritten to `Self.<static>`. `init(from:)`
+    /// renames its generated locals when a default mentions one.
+    let defaultIdentifiers: Set<String>
+
+    init(
+        name: String, key: String, decodedType: String, isOptional: Bool, isArray: Bool,
+        defaultValue: String?, defaultIdentifiers: Set<String> = []
+    ) {
+        self.name = name
+        self.key = key
+        self.decodedType = decodedType
+        self.isOptional = isOptional
+        self.isArray = isArray
+        self.defaultValue = defaultValue
+        self.defaultIdentifiers = defaultIdentifiers
+    }
 }
 
 /// The code both macros generate from a struct's stored properties.
@@ -29,8 +46,9 @@ struct StoredProperties {
     /// Whether the scan reported a diagnostic; the macro then emits nothing.
     let reportedAny: Bool
 
-    /// The names of the bindings the scan reported, so `@Model` does not
-    /// also say `id` is missing when it was refused for another reason.
+    /// The names (backticks stripped) of the bindings the scan reported, so
+    /// `@Model` does not also say `id` is missing when it was refused for
+    /// another reason.
     let reportedNames: Set<String>
 
     /// Scans `structDecl`'s stored properties, reporting every declaration
@@ -40,6 +58,7 @@ struct StoredProperties {
         var properties: [StoredProperty] = []
         var reportedNames: Set<String> = []
         var reportedAny = false
+        let statics = Self.staticPropertyNames(of: structDecl)
         for member in structDecl.memberBlock.members {
             guard let variable = member.decl.as(VariableDeclSyntax.self),
                 !variable.modifiers.contains(where: { $0.name.tokenKind == .keyword(.static) })
@@ -50,7 +69,7 @@ struct StoredProperties {
                     Diagnostic(
                         node: variable.bindings,
                         message: MacroDiagnostic.multipleBindings(names, macro: macro)))
-                reportedNames.formUnion(names)
+                reportedNames.formUnion(names.map(Self.stripBackticks))
                 reportedAny = true
                 continue
             }
@@ -63,14 +82,14 @@ struct StoredProperties {
                         message: MacroDiagnostic.letWithDefault(Self.name(of: binding), macro: macro)))
                 refused = true
             }
-            guard let property = Self.read(binding) else {
+            guard let property = Self.read(binding, statics: statics) else {
                 Self.reportUnreadable(binding, macro: macro, in: context)
-                reportedNames.insert(Self.name(of: binding))
+                reportedNames.insert(Self.stripBackticks(Self.name(of: binding)))
                 reportedAny = true
                 continue
             }
             if refused {
-                reportedNames.insert(Self.name(of: binding))
+                reportedNames.insert(Self.stripBackticks(Self.name(of: binding)))
                 reportedAny = true
                 continue
             }
@@ -100,6 +119,50 @@ struct StoredProperties {
         binding.pattern.trimmedDescription
     }
 
+    /// `` `default` `` → `default`; a name without backticks is unchanged.
+    private static func stripBackticks(_ name: String) -> String {
+        name.hasPrefix("`") && name.hasSuffix("`") && name.count >= 2
+            ? String(name.dropFirst().dropLast()) : name
+    }
+
+    /// The names (backticks stripped) of every `static` property declared
+    /// directly in the struct's body, stored or computed. Statics declared in
+    /// extensions are invisible to a macro and are not found.
+    private static func staticPropertyNames(of structDecl: StructDeclSyntax) -> Set<String> {
+        var names: Set<String> = []
+        for member in structDecl.memberBlock.members {
+            guard let variable = member.decl.as(VariableDeclSyntax.self),
+                variable.modifiers.contains(where: { $0.name.tokenKind == .keyword(.static) })
+            else { continue }
+            for binding in variable.bindings {
+                if let pattern = binding.pattern.as(IdentifierPatternSyntax.self) {
+                    names.insert(stripBackticks(pattern.identifier.text))
+                }
+            }
+        }
+        return names
+    }
+
+    /// A default that is exactly one bare identifier naming a static of the
+    /// struct is emitted as `Self.<name>`: inside `init(from:)` a bare name
+    /// would be an instance-context reference to a static member. Any other
+    /// default is copied verbatim, with its identifier tokens recorded.
+    private static func defaultValue(
+        of binding: PatternBindingSyntax, statics: Set<String>
+    ) -> (text: String, identifiers: Set<String>)? {
+        guard let value = binding.initializer?.value else { return nil }
+        if let reference = value.as(DeclReferenceExprSyntax.self), reference.argumentNames == nil,
+            statics.contains(stripBackticks(reference.baseName.text))
+        {
+            return ("Self.\(reference.baseName.text)", [])
+        }
+        var identifiers: Set<String> = []
+        for token in value.tokens(viewMode: .sourceAccurate) {
+            if case .identifier(let text) = token.tokenKind { identifiers.insert(stripBackticks(text)) }
+        }
+        return (value.trimmedDescription, identifiers)
+    }
+
     /// A binding with a getter (or any accessor but `willSet`/`didSet`) is
     /// computed and not stored.
     private static func isComputed(_ binding: PatternBindingSyntax) -> Bool {
@@ -113,23 +176,26 @@ struct StoredProperties {
         }
     }
 
-    private static func read(_ binding: PatternBindingSyntax) -> StoredProperty? {
+    private static func read(_ binding: PatternBindingSyntax, statics: Set<String>) -> StoredProperty? {
         guard let pattern = binding.pattern.as(IdentifierPatternSyntax.self) else { return nil }
         let name = pattern.identifier.text
-        let key = name.hasPrefix("`") ? String(name.dropFirst().dropLast()) : name
-        let defaultValue = binding.initializer?.value.trimmedDescription
+        let key = stripBackticks(name)
+        let parsedDefault = defaultValue(of: binding, statics: statics)
+        let defaultValue = parsedDefault?.text
+        let defaultIdentifiers = parsedDefault?.identifiers ?? []
         if let annotated = binding.typeAnnotation?.type {
             if annotated.is(ImplicitlyUnwrappedOptionalTypeSyntax.self) { return nil }
             let wrapped = optionalWrappedType(annotated)
             let decoded = wrapped ?? annotated.trimmedDescription
             return StoredProperty(
                 name: name, key: key, decodedType: decoded, isOptional: wrapped != nil,
-                isArray: wrapped == nil && isArray(annotated), defaultValue: defaultValue)
+                isArray: wrapped == nil && isArray(annotated), defaultValue: defaultValue,
+                defaultIdentifiers: defaultIdentifiers)
         }
         guard let value = binding.initializer?.value, let inferred = literalType(value) else { return nil }
         return StoredProperty(
             name: name, key: key, decodedType: inferred, isOptional: false, isArray: false,
-            defaultValue: defaultValue)
+            defaultValue: defaultValue, defaultIdentifiers: defaultIdentifiers)
     }
 
     /// `T?` and `Optional<T>` → `T`; anything else → `nil`.
@@ -189,18 +255,30 @@ struct StoredProperties {
     /// id for a new value and must never stand in for a stored document's
     /// `_id`. Assignments go through `self.` so a property named like the
     /// local container `c` is not shadowed.
-    func initFromDecoder(idKey: String?) -> String {
-        var lines = ["let c = try decoder.container(keyedBy: CodingKeys.self)"]
+    ///
+    /// The container is `c` and the parameter `decoder` — unless a copied
+    /// default mentions an identifier of that spelling, which would resolve
+    /// to the generated local instead of the writer's declaration. Then that
+    /// one name comes from `context.makeUniqueName`. (`encode(to:)` copies no
+    /// default, so it never needs a rename.)
+    func initFromDecoder(idKey: String?, in context: some MacroExpansionContext) -> String {
+        var mentioned: Set<String> = []
+        for property in properties where !(idKey != nil && property.key == "id") {
+            mentioned.formUnion(property.defaultIdentifiers)
+        }
+        let container = mentioned.contains("c") ? context.makeUniqueName("c").text : "c"
+        let decoder = mentioned.contains("decoder") ? context.makeUniqueName("decoder").text : "decoder"
+        var lines = ["let \(container) = try \(decoder).container(keyedBy: CodingKeys.self)"]
         for property in properties {
             let required = idKey != nil && property.key == "id"
             let defaultValue = required ? nil : property.defaultValue
             let call = property.isOptional || defaultValue != nil ? "decodeIfPresent" : "decode"
             var line =
-                "self.\(property.name) = try c.\(call)(\(property.decodedType).self, forKey: .\(property.name))"
+                "self.\(property.name) = try \(container).\(call)(\(property.decodedType).self, forKey: .\(property.name))"
             if let defaultValue { line += " ?? \(defaultValue)" }
             lines.append(line)
         }
-        return block("\(access)init(from decoder: any Decoder) throws", lines)
+        return block("\(access)init(from \(decoder): any Decoder) throws", lines)
     }
 
     /// `encode(to:)`: a `nil` optional leaves its key out, as synthesized
