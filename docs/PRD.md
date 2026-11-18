@@ -182,7 +182,7 @@ Every milestone ends with a running, deployable artifact and a demo script. Acce
 
 **M0 — Compiler + skeleton (framework only).** Template compiler handles the locked syntax end-to-end with golden tests; `cumulus new hello` builds and serves a compiled-template page with a layout and one component; CI pipeline live. *Accept: clone → bin/setup → cumulus dev → edited template rebuilds and renders.*
 
-**M1 — Public Prose, read-only.** ODM reads (models, scopes, finds, aggregation for the archive), routing/controllers, layouts/components for public pages, assets + Tailwind, feeds/sitemap/robots, pages catch-all, and a **SQLite→Mongo importer** for existing Prose content (posts, categories, tags, identities, rendered rich text carried over as stored HTML). Deployed behind a Dockerfile. *Accept: prose-swift serves the real blog content read-only in production-shaped deployment.*
+**M1 — Public Prose, read-only.** ODM reads (models, scopes, finds, aggregation for the archive), routing/controllers, layouts/components for public pages, assets + Tailwind, feeds/sitemap/robots, pages catch-all, a **SQLite→Mongo importer** for existing Prose content (posts, categories, tags, identities, rendered rich text carried over as stored HTML), and **seeds** (`cumulus db seed`) with a development data set — the Rails Prose database has no content to export yet (#127), so the seeded set is what M1 serves and demos. Deployed behind a Dockerfile. *Accept: prose-swift serves the seeded development content read-only in production-shaped deployment, every public route checked from inside the container.*
 
 **M2 — Admin CRUD.** Generated auth (sessions + bcrypt), admin namespace, post CRUD with the KeyPath form builder, Draft/strong-params structs, validations + error rendering, flash, slugs, dirty-tracked partial updates, index migrations in anger. *Accept: write and publish a post through the Swift admin.*
 
@@ -190,7 +190,7 @@ Every milestone ends with a running, deployable artifact and a demo script. Acce
 
 **M4 — Interactivity.** Comments (threaded, moderated) and loves via Turbo streams; comment-reply notification mail; caching layer; post versioning with restore. *Accept: comment/love flows work without full page loads; version restore works.*
 
-**M5 — The long tail.** Stripe memberships (stripe-kit or raw HTTP), revenue/growth/traffic dashboards, API tokens, passkeys, Active-Storage-equivalent file attachments + image variants, rich-text editing story, AI chat + featured images (direct Anthropic/OpenAI HTTP), MCP endpoint (Swift MCP SDK), Kamal-style deploy polish. *Accept: Rails Prose can be turned off.*
+**M5 — The long tail.** Stripe memberships (stripe-kit or raw HTTP), revenue/growth/traffic dashboards, API tokens, passkeys, Active-Storage-equivalent file attachments + image variants, rich-text editing story, AI chat + featured images (direct Anthropic/OpenAI HTTP), MCP endpoint (Swift MCP SDK), Kamal-style deploy polish; importing the real Prose content (#122's importer) and a parity check against the Rails site before cutover (moved here from M1, #127). *Accept: Rails Prose can be turned off.*
 
 Sequencing rule: within a milestone, framework work is pulled by app need — port the app page first, hit the gap, fix the framework, continue.
 

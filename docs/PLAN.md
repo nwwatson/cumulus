@@ -13,7 +13,7 @@ demo script, and each has a tracking epic listing its issues.
 | Milestone | Epic | Acceptance |
 |---|---|---|
 | M0 — Compiler + skeleton | [#17](https://github.com/nwwatson/cumulus/issues/17) | clone → `bin/setup` → `cumulus dev` → edited template rebuilds and renders |
-| M1 — Public Prose, read-only | [#18](https://github.com/nwwatson/cumulus/issues/18) | prose-swift serves the real blog content read-only, production-shaped |
+| M1 — Public Prose, read-only | [#18](https://github.com/nwwatson/cumulus/issues/18) | prose-swift serves the seeded development content read-only, production-shaped (#127) |
 | M2 — Admin CRUD | [#19](https://github.com/nwwatson/cumulus/issues/19) | write and publish a post through the Swift admin |
 | M3 — Jobs, mail, subscribers | [#20](https://github.com/nwwatson/cumulus/issues/20) | a scheduled newsletter reaches a real inbox |
 | M4 — Interactivity | [#21](https://github.com/nwwatson/cumulus/issues/21) | comment/love flows without full page loads; version restore works |
