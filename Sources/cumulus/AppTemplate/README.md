@@ -9,7 +9,8 @@ bin/setup
 ```
 
 Checks the Swift toolchain, checks for a local MongoDB (`mongosh` ping),
-and runs `bin/check` (format lint, build with tests, test).
+runs `bin/check` (format lint, build with tests, test), then
+`swift run App db prepare` and `swift run App db seed` (see "Seeds").
 
 MongoDB is required: the app connects at boot, in `app/config/configure.swift`.
 Set `MONGO_URL` in the environment or in `.env` (copy `.env.example`; `.env`
@@ -43,6 +44,33 @@ runs it. An index whose definition changed, or that no model declares any
 more, is reported but never dropped by default; `db prepare --help` lists
 the options that drop indexes and when it is safe to use them. `db prepare
 --check` exits 1 when anything would change, without writing.
+
+## Seeds
+
+The development data set is one function, `seeds(_:_:)` in
+`app/config/seeds.swift`, registered in `app/config/configure.swift`
+(`app.cumulus.seeds = seeds`). Write it with `firstOrInsert`, keyed on a
+natural key, then run it:
+
+```
+"$(cd <cumulus> && swift build --show-bin-path)/cumulus" db seed
+```
+
+or, with the app's own binary:
+
+```
+swift run App db seed
+```
+
+It prints one count per model in `app.cumulus.models`
+(`seeded: notes 0`); a second run prints the same line. `bin/setup` runs it
+after `db prepare`. It creates no indexes.
+
+Find-or-insert never updates a stored document: after editing a seed, drop
+the development database and run `db seed` again. Seeds are development
+data, so `db seed` refuses a production environment and exits 1 unless
+`--allow-production` is given; neither the `Dockerfile` nor
+`bin/docker-entrypoint` runs it.
 
 ## Routes
 

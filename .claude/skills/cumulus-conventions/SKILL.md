@@ -356,6 +356,16 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   (`Post.byPublicationDate.text(q)` is newest-first); a blank `q` matches
   nothing without a round trip; every token must match; there is no
   relevance sort in M1 (ADR 0016). The model must declare a `.text` index.
+- Seeds (ADR 0025): one `@Sendable func seeds(_ app: Application, _ db:
+  Database) async throws` in `app/config/seeds.swift`, registered as
+  `app.cumulus.seeds = seeds`. Write every record with
+  `Post.where(\.slug == s).firstOrInsert(on: db) { Post(…) }` — find, else
+  insert; never updates (drop the dev database to reseed); throws
+  `SeedMismatch` when the made document does not match its own query. Take
+  references from the *returned* document. `cumulus db seed` / `App db seed`
+  prints `seeded: <collection> <n>, …`, creates no indexes, and refuses
+  production without `--allow-production`. Output contract:
+  `docs/cli/db-seed-output.md`.
 - M1 writes are `insert(on:)` only. There is no aggregation builder in M1 —
   rank in Swift or use `count(groupedBy:)`; if a page truly needs a
   pipeline, file the gap.

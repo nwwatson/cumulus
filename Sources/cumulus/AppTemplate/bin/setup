@@ -31,6 +31,12 @@ bin/check
 echo "== Preparing the database (indexes) =="
 swift run App db prepare
 
+# Rails' bin/setup runs db:prepare, which seeds a new database. Seeds are
+# find-or-insert (app/config/seeds.swift), so re-running setup changes
+# nothing; this is development data and production refuses it.
+echo "== Seeding the database =="
+swift run App db seed
+
 echo "Setup complete."
 echo
 echo "The production-shaped run (app + MongoDB in containers) is"

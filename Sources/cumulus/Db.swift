@@ -3,13 +3,13 @@ import Foundation
 
 /// `cumulus db <command>` — database maintenance for the app in a
 /// directory. Rails analogue: `bin/rails db:*`. The work happens inside the
-/// app binary (`App db prepare`), which knows the app's models and its
-/// `MONGO_URL`; this command builds the app and runs it.
+/// app binary (`App db prepare`, `App db seed`), which knows the app's
+/// models, seeds and `MONGO_URL`; this command builds the app and runs it.
 struct Db: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "db",
         abstract: "Database maintenance for the app in the current directory.",
-        subcommands: [Prepare.self]
+        subcommands: [Prepare.self, Seed.self]
     )
 
     /// `cumulus db prepare [directory] [--check] [--prune] [--force]` —
@@ -49,19 +49,8 @@ struct Db: ParsableCommand {
         var force = false
 
         func run() throws {
-            let app = try Dev.applicationDirectory(directory)
-            let builder = Builder(app: app)
-            // swiftc's output has already reached the terminal.
-            guard try builder.build().succeeded else { throw ExitCode.failure }
-            let binary = try builder.binaryPath()
-
-            let process = Process()
-            process.executableURL = binary
-            process.arguments = Self.appArguments(check: check, prune: prune, force: force)
-            process.currentDirectoryURL = app
-            let status = try runToCompletion(process)
-            if process.terminationReason == .uncaughtSignal { throw ExitCode.failure }
-            if status != 0 { throw ExitCode(status) }
+            try Db.buildAndRun(
+                directory, arguments: Self.appArguments(check: check, prune: prune, force: force))
         }
 
         /// What `cumulus db prepare` passes to `App`: the subcommand and
@@ -70,5 +59,57 @@ struct Db: ParsableCommand {
             ["db", "prepare"] + (check ? ["--check"] : []) + (prune ? ["--prune"] : [])
                 + (force ? ["--force"] : [])
         }
+    }
+
+    /// `cumulus db seed [directory] [--allow-production]` — builds the app
+    /// and runs `App db seed`, which runs the function in
+    /// `app.cumulus.seeds` and prints one count per registered collection
+    /// (ADR 0025). Rails analogue: `bin/rails db:seed`. Find-or-insert, so
+    /// a second run changes nothing; refused in production unless
+    /// `--allow-production` is given.
+    struct Seed: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Write the app's development data set. Running it twice changes nothing.",
+            discussion: """
+                Refused in production unless --allow-production is given: seeds are development data. \
+                Creates no indexes; run `db prepare` first.
+                """
+        )
+
+        /// The app's root, resolved as `cumulus dev` resolves it.
+        @Argument(help: "Application directory; defaults to the current directory.")
+        var directory: String = "."
+
+        @Flag(help: "Seed even when the environment is production. Refused in production by default.")
+        var allowProduction = false
+
+        func run() throws {
+            try Db.buildAndRun(directory, arguments: Self.appArguments(allowProduction: allowProduction))
+        }
+
+        /// What `cumulus db seed` passes to `App`: the subcommand and
+        /// exactly the flag given, nothing added.
+        static func appArguments(allowProduction: Bool) -> [String] {
+            ["db", "seed"] + (allowProduction ? ["--allow-production"] : [])
+        }
+    }
+
+    /// Builds the app in `directory` and runs its binary with `arguments`
+    /// there, stdio inherited; the app's exit status becomes this
+    /// command's.
+    private static func buildAndRun(_ directory: String, arguments: [String]) throws {
+        let app = try Dev.applicationDirectory(directory)
+        let builder = Builder(app: app)
+        // swiftc's output has already reached the terminal.
+        guard try builder.build().succeeded else { throw ExitCode.failure }
+        let binary = try builder.binaryPath()
+
+        let process = Process()
+        process.executableURL = binary
+        process.arguments = arguments
+        process.currentDirectoryURL = app
+        let status = try runToCompletion(process)
+        if process.terminationReason == .uncaughtSignal { throw ExitCode.failure }
+        if status != 0 { throw ExitCode(status) }
     }
 }

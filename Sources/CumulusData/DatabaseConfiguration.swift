@@ -102,8 +102,9 @@ public struct DatabaseConfiguration: Sendable {
         await application.storage.setWithAsyncShutdown(DatabaseKey.self, to: database) { database in
             await database.close()
         }
-        // `App db prepare` needs a connection, so the connection registers
-        // it; `connect` is once-only, so the registration is too (#106).
+        // `App db prepare` and `App db seed` need a connection, so the
+        // connection registers them; `connect` is once-only, so the
+        // registration is too (#106, #127).
         application.asyncCommands.use(DatabaseCommandGroup(), as: "db")
         return database
     }
