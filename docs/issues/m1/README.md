@@ -63,7 +63,7 @@ needs-adr → `/design-api`). **#16** sanitizer is M5 and not pulled here
 | 24-port-posts-index-and-show | Port: `/` and `/posts/:slug` | high | port | feature | | 23, 07, 08, 12 |
 | 25-port-authors-categories-tags-pages | Port: authors, categories, tags, pages catch-all | medium | port | feature | | 23, 12, 07 |
 | 26-port-feed-sitemap-robots | Port: feed, sitemap, robots | medium | port | feature | | 18, 21, 12 |
-| 27-m1-demo-production-deploy | M1 demo + parity check | medium | port, docs | chore | | 19, 22, 24, 25, 26 |
+| 27-m1-demo-production-deploy | ~~M1 demo + parity check~~ reworked 2026-11-17: `cumulus db seed` + dev data set + M1 demo on it; parity → M5 | high | odm, cli, port, docs | feature | **yes** | 19, 24, 25, 26 |
 
 Counts: high 15 · medium 9 · low 3. `needs-adr` on implementation drafts
 (02, 04–07, 12–13, 16–17) comes off when the design issue ahead of them
@@ -113,8 +113,8 @@ parallel and unblock everything. Drafts appear by slug until filed.
 - [x] #124 — port-posts-index-and-show
 - [x] #125 — port-authors-categories-tags-pages
 - [x] #126 — port-feed-sitemap-robots
-- [ ] #127 — m1-demo-production-deploy
-- [ ] Run the demo end to end (`bin/demo-m1` against the real export)
+- [ ] #127 — m1-demo-seed-data (reworked: no real Prose content to import yet → `cumulus db seed` + dev data set)
+- [ ] Run the demo end to end (`bin/demo-m1` on the seeded data set)
 - [ ] Tick epic #18
 - [ ] Expand M2 (`/expand-milestone M2`)
 
