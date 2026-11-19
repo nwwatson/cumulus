@@ -13,9 +13,11 @@
 # answers 200, and stopping mongo makes /up answer 503 without crashing the
 # app. Prints the image size two ways (see below); the PR records them.
 #
-# It builds what the index holds (`git write-tree`: what the next commit
-# would contain), so stage template edits first. Unstaged edits are
-# invisible to it.
+# The Cumulus checkout it builds against is what the index holds (`git
+# write-tree`: what the next commit would contain), so stage framework
+# edits first. The generated app is not: `cumulus new` copies the CLI's
+# bundled AppTemplate, which `swift build` copies from the working tree, so
+# template edits count staged or not.
 #
 # Knobs (env vars, all optional):
 #   CUMULUS_DOCKER_PLATFORM   e.g. linux/amd64 (default: the host's; amd64 on
@@ -23,6 +25,9 @@
 #   CUMULUS_DOCKER_NO_CACHE=1 pass --no-cache to `docker build`
 #   CUMULUS_DOCKER_PORT       host port for the app (default 8080)
 #   CUMULUS_DOCKER_TIMEOUT    seconds to wait for /up (default 120)
+#   CUMULUS_DOCKER_BUILD_TIMEOUT
+#                             seconds the image build may take before the
+#                             check fails as a #194 hang (default 1800)
 #   CUMULUS_DOCKER_KEEP=1     keep the scratch directory
 #
 # Cleanup is `docker compose -p <project> down -v` and `docker rmi`, run by
@@ -44,11 +49,12 @@ docker compose version >/dev/null 2>&1 || {
 
 PORT="${CUMULUS_DOCKER_PORT:-8080}"
 TIMEOUT="${CUMULUS_DOCKER_TIMEOUT:-120}"
+BUILD_TIMEOUT="${CUMULUS_DOCKER_BUILD_TIMEOUT:-1800}"
 KEEP="${CUMULUS_DOCKER_KEEP:-0}"
-for value in "$PORT" "$TIMEOUT"; do
+for value in "$PORT" "$TIMEOUT" "$BUILD_TIMEOUT"; do
   case "$value" in
     '' | *[!0-9]*)
-      echo "error: CUMULUS_DOCKER_PORT and CUMULUS_DOCKER_TIMEOUT must be positive integers; got '$value'" >&2
+      echo "error: CUMULUS_DOCKER_PORT, CUMULUS_DOCKER_TIMEOUT and CUMULUS_DOCKER_BUILD_TIMEOUT must be positive integers; got '$value'" >&2
       exit 1
       ;;
   esac
@@ -119,12 +125,72 @@ echo "== cumulus new hello =="
 "$(swift build --show-bin-path)/cumulus" new "$SCRATCH/hello" --path "$SCRATCH/$CHECKOUT" >/dev/null
 grep -q "path: \"../$CHECKOUT\"" "$SCRATCH/hello/Package.swift" || fail "Package.swift does not point at ../$CHECKOUT"
 
-echo "== docker build =="
+# #194 regression fixture: the route shape that hung swift-frontend's
+# release (whole-module) build on swift:6.2-noble. `static let` routes whose
+# actions return `some AsyncResponseEncodable` and are passed to
+# `Resources`' optional `@Sendable` function parameters make SILGen build a
+# function-conversion thunk inside a lazy global initializer. The opaque
+# type must be generic, as `render(_:)`'s `Rendered<Page>` is: an action
+# returning `String` builds fine. The template's own routes lack the shape,
+# so it is added here and the image build below (the template Dockerfile's
+# release `swift build`) is the check.
+echo "== adding the #194 route fixture =="
+cat >"$SCRATCH/hello/app/controllers/ArticlesController.swift" <<'SWIFT'
+import CumulusCore
+import Vapor
+
+/// bin/check-docker's #194 fixture: actions returning an opaque generic
+/// type, `Rendered<PagesHome>`.
+struct ArticlesController: Controller {
+    func index(_ request: Request) async throws -> some AsyncResponseEncodable {
+        render(PagesHome(greeting: "articles"))
+    }
+
+    func show(_ request: Request, slug: String) async throws -> some AsyncResponseEncodable {
+        render(PagesHome(greeting: "article \(slug)"))
+    }
+}
+SWIFT
+cat >"$SCRATCH/hello/app/config/routes.swift" <<'SWIFT'
+import CumulusCore
+import Vapor
+
+/// The template's routes as `static let`s, plus bin/check-docker's #194
+/// `Resources` fixture.
+enum Routes: RouteDefinition {
+    static let root = Root(PagesController.home)
+    static let articles = Resources(param: "slug", index: ArticlesController.index, show: ArticlesController.show)
+    static let up = Get("up", HealthController.show)
+
+    static var body: some RouteContent {
+        root
+        articles
+        up
+    }
+}
+SWIFT
+
+echo "== docker build (timeout ${BUILD_TIMEOUT}s) =="
 BUILD=(docker build)
 [ -z "${CUMULUS_DOCKER_PLATFORM:-}" ] || BUILD+=(--platform "$CUMULUS_DOCKER_PLATFORM")
 [ "${CUMULUS_DOCKER_NO_CACHE:-0}" != 1 ] || BUILD+=(--no-cache)
 BUILD+=(--build-context "cumulus=$SCRATCH/$CHECKOUT" --build-arg "CUMULUS_PATH=../$CHECKOUT" -t "$IMAGE" "$SCRATCH/hello")
-"${BUILD[@]}"
+# A watchdog in place of timeout(1): #194's hang never ends on its own, so a
+# build past BUILD_TIMEOUT fails the check. Signalling the docker CLI (by its
+# PID) cancels the BuildKit build it drives.
+"${BUILD[@]}" &
+BUILD_PID=$!
+SECONDS=0
+while kill -0 "$BUILD_PID" 2>/dev/null; do
+  if [ "$SECONDS" -ge "$BUILD_TIMEOUT" ]; then
+    kill -INT "$BUILD_PID" 2>/dev/null || true
+    wait "$BUILD_PID" 2>/dev/null || true
+    fail "docker build ran past ${BUILD_TIMEOUT}s; a release build hung in swift-frontend is #194"
+  fi
+  sleep 2
+done
+wait "$BUILD_PID" || fail "docker build failed"
+echo "docker build took ${SECONDS}s"
 platform="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE")"
 # `docker image inspect .Size` is not comparable across platforms: Docker
 # Desktop's containerd store reports the compressed content size for an image
@@ -171,6 +237,10 @@ COMPOSE_STARTED=1
 wait_for_up
 curl -s "http://localhost:$PORT/" | grep -q '<p class="greeting">Hello, world!</p>' \
   || fail "GET / does not contain the greeting"
+curl -s "http://localhost:$PORT/articles" | grep -q '<h1>articles</h1>' \
+  || fail "GET /articles (#194 fixture) does not render its heading"
+curl -s "http://localhost:$PORT/articles/hello" | grep -q '<h1>article hello</h1>' \
+  || fail "GET /articles/hello (#194 fixture) does not render its heading"
 "${COMPOSE[@]}" logs app | grep -q 'create     notes.title_1' || fail "first start did not create notes.title_1"
 "${COMPOSE[@]}" restart app >/dev/null
 wait_for_up
