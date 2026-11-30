@@ -204,3 +204,12 @@ diagnostic from a macro. Related: [[cumulus-fixture-and-test-facts]],
 - Scratch build timings this run: macOS cold `swift build --build-tests`
   2 m 21 s; container cold 7 m 6 s (slower than the 3 min noted above —
   budget 10 min and run it in the background).
+
+**Generic `_id` conditions (2026-11-18, #127):** nothing in CumulusData
+resolves a KeyPath through the `Model.id` protocol requirement (no
+`\.id`/`\M.id` in `Sources/CumulusData`); whether `fieldPath` recognises
+that witness KeyPath is unprobed and `Condition.path` traps when it does
+not. Generic framework code that needs "this document" appends the raw
+`["_id": id]` fragment to `Query.conditions` (both `package`) instead.
+`count(on:)` ignores sort/skip/limit; `first`/`exists` honour skip.
+Vapor's `Environment ==` compares `name` only.

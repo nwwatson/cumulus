@@ -12,6 +12,10 @@ func configure(_ app: Application) async throws {
     // them.
     app.cumulus.models = [Note.self]
 
+    // The development data set (app/config/seeds.swift); `cumulus db seed`
+    // writes it.
+    app.cumulus.seeds = seeds
+
     // Serves /assets/ (from app/assets/* in development, digested from
     // public/assets/ in production), resolves the importmap
     // (app/config/importmap.swift) and registers `App assets build`. It must

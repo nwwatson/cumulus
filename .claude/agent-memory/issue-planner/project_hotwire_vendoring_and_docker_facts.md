@@ -99,3 +99,16 @@ Desktop 29.8.2 arm64, busybox/ubuntu probes — re-probe on a Docker bump):**
 - `NewCommandTests.generatedFilesNeverPassPruneOrForce` is a text scan
   of every generated file for `--prune`/`--force` — READMEs and compose
   files must avoid `--force-recreate` etc.
+
+**Uploads in the runtime image (probed 2026-11-18, Docker 29.8.2,
+busybox, for #127):** the template image's `public/` is root-owned and
+read-only to uid 1000, so anything that writes `public/uploads/` in the
+container (import, seeds) fails with EACCES. Working shape: `RUN install
+-d -o 1000 -g 1000 /app/public/uploads` before `USER`, plus a compose
+named volume mounted there — an empty named volume inherits the image
+directory's ownership (1000:1000), is writable by the app user, persists
+across containers, and the rest of `public/` stays read-only. The runtime
+image has no `curl`; route checks run from the host against the published
+port (as `bin/check-docker` does). Files a command needs at run time
+(seed images) must be `COPY`'d into the runtime stage explicitly — it
+carries only `App`, `bin/docker-entrypoint` and `public/`.

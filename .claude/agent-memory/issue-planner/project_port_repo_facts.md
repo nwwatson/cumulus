@@ -59,3 +59,22 @@ implementer to run `cumulus new`/`cumulus dev` by hand, and any change
 to `Sources/cumulus/AppTemplate` (remember the port builds cumulus with
 warnings-as-errors and applies template diffs by hand). Related:
 [[cumulus-swiftpm-consumer-facts]], [[cumulus-process-and-watch-facts]].
+
+**Added 2026-11-18 while planning #127 (seeds + M1 demo):**
+- **Consuming an unmerged cumulus branch from the port:** the port's
+  `path: "../cumulus"` is the main checkout and git refuses to check out a
+  branch a worktree holds — use `git -C ../cumulus checkout --detach
+  <branch>` (allowed), re-detach after each cumulus commit, restore
+  `master` afterwards. Never edit the port's `Package.swift` to a worktree
+  path. A worktree path IS fine as the Docker `--build-context cumulus=`.
+- **Vapor's `app.directory.publicDirectory` is `Public/` (capital P)**;
+  the apps serve lowercase `public/` from `workingDirectory + "public/"`.
+  Any ADR/issue sketch writing `publicDirectory + "uploads/"` is wrong on
+  Linux (ADR 0025's example has this erratum).
+- As of 2026-11-18 the port still had the #120-era Dockerfile and no
+  compose/entrypoint/`.dockerignore`/`HealthController`/`/up`; whichever
+  issue first needs Docker there pays for the whole deploy-half pull.
+- Demo docs live in cumulus (`docs/demos/m0.md`, `docs/demos/m1/`); the
+  demo *script* for a port milestone lives in the port repo.
+- prose-swift's local checkout can sit on a merged feature branch; `git
+  checkout master && git pull --ff-only` before reading it.

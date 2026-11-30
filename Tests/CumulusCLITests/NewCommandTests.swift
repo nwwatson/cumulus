@@ -29,6 +29,7 @@ private let generatedTree: [String] = [
     "app/config/configure.swift",
     "app/config/routes.swift",
     "app/config/importmap.swift",
+    "app/config/seeds.swift",
     "app/javascript/application.js",
     "app/javascript/controllers/application.js",
     "app/javascript/controllers/index.js",
@@ -163,6 +164,39 @@ struct NewCommandTests {
             let configure = try String(
                 contentsOf: destination.appendingPathComponent("app/config/configure.swift"), encoding: .utf8)
             #expect(configure.contains("app.cumulus.models = [Note.self]"))
+        }
+    }
+
+    /// Seeds (#127, ADR 0025 §5): `bin/setup` seeds after preparing, the
+    /// generated `configure` registers the empty function, and no
+    /// production path — the Dockerfile or the container entrypoint — ever
+    /// runs `db seed`.
+    @Test("bin/setup seeds after db prepare; the image never seeds")
+    func setupSeedsAndTheImageNeverDoes() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            let generator = AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus"))
+            _ = try generator.generate()
+            func read(_ path: String) throws -> String {
+                try String(contentsOf: destination.appendingPathComponent(path), encoding: .utf8)
+            }
+
+            let setup = try read("bin/setup")
+            let prepare = try #require(setup.range(of: "swift run App db prepare"))
+            let seed = try #require(setup.range(of: "swift run App db seed"))
+            #expect(prepare.upperBound <= seed.lowerBound)
+            #expect(!setup.contains("--allow-production"))
+
+            #expect(try read("app/config/configure.swift").contains("app.cumulus.seeds = seeds"))
+            let seeds = try read("app/config/seeds.swift")
+            #expect(seeds.contains("@Sendable func seeds(_ app: Application, _ db: Database) async throws"))
+
+            for path in ["Dockerfile", "bin/docker-entrypoint"] {
+                let contents = try read(path)
+                #expect(!contents.contains("db seed"), "\(path) runs db seed")
+                #expect(!contents.contains("--allow-production"), "\(path) passes --allow-production")
+            }
         }
     }
 
@@ -637,6 +671,7 @@ struct NewCommandTests {
                 #expect(test.status == 0, "swift test failed:\n\(test.output)")
 
                 try Self.prepareGeneratedDatabase(app: destination, url: generatedDatabase)
+                try Self.seedGeneratedDatabase(app: destination, url: generatedDatabase)
                 try Self.routesInGeneratedApp(app: destination, url: generatedDatabase)
             }
         } catch {
@@ -697,6 +732,82 @@ struct NewCommandTests {
 
         let help = try run([binary, "db", "prepare", "--help"], in: app, environment: environment)
         #expect(help.output.contains("fully drained"), "\(help.output)")
+    }
+
+    /// `App db seed` in the generated app (#127, ADR 0025): the empty
+    /// function exits 0 twice with the same count line; production is
+    /// refused with exit 1 and the `SeedRefused.production` text, and runs
+    /// with `--allow-production`; a seeds function that throws exits 1
+    /// naming its error. The only place the real `exit(1)` paths run — no
+    /// `Fatal error` trap on any of them. The throwing seeds file is
+    /// restored afterwards, so later steps build the app as generated.
+    private static func seedGeneratedDatabase(app: URL, url: String) throws {
+        func binary() throws -> String {
+            let bin = try run(["swift", "build", "--show-bin-path", "--package-path", app.path])
+            let binPath = bin.output.split(separator: "\n").last.map(String.init) ?? ""
+            return binPath.trimmingCharacters(in: .whitespaces) + "/App"
+        }
+        let environment = ["MONGO_URL": url]
+        let appBinary = try binary()
+
+        for attempt in ["first", "second"] {
+            let seed = try run([appBinary, "db", "seed"], in: app, environment: environment)
+            #expect(seed.status == 0, "\(attempt) db seed failed:\n\(seed.output)")
+            #expect(seed.output.contains("seeded: notes 0"), "\(seed.output)")
+        }
+
+        // A production boot needs `public/assets/.manifest.json` for every
+        // command but `assets` (ADR 0011, `AssetBootHandler`), as the image
+        // has. Build it with the app's own command; the Tailwind entry is
+        // moved aside for the build so no `tailwindcss` binary is needed.
+        let tailwind = app.appendingPathComponent("app/assets/tailwind/application.css")
+        let tailwindAside = app.appendingPathComponent("tailwind-application.css.aside")
+        try FileManager.default.moveItem(at: tailwind, to: tailwindAside)
+        let assets = try run([appBinary, "assets", "build"], in: app, environment: environment)
+        try FileManager.default.moveItem(at: tailwindAside, to: tailwind)
+        #expect(assets.status == 0, "App assets build failed:\n\(assets.output)")
+
+        let refused = try run(
+            [appBinary, "db", "seed", "--env", "production"], in: app, environment: environment)
+        #expect(refused.status == 1, "expected exit 1:\n\(refused.output)")
+        #expect(
+            refused.output.contains(
+                "error: refusing to seed: the environment is production and seeds are development data"),
+            "\(refused.output)")
+        #expect(!refused.output.contains("Fatal error"), "\(refused.output)")
+
+        let allowed = try run(
+            [appBinary, "db", "seed", "--env", "production", "--allow-production"], in: app,
+            environment: environment)
+        #expect(allowed.status == 0, "db seed --allow-production failed:\n\(allowed.output)")
+        #expect(allowed.output.contains("seeded: notes 0"), "\(allowed.output)")
+
+        let seedsFile = app.appendingPathComponent("app/config/seeds.swift")
+        let original = try String(contentsOf: seedsFile, encoding: .utf8)
+        defer { try? original.write(to: seedsFile, atomically: true, encoding: .utf8) }
+        try """
+        import CumulusData
+        import Vapor
+
+        struct GeneratorSeedProbeFailed: Error {}
+
+        @Sendable func seeds(_ app: Application, _ db: Database) async throws {
+            throw GeneratorSeedProbeFailed()
+        }
+
+        """.write(to: seedsFile, atomically: true, encoding: .utf8)
+        let rebuild = try run(["swift", "build", "--package-path", app.path])
+        #expect(rebuild.status == 0, "rebuild with a throwing seeds function failed:\n\(rebuild.output)")
+        let failed = try run([try binary(), "db", "seed"], in: app, environment: environment)
+        #expect(failed.status == 1, "expected exit 1:\n\(failed.output)")
+        #expect(
+            failed.output.contains("error: the seeds function threw: GeneratorSeedProbeFailed"),
+            "\(failed.output)")
+        #expect(!failed.output.contains("Fatal error"), "\(failed.output)")
+
+        try original.write(to: seedsFile, atomically: true, encoding: .utf8)
+        let restored = try run(["swift", "build", "--package-path", app.path])
+        #expect(restored.status == 0, "rebuild with the generated seeds function failed:\n\(restored.output)")
     }
 
     /// `App routes` and `cumulus routes` in the generated app (#114): the

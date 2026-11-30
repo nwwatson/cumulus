@@ -113,9 +113,9 @@ parallel and unblock everything. Drafts appear by slug until filed.
 - [x] #124 — port-posts-index-and-show
 - [x] #125 — port-authors-categories-tags-pages
 - [x] #126 — port-feed-sitemap-robots
-- [ ] #127 — m1-demo-seed-data (reworked: no real Prose content to import yet → `cumulus db seed` + dev data set)
-- [ ] Run the demo end to end (`bin/demo-m1` on the seeded data set)
-- [ ] Tick epic #18
+- [x] #127 — m1-demo-seed-data (reworked: no real Prose content to import yet → `cumulus db seed` + dev data set)
+- [x] Run the demo end to end (`bin/demo-m1` on the seeded data set)
+- [x] Tick epic #18
 - [ ] Expand M2 (`/expand-milestone M2`)
 
 ### Follow-ups filed during M1
@@ -144,6 +144,7 @@ real cost is visible.
 - [x] #190 — Chore: audit public type names against Foundation and Vapor (ADR 0023 Decision 4; follow-up from #139)
 - [ ] #191 — Gap: a nested `@Model`/`@Embedded` struct can't name its enclosing type's members bare, in property types or defaults (found planning #186, confirmed reviewing #188)
 - [x] #194 — Bug: release build of a some-returning Resources route hangs swift-frontend on swift:6.2-noble (WMO; blocks #127)
+- [ ] #195 — Gap: host authorisation — the port has no `config.hosts` equivalent; absolute URLs come from the request's `Host` (M5, needs-adr; carried out of #127)
 
 ## Filed — 2026-09-24 (`/expand-milestone M1 file`)
 

@@ -4,10 +4,11 @@ import Vapor
 
 /// `App db <command>` — database maintenance inside the app binary,
 /// registered by `app.cumulus.database.connect(…)` (#106). `cumulus db
-/// prepare` builds the app and runs `App db prepare`.
+/// prepare` and `cumulus db seed` build the app and run `App db prepare` /
+/// `App db seed`.
 struct DatabaseCommandGroup: AsyncCommandGroup {
     var commands: [String: any AnyAsyncCommand] {
-        ["prepare": DatabasePrepareCommand()]
+        ["prepare": DatabasePrepareCommand(), "seed": DatabaseSeedCommand()]
     }
 
     var help: String { "Database maintenance" }
@@ -81,6 +82,53 @@ struct DatabasePrepareCommand: AsyncCommand {
         if status != 0 {
             await db.close()
             exit(status)
+        }
+    }
+}
+
+/// `App db seed [--allow-production]` — runs the function in
+/// `app.cumulus.seeds`, then prints one count per registered collection.
+/// Rails analogue: `bin/rails db:seed`, with a guard Rails lacks: a
+/// production environment is refused unless `--allow-production` is given
+/// (ADR 0025 §3). Creates no indexes — run `db prepare` first.
+struct DatabaseSeedCommand: AsyncCommand {
+    struct Signature: CommandSignature {
+        @Flag(
+            name: "allow-production",
+            help:
+                "Seed even when the environment is production. Seeds are development data; refused by default."
+        )
+        var allowProduction: Bool
+
+        init() {}
+    }
+
+    var help: String {
+        "Write the development data set in app.cumulus.seeds. Find-or-insert: running it twice changes "
+            + "nothing. Refused in production without --allow-production."
+    }
+
+    func run(using context: CommandContext, signature: Signature) async throws {
+        // Every non-zero outcome prints and calls `exit(1)` after closing the
+        // pool, for the reason `DatabasePrepareCommand.run` gives: an error
+        // escaping the generated `Entrypoint.main` traps. Success returns
+        // normally.
+        guard let db = context.application.cumulus.database.current else {
+            context.console.error(
+                "db seed needs a database: call app.cumulus.database.connect() in configure(_:)")
+            exit(1)
+        }
+        let report: SeedReport
+        do {
+            report = try await Seeder.run(
+                application: context.application, database: db, allowProduction: signature.allowProduction)
+        } catch {
+            context.console.error("error: \(error)")
+            await db.close()
+            exit(1)
+        }
+        for line in report.lines {
+            context.console.print(line)
         }
     }
 }
