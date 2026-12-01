@@ -171,6 +171,34 @@ struct AppGenerator {
         return String(entryPath.dropFirst(rootPath.count + 1))
     }
 
+    /// Names that are never template content, matched against every
+    /// `/`-separated path component of an entry (any depth), by exact name.
+    /// SwiftPM's `.copy("AppTemplate")` bundles the directory as it sits on
+    /// disk, and `exclude:` does not reach inside a copied directory (probed
+    /// on Swift 6.4.2 and 6.2.4), so the walk skips these instead (#142).
+    /// Each is created unasked by a tool, hidden from the developer by the
+    /// repo's root `.gitignore`, and already ignored by the generated app's
+    /// own `.gitignore`:
+    ///
+    /// - `.build`: SourceKit-LSP or `swift build` run against the template's
+    ///   `Package.swift` (the #120 case, `.build/index-build`).
+    /// - `.swiftpm`: Xcode or SwiftPM opening the template's `Package.swift`.
+    /// - `.DS_Store`: Finder.
+    ///
+    /// The match is on exact names, not on a leading dot: tracked template
+    /// entries such as `.gitignore`, `.env.example`, `.dockerignore`,
+    /// `.swift-format`, `.github/workflows/ci.yml` and the `.keep` files must
+    /// still be generated. Rails analogue: none. `rails new` renders
+    /// templates from a gem's packaged file list, while SwiftPM copies the
+    /// working-tree directory.
+    static let excludedTemplateEntryNames: Set<String> = [".build", ".swiftpm", ".DS_Store"]
+
+    /// True when any `/`-separated component of `relative` (a path relative
+    /// to the template root) is in `excludedTemplateEntryNames`.
+    static func isExcludedTemplateEntry(_ relative: String) -> Bool {
+        relative.split(separator: "/").contains { excludedTemplateEntryNames.contains(String($0)) }
+    }
+
     /// Validates `name` and returns its last path component, the app name.
     /// Works on the string directly rather than `URL`/`FileManager`, whose
     /// `lastPathComponent` resolves `.`/`..` against the current directory
@@ -214,6 +242,23 @@ struct AppGenerator {
     /// `destination`, in the order created — the CLI prints these Rails
     /// `create`-style.
     func generate() throws -> [String] {
+        try prepareDestination()
+        return try walk(root: Self.templateRoot())
+    }
+
+    /// `generate()` against an explicit template `root` instead of the
+    /// bundled one. A test seam: it lets a test point the walk at a copy of
+    /// the template with artifacts planted in it. Not exposed on the command
+    /// line.
+    func generate(from root: URL) throws -> [String] {
+        try prepareDestination()
+        return try walk(root: root)
+    }
+
+    /// Validates `destination` (absent, or an empty directory) and creates
+    /// it. Runs before the template lookup so the destination errors keep
+    /// their precedence.
+    private func prepareDestination() throws {
         let fileManager = FileManager.default
 
         var isDirectory: ObjCBool = false
@@ -228,8 +273,12 @@ struct AppGenerator {
         } else {
             try fileManager.createDirectory(at: destination, withIntermediateDirectories: true)
         }
+    }
 
-        let root = try Self.templateRoot()
+    /// Writes every non-excluded template entry under `root` into
+    /// `destination`.
+    private func walk(root: URL) throws -> [String] {
+        let fileManager = FileManager.default
         guard
             let enumerator = fileManager.enumerator(
                 at: root,
@@ -245,8 +294,12 @@ struct AppGenerator {
             guard let relative = Self.relativePath(of: source, under: root) else {
                 throw GeneratorError.templateEntryOutsideRoot(entry: source.path, root: root.path)
             }
-            let target = destination.appendingPathComponent(relative)
             let resourceValues = try source.resourceValues(forKeys: [.isDirectoryKey])
+            if Self.isExcludedTemplateEntry(relative) {
+                if resourceValues.isDirectory == true { enumerator.skipDescendants() }
+                continue
+            }
+            let target = destination.appendingPathComponent(relative)
 
             if resourceValues.isDirectory == true {
                 try fileManager.createDirectory(at: target, withIntermediateDirectories: true)

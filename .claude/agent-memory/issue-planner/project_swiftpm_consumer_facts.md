@@ -128,3 +128,27 @@ bug; check whether #84 has landed before working around it):**
   `Sources/cumulus/AppTemplate` and `sed` `__APP_NAME__`/`__CUMULUS_PATH__`
   rather than run the binary; the bug cannot be reproduced from a
   worktree under `/Users` — use a `git archive` copy under `/private/tmp`.
+
+**`.copy` resource directories take the working tree, junk included
+(probed 2026-11-30, Swift 6.4.2 macOS swiftbuild + `--build-system native`,
+and 6.2.4 in `swift:6.2-noble`):**
+- Target `exclude:` paths that point *inside* a `.copy("Dir")` directory
+  have **no effect** on any of the three — `.build/`, `.swiftpm/` still
+  reach the bundle. There is no bundle-time exclusion short of a per-file
+  resource list; filter where the bundle is read.
+- macOS swiftbuild **strips `.DS_Store`** from copied resources (with or
+  without `exclude:`); native and Linux copy it. A `.DS_Store` repro via
+  the built binary shows nothing on default macOS — plant in a
+  `FileManager.copyItem` copy instead (it keeps dot-entries, both
+  platforms).
+- `enumerator(at:)` + `skipDescendants()` prunes a subtree on both
+  platforms.
+- `AppGenerator.generate()` had no template-root seam before #142; any
+  test that needs a doctored template goes through the root-taking
+  overload that issue adds (check it landed).
+- Piping a tree into a container with macOS `tar` adds AppleDouble `._*`
+  files unless `COPYFILE_DISABLE=1` is set — they show up as extra
+  template entries and fail the two-way tree test.
+- "Generates the tree" fails on any checkout with untracked files in
+  `Sources/cumulus/AppTemplate` — a useful tripwire, and a reason a
+  developer-machine failure there is usually local junk, not a regression.

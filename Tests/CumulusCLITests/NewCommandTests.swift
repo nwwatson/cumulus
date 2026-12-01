@@ -84,6 +84,72 @@ struct NewCommandTests {
         }
     }
 
+    @Test("skips build and IDE artifacts planted in the template")
+    func skipsArtifactsPlantedInTheTemplate() throws {
+        try Self.withTemporaryDirectory { directory in
+            let fileManager = FileManager.default
+            let template = directory.appendingPathComponent("template")
+            try fileManager.copyItem(at: try AppGenerator.templateRoot(), to: template)
+            for planted in [
+                ".build/index-build/x", ".swiftpm/xcode/package.xcworkspace/y",
+                ".DS_Store", "app/views/.DS_Store",
+            ] {
+                let url = template.appendingPathComponent(planted)
+                try fileManager.createDirectory(
+                    at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data("junk".utf8).write(to: url)
+            }
+
+            let destination = directory.appendingPathComponent("hello")
+            let created = try AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
+            ).generate(from: template)
+
+            let files = created.filter { path in
+                var isDirectory: ObjCBool = false
+                let exists = fileManager.fileExists(
+                    atPath: destination.appendingPathComponent(path).path, isDirectory: &isDirectory)
+                return exists && !isDirectory.boolValue
+            }
+            let diff = Set(files).symmetricDifference(generatedTree)
+            #expect(Set(files) == Set(generatedTree), "symmetric difference: \(diff)")
+            #expect(!created.contains(where: AppGenerator.isExcludedTemplateEntry))
+            for absent in [".build", ".swiftpm", ".DS_Store", "app/views/.DS_Store"] {
+                #expect(
+                    !fileManager.fileExists(atPath: destination.appendingPathComponent(absent).path),
+                    "\(absent) was generated")
+            }
+
+            let gitignore = try String(
+                contentsOf: destination.appendingPathComponent(".gitignore"), encoding: .utf8)
+            let lines = Set(gitignore.split(separator: "\n").map(String.init))
+            for name in AppGenerator.excludedTemplateEntryNames {
+                #expect(
+                    lines.contains(name) || lines.contains(name + "/"),
+                    "generated .gitignore does not list \(name)")
+            }
+        }
+    }
+
+    @Test(
+        "excludes artifacts by exact component",
+        arguments: [
+            (".build", true), (".build/index-build/x", true), (".swiftpm", true),
+            (".swiftpm/xcode/y", true), (".DS_Store", true), ("app/views/.DS_Store", true),
+            (".gitignore", false), (".dockerignore", false), (".env.example", false),
+            (".swift-format", false), (".github", false), (".github/workflows/ci.yml", false),
+            ("app/assets/builds/.keep", false), ("public/.keep", false), ("Package.swift", false),
+            (".buildkite/x", false), ("app/build/x", false), (".DS_Store.swift", false),
+        ])
+    func excludesArtifactsByExactComponent(path: String, expected: Bool) {
+        #expect(AppGenerator.isExcludedTemplateEntry(path) == expected)
+    }
+
+    @Test("no shipped template file is excluded")
+    func noShippedFileIsExcluded() {
+        #expect(!generatedTree.contains(where: AppGenerator.isExcludedTemplateEntry))
+    }
+
     @Test("substitutes every placeholder")
     func substitutesEveryPlaceholder() throws {
         try Self.withTemporaryDirectory { directory in

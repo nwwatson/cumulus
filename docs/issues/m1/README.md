@@ -127,7 +127,7 @@ real cost is visible.
 - [x] #136 — Chore: macro diagnostics from the #102 review (conformance, `id` forms, `let` defaults, multi-binding, container name)
 - [x] #139 — Gap: `Predicate`/`SortOrder` ambiguous with Foundation in Vapor-importing files — via `/design-api` (follow-up from #104) → ADR 0023
 - [ ] #141 — Chore: an open component inside a nested `@fill` blames the enclosing directive (follow-up from #29)
-- [ ] #142 — Bug: `cumulus new` copies untracked `.build/` from `AppTemplate` into generated apps (follow-up from #120)
+- [x] #142 — Bug: `cumulus new` copies untracked `.build/` from `AppTemplate` into generated apps (follow-up from #120)
 - [x] #149 — Chore: document the harmless swift-syntax 602.0.0 "Internal Error … Corrupted JSON" build line; keep the prebuilt pin → ADR 0017
 - [ ] #156 — ADR: decide the asset subsystem namespace, `app.assets` vs `app.cumulus.assets` (follow-up from #116)
 - [ ] #158 — Chore: importmap/vendoring review nits (follow-up from #117)
