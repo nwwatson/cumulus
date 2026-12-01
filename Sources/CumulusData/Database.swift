@@ -1,3 +1,4 @@
+import Foundation
 import Logging
 import MongoKitten
 
@@ -19,9 +20,24 @@ public struct Database: Sendable, CustomStringConvertible {
     /// (`mongodb://db:27017/prose`) — safe to log.
     public let description: String
 
-    package init(mongo: MongoDatabase, redactedURL: String) {
+    /// The source of `WriteContext.now`: the instant `create(on:)` and
+    /// `save(on:)` stamp into `createdAt`/`updatedAt` (ADR 0026 §8). The
+    /// wall clock by default; tests replace it with `withClock(_:)` so
+    /// timestamps compare exactly instead of sleeping.
+    package let clock: @Sendable () -> Date
+
+    package init(
+        mongo: MongoDatabase, redactedURL: String, clock: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.mongo = mongo
         self.description = redactedURL
+        self.clock = clock
+    }
+
+    /// A copy sharing this database's connection whose writes stamp the
+    /// instant `clock` returns.
+    package func withClock(_ clock: @escaping @Sendable () -> Date) -> Database {
+        Database(mongo: mongo, redactedURL: description, clock: clock)
     }
 
     /// Parses `url`, then makes one connection attempt, logging the redacted

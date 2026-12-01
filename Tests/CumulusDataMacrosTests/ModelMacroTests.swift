@@ -593,6 +593,365 @@ struct ModelMacroExpansionTests {
             }
             """)
     }
+
+    // MARK: stampTimestamps (ADR 0026 §8)
+
+    /// Both conventional fields: `createdAt` only when creating, `updatedAt`
+    /// on every stamped write.
+    @Test func stampsBothTimestamps() {
+        expandsTo(
+            """
+            @Model("posts")
+            struct Post {
+                var id: ObjectID
+                var createdAt: Date
+                var updatedAt: Date
+            }
+            """,
+            """
+            struct Post {
+                var id: ObjectID
+                var createdAt: Date
+                var updatedAt: Date
+            }
+
+            extension Post: CumulusData.Model {
+                static var collection: String {
+                    "posts"
+                }
+
+                enum CodingKeys: String, CodingKey {
+                    case id = "_id", createdAt, updatedAt
+                }
+
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: CodingKeys.self)
+                    self.id = try c.decode(ObjectID.self, forKey: .id)
+                    self.createdAt = try c.decode(Date.self, forKey: .createdAt)
+                    self.updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+                }
+
+                func encode(to encoder: any Encoder) throws {
+                    var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(self.id, forKey: .id)
+                    try c.encode(self.createdAt, forKey: .createdAt)
+                    try c.encode(self.updatedAt, forKey: .updatedAt)
+                }
+
+                static func fieldPath(_ keyPath: PartialKeyPath<Post>) -> CumulusData.FieldPath? {
+                    if keyPath == \\Post.id {
+                        return "_id"
+                    }
+                    if keyPath == \\Post.createdAt {
+                        return "createdAt"
+                    }
+                    if keyPath == \\Post.updatedAt {
+                        return "updatedAt"
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Post.createdAt, prefix: "createdAt") {
+                        return path
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Post.updatedAt, prefix: "updatedAt") {
+                        return path
+                    }
+                    return nil
+                }
+
+                mutating func stampTimestamps(at now: Date, creating: Bool) {
+                    if creating {
+                        self.createdAt = now
+                    }
+                    self.updatedAt = now
+                }
+            }
+            """)
+    }
+
+    @Test func stampsCreatedAtAlone() {
+        expandsTo(
+            """
+            @Model("notes")
+            struct Note {
+                var id: ObjectID
+                var createdAt: Date
+            }
+            """,
+            """
+            struct Note {
+                var id: ObjectID
+                var createdAt: Date
+            }
+
+            extension Note: CumulusData.Model {
+                static var collection: String {
+                    "notes"
+                }
+
+                enum CodingKeys: String, CodingKey {
+                    case id = "_id", createdAt
+                }
+
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: CodingKeys.self)
+                    self.id = try c.decode(ObjectID.self, forKey: .id)
+                    self.createdAt = try c.decode(Date.self, forKey: .createdAt)
+                }
+
+                func encode(to encoder: any Encoder) throws {
+                    var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(self.id, forKey: .id)
+                    try c.encode(self.createdAt, forKey: .createdAt)
+                }
+
+                static func fieldPath(_ keyPath: PartialKeyPath<Note>) -> CumulusData.FieldPath? {
+                    if keyPath == \\Note.id {
+                        return "_id"
+                    }
+                    if keyPath == \\Note.createdAt {
+                        return "createdAt"
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Note.createdAt, prefix: "createdAt") {
+                        return path
+                    }
+                    return nil
+                }
+
+                mutating func stampTimestamps(at now: Date, creating: Bool) {
+                    if creating {
+                        self.createdAt = now
+                    }
+                }
+            }
+            """)
+    }
+
+    @Test func stampsUpdatedAtAlone() {
+        expandsTo(
+            """
+            @Model("notes")
+            struct Note {
+                var id: ObjectID
+                var updatedAt: Date
+            }
+            """,
+            """
+            struct Note {
+                var id: ObjectID
+                var updatedAt: Date
+            }
+
+            extension Note: CumulusData.Model {
+                static var collection: String {
+                    "notes"
+                }
+
+                enum CodingKeys: String, CodingKey {
+                    case id = "_id", updatedAt
+                }
+
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: CodingKeys.self)
+                    self.id = try c.decode(ObjectID.self, forKey: .id)
+                    self.updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+                }
+
+                func encode(to encoder: any Encoder) throws {
+                    var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(self.id, forKey: .id)
+                    try c.encode(self.updatedAt, forKey: .updatedAt)
+                }
+
+                static func fieldPath(_ keyPath: PartialKeyPath<Note>) -> CumulusData.FieldPath? {
+                    if keyPath == \\Note.id {
+                        return "_id"
+                    }
+                    if keyPath == \\Note.updatedAt {
+                        return "updatedAt"
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Note.updatedAt, prefix: "updatedAt") {
+                        return path
+                    }
+                    return nil
+                }
+
+                mutating func stampTimestamps(at now: Date, creating: Bool) {
+                    self.updatedAt = now
+                }
+            }
+            """)
+    }
+
+    /// A public struct's stamper is public, like every other member; the
+    /// parameter's type is spelled as the property's is.
+    @Test func publicStructWithQualifiedDateGetsPublicStamper() {
+        expandsTo(
+            """
+            @Model("posts")
+            public struct Post {
+                public var id: ObjectID
+                public var updatedAt: Foundation.Date
+            }
+            """,
+            """
+            public struct Post {
+                public var id: ObjectID
+                public var updatedAt: Foundation.Date
+            }
+
+            extension Post: CumulusData.Model {
+                public static var collection: String {
+                    "posts"
+                }
+
+                public enum CodingKeys: String, CodingKey {
+                    case id = "_id", updatedAt
+                }
+
+                public init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: CodingKeys.self)
+                    self.id = try c.decode(ObjectID.self, forKey: .id)
+                    self.updatedAt = try c.decode(Foundation.Date.self, forKey: .updatedAt)
+                }
+
+                public func encode(to encoder: any Encoder) throws {
+                    var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(self.id, forKey: .id)
+                    try c.encode(self.updatedAt, forKey: .updatedAt)
+                }
+
+                public static func fieldPath(_ keyPath: PartialKeyPath<Post>) -> CumulusData.FieldPath? {
+                    if keyPath == \\Post.id {
+                        return "_id"
+                    }
+                    if keyPath == \\Post.updatedAt {
+                        return "updatedAt"
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Post.updatedAt, prefix: "updatedAt") {
+                        return path
+                    }
+                    return nil
+                }
+
+                public mutating func stampTimestamps(at now: Foundation.Date, creating: Bool) {
+                    self.updatedAt = now
+                }
+            }
+            """)
+    }
+
+    /// `Date?`, a `let`, and a non-`Date` type are not stamped, and with
+    /// nothing to stamp no method is emitted (the protocol's no-op default
+    /// stands).
+    @Test func unstampableTimestampsEmitNoStamper() {
+        expandsTo(
+            """
+            @Model("notes")
+            struct Note {
+                var id: ObjectID
+                var createdAt: Date?
+                let updatedAt: Date
+            }
+            """,
+            """
+            struct Note {
+                var id: ObjectID
+                var createdAt: Date?
+                let updatedAt: Date
+            }
+
+            extension Note: CumulusData.Model {
+                static var collection: String {
+                    "notes"
+                }
+
+                enum CodingKeys: String, CodingKey {
+                    case id = "_id", createdAt, updatedAt
+                }
+
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: CodingKeys.self)
+                    self.id = try c.decode(ObjectID.self, forKey: .id)
+                    self.createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt)
+                    self.updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+                }
+
+                func encode(to encoder: any Encoder) throws {
+                    var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(self.id, forKey: .id)
+                    try c.encodeIfPresent(self.createdAt, forKey: .createdAt)
+                    try c.encode(self.updatedAt, forKey: .updatedAt)
+                }
+
+                static func fieldPath(_ keyPath: PartialKeyPath<Note>) -> CumulusData.FieldPath? {
+                    if keyPath == \\Note.id {
+                        return "_id"
+                    }
+                    if keyPath == \\Note.createdAt {
+                        return "createdAt"
+                    }
+                    if keyPath == \\Note.updatedAt {
+                        return "updatedAt"
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Note.updatedAt, prefix: "updatedAt") {
+                        return path
+                    }
+                    return nil
+                }
+            }
+            """)
+    }
+
+    @Test func nonDateTimestampEmitsNoStamper() {
+        expandsTo(
+            """
+            @Model("notes")
+            struct Note {
+                var id: ObjectID
+                var createdAt: String
+            }
+            """,
+            """
+            struct Note {
+                var id: ObjectID
+                var createdAt: String
+            }
+
+            extension Note: CumulusData.Model {
+                static var collection: String {
+                    "notes"
+                }
+
+                enum CodingKeys: String, CodingKey {
+                    case id = "_id", createdAt
+                }
+
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: CodingKeys.self)
+                    self.id = try c.decode(ObjectID.self, forKey: .id)
+                    self.createdAt = try c.decode(String.self, forKey: .createdAt)
+                }
+
+                func encode(to encoder: any Encoder) throws {
+                    var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(self.id, forKey: .id)
+                    try c.encode(self.createdAt, forKey: .createdAt)
+                }
+
+                static func fieldPath(_ keyPath: PartialKeyPath<Note>) -> CumulusData.FieldPath? {
+                    if keyPath == \\Note.id {
+                        return "_id"
+                    }
+                    if keyPath == \\Note.createdAt {
+                        return "createdAt"
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Note.createdAt, prefix: "createdAt") {
+                        return path
+                    }
+                    return nil
+                }
+            }
+            """)
+    }
 }
 
 /// Every refusal reports at the offending line and emits no extension, so

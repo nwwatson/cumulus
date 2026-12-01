@@ -1,4 +1,5 @@
 import CumulusCore
+import Foundation
 import MongoKitten
 
 /// A persistable document — what `@Model("collection")` conforms a struct
@@ -7,7 +8,8 @@ import MongoKitten
 /// Write `@Model` rather than conforming by hand: it generates the Codable
 /// (declared defaults apply to keys a stored document lacks; a `nil`
 /// optional is encoded as an absent key, as synthesized Codable does), the
-/// `id` → `"_id"` rename and `fieldPath(_:)`.
+/// `id` → `"_id"` rename, `fieldPath(_:)`, and `stampTimestamps(at:creating:)`
+/// when the struct declares `createdAt` or `updatedAt`.
 public protocol Model: Codable, Sendable {
     /// Collection name; defaults to the pluralized, lowercased type name.
     static var collection: String { get }
@@ -40,6 +42,18 @@ public protocol Model: Codable, Sendable {
     /// ordered migration file. Declaring an index creates nothing at boot;
     /// register the model in `app.cumulus.models` and run `db prepare`.
     static var indexes: [Index<Self>] { get }
+
+    /// Sets `createdAt` (only when `creating`) and `updatedAt` to `now`;
+    /// called by `create(on:)` and `save(on:)` just before they write, never
+    /// by `insert` (ADR 0026 §8). Defaults to doing nothing.
+    ///
+    /// `@Model` implements it for whichever of `var createdAt: Date` and
+    /// `var updatedAt: Date` the struct declares, each on its own; a `let`
+    /// or a `Date?` property of either name is left alone. Rails analogue:
+    /// `ActiveRecord::Timestamp`, which stamps each of `created_at` and
+    /// `updated_at` it finds. The divergence: the columns are found by the
+    /// macro at compile time, not by reflection at runtime.
+    mutating func stampTimestamps(at now: Date, creating: Bool)
 }
 
 extension Model {
@@ -48,4 +62,6 @@ extension Model {
     }
 
     public static var indexes: [Index<Self>] { [] }
+
+    public mutating func stampTimestamps(at now: Date, creating: Bool) {}
 }

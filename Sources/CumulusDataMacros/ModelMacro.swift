@@ -28,13 +28,14 @@ struct ModelMacro: ExtensionMacro {
         guard !properties.reportedAny, properties.hasObjectID else { return [] }
 
         let typeName = type.trimmedDescription
-        let members = [
+        var members = [
             "\(properties.access)static var collection: String {\n    \(collection)\n}",
             properties.codingKeys(idKey: "_id"),
             properties.initFromDecoder(idKey: "_id", in: context),
             properties.encodeToEncoder,
             properties.fieldPath(type: typeName, idKey: "_id"),
         ]
+        if let stamper = properties.stampTimestamps { members.append(stamper) }
         // The compiler passes `protocols` empty when the struct already
         // declares `Model`; a second conformance would be a redundant one.
         let conformance = protocols.isEmpty ? "" : ": CumulusData.Model"
