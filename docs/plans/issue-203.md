@@ -534,3 +534,48 @@ chose to fold both into this PR. The two nits stay out of scope.
      `firstOrInsert` of a second model with its own values.
    - **Check:** the stored and in-memory timestamps are exactly the
      caller's values, not t2.
+
+## Amendment 2: snap to a millisecond that round-trips (2026-12-01)
+
+This replaces Amendment 1, item 1. Item 2 stands unchanged.
+
+**Probe result.** The build's probe found that BSON encodes a `Date` as
+`Int(t * 1000)`, which truncates, and decodes it as
+`Double(k) / 1000`. For some whole milliseconds `k`, the decoded `Date`
+encodes back as `k - 1`. These fall in bands just above powers of two in
+seconds: about 8% of milliseconds between 2038-01-19 and 2039-09-08,
+similar bands in 1987, 2004 and 2106, and worse before 1985. So no
+plain rounding can make every stamp equal its reload. The user chose to
+snap.
+
+1. **Snap the write timestamp to a fixed point of the BSON round trip.**
+   - In `Model+Write.swift`, set
+     `s = Date(timeIntervalSince1970: Double(Int(t * 1000)) / 1000)`,
+     using the encoder's own conversion.
+   - Then repeat `s = Date(timeIntervalSince1970: Double(Int(s.timeIntervalSince1970 * 1000)) / 1000)`
+     until it stops changing. Bound the loop, for example to 4
+     iterations, and prove the bound in the probe.
+   - Put this in one small internal helper with a `///` comment that
+     says why it exists: BSON truncates on encode.
+   - The result moves the stamp back by at most a millisecond or two.
+     Apply it to whatever the clock returns, pinned or real. Leave
+     `Database.clock` unchanged.
+2. **Probe first.** Use a throwaway test and delete it afterwards. Over
+   the sparse 1970–2200 sweep and the 2038 band, the snapped value must
+   round-trip exactly through the real `BSONEncoder`/`BSONDecoder`
+   every time. Record how many iterations the loop needed at most. If a
+   case doesn't converge, or doesn't round-trip within the bound, stop
+   and report.
+3. **Tests.**
+   - A `WriteIntegrationTests` case using the real clock (no
+     `withClock`), run for 50 iterations: after `create` and then after
+     `save`, the in-memory model `==` the value `find(id:on:)` returns.
+   - A `WriteIntegrationTests` case with the clock pinned to an instant
+     in the 2038 band that the probe showed fails under plain
+     truncation. After `create`, the in-memory model `==` its reload.
+   - A unit test of the helper: idempotent, never later than its input,
+     and within 2 ms of it.
+4. **Docs.** Update the doc comments that warn about the sub-millisecond
+   difference: a written value now equals its reload. Also note that
+   the stamp can be up to a millisecond or two earlier than the clock
+   reading.
