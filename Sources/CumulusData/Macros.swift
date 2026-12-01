@@ -37,10 +37,15 @@ public typealias ObjectID = ObjectId
 /// body (`var x: Int = limit`); the macro writes it `Self.limit` in
 /// `init(from:)`. A static declared in an extension is invisible to a macro,
 /// so write the default `Self.member` there.
+///
+/// When the struct declares `var createdAt: Date` or `var updatedAt: Date`
+/// (either or both), the macro also emits `stampTimestamps(at:creating:)`,
+/// which `create(on:)` and `save(on:)` call to set them; a `let` or a `Date?`
+/// of either name is not stamped, and a struct with neither gets no method.
 @attached(
     extension, conformances: Model,
     names: named(collection), named(CodingKeys), named(init(from:)), named(encode(to:)),
-    named(fieldPath)
+    named(fieldPath), named(stampTimestamps)
 )
 public macro Model(_ collection: String) = #externalMacro(module: "CumulusDataMacros", type: "ModelMacro")
 

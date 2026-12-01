@@ -13,6 +13,9 @@ struct StoredProperty {
     let decodedType: String
     let isOptional: Bool
     let isArray: Bool
+    /// Declared with `let`: it cannot be assigned after initialization, so
+    /// `stampTimestamps` leaves it alone.
+    let isLet: Bool
     /// The initializer expression, verbatim, when the property declares one.
     let defaultValue: String?
     /// The identifier tokens (backticks stripped) of `defaultValue`, empty
@@ -22,13 +25,14 @@ struct StoredProperty {
 
     init(
         name: String, key: String, decodedType: String, isOptional: Bool, isArray: Bool,
-        defaultValue: String?, defaultIdentifiers: Set<String> = []
+        isLet: Bool = false, defaultValue: String?, defaultIdentifiers: Set<String> = []
     ) {
         self.name = name
         self.key = key
         self.decodedType = decodedType
         self.isOptional = isOptional
         self.isArray = isArray
+        self.isLet = isLet
         self.defaultValue = defaultValue
         self.defaultIdentifiers = defaultIdentifiers
     }
@@ -82,7 +86,8 @@ struct StoredProperties {
                         message: MacroDiagnostic.letWithDefault(Self.name(of: binding), macro: macro)))
                 refused = true
             }
-            guard let property = Self.read(binding, statics: statics) else {
+            let isLet = variable.bindingSpecifier.tokenKind == .keyword(.let)
+            guard let property = Self.read(binding, isLet: isLet, statics: statics) else {
                 Self.reportUnreadable(binding, macro: macro, in: context)
                 reportedNames.insert(Self.stripBackticks(Self.name(of: binding)))
                 reportedAny = true
@@ -176,7 +181,9 @@ struct StoredProperties {
         }
     }
 
-    private static func read(_ binding: PatternBindingSyntax, statics: Set<String>) -> StoredProperty? {
+    private static func read(
+        _ binding: PatternBindingSyntax, isLet: Bool, statics: Set<String>
+    ) -> StoredProperty? {
         guard let pattern = binding.pattern.as(IdentifierPatternSyntax.self) else { return nil }
         let name = pattern.identifier.text
         let key = stripBackticks(name)
@@ -189,13 +196,13 @@ struct StoredProperties {
             let decoded = wrapped ?? annotated.trimmedDescription
             return StoredProperty(
                 name: name, key: key, decodedType: decoded, isOptional: wrapped != nil,
-                isArray: wrapped == nil && isArray(annotated), defaultValue: defaultValue,
+                isArray: wrapped == nil && isArray(annotated), isLet: isLet, defaultValue: defaultValue,
                 defaultIdentifiers: defaultIdentifiers)
         }
         guard let value = binding.initializer?.value, let inferred = literalType(value) else { return nil }
         return StoredProperty(
             name: name, key: key, decodedType: inferred, isOptional: false, isArray: false,
-            defaultValue: defaultValue, defaultIdentifiers: defaultIdentifiers)
+            isLet: isLet, defaultValue: defaultValue, defaultIdentifiers: defaultIdentifiers)
     }
 
     /// `T?` and `Optional<T>` → `T`; anything else → `nil`.
@@ -335,6 +342,34 @@ struct StoredProperties {
             lines.append("return paths")
         }
         return block("\(access)static var fieldKeyPaths: [PartialKeyPath<\(type)>]", lines)
+    }
+
+    /// `stampTimestamps(at:creating:)` (ADR 0026 §8), or `nil` when the
+    /// struct declares neither conventional timestamp in a stampable form —
+    /// the protocol's no-op default then stands. A property is stamped when
+    /// its key is `createdAt` or `updatedAt`, it is a non-optional `var`, and
+    /// its type is `Date` or `Foundation.Date` (compared without whitespace,
+    /// as `hasObjectID` compares). The parameter is spelled as the first
+    /// stamped property's type is, so the expansion names nothing the
+    /// struct's own file does not already resolve.
+    var stampTimestamps: String? {
+        func stampable(_ key: String) -> StoredProperty? {
+            properties.first { property in
+                property.key == key && !property.isLet && !property.isOptional
+                    && ["Date", "Foundation.Date"].contains(property.decodedType.filter { !$0.isWhitespace })
+            }
+        }
+        let createdAt = stampable("createdAt")
+        let updatedAt = stampable("updatedAt")
+        guard let dateType = (createdAt ?? updatedAt)?.decodedType else { return nil }
+        var lines: [String] = []
+        if let createdAt {
+            lines += ["if creating {", "    self.\(createdAt.name) = now", "}"]
+        }
+        if let updatedAt {
+            lines.append("self.\(updatedAt.name) = now")
+        }
+        return block("\(access)mutating func stampTimestamps(at now: \(dateType), creating: Bool)", lines)
     }
 
     /// `header { lines }`, each line indented one level.

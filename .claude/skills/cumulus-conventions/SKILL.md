@@ -366,9 +366,15 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   prints `seeded: <collection> <n>, …`, creates no indexes, and refuses
   production without `--allow-production`. Output contract:
   `docs/cli/db-seed-output.md`.
-- M1 writes are `insert(on:)` only. There is no aggregation builder in M1 —
-  rank in Swift or use `count(groupedBy:)`; if a page truly needs a
-  pipeline, file the gap.
+- Writes (ADR 0026): `var post = …; try await post.create(on: db)` inserts
+  and stamps `createdAt`/`updatedAt` (throws `InsertFailed`);
+  `post.save(on: db)` replaces the whole document by `_id` and stamps
+  `updatedAt` (throws `UpdateFailed` on a refused write, `ModelNotFound` when
+  the `_id` is not stored — it never upserts); `post.delete(on: db)` is
+  silent when the document is gone. `insert(on:)` writes verbatim, no
+  stamping (imports, seeds). There is no aggregation builder in M1 — rank in
+  Swift or use `count(groupedBy:)`; if a page truly needs a pipeline, file
+  the gap.
 - Apps never `import MongoKitten`; `db.mongo` is the one documented escape
   hatch.
 - Migrations: declarative indexes on the model + (later) ordered data

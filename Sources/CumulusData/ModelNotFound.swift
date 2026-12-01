@@ -1,8 +1,9 @@
 import Vapor
 
-/// No document matched a `find` — thrown by `find(_:_:on:)`, and answered
-/// with a 404 by Vapor's stock `ErrorMiddleware` because it is an
-/// `AbortError` with status `.notFound`.
+/// No document matched — thrown by `find(_:_:on:)`, and by `save(on:)` when
+/// the model's `_id` is not in the collection (never inserted, or deleted
+/// since it was read). Answered with a 404 by Vapor's stock
+/// `ErrorMiddleware` because it is an `AbortError` with status `.notFound`.
 ///
 /// Rails analogue: `ActiveRecord::RecordNotFound`, which Rails turns into a
 /// 404 through `rescue_responses`; here the error carries its own status, so
@@ -15,6 +16,15 @@ public struct ModelNotFound<M: Model>: AbortError, Sendable, CustomStringConvert
 
     package init(query: Query<M>) {
         self.filter = query.filter.debugDescription
+    }
+
+    /// No document has this `_id`; the filter reads `["_id": ObjectId(…)]`.
+    package init(id: ObjectID) {
+        // Nothing resolves `\.id` through the `Model.id` requirement, so the
+        // `_id` fragment is appended raw, as `firstOrInsert` does.
+        var query = Query<M>()
+        query.conditions.append(["_id": id])
+        self.init(query: query)
     }
 
     /// Always `.notFound`.

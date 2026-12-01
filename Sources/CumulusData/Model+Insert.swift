@@ -1,11 +1,12 @@
 import MongoKitten
 
 extension Model {
-    /// Inserts this document into its collection. Rails analogue:
-    /// `Post.create!(...)`, except that nothing around the write runs
-    /// (ADR 0013 §11): there are no validations and no callbacks (M2), and
-    /// `createdAt`/`updatedAt` are written exactly as given, never stamped
-    /// (ADR 0013 §7). Inserting the same `id` twice is a duplicate key.
+    /// Inserts this document into its collection, verbatim. Rails analogue:
+    /// `Post.insert!(attributes)`: nothing around the write runs (ADR 0013
+    /// §11, ADR 0026 §1), and `createdAt`/`updatedAt` are written exactly as
+    /// given, never stamped (ADR 0013 §7). It is the path for imports and
+    /// seeds; `create(on:)` is the one that stamps timestamps. Inserting the
+    /// same `id` twice is a duplicate key.
     ///
     /// - Throws: ``InsertFailed`` when the server refuses the document, for
     ///   example a duplicate `_id` or unique-index key (code 11000).
@@ -14,10 +15,11 @@ extension Model {
         try Self.throwIfRefused(reply)
     }
 
-    /// Inserts every document in one command, in order. Rails analogue:
-    /// `Post.insert_all!(rows)` — which raises on a duplicate rather than
-    /// skipping it — and like it, no validations, no callbacks, timestamps
-    /// carried as given (ADR 0013 §11). An empty array does nothing.
+    /// Inserts every document in one command, in order, verbatim. Rails
+    /// analogue: `Post.insert_all!(rows)` — which raises on a duplicate
+    /// rather than skipping it — and like it, nothing around the write runs
+    /// and timestamps are carried as given (ADR 0013 §11); `create(on:)` is
+    /// the stamping path. An empty array does nothing.
     ///
     /// Inserts stop at the first refused document: everything before it is
     /// written and stays written, nothing after it is attempted, and the
@@ -35,7 +37,7 @@ extension Model {
     /// `writeConcernError` is deliberately not read: Cumulus sends no write
     /// concern, so the server cannot report one. Surface it here when a write
     /// concern becomes configurable.
-    private static func throwIfRefused(_ reply: InsertReply) throws {
+    static func throwIfRefused(_ reply: InsertReply) throws {
         guard let errors = reply.writeErrors, !errors.isEmpty else { return }
         throw InsertFailed<Self>(
             failures: errors.map { .init(index: $0.index, code: $0.code, message: $0.message) })

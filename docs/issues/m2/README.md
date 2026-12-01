@@ -102,7 +102,7 @@ code.
 - [ ] #201 — Design: the form builder — KeyPath-typed fields, error rendering, CSRF field (or the verdict that plain HTML wins) — `/design-api` (decides #166 for M2)
 - [ ] #202 — Design: sessions, flash and auth primitives — what the framework owns vs what `cumulus g auth` generates — `/design-api`
 - [ ] #166 — Gap: templates can't name Foundation/CumulusData types (only if #201 pulls it into M2)
-- [ ] #203 — ODM: save, update and delete with timestamp maintenance
+- [x] #203 — ODM: save, update and delete with timestamp maintenance
 - [ ] #204 — ODM: declarative validations with field-keyed errors and uniqueness against the live database
 - [ ] #205 — ODM: lifecycle callbacks (BeforeValidation, BeforeSave, BeforeCreate, AfterCreate)
 - [x] #206 — ODM: partial updates — `$set` only the changed paths (or the ADR's recorded verdict against it) (closed by ADR 0026 decision 7)
