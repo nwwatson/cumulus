@@ -499,3 +499,38 @@ medium — the design is fully settled by ADR 0026 and the driver's reply
 shapes were probed, leaving three small methods, two small types, one
 macro emitter and two new suites; the label says high, which reflected
 the open design the ADR has since closed.
+
+## Amendment 1 — review of PR #222 (2026-12-01)
+
+The review of #222 approved the PR with two non-blocking findings. The user
+chose to fold both into this PR. The two nits stay out of scope.
+
+1. **Round the write timestamp to BSON precision.** This replaces the
+   "Millisecond truncation" risk above.
+   - **Problem:** with the real clock, a value returned by `create` or
+     `save` is not `==` to its reloaded copy. The in-memory `Date` keeps
+     sub-millisecond precision, while BSON stores whole milliseconds.
+   - **Fix:** in the write path (`Model+Write.swift`), reduce the
+     clock's `now` to whole milliseconds before it goes into
+     `WriteContext` and `stampTimestamps`. Doing it there covers any
+     clock, including a pinned one. Leave `Database.clock` unchanged.
+   - **Probe the arithmetic first.** Using MongoKitten's real encoder
+     and decoder, find the reduction whose result reloads as an `==`
+     `Date`. Watch for floating-point values that encode one
+     millisecond low (for example `x.xxx999…`). If no simple expression
+     round-trips exactly, stop and report rather than improvise.
+   - **Test:** add a `WriteIntegrationTests` case that runs with the
+     **real clock**, with no `withClock`. After `create` and then after
+     `save`, the in-memory model must be `==` to the value
+     `find(id:on:)` returns. Repeat it over enough iterations (for
+     example 50) that a one-in-many rounding miss would show.
+   - **Docs:** update any doc comment that still warns about the
+     sub-millisecond difference.
+2. **Pin "`insert` and `firstOrInsert` stamp nothing" directly.** Add a
+   `WriteIntegrationTests` case:
+   - **Model:** one with both `createdAt` and `updatedAt`.
+   - **Clock:** pinned to t2.
+   - **Calls:** `insert` with caller-supplied t0/t1, then
+     `firstOrInsert` of a second model with its own values.
+   - **Check:** the stored and in-memory timestamps are exactly the
+     caller's values, not t2.
