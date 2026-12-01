@@ -10,8 +10,9 @@ import VaporTesting
 // `create(on:)`, `save(on:)` and `delete(on:)` against a real server (#203,
 // ADR 0026). The suite is the only writer of `write_probe` and
 // `write_bare_probe` and drops both at the start and the end of every case.
-// Time is pinned with `Database.withClock` to whole seconds (BSON stores
-// milliseconds), so stamps compare exactly and nothing sleeps.
+// Time is mostly pinned with `Database.withClock` to whole seconds, so
+// stamps compare exactly and nothing sleeps; the real-clock case relies on
+// the write path snapping to a millisecond BSON round-trips.
 
 @Model("write_probe")
 private struct Probe: Equatable {
@@ -237,6 +238,58 @@ struct WriteIntegrationTests {
             let stored = try await Bare.find(\.id, bare.id, on: db)
             #expect(stored == edited)
             #expect(stored.position == 3)
+        }
+    }
+
+    @Test("with the real clock, create and save leave a value equal to its reload")
+    func realClockStampsReloadEqual() async throws {
+        try await withProbes { db async throws in
+            for index in 0..<50 {
+                var post = probe("real-\(index)")
+                try await post.create(on: db)
+                #expect(try await Probe.find(\.id, post.id, on: db) == post)
+                post.title = "Edited \(index)"
+                try await post.save(on: db)
+                #expect(try await Probe.find(\.id, post.id, on: db) == post)
+            }
+        }
+    }
+
+    @Test("a clock instant BSON truncates a millisecond low still reloads equal")
+    func truncatingInstantReloadsEqual() async throws {
+        try await withProbes { db async throws in
+            // Encodes as ...002 when written verbatim (plan Amendment 2's probe).
+            let instant = Date(timeIntervalSince1970: Double(2_147_484_648_003) / 1000)
+            var post = probe("a")
+            try await post.create(on: db.withClock { instant })
+            #expect(post.createdAt <= instant)
+            #expect(try await Probe.find(\.id, post.id, on: db) == post)
+        }
+    }
+
+    @Test("insert and firstOrInsert write the caller's timestamps, never the clock's")
+    func insertAndFirstOrInsertStampNothing() async throws {
+        try await withProbes { db async throws in
+            let t0 = Date(timeIntervalSince1970: 1_600_000_000)
+            let pinned = db.withClock { t2 }
+
+            let inserted = Probe(
+                id: ObjectID(), title: "Inserted", slug: "inserted", createdAt: t0, updatedAt: t1)
+            try await inserted.insert(on: pinned)
+            let storedInsert = try await Probe.find(\.id, inserted.id, on: db)
+            #expect(storedInsert.createdAt == t0)
+            #expect(storedInsert.updatedAt == t1)
+            #expect(storedInsert == inserted)
+
+            let made = try await Probe.where(\.slug == "seeded").firstOrInsert(on: pinned) {
+                Probe(id: ObjectID(), title: "Seeded", slug: "seeded", createdAt: given, updatedAt: t0)
+            }
+            #expect(made.createdAt == given)
+            #expect(made.updatedAt == t0)
+            let storedSeed = try await Probe.find(\.id, made.id, on: db)
+            #expect(storedSeed.createdAt == given)
+            #expect(storedSeed.updatedAt == t0)
+            #expect(storedSeed == made)
         }
     }
 

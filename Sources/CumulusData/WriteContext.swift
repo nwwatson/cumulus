@@ -23,7 +23,8 @@ public struct WriteContext: Sendable {
     public let operation: Operation
 
     /// The instant the write stamps into `createdAt` and `updatedAt`, read
-    /// once from the database's clock so every stamp in one write agrees.
+    /// once from the database's clock so every stamp in one write agrees, and
+    /// snapped to a millisecond BSON stores exactly so it reloads equal.
     public let now: Date
 
     package init(db: Database, operation: Operation, now: Date) {
