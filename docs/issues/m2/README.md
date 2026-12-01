@@ -1,0 +1,123 @@
+# M2 expansion — ledger
+
+Produced by `/expand-milestone M2 draft` on 2026-12-01, after epic #18
+(M1) closed. Filed 2026-12-01 as #199–#219 (`/expand-milestone 2 file`). This file is not an issue draft. Files in this directory
+with a YAML `title:` header are drafts; this file is the ledger that
+`file` mode updates.
+
+## How the seeds were reconciled with the code and with Prose
+
+Epic #19's coarse checklist was compared against two surveys:
+- **What `Sources/` has:** read-only ODM plus `insert`, a GET-only
+  route DSL, a `RenderContext` with assets only, and a complete
+  `db prepare`.
+- **What `prose-rails`'s admin does:** `config/routes.rb` `namespace
+  :admin`, `admin/{sessions,setup,posts}_controller.rb`,
+  `concerns/{authentication,admin/editor_resource,sluggable,publishable}.rb`,
+  `admin/posts/_form.html.erb`, `layouts/admin.html.erb`.
+
+| Seed on #19 | What the survey found | Draft |
+|---|---|---|
+| `cumulus g auth` | Prose's auth is a signed `session_token` cookie plus a DB `Session` row: 14-day expiry, setup-when-no-users, `notice`/`alert` flash. It has no rate limiting, no password reset, and passkeys are optional. | 04 design; 11 primitives; 14 generator; 18 port |
+| Secure cookie session store; token generation | Nothing exists. ADR 0010 §5 left "sessions middleware" open. | 04, 11 |
+| `Draft`/strong params | Nothing exists. ADR 0006 deferred render-vs-redirect to "M2's form flows". This is where #168 gets its answer. | 02, 10 |
+| KeyPath form builder | The epic itself flags "more magic than it's worth". `RenderContext` fences `csrfTokenField`. #166 (templates can't name `Date`/`ObjectID`) blocks date and id fields. | 03 has an explicit verdict exit; 12 is CSRF, split out because it is security; 13 |
+| Validations, Callbacks | ADR 0013 has no section on either. §7 and §11 hand timestamps and the dirty-tracking choice to M2. | 01 design; 05, 06, 07 |
+| Dirty-tracked partial updates | The pull is weak: one admin, no concurrent counters in M2. | 08, with a "close as full replace" exit |
+| Flash | Same lifetime as Rails; only `notice` and `alert`. | 11 |
+| `cumulus g model\|controller\|scaffold` | Nothing in M2 *requires* it; the acceptance line could be met by hand-porting one controller. Kept in M2 by decision (2026-12-01): the port generates its admin posts screens with it. | 15; 20 starts from its output |
+| Index migrations in anger | `db prepare` is complete (conflicts are reported; `--force` drops). The real question is the first deployed upgrade, plus session expiry (a TTL index?). | 16 (risk) |
+
+The survey turned up things the epic didn't list:
+- **Write routes and method override.** The DSL hardcodes GET; ADR
+  0010 already designs `Namespace` plus `Resources(in:)`. Draft 09.
+- **Publishing doesn't make a post live in Prose.** The admin form
+  submits a blank `published_at`, and `Post.live` requires one. The
+  port sets it on publish. Draft 20, decision 2. File it upstream in
+  prose-rails too.
+- **Prose's editor never submits a form.** It autosaves JSON. M2 ports
+  the HTML redirect/422 branch and fences autosave. Draft 20, decision 1.
+- **Admin-authored HTML crosses the XSS boundary before #16 (M5).**
+  Draft 17 (risk) decides whether to trust it, pull #16 forward, or
+  store a non-HTML source.
+- **TOC, `bodyPlain` and reading time must now be computed on save**,
+  with no HTML parser in the graph. Draft 20, decision 5, with a
+  `kind:gap` exit.
+
+Fenced out of M2 on purpose:
+- **M3:** autosave, mailing lists, notification mail, webhooks,
+  ActivityPub, the `scheduled` status (with its job).
+- **M4:** versions, preview, comments, the tags picker, the categories
+  CRUD.
+- **M5:** passkeys, API tokens, visibility, the featured image, AI,
+  dashboard analytics, `require_admin` sections.
+
+Standing risks pulled in because this is their milestone: none listed
+in PLAN.md is M2's. #16 (sanitizer) is M5, but draft 17 decides whether
+M2 pulls it forward.
+
+Already filed, so skipped as drafts (no duplicates):
+- **#168:** `Root`/`Get` refuse `any AsyncResponseEncodable`.
+  `needs-adr`; answered by draft 02 and closed or restated by draft 10.
+- **#166:** templates can't name Foundation/CumulusData types.
+  `needs-adr`; draft 03 decides whether M2 pulls it.
+
+Both are listed in the progress checklist below.
+
+## Drafts
+
+| File | Title (short) | complexity | area | kind | needs-adr | depends on |
+|---|---|---|---|---|---|---|
+| #199 (01) | Design: save/update/delete, validations, callbacks, partial updates | high | odm | api-design | **yes** | — |
+| #200 (02) | Design: CRUD routes, method override, Draft decoding, redirect/422 | high | core | api-design | **yes** | — |
+| #201 (03) | Design: KeyPath form builder, errors, CSRF field — or plain HTML | high | view, templates | api-design | **yes** | 01, 02 |
+| #202 (04) | Design: sessions, flash, auth primitives vs `g auth` | high | core, cli | api-design | **yes** | 01, 02 |
+| #203 (05) | save/update/delete + timestamps | high | odm | feature | yes (until 01) | 01 |
+| #204 (06) | Validations, field errors, uniqueness | high | odm | feature | yes (until 01) | 01, 05 |
+| #205 (07) | BeforeValidation/BeforeSave/BeforeCreate/AfterCreate | high | odm | feature | yes (until 01) | 01, 05, 06 |
+| #206 (08) | `$set` changed paths — or close as full replace | high | odm | feature | yes (until 01) | 01, 05 |
+| #207 (09) | CRUD verbs, Namespace, method override | high | core | feature | yes (until 02) | 02 |
+| #208 (10) | `req.form(Draft)`, 303/422 outcomes, filter redirect | high | core | feature | yes (until 02) | 02, 09 |
+| #209 (11) | Signed cookies, SecureToken, flash in RenderContext | high | core, view | feature | yes (until 04) | 04, 10 |
+| #210 (12) | CSRF token, meta tags, verification | high | core, view | feature | yes (until 03, 04) | 03, 04, 11 |
+| #211 (13) | Form components + error rendering | high | view, templates | feature | yes (until 03) | 03, 06, 10, 12 |
+| #212 (14) | `cumulus g auth` | high | cli, core | feature | yes (until 04) | 04–07, 09–13 |
+| #213 (15) | `cumulus g model\|controller\|scaffold` | high | cli | feature | yes | 05, 06, 09, 10, 13 |
+| #214 (16) | Risk: first deployed index upgrade; session TTL | medium | odm, cli | risk | | 14 |
+| #215 (17) | Risk: admin HTML before #16 | high | view | risk | | — |
+| #216 (18) | Port: setup, sign in/out, User/Session | high | port | feature | | 14 |
+| #217 (19) | Port: admin layout, flash, dashboard stub | medium | port | feature | | 11, 12, 18 |
+| #218 (20) | Port: admin posts CRUD; publish goes live | high | port | feature | | 05–07, 09, 10, 13, 15, 17, 19 |
+| #219 (21) | M2 demo, production-shaped | medium | port | chore | | 16, 18–20 |
+
+**Counts:** 18 high and 3 medium. Every implementation draft waits on
+one of four design ADRs, so `/design-api` runs four times before any M2
+code.
+
+## Progress — suggested order of work
+
+- [ ] #199 — Design: the ODM write surface — save/update/delete, validations, callbacks, partial updates — `/design-api`
+- [ ] #200 — Design: form requests and responses — write routes, method override, Draft decoding, redirect/422 outcomes — `/design-api` (answers #168)
+- [ ] #215 — Risk: storing admin-authored post HTML before the sanitizer (#16) exists — decision only; can run any time before #218
+- [ ] #201 — Design: the form builder — KeyPath-typed fields, error rendering, CSRF field (or the verdict that plain HTML wins) — `/design-api` (decides #166 for M2)
+- [ ] #202 — Design: sessions, flash and auth primitives — what the framework owns vs what `cumulus g auth` generates — `/design-api`
+- [ ] #166 — Gap: templates can't name Foundation/CumulusData types (only if #201 pulls it into M2)
+- [ ] #203 — ODM: save, update and delete with timestamp maintenance
+- [ ] #204 — ODM: declarative validations with field-keyed errors and uniqueness against the live database
+- [ ] #205 — ODM: lifecycle callbacks (BeforeValidation, BeforeSave, BeforeCreate, AfterCreate)
+- [ ] #206 — ODM: partial updates — `$set` only the changed paths (or the ADR's recorded verdict against it) (or close per #199)
+- [ ] #207 — Routes: CRUD verbs on Resources, Namespace + Resources(in:), method override
+- [ ] #208 — Controllers: decode forms into Draft structs; render-or-redirect outcomes with 303/422
+- [ ] #168 — Gap: Root/Get refuse `any AsyncResponseEncodable` (closed by #208, or restated)
+- [ ] #209 — Core: signed cookie sessions, secure tokens and flash through the render context
+- [ ] #210 — Core: CSRF protection — per-session token, `context.csrfTokenField`, verification on non-GET
+- [ ] #211 — View: form builder components and validation-error rendering (per the forms ADR)
+- [ ] #212 — CLI: `cumulus g auth` — User, Session, sessions controller, auth filters, setup-when-empty
+- [ ] #213 — CLI: `cumulus g model|controller|scaffold`
+- [ ] #216 — Port: admin authentication — User, Session, setup, sign in/out (via `cumulus g auth`)
+- [ ] #217 — Port: admin layout, flash and dashboard stub
+- [ ] #214 — Risk: index migrations in anger — new and changed indexes against a deployed M1 database
+- [ ] #218 — Port: admin posts — index, new/create, edit/update, destroy; publishing makes a post live
+- [ ] #219 — M2 demo: write and publish a post through the Swift admin, production-shaped — run the milestone demo
+- [ ] Tick epic #19 and close it
+- [ ] Expand M3 (`/expand-milestone 3`)
