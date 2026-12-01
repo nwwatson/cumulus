@@ -96,7 +96,7 @@ code.
 
 ## Progress — suggested order of work
 
-- [ ] #199 — Design: the ODM write surface — save/update/delete, validations, callbacks, partial updates — `/design-api`
+- [x] #199 — Design: the ODM write surface — save/update/delete, validations, callbacks, partial updates — `/design-api`
 - [ ] #200 — Design: form requests and responses — write routes, method override, Draft decoding, redirect/422 outcomes — `/design-api` (answers #168)
 - [ ] #215 — Risk: storing admin-authored post HTML before the sanitizer (#16) exists — decision only; can run any time before #218
 - [ ] #201 — Design: the form builder — KeyPath-typed fields, error rendering, CSRF field (or the verdict that plain HTML wins) — `/design-api` (decides #166 for M2)
@@ -105,7 +105,7 @@ code.
 - [ ] #203 — ODM: save, update and delete with timestamp maintenance
 - [ ] #204 — ODM: declarative validations with field-keyed errors and uniqueness against the live database
 - [ ] #205 — ODM: lifecycle callbacks (BeforeValidation, BeforeSave, BeforeCreate, AfterCreate)
-- [ ] #206 — ODM: partial updates — `$set` only the changed paths (or the ADR's recorded verdict against it) (or close per #199)
+- [x] #206 — ODM: partial updates — `$set` only the changed paths (or the ADR's recorded verdict against it) (closed by ADR 0026 decision 7)
 - [ ] #207 — Routes: CRUD verbs on Resources, Namespace + Resources(in:), method override
 - [ ] #208 — Controllers: decode forms into Draft structs; render-or-redirect outcomes with 303/422
 - [ ] #168 — Gap: Root/Get refuse `any AsyncResponseEncodable` (closed by #208, or restated)
