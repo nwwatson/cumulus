@@ -56,7 +56,9 @@ extension Post {
 ### Posts controller
 
 `Post.search`, `Post.apply`, the `Post` initializers and `Current.user` are
-app code. How errors reach a template is #201's.
+app code. A `@template` prop takes no default, so every call passes every
+prop. `errors: [String]` and `alert: String?` are placeholders: #201 decides
+how errors reach a template, and #202 decides how an alert does.
 
 ```swift
 extension Admin {
@@ -67,7 +69,7 @@ extension Admin {
         }
 
         func new(_ req: Request) async throws -> some AsyncResponseEncodable {
-            render(AdminPostsNew(post: Post(authorID: Current.user.value.id)))
+            render(AdminPostsNew(post: Post(authorID: Current.user.value.id), errors: []))
         }
 
         func create(_ req: Request) async throws -> FormOutcome {
@@ -75,13 +77,14 @@ extension Admin {
             do {
                 try await post.create(on: req.db)
             } catch let failed as ValidationFailed<Post> {
-                return .invalid(render(AdminPostsNew(post: post, errors: failed.errors)))
+                return .invalid(render(AdminPostsNew(post: post, errors: failed.errors.fullMessages)))
             }
             return .redirect(to: Routes.adminPosts.editPath(post.slug), notice: "Post created.")
         }
 
         func edit(_ req: Request, slug: String) async throws -> some AsyncResponseEncodable {
-            render(AdminPostsEdit(post: try await Post.find(\.slug, slug, on: req.db)))
+            let post = try await Post.find(\.slug, slug, on: req.db)
+            return render(AdminPostsEdit(post: post, savedSlug: slug, errors: []))
         }
 
         func update(_ req: Request, slug: String) async throws -> FormOutcome {
@@ -90,7 +93,8 @@ extension Admin {
             do {
                 try await post.save(on: req.db)
             } catch let failed as ValidationFailed<Post> {
-                return .invalid(render(AdminPostsEdit(post: post, savedSlug: slug, errors: failed.errors)))
+                return .invalid(
+                    render(AdminPostsEdit(post: post, savedSlug: slug, errors: failed.errors.fullMessages)))
             }
             return .redirect(to: Routes.adminPosts.editPath(post.slug), notice: "Post updated.")
         }
@@ -114,7 +118,7 @@ submitted slug is the invalid field.
 extension Admin {
     struct SessionsController: Controller {
         func new(_ req: Request) async throws -> some AsyncResponseEncodable {
-            render(AdminSessionsNew())
+            render(AdminSessionsNew(alert: nil))
         }
 
         func create(_ req: Request) async throws -> FormOutcome {
@@ -196,9 +200,12 @@ This handler has not been prototyped; #207 tests it.
   `showTOC`, `categoryID`).
 - **Blank becomes nil for optionals only.** A blank required `String` stays
   `""`, so `.presence` can report it as a 422.
-- **Multipart follows the same rules** for names, blanks, booleans, dates and
-  errors. #208 proves this with tests, or reports the difference before
-  shipping.
+- **URL-encoded only in M2.** Any other content type is a 415. No M2 form
+  needs multipart; M5's file uploads bring it. Vapor's multipart decoder
+  (read in multipart-kit 4.7.1, not run) can't reuse the rules here: it
+  rejects `1`, `0` and `on` for a `Bool`, an absent `Bool` is an error, a
+  blank `Date?` fails, and it has no date strategy. #208's criterion is
+  narrowed to URL-encoded bodies.
 - **Booleans:** absent is false. `0` then `1`, Rails'
   hidden-plus-checkbox pair, is true.
 - **Dates** use the browser's `datetime-local` format, read as UTC. Prose
@@ -212,8 +219,8 @@ blank value, plus a custom date strategy.
 **Probe (2026-12-02, Vapor 4.122.1, Swift 6.4.2, macOS):** for URL-encoded
 bodies, the wrapper handled an extra field, blanks, a date, checkboxes, a bad
 enum and a missing title. Vapor alone rejects a blank date and the
-`datetime-local` format. **Not probed:** multipart bodies, `ObjectID` fields
-and Linux. #208 covers them.
+`datetime-local` format. **Not probed:** `ObjectID` fields and Linux.
+#208 covers them.
 
 *Rejected:*
 - `post[title]` names. Vapor reads them, but each form needs a wrapper type.
