@@ -111,7 +111,7 @@ code.
 - [ ] #168 — Gap: Root/Get refuse `any AsyncResponseEncodable` (closed by #208, or restated)
 - [ ] #209 — Core: signed cookie sessions, secure tokens and flash through the render context
 - [ ] #210 — Core: CSRF protection — per-session token, `context.csrfTokenField`, verification on non-GET
-- [ ] #211 — View: form builder components and validation-error rendering (per the forms ADR)
+- [ ] #211 — View: datetime-local helper and form round-trip tests (ADR 0028)
 - [ ] #212 — CLI: `cumulus g auth` — User, Session, sessions controller, auth filters, setup-when-empty
 - [ ] #213 — CLI: `cumulus g model|controller|scaffold`
 - [ ] #216 — Port: admin authentication — User, Session, setup, sign in/out (via `cumulus g auth`)

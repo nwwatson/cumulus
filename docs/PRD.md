@@ -37,7 +37,7 @@ One repository, one `Package.swift`, focused targets:
 |---|---|---|
 | `CumulusCore` | App boot, environment/config, routing conventions, controllers, strong params, flash, sessions, `Current`-style request context | railties + ActionController core |
 | `CumulusData` | ODM on MongoKitten: models, typed queries, validations, callbacks, scopes, dirty tracking, index/data migrations, seeds | ActiveRecord (as ActiveDocument) |
-| `CumulusView` | Template runtime: `HTMLBuffer`, `Template` protocol, components, layouts, form builders, helpers, Turbo stream builders | ActionView + ViewComponent |
+| `CumulusView` | Template runtime: `HTMLBuffer`, `Template` protocol, components, layouts, helpers, Turbo stream builders | ActionView + ViewComponent |
 | `CumulusTemplates` | The template compiler: lexer, parser, Swift codegen, diagnostics | (none — ERB is runtime) |
 | `CumulusTemplatePlugin` | SwiftPM build-tool plugin invoking the compiler | — |
 | `CumulusQueue` | Mongo-backed job queue: atomic claiming, retries, scheduled + recurring jobs, worker lifecycle | ActiveJob + Solid Queue |
@@ -121,7 +121,7 @@ Agreed syntax (locked):
 - Control flow is literal Swift passed through: `@if let user = currentUser { … }`, `@for tag in post.tags { … }`, ternaries inside `{ }`. No second expression language.
 - Components are templates invoked as capitalized tags with typed attributes: `<CommentRow comment={ comment } depth={ 0 } />`. Unknown component or wrong prop type = compile error.
 - Layouts are declared: `@layout(Layouts.Public(title: post.title))`.
-- Forms are plain HTML with `{ context.csrfTokenField }`; there is no form builder (ADR 0028).
+- Forms are plain HTML with `{ context.csrfTokenField }` (lands with #210); there is no form builder (ADR 0028).
 - Generated Swift carries `#sourceLocation` pragmas so type errors point at the `.html` line.
 
 The compiler is a library (lexer → parser → AST → codegen) driven by a SwiftPM build-tool plugin, with golden-file tests (template in → generated Swift + rendered HTML out). It is the single largest piece of framework infrastructure and gets its own milestone (M0). Editors treat templates as HTML: Tailwind IntelliSense, Emmet, and diffs keep working.
@@ -184,7 +184,7 @@ Every milestone ends with a running, deployable artifact and a demo script. Acce
 
 **M1 — Public Prose, read-only.** ODM reads (models, scopes, finds, aggregation for the archive), routing/controllers, layouts/components for public pages, assets + Tailwind, feeds/sitemap/robots, pages catch-all, a **SQLite→Mongo importer** for existing Prose content (posts, categories, tags, identities, rendered rich text carried over as stored HTML), and **seeds** (`cumulus db seed`) with a development data set — the Rails Prose database has no content to export yet (#127), so the seeded set is what M1 serves and demos. Deployed behind a Dockerfile. *Accept: prose-swift serves the seeded development content read-only in production-shaped deployment, every public route checked from inside the container.*
 
-**M2 — Admin CRUD.** Generated auth (sessions + bcrypt), admin namespace, post CRUD with the KeyPath form builder, Draft/strong-params structs, validations + error rendering, flash, slugs, dirty-tracked partial updates, index migrations in anger. *Accept: write and publish a post through the Swift admin.*
+**M2 — Admin CRUD.** Generated auth (sessions + bcrypt), admin namespace, post CRUD with plain HTML forms (ADR 0028), Draft/strong-params structs, validations + error rendering, flash, slugs, dirty-tracked partial updates, index migrations in anger. *Accept: write and publish a post through the Swift admin.*
 
 **M3 — Jobs, mail, subscribers.** CumulusQueue + recurring jobs, CumulusMail + SendGrid, subscriber signup/magic-link sessions, unsubscribe, newsletter composition + scheduled sends to segments, scheduled post publishing. *Accept: a scheduled newsletter reaches a real inbox from the Swift app.*
 

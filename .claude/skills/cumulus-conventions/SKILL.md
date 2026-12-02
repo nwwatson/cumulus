@@ -180,10 +180,11 @@ Rules that must hold in every template you write:
   may (below) — and never inside a comment: delete a tag rather than commenting
   it out. `children` is not an attribute (`<Card children={ x } />` is an
   error); put the content between the tags.
-- Forms are plain HTML (ADR 0028): put `{ context.csrfTokenField }` first, and
-  type each `name` to match its `Draft` field. Every form needs a round-trip
+- Forms are plain HTML (ADR 0028): put `{ context.csrfTokenField }` first
+  (lands with #210), and type each `name` to match its `Draft` field. Every form needs a round-trip
   test, because a misspelt optional field erases its stored value. In a
-  `<textarea>`, write `{ post.bodyHTML.value }`, never the `SafeHTML` itself.
+  `<textarea>`, write `{ post.bodyHTML.value }`, never the `SafeHTML` itself, and
+  put the value on the line after the tag. A select must offer the stored value.
 - A template that wraps content declares `children: Slot` in its header and
   renders it with `@children` — same rule in layouts and components. Reserved
   prop names (no `@template(…)` prop may take one, whatever its type):
