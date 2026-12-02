@@ -182,9 +182,11 @@ nothing would still pass. Every form has an `id`.
 **CumulusTesting becomes a library product.** Today it is in no product, so apps
 can't import it. #211 publishes it, adds it to the app template's `AppTests`, and
 has it depend on CumulusCore directly to reach the `req.form` decoder. Its public
-names, `TestDatabase` included, become visible to apps, so #211 repeats ADR
-0024's name check for them. Prose-swift's `AppTests` adds it when its forms are
-ported. Apps link it only in tests.
+names become visible to apps, so #211 repeats ADR 0024's name check for them.
+`TestDatabase` is not for apps: it defaults to Cumulus's own `cumulus_test`
+database, so #211 narrows it and its members to `package` access. Prose-swift's
+`AppTests` adds CumulusTesting when its forms are ported. Apps link it only in
+tests.
 
 **A select must offer the stored value.** Otherwise the browser submits the
 first option, and saving an already scheduled post would turn it into a draft.
@@ -269,8 +271,9 @@ compiled with warnings as errors and run.
 - **Cross-module date helper:** worked once another file imported the module.
 - **Textarea newline:** with the value on the next line, the extra newline is
   rendered. `unsetFields`' method found a nil optional and a false `Bool`.
-- **Not probed:** Linux, browsers, the real decoder, and `RenderedForm`'s HTML
-  scanner.
+- **Not probed:** Linux, browsers, the real decoder, `RenderedForm`'s HTML
+  scanner, importing CumulusTesting from an app, and `TestDatabase` at `package`
+  access.
 
 ## Rails analogue and the divergence
 
