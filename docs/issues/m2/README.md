@@ -80,7 +80,7 @@ Both are listed in the progress checklist below.
 | #208 (10) | `req.form(Draft)`, 303/422 outcomes, filter redirect | high | core | feature | yes (until 02) | 02, 09 |
 | #209 (11) | Signed cookies, SecureToken, flash in RenderContext | high | core, view | feature | yes (until 04) | 04, 10 |
 | #210 (12) | CSRF token, meta tags, verification | high | core, view | feature | yes (until 03, 04) | 03, 04, 11 |
-| #211 (13) | Form components + error rendering | high | view, templates | feature | yes (until 03) | 03, 06, 10, 12 |
+| #211 (13) | `datetimeLocal`, `RenderedForm`, form round-trip tests | high | view, templates | feature | yes (until 03) | 03, 06, 10, 12 |
 | #212 (14) | `cumulus g auth` | high | cli, core | feature | yes (until 04) | 04–07, 09–13 |
 | #213 (15) | `cumulus g model\|controller\|scaffold` | high | cli | feature | yes | 05, 06, 09, 10, 13 |
 | #214 (16) | Risk: first deployed index upgrade; session TTL | medium | odm, cli | risk | | 14 |

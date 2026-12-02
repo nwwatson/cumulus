@@ -97,7 +97,7 @@ Both pages take `categories`, which ADR 0027's `render` calls don't show.
 
 ```html
 @template(alert: String?)
-<form action={ Routes.adminSession.path() } method="post">
+<form id="session_form" action={ Routes.adminSession.path() } method="post">
   { context.csrfTokenField }
   @if let alert { <p>{ alert }</p> }
   <label for="email">Email</label>
@@ -151,6 +151,7 @@ CumulusTesting:
     let draft = try form.decode(Post.Draft.self)
     #expect(form.unsetFields(of: draft).isEmpty)
     #expect(form["authenticity_token"] == "test")
+    #expect(form["_method"] == "patch")          // the new page expects nil
 
     var saved = post
     saved.apply(draft)
@@ -164,19 +165,34 @@ CumulusTesting:
 - It reads one form, plus controls elsewhere with a matching `form="…"`.
 - It skips disabled controls and unchecked boxes. A select with nothing
   selected submits its first option.
+- It decodes the character references Cumulus writes (`&amp;`, `&lt;`, `&gt;`,
+  `&quot;`, `&#39;`).
 - It drops the newline right after `<textarea>` and sends newlines as `\r\n`.
 - `decode` uses the same decoder as `req.form`.
 - `unsetFields(of:)` lists every nil optional and false `Bool`. This catches a
   misspelt name, and a new `Draft` field the form or fixture doesn't cover.
 
 It is a small scanner for HTML the app itself rendered. No HTML parser is in
-the dependency graph, and this doesn't add one. The fixture's dates are whole
-seconds.
+the dependency graph, and this doesn't add one.
+
+The fixture's dates are whole seconds. Its value for every select is **not** the
+first option (a published post, not a draft). Otherwise a form that selects
+nothing would still pass. Every form has an `id`.
+
+**CumulusTesting becomes a library product.** Today it is in no product, so apps
+can't import it. #211 publishes it, adds it to the app template's `AppTests`, and
+has it depend on CumulusCore directly to reach the `req.form` decoder. Its public
+names, `TestDatabase` included, become visible to apps, so #211 repeats ADR
+0024's name check for them. Prose-swift's `AppTests` adds it when its forms are
+ported. Apps link it only in tests.
 
 **A select must offer the stored value.** Otherwise the browser submits the
 first option, and saving an already scheduled post would turn it into a draft.
 The test uses one status, so it can't catch this. In the port, `formOptions`
-adds `.scheduled` only when the post already has it. #218 tests that.
+adds `.scheduled` only when the post already has it. #218 tests that. After a
+422, the option follows the submitted status. So a scheduled post changed to
+published loses the option until the page is reloaded. M3 settles this when it
+offers scheduling.
 
 ### 3. Errors are one summary box
 
@@ -273,7 +289,8 @@ Rails builds the tags; here the developer writes them.
 
 ## Consequences
 
-- **#211** shrinks to `datetimeLocal`, `RenderedForm` and the textarea tests.
+- **#211** becomes `datetimeLocal`, `RenderedForm`, the CumulusTesting product
+  and the textarea tests.
   Its component, per-field error and compile-error criteria go.
 - **#210** adds the two CSRF members.
 - **#208** accepts dates with and without seconds, and normalizes newlines.
@@ -281,4 +298,6 @@ Rails builds the tags; here the developer writes them.
 - **#212 and #213** generate plain HTML forms, round-trip tests and the error
   box.
 - `needs-adr` comes off #211. It stays on #210 until #202 is accepted.
-- **CumulusView, CumulusCore and CumulusTesting** only. No new dependencies, no migrations.
+- **CumulusView, CumulusCore and CumulusTesting** only, plus the CumulusTesting
+  product and the app template's manifest. No new outside dependencies, no
+  migrations.
