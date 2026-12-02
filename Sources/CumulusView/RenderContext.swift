@@ -23,8 +23,8 @@
 ///   concern, not a context one.
 /// - It went through `/design-api` and an ADR first. Anything a template can
 ///   name (`{ context.x }`) is app-developer-facing API, so it takes the ADR
-///   gate like any other. The known future candidates — `csrfTokenField`
-///   (M2), flash (M2) — are named here as the fence, not as a promise.
+///   gate like any other. ADR 0028 settled `csrfTokenField` and
+///   `csrfMetaTags`, both `SafeHTML`, which #210 adds (M2). Flash (M2) is named here as the fence, not as a promise.
 /// - It is a plain value. Never a `Vapor.Request`, never anything
 ///   request-typed: `CumulusView` renders with no request in hand (tests,
 ///   mailers, jobs), which is also why this target depends on nothing.

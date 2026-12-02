@@ -80,7 +80,7 @@ Both are listed in the progress checklist below.
 | #208 (10) | `req.form(Draft)`, 303/422 outcomes, filter redirect | high | core | feature | yes (until 02) | 02, 09 |
 | #209 (11) | Signed cookies, SecureToken, flash in RenderContext | high | core, view | feature | yes (until 04) | 04, 10 |
 | #210 (12) | CSRF token, meta tags, verification | high | core, view | feature | yes (until 03, 04) | 03, 04, 11 |
-| #211 (13) | Form components + error rendering | high | view, templates | feature | yes (until 03) | 03, 06, 10, 12 |
+| #211 (13) | `datetimeLocal`, `RenderedForm`, form round-trip tests | high | view, templates | feature | yes (until 03) | 03, 06, 10, 12 |
 | #212 (14) | `cumulus g auth` | high | cli, core | feature | yes (until 04) | 04–07, 09–13 |
 | #213 (15) | `cumulus g model\|controller\|scaffold` | high | cli | feature | yes | 05, 06, 09, 10, 13 |
 | #214 (16) | Risk: first deployed index upgrade; session TTL | medium | odm, cli | risk | | 14 |
@@ -99,9 +99,9 @@ code.
 - [x] #199 — Design: the ODM write surface — save/update/delete, validations, callbacks, partial updates — `/design-api`
 - [x] #200 — Design: form requests and responses — write routes, method override, Draft decoding, redirect/422 outcomes — `/design-api` (answers #168)
 - [ ] #215 — Risk: storing admin-authored post HTML before the sanitizer (#16) exists — decision only; can run any time before #218
-- [ ] #201 — Design: the form builder — KeyPath-typed fields, error rendering, CSRF field (or the verdict that plain HTML wins) — `/design-api` (decides #166 for M2)
+- [x] #201 — Design: the form builder — KeyPath-typed fields, error rendering, CSRF field (or the verdict that plain HTML wins) — `/design-api` (decides #166 for M2)
 - [ ] #202 — Design: sessions, flash and auth primitives — what the framework owns vs what `cumulus g auth` generates — `/design-api`
-- [ ] #166 — Gap: templates can't name Foundation/CumulusData types (only if #201 pulls it into M2)
+- [ ] #166 — Gap: templates can't name Foundation/CumulusData types (not pulled into M2: ADR 0028 decision 5)
 - [x] #203 — ODM: save, update and delete with timestamp maintenance
 - [ ] #204 — ODM: declarative validations with field-keyed errors and uniqueness against the live database
 - [ ] #205 — ODM: lifecycle callbacks (BeforeValidation, BeforeSave, BeforeCreate, AfterCreate)
@@ -111,7 +111,7 @@ code.
 - [ ] #168 — Gap: Root/Get refuse `any AsyncResponseEncodable` (closed by #208, or restated)
 - [ ] #209 — Core: signed cookie sessions, secure tokens and flash through the render context
 - [ ] #210 — Core: CSRF protection — per-session token, `context.csrfTokenField`, verification on non-GET
-- [ ] #211 — View: form builder components and validation-error rendering (per the forms ADR)
+- [ ] #211 — View: datetime-local helper and form round-trip tests (ADR 0028)
 - [ ] #212 — CLI: `cumulus g auth` — User, Session, sessions controller, auth filters, setup-when-empty
 - [ ] #213 — CLI: `cumulus g model|controller|scaffold`
 - [ ] #216 — Port: admin authentication — User, Session, setup, sign in/out (via `cumulus g auth`)
