@@ -97,7 +97,7 @@ code.
 ## Progress — suggested order of work
 
 - [x] #199 — Design: the ODM write surface — save/update/delete, validations, callbacks, partial updates — `/design-api`
-- [ ] #200 — Design: form requests and responses — write routes, method override, Draft decoding, redirect/422 outcomes — `/design-api` (answers #168)
+- [x] #200 — Design: form requests and responses — write routes, method override, Draft decoding, redirect/422 outcomes — `/design-api` (answers #168)
 - [ ] #215 — Risk: storing admin-authored post HTML before the sanitizer (#16) exists — decision only; can run any time before #218
 - [ ] #201 — Design: the form builder — KeyPath-typed fields, error rendering, CSRF field (or the verdict that plain HTML wins) — `/design-api` (decides #166 for M2)
 - [ ] #202 — Design: sessions, flash and auth primitives — what the framework owns vs what `cumulus g auth` generates — `/design-api`
