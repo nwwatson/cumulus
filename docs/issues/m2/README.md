@@ -72,15 +72,15 @@ Both are listed in the progress checklist below.
 | #200 (02) | Design: CRUD routes, method override, Draft decoding, redirect/422 | high | core | api-design | **yes** | — |
 | #201 (03) | Design: KeyPath form builder, errors, CSRF field — or plain HTML | high | view, templates | api-design | **yes** | 01, 02 |
 | #202 (04) | Design: sessions, flash, auth primitives vs `g auth` | high | core, cli | api-design | **yes** | 01, 02 |
-| #203 (05) | save/update/delete + timestamps | high | odm | feature | yes (until 01) | 01 |
-| #204 (06) | Validations, field errors, uniqueness | high | odm | feature | yes (until 01) | 01, 05 |
-| #205 (07) | BeforeValidation/BeforeSave/BeforeCreate/AfterCreate | high | odm | feature | yes (until 01) | 01, 05, 06 |
-| #206 (08) | `$set` changed paths — or close as full replace | high | odm | feature | yes (until 01) | 01, 05 |
-| #207 (09) | CRUD verbs, Namespace, method override | high | core | feature | yes (until 02) | 02 |
-| #208 (10) | `req.form(Draft)`, 303/422 outcomes, filter redirect | high | core | feature | yes (until 02) | 02, 09 |
+| #203 (05) | save/update/delete + timestamps | high | odm | feature | no (ADR 0026) | 01 |
+| #204 (06) | Validations, field errors, uniqueness | high | odm | feature | no (ADR 0026) | 01, 05 |
+| #205 (07) | BeforeValidation/BeforeSave/BeforeCreate/AfterCreate | high | odm | feature | no (ADR 0026) | 01, 05, 06 |
+| #206 (08) | `$set` changed paths — or close as full replace | high | odm | feature | no (ADR 0026) | 01, 05 |
+| #207 (09) | CRUD verbs, Namespace, method override | high | core | feature | no (ADR 0027) | 02 |
+| #208 (10) | `req.form(Draft)`, 303/422 outcomes, filter redirect | high | core | feature | no (ADR 0027) | 02, 09 |
 | #209 (11) | Signed cookies, SecureToken, flash in RenderContext | high | core, view | feature | yes (until 04) | 04, 10 |
-| #210 (12) | CSRF token, meta tags, verification | high | core, view | feature | yes (until 03, 04) | 03, 04, 11 |
-| #211 (13) | `datetimeLocal`, `RenderedForm`, form round-trip tests | high | view, templates | feature | yes (until 03) | 03, 06, 10, 12 |
+| #210 (12) | CSRF token, meta tags, verification | high | core, view | feature | yes (until 04) | 03, 04, 11 |
+| #211 (13) | `datetimeLocal`, `RenderedForm`, form round-trip tests | high | core, cli | feature | no (ADR 0028) | 03, 06, 10, 12 |
 | #212 (14) | `cumulus g auth` | high | cli, core | feature | yes (until 04) | 04–07, 09–13 |
 | #213 (15) | `cumulus g model\|controller\|scaffold` | high | cli | feature | yes | 05, 06, 09, 10, 13 |
 | #214 (16) | Risk: first deployed index upgrade; session TTL | medium | odm, cli | risk | | 14 |
