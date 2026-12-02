@@ -148,6 +148,10 @@ extension Admin {
 - `in:` takes the `Namespace` of ADR 0010 §5, on `Root`, `Resources` and
   `Resource`.
 - New and edit pages get their own helpers: `newPath()` and `editPath(_:)`.
+  The `Path` suffix keeps them apart from the `new:` and `edit:` actions.
+- **Corrects ADR 0010 §2**, which says M2's admin resources take `ObjectId`
+  with the default `param: "id"`. Admin posts take the slug as a `String`,
+  because Prose's `set_post` finds by slug. The rest of §2 stands.
 
 *Rejected:* deriving `session` from `SessionsController`. It needs a
 singularizer, which the few names here don't justify.
@@ -185,9 +189,17 @@ This handler has not been prototyped; #207 tests it.
   wrong value by hand.
 - **A bad or missing value is a 400**, with a typed error. Decoding finishes
   before the model is touched.
+- **A `Draft` is the whole form.** An absent optional decodes as nil and an
+  absent `Bool` as false, and `apply` writes both. Rails leaves an attribute
+  alone when its param is absent. A form that shows fewer fields therefore
+  needs its own `Draft`, or saving it resets the missing ones (`featured`,
+  `showTOC`, `categoryID`).
 - **Blank becomes nil for optionals only.** A blank required `String` stays
   `""`, so `.presence` can report it as a 422.
-- **Booleans:** absent is false in URL-encoded forms. `0` then `1`, Rails'
+- **Multipart follows the same rules** for names, blanks, booleans, dates and
+  errors. #208 proves this with tests, or reports the difference before
+  shipping.
+- **Booleans:** absent is false. `0` then `1`, Rails'
   hidden-plus-checkbox pair, is true.
 - **Dates** use the browser's `datetime-local` format, read as UTC. Prose
   leaves `config.time_zone` at its default.
@@ -254,16 +266,22 @@ The "Please sign in" alert waits for #202.
 differences:
 
 - a missing action is a compile error;
-- permitted fields are a type;
+- permitted fields are a type, and an absent field is written, not skipped;
 - a write action can't return a plain page;
 - `_method` is read by the router, not middleware.
 
 ## Consequences
 
-- **#207:** routes, `Namespace`, `Resource`, helpers, `_method`, and
-  `FormOutcome`'s type, which the write-action signatures need.
-- **#208:** `req.form`, `FormOutcome`'s responses, the `Abort.redirect`
-  overload, the body limit and #168.
+- **#207:** routes, `Namespace`, `Resource`, helpers, `_method`, and all of
+  `FormOutcome`, including its 303 and 422 responses. The write-action
+  signatures and their request tests need it.
+- **#208:** `req.form`, the `Abort.redirect` overload, the body limit and #168.
+- **Superseded sketches.** #201, #202, #207 and #208 show earlier code:
+  `Routes.adminPosts.edit(…)` and `.update(…)`, `Routes.adminSession.new`,
+  `param: \.slug`, a string path on `Resources`, and `save` returning a
+  `Bool`. This ADR's surface replaces those, including in #207's acceptance
+  criteria. Form actions use `Routes.adminPosts.path(slug)`. The bodies of
+  #207 and #208 are updated when their labels come off.
 - `needs-adr` comes off #207 and #208.
 - **#201** uses flat field names. **#202** owns flash and sign-in.
 - **CumulusCore** only, plus `cumulus routes` output. No new dependencies,
