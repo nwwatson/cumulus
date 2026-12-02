@@ -121,7 +121,7 @@ Agreed syntax (locked):
 - Control flow is literal Swift passed through: `@if let user = currentUser { … }`, `@for tag in post.tags { … }`, ternaries inside `{ }`. No second expression language.
 - Components are templates invoked as capitalized tags with typed attributes: `<CommentRow comment={ comment } depth={ 0 } />`. Unknown component or wrong prop type = compile error.
 - Layouts are declared: `@layout(Layouts.Public(title: post.title))`.
-- Form builder is KeyPath-typed: `<TextField field={ \.title } label="Title" />` inside `<Form model={ post } …>`.
+- Forms are plain HTML with `{ context.csrfTokenField }`; there is no form builder (ADR 0028).
 - Generated Swift carries `#sourceLocation` pragmas so type errors point at the `.html` line.
 
 The compiler is a library (lexer → parser → AST → codegen) driven by a SwiftPM build-tool plugin, with golden-file tests (template in → generated Swift + rendered HTML out). It is the single largest piece of framework infrastructure and gets its own milestone (M0). Editors treat templates as HTML: Tailwind IntelliSense, Emmet, and diffs keep working.
