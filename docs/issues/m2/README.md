@@ -78,10 +78,10 @@ Both are listed in the progress checklist below.
 | #206 (08) | `$set` changed paths — or close as full replace | high | odm | feature | no (ADR 0026) | 01, 05 |
 | #207 (09) | CRUD verbs, Namespace, method override | high | core | feature | no (ADR 0027) | 02 |
 | #208 (10) | `req.form(Draft)`, 303/422 outcomes, filter redirect | high | core | feature | no (ADR 0027) | 02, 09 |
-| #209 (11) | Signed cookies, SecureToken, flash in RenderContext | high | core, view | feature | yes (until 04) | 04, 10 |
-| #210 (12) | CSRF token, meta tags, verification | high | core, view | feature | yes (until 04) | 03, 04, 11 |
+| #209 (11) | Signed cookies, SecureToken, flash in RenderContext | high | core, view | feature | no (ADR 0029) | 04, 10 |
+| #210 (12) | CSRF token, meta tags, verification | high | core, view | feature | no (ADR 0029) | 03, 04, 11 |
 | #211 (13) | `datetimeLocal`, `RenderedForm`, form round-trip tests | high | core, cli | feature | no (ADR 0028) | 03, 06, 10, 12 |
-| #212 (14) | `cumulus g auth` | high | cli, core | feature | yes (until 04) | 04–07, 09–13 |
+| #212 (14) | `cumulus g auth` | high | cli, core | feature | no (ADR 0029) | 04–07, 09–13 |
 | #213 (15) | `cumulus g model\|controller\|scaffold` | high | cli | feature | yes | 05, 06, 09, 10, 13 |
 | #214 (16) | Risk: first deployed index upgrade; session TTL | medium | odm, cli | risk | | 14 |
 | #215 (17) | Risk: admin HTML before #16 | high | view | risk | | — |
@@ -100,7 +100,7 @@ code.
 - [x] #200 — Design: form requests and responses — write routes, method override, Draft decoding, redirect/422 outcomes — `/design-api` (answers #168)
 - [ ] #215 — Risk: storing admin-authored post HTML before the sanitizer (#16) exists — decision only; can run any time before #218
 - [x] #201 — Design: the form builder — KeyPath-typed fields, error rendering, CSRF field (or the verdict that plain HTML wins) — `/design-api` (decides #166 for M2)
-- [ ] #202 — Design: sessions, flash and auth primitives — what the framework owns vs what `cumulus g auth` generates — `/design-api`
+- [x] #202 — Design: sessions, flash and auth primitives — what the framework owns vs what `cumulus g auth` generates — `/design-api`
 - [ ] #166 — Gap: templates can't name Foundation/CumulusData types (not pulled into M2: ADR 0028 decision 5)
 - [x] #203 — ODM: save, update and delete with timestamp maintenance
 - [ ] #204 — ODM: declarative validations with field-keyed errors and uniqueness against the live database
