@@ -198,6 +198,30 @@ private enum ForbiddenRoutes: RouteDefinition {
     }
 }
 
+/// Actions declared `-> any AsyncResponseEncodable` (#168), each returning
+/// one of two types by a query flag.
+struct EitherController: Controller {
+    func index(_ req: Request) async throws -> any AsyncResponseEncodable {
+        req.log("action")
+        if req.query[String.self, at: "away"] != nil { return FormOutcome.redirect(to: RoutePath("/away")) }
+        return "EitherController#index"
+    }
+
+    func show(_ req: Request, slug: String) async throws -> any AsyncResponseEncodable {
+        req.log("action")
+        if req.query[String.self, at: "away"] != nil { return FormOutcome.redirect(to: RoutePath("/away")) }
+        return "EitherController#show \(slug)"
+    }
+}
+
+private enum EitherRoutes: RouteDefinition {
+    static var body: some RouteContent {
+        Root(EitherController.index)
+        Get("x", EitherController.index)
+        Get(":slug", EitherController.show)
+    }
+}
+
 /// Boots an app with `routes` and a fresh ``RouteLog``.
 private func withRoutes<R: RouteDefinition>(
     _ routes: R.Type, configure: @escaping @Sendable (Application) async throws -> Void = { _ in },
@@ -390,6 +414,27 @@ struct RoutesTests {
                     #expect(response.status == .forbidden)
                 })
             #expect(log.all == ["Forbid"])
+        }
+    }
+
+    @Test(
+        "Root and Get take an action declared -> any AsyncResponseEncodable",
+        arguments: [
+            ("/", "EitherController#index"),
+            ("/x", "EitherController#index"),
+            ("/about", "EitherController#show about"),
+        ])
+    func rootAndGetTakeAnyAction(path: String, body: String) async throws {
+        try await withRoutes(EitherRoutes.self) { app, log in
+            try await app.testing().test(.GET, path) { response in
+                #expect(response.status == .ok)
+                #expect(response.body.string == body)
+            }
+            try await app.testing().test(.GET, path + "?away=1") { response in
+                #expect(response.status == .seeOther)
+                #expect(response.headers.first(name: .location) == "/away")
+            }
+            #expect(log.all == ["action", "action"])
         }
     }
 

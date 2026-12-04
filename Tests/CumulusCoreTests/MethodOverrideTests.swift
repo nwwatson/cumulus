@@ -226,6 +226,22 @@ struct MethodOverrideTests {
         }
     }
 
+    @Test("an unreadable body is req.form's typed 400, before any filter")
+    func anUnreadableBodyIsTheTypedError() async throws {
+        try await withAdminRoutes(AdminRoutes.self) { app, log in
+            try await app.testing().test(
+                .POST, "/admin/posts/x", headers: ["Content-Type": OverrideCase.form],
+                body: ByteBuffer(string: "%zz="),
+                afterResponse: { response in
+                    #expect(response.status == .badRequest)
+                    struct ErrorBody: Decodable { let reason: String }
+                    let reason = try response.content.decode(ErrorBody.self).reason
+                    #expect(reason == FormError.unreadable.reason)
+                })
+            #expect(log.all.isEmpty)
+        }
+    }
+
     @Test("an overridden member action checks its param before any filter")
     func anOverrideChecksTheParam() async throws {
         try await withAdminRoutes(TypedRoutes.self) { app, log in

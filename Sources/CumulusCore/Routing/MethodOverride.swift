@@ -12,8 +12,11 @@ enum MethodOverride {
         case absent
         case update
         case destroy
-        /// Present, but not a value we know or can read.
+        /// Present, but not a value we know.
         case unknown
+        /// The body is not a URL-encoded form that can be read at all, so
+        /// whether it names `_method` cannot be known.
+        case unreadable
     }
 
     private struct Field: Decodable {
@@ -24,8 +27,8 @@ enum MethodOverride {
     /// and other kinds of body never count. Vapor has already collected the
     /// body by the time a handler runs.
     static func choice(for req: Request) -> Choice {
-        guard req.headers.contentType == .urlEncodedForm, req.body.data != nil else { return .absent }
-        guard let field = try? req.content.decode(Field.self, as: .urlEncodedForm) else { return .unknown }
+        guard req.hasURLEncodedForm, req.body.data != nil else { return .absent }
+        guard let field = try? req.content.decode(Field.self, as: .urlEncodedForm) else { return .unreadable }
         return switch field._method?.lowercased() {
         case nil: .absent
         case "patch", "put": .update
@@ -36,6 +39,8 @@ enum MethodOverride {
 
     /// The one handler for a POST to a resource: picks one action's handler
     /// and runs it. The pick comes first, so a 400 or a 404 runs no filter.
+    /// An unreadable body is the same ``FormError/unreadable`` `req.form`
+    /// throws, so one fault has one answer whichever handler meets it.
     static func handler(
         create: RouteHandler.Handler? = nil, update: RouteHandler.Handler? = nil,
         destroy: RouteHandler.Handler? = nil
@@ -47,6 +52,7 @@ enum MethodOverride {
                 case .update: update
                 case .destroy: destroy
                 case .unknown: throw Abort(.badRequest)
+                case .unreadable: throw FormError.unreadable
                 }
             guard let chosen else { throw Abort(.notFound) }
             return try await chosen(req)

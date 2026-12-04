@@ -108,8 +108,8 @@ code. #16, added later, is not in these counts and needs its own ADR.
 - [x] #205 — ODM: lifecycle callbacks (BeforeValidation, BeforeSave, BeforeCreate, AfterCreate)
 - [x] #206 — ODM: partial updates — `$set` only the changed paths (or the ADR's recorded verdict against it) (closed by ADR 0026 decision 7)
 - [x] #207 — Routes: CRUD verbs on Resources, Namespace + Resources(in:), method override
-- [ ] #208 — Controllers: decode forms into Draft structs; render-or-redirect outcomes with 303/422
-- [ ] #168 — Gap: Root/Get refuse `any AsyncResponseEncodable` (closed by #208, or restated)
+- [x] #208 — Controllers: decode forms into Draft structs; render-or-redirect outcomes with 303/422
+- [x] #168 — Gap: Root/Get refuse `any AsyncResponseEncodable` (closed by #208, or restated)
 - [ ] #209 — Core: signed cookie sessions, secure tokens and flash through the render context
 - [ ] #210 — Core: CSRF protection — per-session token, `context.csrfTokenField`, verification on non-GET
 - [ ] #211 — View: datetime-local helper and form round-trip tests (ADR 0028)

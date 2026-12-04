@@ -15,6 +15,17 @@ import Vapor
 ///     }
 /// }
 /// ```
+///
+/// To send the browser elsewhere — Rails' `redirect_to … unless signed_in?` —
+/// throw ``Abort/redirect(to:)`` with a typed path; the answer is a 303:
+///
+/// ```swift
+/// struct RequireAdmin: BeforeFilter {
+///     func before(_ req: Request) async throws {
+///         guard Current.user.value != nil else { throw Abort.redirect(to: Routes.session.newPath()) }
+///     }
+/// }
+/// ```
 public protocol BeforeFilter: Sendable {
     /// Runs before the action; throw to answer the request instead.
     func before(_ req: Request) async throws
