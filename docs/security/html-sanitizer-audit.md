@@ -27,8 +27,9 @@ statement here comes from reading source.
 | loofah | 2.25.2 | `lib/loofah/html5/safelist.rb` |
 | actiontext | 8.1.3.1 | `app/helpers/action_text/content_helper.rb`, `lib/action_text/attachment.rb`, `lib/action_text/content.rb`, `lib/action_text/engine.rb`, `app/models/action_text/rich_text.rb` |
 | lexxy | 0.9.32 | `lib/lexxy/engine.rb`, `app/assets/javascript/lexxy.js` |
-| railties | 8.1.3.1 | `lib/rails/application/finisher.rb` (boot order only) |
-| prose-rails | working tree, 2026-12-04 | `config/initializers/action_text.rb` (sha256 `533f28f3…`), `app/views/posts/show.html.erb`, `app/services/toc_extractor.rb`, `app/views/youtube_videos/_youtube_video.html.erb` |
+| railties | 8.1.3.1 | `lib/rails/application/finisher.rb` (boot order), `lib/rails/application/configuration.rb` (`load_defaults`) |
+| nokogiri | 1.19.4 (`ruby` platform `.gem`, sha256 `50c95161…`; the lockfile pins only native builds of the same version) | `lib/nokogiri/html4/document_fragment.rb`, `lib/nokogiri/version/info.rb`, `ext/nokogiri/gumbo.c`, `ext/nokogiri/xml_node.c`; the bundled `ports/archives/libxml2-2.13.9.tar.xz`: `SAX2.c` |
+| prose-rails | working tree, 2026-12-04 | `config/initializers/action_text.rb` (sha256 `533f28f3…`), `config/application.rb`, `app/views/posts/show.html.erb`, `app/services/toc_extractor.rb`, `app/views/youtube_videos/_youtube_video.html.erb` |
 
 ## What Prose's effective list is
 
@@ -38,10 +39,11 @@ statement here comes from reading source.
    lang name src title width xml:lang`). Lines 152–153 copy them into each
    safe-list sanitizer class's `allowed_tags`/`allowed_attributes`.
 2. **Action Text's additions.** `app/helpers/action_text/content_helper.rb`
-   line 9 makes the sanitizer `Rails::HTML4::Sanitizer.safe_list_sanitizer`
-   (libxml2's HTML4 parser, not an HTML5 one; `lib/action_text/engine.rb`
-   lines 89–94 swap the class only if `sanitizer_vendor` is configured).
-   Lines 68–74 add `action-text-attachment` (`lib/action_text/attachment.rb`
+   line 9 makes the default sanitizer `Rails::HTML4::Sanitizer.safe_list_sanitizer`
+   (libxml2's HTML4 parser). `lib/action_text/engine.rb` lines 89–94 swap
+   it for `sanitizer_vendor.safe_list_sanitizer` when that is configured,
+   and Prose configures it: see [Which parser Prose
+   uses](#which-parser-prose-uses). Lines 68–74 add `action-text-attachment` (`lib/action_text/attachment.rb`
    line 22), `figure`, `figcaption` and `ActionText::Attachment::ATTRIBUTES`
    (line 24: `sgid content-type url href filename filesize width height
    previewable presentation caption content`).
@@ -66,7 +68,50 @@ ADR 0031's list is Rails' 43 tags plus `figure` and `figcaption` (45), with
 | `iframe` | any `src` whose scheme is one of Loofah's 27 | only `https://www.youtube.com/embed/<id>` through `Embed` | Decision 2b. Prose admits an iframe from any host. |
 | `script`, `style` | **text kept**: `PermitScrubber#scrub_node` (`lib/rails/html/scrubbers.rb` lines 103–109) replaces a disallowed node with its children | dropped with their content | Decision 2. Rails' output is still inert (the text is escaped), but a script's source appearing as body text is not useful. |
 | `noscript`, `template`, `textarea`, `title`, `xmp`, `noembed`, `noframes`, `object`, `select` | children kept | dropped with content | Decision 2 / mXSS: these change how a parser reads what follows. |
-| `svg`, `math` | dropped with content (`scrub_node` line 106: namespaced nodes are always pruned) | dropped with content | Same result. |
+| `svg`, `math` | dropped with content, except HTML that breaks out of foreign content (below) | dropped with content | Ours is the stricter side. Corrected after the PR #237 review; see the next section. |
+
+### Which parser Prose uses
+
+The review of PR #237 pointed out that the `svg`/`math` row above
+depended on the parser, and that libxml2's HTML4 parser probably does not
+namespace foreign elements. Read from source, not run:
+
+- **Prose runs the HTML5 sanitizer, not the HTML4 one.** prose-rails'
+  `config/application.rb` line 12 is `config.load_defaults 8.1`. In
+  railties' `configuration.rb`, 8.1 loads 8.0 (line 344), 8.0 loads 7.2
+  (line 336), 7.2 loads 7.1 (line 323), and the 7.1 defaults set
+  `action_text.sanitizer_vendor` and `action_view.sanitizer_vendor` to
+  `Rails::HTML::Sanitizer.best_supported_vendor` (lines 315 and 320).
+  rails-html-sanitizer's `sanitizer.rb` lines 7–15 make that
+  `Rails::HTML5::Sanitizer` when `Loofah.html5_support?`, which loofah's
+  `loofah.rb` lines 7–13 make true for Nokogiri above 1.14.0 with
+  `uses_gumbo?` (nokogiri `version/info.rb` lines 211–213: true wherever
+  libxml2 is used, so on CRuby). Action Text's `engine.rb` lines 89–94 then
+  install `Rails::HTML5::SafeListSanitizer`, and the TOC pass's `sanitize`
+  helper uses the Action View vendor, also HTML5.
+- **Under HTML5, Rails prunes `svg` and `math`.** nokogiri's `gumbo.c`
+  lines 186–198 give every element gumbo puts in the SVG or MathML
+  namespace an XML namespace. rails-html-sanitizer's `scrubbers.rb` line
+  106 then removes such a node with its children instead of keeping them.
+  The HTML Standard's rules for foreign content move some HTML start tags
+  (`<p>`, `<b>`, `<div>`, …) out of `svg`/`math` before the scrubber sees
+  them, so in `<svg><p>x</p></svg>` Rails keeps `<p>x</p>`. That
+  breakout follows from the spec gumbo implements; it was not run.
+- **Under HTML4 the prune would not fire.** If the vendor were HTML4
+  (`load_defaults` below 7.1, or no gumbo), Nokogiri's HTML4 fragment
+  (`html4/document_fragment.rb` line 158) is parsed by libxml2 with
+  `ctxt->html` set, and libxml2 2.13.9's `SAX2.c` `xmlSAX2StartElement`
+  resolves namespaces only when `!ctxt->html` (line 1570). The element's
+  `ns` stays NULL, so Nokogiri's `namespace` is nil (`xml_node.c` lines
+  1372–1376), `scrub_node` takes the default `prune: false` path
+  (`scrubbers.rb` lines 52–54, 106–108), strips the `svg` tag and keeps its
+  children. That is the case the review describes, but it is not the
+  configuration Prose runs.
+
+Ours drops `svg` and `math` with everything up to the matching end tag,
+breakout or not. Rails keeps the children (HTML4) or the breakout content
+(HTML5); ours keeps neither. Under either parser, ours is the stricter
+side.
 
 ### Attributes
 
