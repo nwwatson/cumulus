@@ -1,0 +1,27 @@
+# prose-rails config/initializers/action_text.rb (sha256 in README.md)
+# [added-tags]: line 3; ActionText::Attachment.tag_name resolved to "action-text-attachment"
+# [added-attributes]: ActionText::Attachment::ATTRIBUTES (line 6, see actiontext-8.1.3.1.txt) + line 7
+
+[added-tags]
+action-text-attachment
+figure
+figcaption
+iframe
+
+[added-attributes]
+sgid
+content-type
+url
+href
+filename
+filesize
+width
+height
+previewable
+presentation
+caption
+content
+frameborder
+allowfullscreen
+allow
+loading

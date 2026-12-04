@@ -1,0 +1,42 @@
+# lexxy 0.9.32
+# [server-added-tags] = lib/lexxy/engine.rb line 55, initializer "lexxy.sanitization"
+# [server-added-attributes] = lib/lexxy/engine.rb line 58
+# [client-allowed-attributes] = app/assets/javascript/lexxy.js line 7843 (ALLOWED_HTML_ATTRIBUTES)
+# [client-img-attributes] = lexxy.js line 7850 (DEFAULT_TAG_ATTRIBUTES.img)
+# [client-forbid-attributes] = lexxy.js line 7909 (FORBID_ATTR)
+
+[server-added-tags]
+video
+audio
+source
+embed
+table
+tbody
+tr
+th
+td
+
+[server-added-attributes]
+controls
+poster
+data-language
+style
+value
+start
+
+[client-allowed-attributes]
+alt
+class
+contenteditable
+href
+src
+style
+title
+
+[client-img-attributes]
+width
+height
+
+[client-forbid-attributes]
+data-controller
+data-action
