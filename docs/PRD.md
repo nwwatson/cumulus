@@ -196,7 +196,7 @@ Sequencing rule: within a milestone, framework work is pulled by app need — po
 ## 6. Ecosystem gaps and risks (named honestly)
 
 - **Template compiler is the critical path.** Lexer/parser/codegen with good diagnostics is weeks, not days; everything downstream renders through it. Mitigation: M0 is exactly this, with golden tests before any Prose porting.
-- **Rich text.** Action Text + lexxy have no Swift equivalent. Plan: keep a JS editor (lexxy or Trix) client-side; store its HTML output with sanitization server-side (need a Swift HTML sanitizer — likely a small allowlist sanitizer of our own; audit before M5). Imported Prose content arrives as already-rendered HTML.
+- **Rich text.** Action Text + lexxy have no Swift equivalent. Plan: keep a JS editor (lexxy or Trix) client-side; store its HTML output with sanitization server-side (need a Swift HTML sanitizer — likely a small allowlist sanitizer of our own; built and audited in M2, before #218 stores admin HTML; moved from M5 by #215). Imported Prose content arrives as already-rendered HTML.
 - **Image processing.** No mature Swift libvips binding. Options at M5: shell out to vips/imagemagick in the container, or a thin C wrapper. Defer variants until then; store originals only in M1–M4.
 - **MongoKitten bus factor.** Single-maintainer OSS. Mitigation: ODM isolates it behind CumulusData; the official mongo-swift-driver was the intended fallback but was archived 2023-08-28; see ADR 0015 for the audited boundary and the real fallback options.
 - **Macro build cost.** Swift macros + a build plugin add compile time; budget for it in the fixture app and keep the plugin's dependency tracking correct, or the inner loop dies.
