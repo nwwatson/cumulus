@@ -151,7 +151,14 @@ let package = Package(
             ],
             swiftSettings: strictWarnings
         ),
-        .testTarget(name: "CumulusViewTests", dependencies: ["CumulusView"], swiftSettings: strictWarnings),
+        .testTarget(
+            name: "CumulusViewTests",
+            dependencies: ["CumulusView"],
+            // Sanitizer fixtures are read from the source tree via #filePath,
+            // like CumulusTemplatesTests' goldens.
+            exclude: ["Sanitizer/Fixtures"],
+            swiftSettings: strictWarnings
+        ),
         .testTarget(
             name: "CumulusAssetsTests", dependencies: ["CumulusAssets"], swiftSettings: strictWarnings
         ),
