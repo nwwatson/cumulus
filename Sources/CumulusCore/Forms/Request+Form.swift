@@ -21,7 +21,8 @@ extension Request {
     /// The rules:
     ///
     /// - Only `application/x-www-form-urlencoded` is read (any `charset`
-    ///   parameter is ignored). Anything else, or no content type, is
+    ///   parameter is ignored). Anything else, a wildcard such as `*/*`
+    ///   or `application/*`, or no content type, is
     ///   ``FormError/unsupportedContentType``, a 415. Multipart waits for M5.
     /// - A blank value is `nil` for an optional field only. A blank required
     ///   `String` stays `""`.
@@ -32,6 +33,9 @@ extension Request {
     ///   offset or a fraction of a second is refused.
     /// - Every string has `\r\n` turned into `\n` (ADR 0028 decision 7);
     ///   nothing else is trimmed or changed.
+    /// - A `Decimal` must be a plain number, the whole value: `-12.50`, `.5`
+    ///   and `1.5e2` read; `12abc`, `1,5` and a leading space are
+    ///   ``FormError/invalid(field:)``.
     /// - An `ObjectID` field reads its 24-character hex form.
     /// - A missing required field is ``FormError/missing(field:)``, a value
     ///   that cannot be read as its type ``FormError/invalid(field:)``, and a
@@ -47,12 +51,16 @@ extension Request {
         return try FormDecoder.decode(type, fromURLEncoded: body.string ?? "")
     }
 
-    /// Whether the content type is `application/x-www-form-urlencoded`,
-    /// ignoring parameters such as `charset`. `req.form` and the `_method`
-    /// override share it, so the two cannot drift. (`HTTPMediaType`'s `==`
-    /// treats `*/*` as a wildcard, so that passes too; the body then decodes
-    /// or is a 400.)
+    /// Whether the content type is exactly `application/x-www-form-urlencoded`,
+    /// ignoring case and parameters such as `charset`. `req.form` and the
+    /// `_method` override share it, so the two cannot drift.
+    ///
+    /// It compares the type and subtype itself: `HTTPMediaType`'s `==`
+    /// treats `*` as a wildcard, so `*/*` and `application/*` would pass.
     var hasURLEncodedForm: Bool {
-        headers.contentType == .urlEncodedForm
+        guard let found = headers.contentType else { return false }
+        let form = HTTPMediaType.urlEncodedForm
+        return found.type.caseInsensitiveCompare(form.type) == .orderedSame
+            && found.subType.caseInsensitiveCompare(form.subType) == .orderedSame
     }
 }

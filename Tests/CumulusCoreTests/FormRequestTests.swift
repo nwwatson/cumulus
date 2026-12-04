@@ -123,13 +123,14 @@ struct FormRequestTests {
     @Test(
         "any other content type is a 415",
         arguments: [
-            "multipart/form-data; boundary=x", "application/json", nil,
+            "multipart/form-data; boundary=x", "application/json", "*/*", "application/*", nil,
         ] as [String?])
     func otherContentTypesAre415(contentType: String?) async throws {
         try await withAdminRoutes(FormUserRoutes.self) { app, log in
             let body =
                 switch contentType {
                 case "application/json": #"{"name":"Ada"}"#
+                case "*/*", "application/*": "name=Ada"
                 case .some: "--x\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nAda\r\n--x--\r\n"
                 case nil: "name=Ada"
                 }
