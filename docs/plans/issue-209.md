@@ -568,3 +568,206 @@ security-sensitive signing code, a boot check that touches most existing
 route suites, and a request-spanning lifecycle with eight pinned cases;
 no single part is hard, but the surface and the number of ways to get the
 flash table subtly wrong match the `complexity:high` label.
+
+## Amendment 1 — canonical base64url (review of PR #235)
+
+Appended 2026-12-04 after the review of PR #235. The plan above is
+implemented and committed (`83e9743`). This amendment covers one review
+finding and nothing else. Do not rewrite earlier sections.
+
+### The finding
+
+`Base64URL.decode` (`Sources/CumulusCore/Security/SecureToken.swift:39-53`)
+accepts text that `Base64URL.encode` would never produce. When the byte
+count is not a multiple of three, the final character carries bits that
+belong to no byte, and Foundation's decoder ignores them. So several
+different final characters decode to the same bytes:
+
+| Text | Characters | Unused bits in the final character | Other final characters that decode the same |
+|---|---|---|---|
+| The MAC (32 bytes) | 43 | 2 | 3 |
+| A one-byte value | 2 | 4 | 15 |
+| A two-byte value | 3 | 2 | 3 |
+| A value whose length is a multiple of 3 | multiple of 4 | 0 | 0 |
+
+`SignedCookies.verify` (`Sources/CumulusCore/Security/SignedCookies.swift:96-104`)
+decodes both halves and checks the MAC over the decoded bytes, so each of
+those alternative cookies verifies and reads back the genuine value.
+
+Nothing is forgeable: every accepted text decodes to bytes the server
+signed. But the issue's criterion says "a cookie whose value or signature
+was altered reads as nil", and an altered final character is an altered
+cookie. The existing tamper test does not see it:
+`Tamper.macChanged` (`Tests/CumulusCoreTests/SignedCookiesTests.swift:168-170`)
+flips only the first MAC character, and the test's value `"secret-token"`
+is 12 bytes, which has no unused bits at all.
+
+Probed on 2026-12-04 with a scratch copy of `Base64URL`, on Swift 6.4
+(macOS) and in `swift:6.2-noble` (Linux), with the same result on both:
+the counts in the table are what the current `decode` accepts, and a
+decode that also requires `encode(decode(text)) == text` accepts none of
+them. That stricter decode still round-trips every length from 0 to 39
+bytes, still answers `[]` for `""`, and still answers `nil` for `"a"`.
+
+### The fix
+
+`Base64URL.decode` answers `nil` unless the text is exactly what
+`Base64URL.encode` produces for the decoded bytes. After the existing
+`Data(base64Encoded:)` call, re-encode the bytes and compare:
+
+```swift
+guard let bytes = Data(base64Encoded: standard).map({ [UInt8]($0) }),
+    encode(bytes).utf8.elementsEqual(text.utf8)
+else { return nil }
+return bytes
+```
+
+Compare through `.utf8` because `text` is `some StringProtocol` (the caller
+passes `Substring`). Use the round-trip rather than a hand-written check
+of the final character's low bits: it is one line, it needs no alphabet
+table, and it also makes the result independent of how strict Foundation
+is on either platform. The cost is one extra encode of a cookie value per
+read, which is negligible.
+
+Update the `///` comment on `decode` to say it refuses any text that is
+not the canonical encoding of its bytes, and why (a signed cookie must
+have exactly one accepted spelling).
+
+No change to `SignedCookies.swift`, to `encode`, or to the wire format.
+Every cookie the framework has ever written is canonical, so no browser's
+existing cookie stops verifying.
+
+### Files to Touch
+
+- `Sources/CumulusCore/Security/SecureToken.swift` — `Base64URL.decode`
+  (lines 39-53) gains the round-trip check and the doc comment change.
+- `Tests/CumulusCoreTests/SecureTokenTests.swift` — new unit test that
+  non-canonical text decodes to `nil` (beside `base64URLRoundTrips`,
+  line 37).
+- `Tests/CumulusCoreTests/SignedCookiesTests.swift` — new final-character
+  tamper tests on the MAC and on the value (beside
+  `tamperedCookieReadsNil`, line 203), plus one small file-level helper.
+- `docs/plans/issue-209.md` — this amendment (already written).
+
+### Tests to add
+
+All in Swift Testing, in the existing suites. No Mongo, no goldens.
+
+1. **`SecureTokenTests.base64URLRefusesNonCanonicalText`** ("SecureToken"
+   suite). For each byte count 1, 2, 4, 5 and 32, encode fixed bytes, then
+   for every character of the base64url alphabet other than the genuine
+   final one, replace the final character and expect that `decode` either
+   refuses it or returns bytes whose encoding is exactly that text:
+   `#expect(Base64URL.decode(variant).map(Base64URL.encode) ?? variant == variant)`.
+   Some swaps are the canonical encoding of *different* bytes and must still
+   decode; only aliases (same bytes) are refused. Also assert the alias count
+   per length is refused: 15 for 1 and 4 bytes, 3 for 2, 5 and 32 bytes.
+   (Corrected during build: the first version expected nil for all 63 swaps,
+   which a correct decoder cannot satisfy.) Add two literal pins so the reader sees one case without
+   running the loop: `Base64URL.decode("YQ") == [97]` and
+   `Base64URL.decode("YR") == nil` (`YR` is `YQ` with one unused bit set;
+   today it decodes to `[97]`). Also keep a control that lengths 3 and 6
+   (no unused bits) still decode every one of the 64 final characters to
+   *some* bytes, so the test cannot pass by refusing everything.
+
+2. **`SignedCookiesTests.finalCharacterTamperReadsNil`** ("Signed
+   cookies" suite), parameterized over the values `"x"` (one byte), `"xy"`
+   (two bytes) and `"secret-token"` (twelve bytes, no unused value bits).
+   For each: get the genuine cookie with `signedValue(_:on:)`, then for
+   every alternative final character of the **MAC** send the altered
+   cookie to `/read` and expect status 200 and body `"<nil>"`; then do the
+   same for every alternative final character of the **value** half. That
+   is 63 + 63 requests per value on one app, which is fast with the
+   in-memory tester. Follow it, in the same test, with the genuine cookie
+   and expect the value back, so the test proves the app was reading
+   cookies at all.
+
+   The one-byte value is the case the review names; `"secret-token"` is
+   kept because its value half has no aliases, which shows the test does
+   not depend on them.
+
+3. **Helper.** One file-level function in `SignedCookiesTests.swift`,
+   for example `finalCharacterVariants(of: Substring) -> [String]`, that
+   answers the text with its final character replaced by each of the other
+   63 alphabet characters. Use it from the cookie test. The unit test in
+   `SecureTokenTests.swift` may use the same function (both files are in
+   one test target) rather than a second copy.
+
+Do not add cases to the `Tamper` enum for this. Its `apply(to:)` works on
+the fixed value `"secret-token"`, whose value half cannot show the fault,
+and one enum case can name only one alternative character.
+
+**Existing tests do not change.** `base64URLRoundTrips`, every `Tamper`
+case and `FlashTests.tamperedFlash` (line 290) build their text with
+`Base64URL.encode`, so they stay canonical and stay green. If any existing
+test goes red after the fix, that is a real finding: stop and report it
+rather than editing the test.
+
+### Order of Operations
+
+Red first.
+
+1. Add the helper and the two new tests. Change no source.
+2. Run `swift test --filter "SecureTokenTests|SignedCookiesTests"` and
+   confirm the new tests fail for the right reason:
+   - the unit test reports `Base64URL.decode("YR")` as `[97]`, and
+     reports failures for lengths 1, 2, 4, 5 and 32;
+   - the cookie test reports the genuine value where `"<nil>"` was
+     expected — for 3 MAC variants on every value, for 15 value variants
+     on `"x"`, for 3 on `"xy"`, and for no value variant on
+     `"secret-token"`.
+   If the counts differ, stop and work out why before touching the source.
+   Record the red result (failure counts) for the PR body.
+3. Apply the fix to `Base64URL.decode` and update its doc comment.
+4. Run the same filter: both suites green. Then run
+   `swift test --filter CumulusCoreTests` to confirm `FlashTests` and the
+   rest are unaffected.
+5. Run `swift format` over the three touched files, then `bin/check`.
+6. Linux: run the two suites in a `swift:6.2-noble` container on its
+   native filesystem (pipe `git archive "$(git write-tree)"` in; do not
+   bind-mount the worktree). The planner's scratch probe already matched
+   on both platforms, so this is confirmation, not discovery. If Docker is
+   not reachable, say so in the PR body.
+7. Commit on `issue-209-signed-cookie-sessions-flash` as a new commit on
+   top of `83e9743` (no amend, no force-push), staging the three files and
+   this plan by explicit path. The body says it serves M2 and cites this
+   amendment. Add a line to the PR #235 body naming the finding, the two
+   new tests and the red and green results.
+
+### Non-Goals
+
+This amendment fixes one finding. The implementer must not touch any
+other finding from the review of PR #235, including:
+
+- the missing section in `.claude/skills/cumulus-conventions/SKILL.md`;
+- a HEAD request consuming the flash;
+- cookie size limits (the 4 KB browser drop);
+- validation of cookie names;
+- any other nit in the review.
+
+Each of those is either declined or goes to its own issue; that decision
+is the user's and is not made here.
+
+Also out of scope:
+
+- Changing the wire format, the MAC input or the key derivation.
+- Accepting padded (`=`) input or standard-alphabet (`+`, `/`) input.
+  Both are refused today and stay refused.
+- Replacing `Data(base64Encoded:)` with a hand-written decoder.
+- Making `Base64URL` public or moving it to its own file.
+- Adding cases to `Tamper` or restructuring `tamperedCookieReadsNil`.
+
+### Risks
+
+- **A caller that relies on loose decoding.** There is none: the only
+  callers of `Base64URL.decode` in `Sources/` are the two lines in
+  `SignedCookies.verify` (98 and 99). #210's form token will reuse this
+  code and gets the strict behaviour for free.
+- **Line numbers** are from commit `83e9743`. If the branch has moved,
+  find the code by name (`Base64URL.decode`, `Tamper`,
+  `tamperedCookieReadsNil`).
+
+### Complexity
+
+low — one guard in one function and two tests; the behaviour before and
+after was probed on both platforms.

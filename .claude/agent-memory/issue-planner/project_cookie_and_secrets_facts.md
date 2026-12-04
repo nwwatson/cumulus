@@ -46,3 +46,11 @@ plan, and the boot-check blast radius is invisible from the issue text.
 **How to apply:** cite for #210 (`form_token` cookie, same middleware), #212 (generated tests assert
 cookies), any later cookie or secret work. Related: [[cumulus-vapor-http-and-boot-facts]],
 [[cumulus-form-decoding-facts]], [[public-type-naming-facts]], [[cumulus-fixture-and-test-facts]].
+
+**Base64 canonical form (probed 2026-12-04, Swift 6.4 macOS and `swift:6.2-noble`, same on both):**
+`Data(base64Encoded:)` ignores the unused low bits of the final character, so non-canonical text
+decodes (`YR==` gives `[97]`, same as `YQ==`): 3 aliases for a 2-mod-3 byte count (a 32-byte MAC),
+15 for a 1-mod-3 count, none for a multiple of 3. Any signed-text format must refuse text where
+`encode(decode(text)) != text`, and its tamper tests must alter the **final** character of each
+half, using values of length 1 and 2 mod 3 — a 12-byte test value cannot show the fault. A tamper
+test that flips only the first character proves nothing about this. Applies to #210's form token.

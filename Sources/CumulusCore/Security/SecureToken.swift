@@ -36,6 +36,14 @@ enum Base64URL {
     }
 
     /// The bytes `text` encodes, or `nil` when it is not unpadded base64url.
+    ///
+    /// Also `nil` for any text that is not the canonical encoding of its
+    /// bytes, that is, not exactly what ``encode(_:)`` produces for them.
+    /// When the byte count is not a multiple of three, the final character
+    /// carries bits that belong to no byte, and a lenient decoder ignores
+    /// them, so several spellings would decode to the same bytes. A signed
+    /// cookie must have exactly one accepted spelling: any other is an
+    /// altered cookie and must not verify.
     static func decode(_ text: some StringProtocol) -> [UInt8]? {
         guard
             text.utf8.allSatisfy({ byte in
@@ -49,6 +57,9 @@ enum Base64URL {
         else { return nil }
         var standard = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         standard += String(repeating: "=", count: (4 - standard.utf8.count % 4) % 4)
-        return Data(base64Encoded: standard).map { [UInt8]($0) }
+        guard let bytes = Data(base64Encoded: standard).map({ [UInt8]($0) }),
+            encode(bytes).utf8.elementsEqual(text.utf8)
+        else { return nil }
+        return bytes
     }
 }

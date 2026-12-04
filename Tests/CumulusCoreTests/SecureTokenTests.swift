@@ -45,4 +45,41 @@ struct SecureTokenTests {
         #expect(Base64URL.decode("a") == nil)
         #expect(Base64URL.decode("a b") == nil)
     }
+
+    @Test("base64url refuses text that is not the canonical encoding of its bytes")
+    func base64URLRefusesNonCanonicalText() {
+        #expect(Base64URL.decode("YQ") == [97])
+        #expect(Base64URL.decode("YR") == nil)
+        let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
+        for (count, expectedAliases) in [(1, 15), (2, 3), (4, 15), (5, 3), (32, 3)] {
+            let text = Base64URL.encode((0..<count).map { UInt8(truncatingIfNeeded: $0 &* 37 &+ 250) })
+            // The final character's low `unused` bits belong to no byte; a
+            // variant that differs from the genuine one only there is an
+            // alias, spelling the same bytes.
+            let unused = count % 3 == 1 ? 4 : 2
+            let genuine = alphabet.firstIndex(of: text.last!)!
+            var aliases = 0
+            for variant in finalCharacterVariants(of: text[...]) {
+                // Refused, or the canonical spelling of other bytes.
+                #expect(
+                    Base64URL.decode(variant).map(Base64URL.encode) ?? variant == variant,
+                    "\(count) bytes: \(variant)")
+                if alphabet.firstIndex(of: variant.last!)! >> unused == genuine >> unused {
+                    aliases += 1
+                    #expect(Base64URL.decode(variant) == nil, "\(count) bytes, alias: \(variant)")
+                }
+            }
+            #expect(aliases == expectedAliases, "\(count) bytes")
+        }
+        // With no unused bits every final character is canonical, so a
+        // decode that refused everything would fail here.
+        for count in [3, 6] {
+            let text = Base64URL.encode((0..<count).map { UInt8(truncatingIfNeeded: $0 &* 37 &+ 250) })
+            let variants = finalCharacterVariants(of: text[...])
+            #expect(variants.count == 63)
+            for variant in variants + [text] {
+                #expect(Base64URL.decode(variant) != nil, "\(count) bytes: \(variant)")
+            }
+        }
+    }
 }

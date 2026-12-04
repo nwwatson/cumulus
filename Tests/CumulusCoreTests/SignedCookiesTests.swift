@@ -148,6 +148,14 @@ func signedValue(_ value: String, on app: Application, name: String = "session_t
     return try #require(jar.cookies.values.first)
 }
 
+/// `text` with its final character replaced by each of the other 63
+/// base64url characters, in alphabet order.
+func finalCharacterVariants(of text: Substring) -> [String] {
+    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    let stem = text.dropLast()
+    return alphabet.filter { $0 != text.last }.map { stem + String($0) }
+}
+
 // MARK: - Tests
 
 /// How a sent cookie was altered.
@@ -210,6 +218,35 @@ struct SignedCookiesTests {
                 response in
                 #expect(response.status == .ok)
                 #expect(response.body.string == "<nil>")
+            }
+        }
+    }
+
+    /// Base64url's final character can carry bits that belong to no byte;
+    /// a cookie with those bits changed is still an altered cookie.
+    @Test(
+        "a cookie whose final value or MAC character was altered reads as nil",
+        arguments: ["x", "xy", "secret-token"])
+    func finalCharacterTamperReadsNil(value: String) async throws {
+        try await withCookieApp(routes: CookieRoutes.self) { app in
+            let signed = try await signedValue(value, on: app)
+            let dot = signed.lastIndex(of: ".")!
+            let valueHalf = signed[..<dot]
+            let macHalf = signed[signed.index(after: dot)...]
+            let altered =
+                finalCharacterVariants(of: macHalf).map { valueHalf + "." + $0 }
+                + finalCharacterVariants(of: valueHalf).map { $0 + "." + macHalf }
+            #expect(altered.count == 126)
+            for cookie in altered {
+                try await app.testing().test(.GET, "/read", headers: ["Cookie": "session_token=\(cookie)"]) {
+                    response in
+                    #expect(response.status == .ok, "\(cookie)")
+                    #expect(response.body.string == "<nil>", "\(cookie)")
+                }
+            }
+            try await app.testing().test(.GET, "/read", headers: ["Cookie": "session_token=\(signed)"]) {
+                response in
+                #expect(response.body.string == value)
             }
         }
     }
