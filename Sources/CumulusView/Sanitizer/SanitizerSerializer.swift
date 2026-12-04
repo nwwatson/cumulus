@@ -110,6 +110,11 @@ struct SanitizerSerializer {
         switch SanitizerAllowlist.rule(forElement: name) {
         case .keep(let isVoid):
             if !isVoid, openElements.count >= maximumDepth {
+                // Flattened: the start tag is dropped and its content kept.
+                // Nothing remembers it, so its end tag later closes the
+                // nearest open ancestor of the same name, if there is one
+                // (`<div>…<div>x</div>y` at the limit closes the outer
+                // `div` before `y`), or is dropped as a stray end tag.
                 removals.append(.init(kind: .element(Self.string(name))))
                 return true
             }

@@ -37,9 +37,12 @@ public struct HTMLSanitizer: Sendable {
     ///
     /// `host` must be non-empty and use only `a`–`z`, `0`–`9`, `.` and `-`
     /// (lowercase: it is compared byte for byte), and `pathPrefix` must start
-    /// with `/`. An `Embed` that breaks either rule matches nothing, so
-    /// `Embed(host: "www.youtube.com", pathPrefix: "")` cannot admit
-    /// `https://www.youtube.comevil…`.
+    /// with `/`. **An invalid `Embed` matches nothing**: it is not an error
+    /// and is not repaired, so every iframe is dropped as if it were absent.
+    /// That is why `Embed(host: "www.youtube.com", pathPrefix: "")` cannot
+    /// admit `https://www.youtube.comevil…`, and why
+    /// `Embed(host: "WWW.YOUTUBE.COM", pathPrefix: "/embed/")` admits
+    /// nothing at all.
     public struct Embed: Sendable, Hashable {
         let host: [UInt8]
         let pathPrefix: [UInt8]
