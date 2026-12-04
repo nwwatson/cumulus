@@ -228,6 +228,7 @@ func withAdminRoutes<R: RouteDefinition>(
     let log = RouteLog()
     try await withApp(configure: { app in
         app.storage[AdminLogKey.self] = log
+        try app.cumulus.secrets.configure()
         try app.cumulus.routes(routes)
     }) { app in
         try await test(app, log)

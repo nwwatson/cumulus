@@ -473,7 +473,8 @@ about a conflicting `#fileID` for every pair of views sharing a file name
 - `create`, `update` and `destroy` must return `FormOutcome` (ADR 0027):
   `.redirect(to: Routes.posts.path(), notice: "…")` is a 303,
   `.invalid(render(PostsNew(…)))` is a 422. A plain page does not compile.
-  Never hand-build a `Response` for this. `notice`/`alert` wait on #209.
+  Never hand-build a `Response` for this. `notice:`/`alert:` on
+  `.redirect` become the flash for the next rendered page.
 - A form that updates or deletes POSTs to the member path with a hidden
   `_method` field: `patch`, `put` or `delete`, in a URL-encoded body only.
   The router reads it before any filter runs. Unknown value: 400. Action
@@ -484,6 +485,32 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   never into models directly.
 - Anything request-scoped flows through the request context/TaskLocals, not
   globals.
+
+### Sessions, cookies and flash (ADR 0029)
+
+- Call `try app.cumulus.secrets.configure()` in `configure.swift` before
+  routes. It reads `SECRET_KEY_BASE` (at least 32 bytes); every environment
+  but development and testing refuses to boot without it. `routes(_:)`
+  throws if any route isn't GET and secrets aren't configured.
+- Signed cookies (Rails: `cookies.signed`):
+  `req.signedCookies.set("session_token", token, expires: expiresAt)`,
+  `req.signedCookies["session_token"]` (`String?`; tampered reads as nil),
+  `req.signedCookies.delete("session_token")`. The framework sets HttpOnly,
+  SameSite=Lax, `Path=/`, and `Secure` plus `__Host-` outside
+  development/testing — never set cookie attributes by hand.
+- Tokens: `SecureToken.urlSafe(bytes: 32)` (Rails:
+  `SecureRandom.urlsafe_base64`). Never `UUID()` or `Int.random` for secrets.
+- Flash (Rails: `flash` / `flash.now`), `notice` and `alert` only:
+  - next page: `.redirect(to: Routes.adminRoot.path(), notice: "…")`, or
+    `req.flash.alert = "…"` in a filter before throwing a redirect;
+  - this page only: `.invalid(render(page, alert: "Invalid email or password."))`;
+  - read it in a layout, never pass it from an action:
+    `@if let notice = context.flash.notice { <div class="flash flash--notice">{ notice }</div> }`.
+- Passwords: Vapor's `req.password.async` directly — there is no Cumulus
+  password wrapper. In `configure.swift`:
+  `if app.environment == .testing { app.passwords.use(.bcrypt(cost: 4)) }`.
+- Users and sessions are app code that `cumulus g auth` generates (#212),
+  not framework types.
 
 ## App layout (`cumulus new`, #12)
 
