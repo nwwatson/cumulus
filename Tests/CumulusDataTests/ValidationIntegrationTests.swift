@@ -80,6 +80,48 @@ private struct Bare: Equatable {
     static var indexes: [Index<Bare>] { [Index(\.slug, unique: true)] }
 }
 
+/// A non-sparse unique index on an optional field (ADR 0030 decision 4): the
+/// pre-check skips nil, so the index refuses the second nil.
+@Model("validation_dense_probe")
+private struct Dense: Equatable {
+    var id: ObjectID
+    var handle: String?
+
+    static var indexes: [Index<Dense>] { [Index(\.handle, unique: true)] }
+    static var validations: [ValidationRule<Dense>] { [.unique(\.handle)] }
+}
+
+/// Every pure rule with its own `message:`. Nothing of it is ever written.
+@Model("validation_message_probe")
+private struct Messages {
+    var id: ObjectID
+    var title: String = ""
+    var subtitle: String?
+    var publishedAt: Date?
+    var tags: [String] = []
+    var longTitle: String = "abcd"
+    var longSubtitle: String? = "abcd"
+    var shortTitle: String = "ab"
+    var shortSubtitle: String? = "ab"
+    var slug: String = "Not a slug"
+    var otherSlug: String? = "Not a slug"
+
+    static var validations: [ValidationRule<Messages>] {
+        [
+            .presence(\.title, message: "mine"),
+            .presence(\.subtitle, message: "mine"),
+            .presence(\.publishedAt, message: "mine"),
+            .presence(\.tags, message: "mine"),
+            .length(\.longTitle, max: 3, message: "mine"),
+            .length(\.longSubtitle, max: 3, message: "mine"),
+            .length(\.shortTitle, min: 3, message: "mine"),
+            .length(\.shortSubtitle, min: 3, message: "mine"),
+            .format(\.slug, Probe.slugFormat, message: "mine"),
+            .format(\.otherSlug, Probe.slugFormat, message: "mine"),
+        ]
+    }
+}
+
 private struct Boom: Error {}
 
 private let given = Date(timeIntervalSince1970: 1_500_000_000)
@@ -92,10 +134,13 @@ private func withProbes(_ body: (Database) async throws -> Void) async throws {
         func drop() async {
             try? await db.mongo[Probe.collection].drop()
             try? await db.mongo[Bare.collection].drop()
+            try? await db.mongo[Dense.collection].drop()
+            try? await db.mongo[Messages.collection].drop()
         }
         await drop()
         do {
-            _ = try await IndexPreparer.prepare(models: [Probe.self, Bare.self], on: db, options: .init())
+            _ = try await IndexPreparer.prepare(
+                models: [Probe.self, Bare.self, Dense.self], on: db, options: .init())
             try await body(db)
         } catch {
             await drop()
@@ -351,6 +396,43 @@ struct ValidationIntegrationTests {
                 try await fourth.create(on: db.withClock { t1 })
             }
             #expect(error?.errors[\.handle] == ["belongs to someone else"])
+        }
+    }
+
+    @Test("a non-sparse unique index refuses a second nil as the same field error")
+    func nonSparseIndexRefusesTheSecondNil() async throws {
+        try await withProbes { db async throws in
+            var first = Dense(id: ObjectID(), handle: nil)
+            try await first.create(on: db.withClock { t1 })
+            var second = Dense(id: ObjectID(), handle: nil)
+            let original = second
+            let error = await #expect(throws: ValidationFailed<Dense>.self) {
+                try await second.create(on: db.withClock { t1 })
+            }
+            #expect(error?.errors[\.handle] == ["has already been taken"])
+            #expect(second == original)
+            #expect(try await Dense.count(on: db) == 1)
+            try await first.save(on: db.withClock { t2 })
+        }
+    }
+
+    @Test("every pure rule's message: reaches the thrown errors")
+    func messageReachesTheThrownErrors() async throws {
+        try await withProbes { db async throws in
+            var post = Messages(id: ObjectID())
+            let error = await #expect(throws: ValidationFailed<Messages>.self) {
+                try await post.create(on: db.withClock { t1 })
+            }
+            let errors = try #require(error?.errors)
+            let fields: [PartialKeyPath<Messages>] = [
+                \.title, \.subtitle, \.publishedAt, \.tags, \.longTitle, \.longSubtitle,
+                \.shortTitle, \.shortSubtitle, \.slug, \.otherSlug,
+            ]
+            for field in fields {
+                #expect(errors[field] == ["mine"], "\(field)")
+            }
+            #expect(errors.fullMessages.count == fields.count)
+            #expect(try await Messages.count(on: db) == 0)
         }
     }
 
