@@ -10,7 +10,9 @@ import MongoKitten
 /// optional is encoded as an absent key, as synthesized Codable does), the
 /// `id` → `"_id"` rename, `fieldPath(_:)`, and `stampTimestamps(at:creating:)`
 /// when the struct declares `createdAt` or `updatedAt`. `indexes` and
-/// `validations` are the struct's own to declare; both default to none.
+/// `validations` are the struct's own to declare; both default to none. So
+/// are the write hooks `beforeValidation(_:)`, `beforeSave(_:)` and
+/// `beforeCreate(_:)`, which default to doing nothing (ADR 0026 §5).
 public protocol Model: Codable, Sendable {
     /// Collection name; defaults to the pluralized, lowercased type name.
     static var collection: String { get }
@@ -71,6 +73,65 @@ public protocol Model: Codable, Sendable {
     /// `updated_at` it finds. The divergence: the columns are found by the
     /// macro at compile time, not by reflection at runtime.
     mutating func stampTimestamps(at now: Date, creating: Bool)
+
+    /// Runs first in `create(on:)` and `save(on:)`, before `validations`, so
+    /// the rules check what it sets; defaults to doing nothing (ADR 0026 §5).
+    ///
+    /// ```swift
+    /// mutating func beforeValidation(_ write: WriteContext) async throws {
+    ///     if slug.allSatisfy(\.isWhitespace), !title.allSatisfy(\.isWhitespace) {
+    ///         slug = try await Slug.unique(from: title, for: self, on: write.db)  // app code
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// Rails analogue: `before_validation :generate_slug`. The divergence:
+    /// one method per phase, not a list of callbacks — a model with two
+    /// steps calls them in order from here, and a model that wants Rails'
+    /// `on: :create` branches on `write.operation`. There is no `if:`; the
+    /// method returns early instead. Spell it exactly as above: a misspelt
+    /// name or label compiles and never runs, because the default satisfies
+    /// the requirement. A plain `mutating func` without `async` or `throws`
+    /// satisfies it too.
+    ///
+    /// What it changes stays on the value whatever happens next, including
+    /// a ``ValidationFailed``. If it throws, nothing is validated or written
+    /// and the error propagates unchanged. It can write to the database
+    /// through `write.db`; that write is not undone if this write then fails.
+    mutating func beforeValidation(_ write: WriteContext) async throws
+
+    /// Runs in `create(on:)` and `save(on:)` once `validations` pass, before
+    /// `beforeCreate(_:)` and the write; defaults to doing nothing (ADR 0026
+    /// §5).
+    ///
+    /// ```swift
+    /// mutating func beforeSave(_ write: WriteContext) async throws {
+    ///     readingTimeMinutes = max(Int((Double(wordCount) / 238).rounded(.up)), 1)
+    /// }
+    /// ```
+    ///
+    /// Rails analogue: `before_save`. The divergence: one method, not a list
+    /// of callbacks, and no `throw :abort` — throwing any error aborts. What
+    /// it sets is not validated. What it changes stays on the value; if it
+    /// throws, nothing is written and the error propagates unchanged.
+    mutating func beforeSave(_ write: WriteContext) async throws
+
+    /// Runs in `create(on:)` only, after `beforeSave(_:)` and just before the
+    /// value is stamped and written; `save(on:)` never calls it. Defaults to
+    /// doing nothing (ADR 0026 §5).
+    ///
+    /// ```swift
+    /// mutating func beforeCreate(_ write: WriteContext) async throws {
+    ///     if expiresAt == nil { expiresAt = write.now.addingTimeInterval(14 * 24 * 60 * 60) }
+    /// }
+    /// ```
+    ///
+    /// Rails analogue: `before_create`. The divergence: one method, not a
+    /// list of callbacks; `write.now` is the instant the write will stamp
+    /// into `createdAt`, so the timestamps are not yet set when it runs.
+    /// What it sets is not validated. What it changes stays on the value; if
+    /// it throws, nothing is written and the error propagates unchanged.
+    mutating func beforeCreate(_ write: WriteContext) async throws
 }
 
 extension Model {
@@ -83,4 +144,10 @@ extension Model {
     public static var validations: [ValidationRule<Self>] { [] }
 
     public mutating func stampTimestamps(at now: Date, creating: Bool) {}
+
+    public mutating func beforeValidation(_ write: WriteContext) async throws {}
+
+    public mutating func beforeSave(_ write: WriteContext) async throws {}
+
+    public mutating func beforeCreate(_ write: WriteContext) async throws {}
 }

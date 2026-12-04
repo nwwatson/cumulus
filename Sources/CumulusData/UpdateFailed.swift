@@ -10,7 +10,8 @@
 /// as a `writeErrors` entry on a reply whose `ok` is 1, not as a thrown
 /// error; it carries plain `Int`/`String` values and no driver type (ADR
 /// 0013 §12). The document is unchanged on the server, and the model value
-/// that was saved is unchanged in memory.
+/// that was saved is unstamped: it holds what it was given plus whatever
+/// its hooks changed (ADR 0026 §2).
 public struct UpdateFailed<M: Model>: Error, Sendable, CustomStringConvertible {
     /// The `_id` of the document whose replacement was refused.
     public let id: ObjectID

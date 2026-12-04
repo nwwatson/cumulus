@@ -1,5 +1,6 @@
 /// A `create(on:)` or `save(on:)` refused because the model is invalid.
-/// Nothing was written and the model value is unchanged.
+/// Nothing was written, and the model value is unstamped: it holds what it
+/// was given plus whatever its hooks changed (ADR 0026 §2).
 ///
 /// ```swift
 /// do {

@@ -4,35 +4,46 @@ import MongoKitten
 extension Model {
     /// Writes this model as a new document, once its `validations` pass,
     /// stamping `createdAt` and `updatedAt` with the database clock's current
-    /// instant first (ADR 0026 §1, §4, §8). Rails analogue: `post.save!` on a new record, or
-    /// `Post.create!`.
+    /// instant first (ADR 0026 §1, §4, §5, §8). Rails analogue: `post.save!`
+    /// on a new record, or `Post.create!`.
     ///
     /// ```swift
     /// var post = Post(id: ObjectID(), title: draft.title, …)
     /// try await post.create(on: req.db)
     /// ```
     ///
+    /// In order: `beforeValidation(_:)`, the `validations`, `beforeSave(_:)`,
+    /// `beforeCreate(_:)`, then the stamp and the write. Each hook mutates
+    /// this value, so the rules check what `beforeValidation` set and the
+    /// write carries what every hook set.
+    ///
     /// Both timestamps are set, overwriting whatever the value carried;
     /// a model without them, or that declares one as a `let` or a `Date?`,
     /// keeps it as given. The value is stamped only once the server accepts
-    /// the document: when this throws, `self` is unchanged. The stamp is the
+    /// the document: when this throws, `self` is unstamped and holds what it
+    /// was given plus whatever the hooks that ran changed. The stamp is the
     /// clock's reading snapped to a whole millisecond BSON stores exactly, so
     /// the value equals its reload; it can be a millisecond or two earlier
     /// than the reading. `insert(on:)` is the path that writes a value
-    /// verbatim.
+    /// verbatim, running no hooks and no rules.
     ///
     /// - Throws: ``ValidationFailed`` when a rule fails, or when the server
     ///   refuses the document for a key held under a unique index `indexes`
     ///   declares on a single field; ``InsertFailed`` when it refuses the
     ///   document for anything else, for example a duplicate `_id` or
-    ///   compound key (code 11000); whatever a custom rule throws.
+    ///   compound key (code 11000); whatever a hook or a custom rule throws,
+    ///   unchanged. Nothing is written when any of these throws.
     public mutating func create(on db: Database) async throws {
         let write = WriteContext(db: db, operation: .create, now: db.clock().snappedToBSONMillisecond)
-        // ADR 0026 §1 step 2.
+        // ADR 0026 §1 steps 1 to 4, on `self`: what the hooks change stays
+        // on the value even when a later step throws (ADR 0026 §2).
+        try await beforeValidation(write)
         let errors = try await validationErrors(write)
         guard errors.isEmpty else { throw ValidationFailed(errors: errors) }
-        // ADR 0026 §1 steps 5 (stamp) and 6 (write), on a copy so a refused
-        // write leaves `self` unstamped.
+        try await beforeSave(write)
+        try await beforeCreate(write)
+        // ADR 0026 §1 steps 5 (stamp) and 6 (write), on a copy taken after
+        // the hooks so a refused write leaves `self` unstamped.
         var stamped = self
         stamped.stampTimestamps(at: write.now, creating: true)
         let reply = try await db.mongo[Self.collection].insertEncoded(stamped)
@@ -48,8 +59,9 @@ extension Model {
 
     /// Replaces the stored document that has this model's `_id` with this
     /// model, once its `validations` pass, stamping `updatedAt` with the
-    /// database clock's current instant first (ADR 0026 §1, §4, §7, §8). Rails analogue: `post.save!` on a
-    /// persisted record (Rails' `update!` is: assign, then `save!`).
+    /// database clock's current instant first (ADR 0026 §1, §4, §5, §7, §8).
+    /// Rails analogue: `post.save!` on a persisted record (Rails' `update!`
+    /// is: assign, then `save!`).
     ///
     /// ```swift
     /// var post = try await Post.find(\.slug, slug, on: req.db)
@@ -64,8 +76,13 @@ extension Model {
     /// stored (never created, or deleted since it was read) throws and
     /// writes nothing. A save that changes nothing succeeds.
     ///
+    /// In order: `beforeValidation(_:)`, the `validations`, `beforeSave(_:)`,
+    /// then the stamp and the write; `beforeCreate(_:)` never runs here, and
+    /// the hooks see `write.operation == .update`.
+    ///
     /// The value is stamped only once the server accepts the replacement:
-    /// when this throws, `self` is unchanged. The stamp is the clock's reading
+    /// when this throws, `self` is unstamped and holds what it was given plus
+    /// whatever the hooks that ran changed. The stamp is the clock's reading
     /// snapped to a whole millisecond BSON stores exactly, so the value equals
     /// its reload; it can be a millisecond or two earlier than the reading.
     ///
@@ -74,14 +91,18 @@ extension Model {
     ///   unique index `indexes` declares on a single field; ``UpdateFailed``
     ///   when it refuses the replacement for anything else, for example a
     ///   compound key (code 11000); ``ModelNotFound`` when no document has
-    ///   this `_id`; whatever a custom rule throws.
+    ///   this `_id`; whatever a hook or a custom rule throws, unchanged.
+    ///   Nothing is written when any of these throws.
     public mutating func save(on db: Database) async throws {
         let write = WriteContext(db: db, operation: .update, now: db.clock().snappedToBSONMillisecond)
-        // ADR 0026 §1 step 2.
+        // ADR 0026 §1 steps 1 to 3, on `self` (an update has no step 4):
+        // what the hooks change stays on the value (ADR 0026 §2).
+        try await beforeValidation(write)
         let errors = try await validationErrors(write)
         guard errors.isEmpty else { throw ValidationFailed(errors: errors) }
-        // ADR 0026 §1 steps 5 (stamp) and 6 (write), on a copy so a refused
-        // write leaves `self` unstamped.
+        try await beforeSave(write)
+        // ADR 0026 §1 steps 5 (stamp) and 6 (write), on a copy taken after
+        // the hooks so a refused write leaves `self` unstamped.
         var stamped = self
         stamped.stampTimestamps(at: write.now, creating: false)
         let reply = try await db.mongo[Self.collection].updateEncoded(where: ["_id": id], to: stamped)
