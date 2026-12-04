@@ -10,9 +10,12 @@ import Vapor
 /// - A blank value is nil for an optional field only; a required `String`
 ///   keeps `""`.
 /// - Every string, in an array too, has `\r\n` turned into `\n`.
-/// - `Bool`, `Date`, `Decimal` and the standard numeric types go to Vapor's
-///   own container: an absent `Bool` is false only there, and a `Date`
-///   reaches the `datetime-local` strategy there.
+/// - `Bool`, `Date` and the standard numeric types go to Vapor's own
+///   container: an absent `Bool` is false only there, and a `Date` reaches
+///   the `datetime-local` strategy there.
+/// - A `Decimal` is read here, strictly (``parseDecimal(_:)``): Vapor's
+///   `Decimal(string:)` stops at the first character it can't read, so
+///   `12abc` would be saved as 12.
 /// - Any other type (an enum, an `ObjectID`, a single-value wrapper, an
 ///   array) is decoded from Vapor's `superDecoder`, rewrapped, so a string
 ///   inside it is normalized too.
@@ -57,6 +60,50 @@ enum FormDecoder {
     /// `\r\n` → `\n` (ADR 0028 decision 7). A lone `\r` or `\n` is kept.
     static func normalize(_ value: String) -> String {
         value.replacingOccurrences(of: "\r\n", with: "\n")
+    }
+
+    // MARK: Decimals
+
+    /// A plain decimal number, the whole value: an optional sign, digits with
+    /// at most one `.`, and an optional exponent — `-12.50`, `.5`, `1.5e2`.
+    /// `nil` for anything else, such as `12abc`, `1,5`, a leading space,
+    /// `NaN`, or a value `Decimal` cannot hold.
+    static func parseDecimal(_ value: String) -> Decimal? {
+        var bytes = Substring(value).utf8[...]
+        func digits() -> Int {
+            let count = bytes.prefix { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }.count
+            bytes = bytes.dropFirst(count)
+            return count
+        }
+        func skip(_ allowed: String) {
+            if let first = bytes.first, allowed.utf8.contains(first) { bytes = bytes.dropFirst() }
+        }
+        skip("+-")
+        var mantissa = digits()
+        if bytes.first == UInt8(ascii: ".") {
+            bytes = bytes.dropFirst()
+            mantissa += digits()
+        }
+        guard mantissa > 0 else { return nil }
+        if let first = bytes.first, first == UInt8(ascii: "e") || first == UInt8(ascii: "E") {
+            bytes = bytes.dropFirst()
+            skip("+-")
+            guard digits() > 0 else { return nil }
+        }
+        guard bytes.isEmpty,
+            let decimal = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")),
+            !decimal.isNaN
+        else { return nil }
+        return decimal
+    }
+
+    /// Reads a `Decimal` with ``parseDecimal(_:)``.
+    fileprivate static func decimal(from value: String, codingPath: [any CodingKey]) throws -> Decimal {
+        guard let decimal = parseDecimal(value) else {
+            throw DecodingError.dataCorrupted(
+                .init(codingPath: codingPath, debugDescription: "Not a decimal number."))
+        }
+        return decimal
     }
 
     // MARK: Dates
@@ -144,7 +191,7 @@ private struct Wrapped: Decoder {
 
 /// Whether `T` goes straight to Vapor's keyed or unkeyed container.
 private func isScalar<T>(_: T.Type) -> Bool {
-    T.self == Bool.self || T.self == Date.self || T.self == Decimal.self || T.self is any BinaryInteger.Type
+    T.self == Bool.self || T.self == Date.self || T.self is any BinaryInteger.Type
         || T.self is any BinaryFloatingPoint.Type
 }
 
@@ -168,7 +215,7 @@ private struct Keyed<Key: CodingKey>: KeyedDecodingContainerProtocol {
     func decode<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> T {
         do {
             return try decodeValue(
-                T.self, string: { try base.decode(String.self, forKey: key) },
+                T.self, codingPath: codingPath + [key], string: { try base.decode(String.self, forKey: key) },
                 scalar: { try base.decode(T.self, forKey: key) },
                 decoder: { try base.superDecoder(forKey: key) })
         } catch let error as DecodingError {
@@ -201,12 +248,19 @@ private struct Keyed<Key: CodingKey>: KeyedDecodingContainerProtocol {
 }
 
 /// The rules for one value, shared by the keyed and unkeyed containers: a
-/// `String` is normalized, a scalar goes to Vapor's own container, and any
-/// other type is decoded from Vapor's `superDecoder`, rewrapped.
+/// `String` is normalized, a `Decimal` is parsed strictly, a scalar goes to
+/// Vapor's own container, and any other type is decoded from Vapor's
+/// `superDecoder`, rewrapped.
 private func decodeValue<T: Decodable>(
-    _: T.Type, string: () throws -> String, scalar: () throws -> T, decoder: () throws -> any Decoder
+    _: T.Type, codingPath: [any CodingKey], string: () throws -> String, scalar: () throws -> T,
+    decoder: () throws -> any Decoder
 ) throws -> T {
     if T.self == String.self, let value = FormDecoder.normalize(try string()) as? T { return value }
+    if T.self == Decimal.self,
+        let value = try FormDecoder.decimal(from: try string(), codingPath: codingPath) as? T
+    {
+        return value
+    }
     if isScalar(T.self) { return try scalar() }
     return try T(from: Wrapped(base: try decoder()))
 }
@@ -234,7 +288,8 @@ private struct Unkeyed: UnkeyedDecodingContainer {
                 T.self, .init(codingPath: codingPath, debugDescription: "Unkeyed container is at end."))
         }
         return try decodeValue(
-            T.self, string: { try base.decode(String.self) }, scalar: { try base.decode(T.self) },
+            T.self, codingPath: codingPath, string: { try base.decode(String.self) },
+            scalar: { try base.decode(T.self) },
             decoder: { try base.superDecoder() })
     }
 
@@ -262,6 +317,12 @@ private struct Single: SingleValueDecodingContainer {
 
     func decode<T: Decodable>(_ type: T.Type) throws -> T {
         if T.self == String.self, let value = FormDecoder.normalize(try base.decode(String.self)) as? T {
+            return value
+        }
+        if T.self == Decimal.self,
+            let value = try FormDecoder.decimal(from: try base.decode(String.self), codingPath: codingPath)
+                as? T
+        {
             return value
         }
         return try base.decode(T.self)

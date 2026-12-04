@@ -106,6 +106,10 @@ struct MethodOverrideTests {
             body: "--x\r\nContent-Disposition: form-data; name=\"_method\"\r\n\r\ndelete\r\n--x--\r\n",
             status: .notFound),
         .init(name: "no content type", contentType: nil, body: "_method=delete", status: .notFound),
+        .init(name: "wildcard: */*", contentType: "*/*", body: "_method=delete", status: .notFound),
+        .init(
+            name: "wildcard: application/*", contentType: "application/*", body: "_method=delete",
+            status: .notFound),
         .init(
             name: "collection: no _method", path: "/admin/posts", body: "title=x", status: .seeOther,
             runs: "create"),
