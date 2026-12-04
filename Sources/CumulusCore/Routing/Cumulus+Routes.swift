@@ -17,6 +17,11 @@ extension Application.Cumulus {
     /// so a long article fits; more is Vapor's 413. Other methods keep
     /// Vapor's default (16 KB). Raise `defaultMaxBodySize` before this call
     /// for it to count.
+    ///
+    /// A route that is not GET needs signed cookies, so this throws
+    /// ``RouteError/secretsNotConfigured(method:path:)`` unless
+    /// `app.cumulus.secrets.configure()` was called first (ADR 0029
+    /// decision 1).
     public func routes<R: RouteDefinition>(_ table: R.Type) throws {
         var registrar = RouteRegistrar()
         R.body.collect(into: &registrar)
@@ -24,6 +29,9 @@ extension Application.Cumulus {
         var hidden = application.storage[HiddenRoutesKey.self] ?? []
         let taken = entries.map { ($0.method, $0.path) } + hidden
         try RouteValidation.validate(registrar.routes, after: taken)
+        if secrets.state == nil, let write = registrar.routes.first(where: { $0.method != .GET }) {
+            throw RouteError.secretsNotConfigured(method: write.method.rawValue, path: write.path)
+        }
         let formBody = HTTPBodyStreamStrategy.collect(
             maxSize: ByteCount(value: max(formBodyLimit, application.routes.defaultMaxBodySize.value)))
         for route in registrar.routes {

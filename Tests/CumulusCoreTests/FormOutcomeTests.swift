@@ -34,6 +34,7 @@ private enum FormRoutes: RouteDefinition {
 struct FormOutcomeTests {
     private func encode(_ outcome: FormOutcome, _ check: (Response) async throws -> Void) async throws {
         try await withApp { app in
+            try app.cumulus.secrets.configure()
             try await check(
                 outcome.encodeResponse(for: Request(application: app, on: app.eventLoopGroup.next())))
         }
@@ -50,8 +51,8 @@ struct FormOutcomeTests {
         }
     }
 
-    @Test("a notice and an alert do not change the response")
-    func noticeAndAlertDoNotChangeTheResponse() async throws {
+    @Test("a notice and an alert leave the 303 itself without a cookie; the middleware adds it")
+    func noticeAndAlertLeaveTheRedirectWithoutACookie() async throws {
         try await encode(.redirect(to: ProseRoutes.root.path(), notice: "Saved.", alert: "Careful.")) {
             response in
             #expect(response.status == .seeOther)
@@ -78,7 +79,10 @@ struct FormOutcomeTests {
 
     @Test("both outcomes reach the client through a route")
     func bothOutcomesReachTheClient() async throws {
-        try await withApp(configure: { app in try app.cumulus.routes(FormRoutes.self) }) { app in
+        try await withApp(configure: { app in
+            try app.cumulus.secrets.configure()
+            try app.cumulus.routes(FormRoutes.self)
+        }) { app in
             try await app.testing().test(
                 .POST, "/forms",
                 afterResponse: { response in

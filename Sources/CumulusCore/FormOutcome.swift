@@ -25,15 +25,17 @@ public struct FormOutcome: AsyncResponseEncodable, Sendable {
 
     private let kind: Kind
 
-    /// The flash messages. Nothing reads them until #209.
+    /// The flash messages a redirect leaves for the next rendered page.
     let notice: String?
     let alert: String?
 
     /// Sends the browser to `path` with a 303. Rails analogue:
     /// `redirect_to path, notice: "…", status: :see_other`.
     ///
-    /// `notice` and `alert` are kept but have no effect until flash arrives
-    /// (#209).
+    /// `notice` and `alert` go into `req.flash`, so the next rendered page
+    /// shows them as `context.flash` (ADR 0029 decision 2). Each one given
+    /// replaces that field of anything already in `req.flash`; the other
+    /// field is kept.
     public static func redirect(
         to path: RoutePath, notice: String? = nil, alert: String? = nil
     ) -> FormOutcome {
@@ -50,6 +52,10 @@ public struct FormOutcome: AsyncResponseEncodable, Sendable {
     public func encodeResponse(for request: Request) async throws -> Response {
         switch kind {
         case .redirect(let path):
+            if notice != nil || alert != nil {
+                let earlier = request.flash
+                request.flash = FlashMessages(notice: notice ?? earlier.notice, alert: alert ?? earlier.alert)
+            }
             return Response(status: .seeOther, headers: ["Location": path.description])
         case .invalid(let encode):
             let response = try await encode(request)

@@ -16,6 +16,12 @@ public enum RouteError: Error, Equatable, CustomStringConvertible {
     /// is the same refusal as a typed error at boot.
     case conflictingParameterNames(path: String, names: [String])
 
+    /// A route that is not GET, registered before
+    /// `app.cumulus.secrets.configure()`. A write needs signed cookies (its
+    /// flash, and the form token, ADR 0029 decision 1), so the table is
+    /// refused rather than served without them.
+    case secretsNotConfigured(method: String, path: String)
+
     public var description: String {
         switch self {
         case .placeholderCount(let pattern, let expected, let found, let file, let line):
@@ -26,6 +32,8 @@ public enum RouteError: Error, Equatable, CustomStringConvertible {
                     ? " (a resource with update or destroy also answers POST at its path, for _method)" : "")
         case .conflictingParameterNames(let path, let names):
             "routes under \(path) name one placeholder differently (\(names.map { ":\($0)" }.joined(separator: ", "))); use one name"
+        case .secretsNotConfigured(let method, let path):
+            "\(method) \(path) needs signed cookies; call try app.cumulus.secrets.configure() before app.cumulus.routes(_:)"
         }
     }
 }

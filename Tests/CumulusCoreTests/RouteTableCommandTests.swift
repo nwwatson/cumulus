@@ -133,6 +133,7 @@ struct RouteTableCommandTests {
     @Test("the command prints no row for a hidden _method handler")
     func printsNoHiddenRow() async throws {
         try await withApp { app in
+            try app.cumulus.secrets.configure()
             try app.cumulus.routes(AdminRoutes.self)
             let lines = RouteTableFormat.lines(app.cumulus.routeTable)
             #expect(lines.filter { $0.hasPrefix("POST ") }.count == 2)
