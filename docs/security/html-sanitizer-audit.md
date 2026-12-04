@@ -194,9 +194,12 @@ Each needs an ADR that extends 0031 before it can come back:
   inert by `CanonicalGrammarChecker`, a fixed point, and equal to its
   recorded output. Sources and licences are in the corpus README.
 - **Properties:** 20,000 generated inputs plus the corpus, with and
-  without the YouTube embed: idempotent, canonical grammar, only
-  allowlisted names under the sanitizer's own tokenizer, no removals in
-  output, output at most 4 MiB.
+  without the YouTube embed and with nesting capped at 1 and 2:
+  idempotent, canonical grammar, only allowlisted names under the
+  sanitizer's own tokenizer, no removals in output, output at most 4 MiB.
+  The generated run also asserts its own coverage: the depth limit is
+  reached at least 4,000 times (8,915 measured) and a heading `id`
+  survives at least 2,000 times (4,558 measured).
 - **html5lib oracle** (`tools/review/sanitizer-oracle/`, review time only):
   `parsed=20622 outputs-with-findings=0` at commit `bf3b94b`.
 

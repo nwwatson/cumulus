@@ -47,6 +47,11 @@ enum HostileInput {
         "<!--", "-->", "--!>", "<!-->", "<![CDATA[", "]]>", "<!DOCTYPE html>", "<?", "</", "/>",
         "<a href=", "<img src=", "<iframe src=\"https://www.youtube.com/embed/abc\">", "</iframe>",
         "</script>", "</style>", "</svg>", "</p>", "</div>",
+        // whole tags, so nesting and kept ids are reached (PR #237 review, R3)
+        "<div>", "<p>", "<blockquote>", "</blockquote>", "<h2 id=\"getting-started\">",
+        "<h3 id=\"step-2\">", "<h2 id=\"Getting Started\">", "<h4 id=\"a--b\">", "</h2>", "</h3>",
+        // schemes with no literal colon
+        "javascript&colon;", "java&#x09;script&colon;",
     ]
 
     /// The input at `index` of the fixed sequence: 1 to 60 fragments.
@@ -72,7 +77,45 @@ struct SanitizerPropertyTests {
                 "youTube", HTMLSanitizer(embeds: [SanitizerFixtures.youTube]),
                 [SanitizerFixtures.youTubeChecked]
             ),
+            ("depth1", depthLimited(1), [SanitizerFixtures.youTubeChecked]),
+            ("depth2", depthLimited(2), [SanitizerFixtures.youTubeChecked]),
         ]
+
+    /// The YouTube sanitizer with nesting capped at `depth`, so flattening
+    /// is common in short generated inputs.
+    static func depthLimited(_ depth: Int) -> HTMLSanitizer {
+        HTMLSanitizer(
+            embeds: [SanitizerFixtures.youTube], maximumDepth: depth, maximumBytes: HTMLSanitizer.maximumBytes
+        )
+    }
+
+    /// Coverage floors for `generated`, so a generator that stops reaching
+    /// these branches fails rather than passing vacuously. Measured on
+    /// 2026-12-04 with the seed and fragments above: 8,915 flattening runs
+    /// out of 40,000 (each input under `depth1` and under `depth2`), and
+    /// 4,558 of 20,000 outputs of the YouTube sanitizer kept a heading `id`.
+    /// The floors are about half of those, so adding a fragment does not
+    /// trip them but losing a branch does.
+    static let minimumDepthLimitHits = 4_000
+    static let minimumKeptHeadingIDs = 2_000
+
+    /// The number of `.element` removals: flattening at the depth limit is
+    /// the only thing that makes a depth-limited sanitizer report more of
+    /// them than the unlimited one.
+    static func elementRemovals(_ sanitizer: HTMLSanitizer, _ input: String) -> Int {
+        sanitizer.removals(in: input).filter {
+            if case .element = $0.kind { return true }
+            return false
+        }.count
+    }
+
+    /// Whether `output` has an `id` attribute. Values escape `"`, so ` id="`
+    /// can only be an attribute, and only `h2`–`h4` keep `id`.
+    static func keepsHeadingID(_ output: String) -> Bool {
+        let bytes = Array(output.utf8)
+        let needle = Array(" id=\"".utf8)
+        return bytes.indices.contains { bytes[$0...].starts(with: needle) }
+    }
 
     /// Every property for one input. Returns a description of each failure.
     static func failures(
@@ -141,11 +184,20 @@ struct SanitizerPropertyTests {
         #expect(HostileInput.make(7) != HostileInput.make(8))
     }
 
-    @Test("properties hold over 20,000 generated inputs")
+    @Test("properties hold over 20,000 generated inputs, reaching the depth limit and kept ids")
     func generated() {
         var failed = 0
+        var depthLimitHits = 0
+        var keptHeadingIDs = 0
+        let unlimited = HTMLSanitizer(embeds: [SanitizerFixtures.youTube])
         for index in 0..<HostileInput.count {
             let input = HostileInput.make(index)
+            let unlimitedElementRemovals = Self.elementRemovals(unlimited, input)
+            for depth in [1, 2]
+            where Self.elementRemovals(Self.depthLimited(depth), input) > unlimitedElementRemovals {
+                depthLimitHits += 1
+            }
+            if Self.keepsHeadingID(unlimited.sanitize(input).value) { keptHeadingIDs += 1 }
             for (name, sanitizer, checked) in Self.sanitizers {
                 let failures = Self.failures(input, sanitizer: sanitizer, checked: checked)
                 guard !failures.isEmpty else { continue }
@@ -159,6 +211,11 @@ struct SanitizerPropertyTests {
             }
             if failed >= 10 { break }
         }
+        #expect(
+            depthLimitHits >= Self.minimumDepthLimitHits,
+            "the depth limit was reached \(depthLimitHits) times")
+        #expect(
+            keptHeadingIDs >= Self.minimumKeptHeadingIDs, "a heading id was kept \(keptHeadingIDs) times")
     }
 
     @Test("properties hold over the corpus")
