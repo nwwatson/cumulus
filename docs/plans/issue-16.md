@@ -632,3 +632,46 @@ and it is the entire XSS boundary with no CSP behind it; the tests are six
 families including a cited adversarial corpus, an independent grammar
 checker and an audit against four gems' source, and one acceptance
 criterion depends on data that does not exist yet.
+
+## Amendment 1: review follow-up (2026-12-04, owner approved "Fix all five")
+
+The issue-reviewer's comment on #237 found no blocking issues. These are its five should-fix items, as build steps R1–R5. The owner approved all five. They do not change the API or the allowlist.
+
+**R1. Report input swallowed by an unterminated tag.** When the input ends inside a tag (`HTMLTokenizer.swift` ~357-360), the dropped bytes are currently silent. Two examples:
+- `keep <p title="oops>rest <b>bold</b> end` gives `keep ` with removals `[]`.
+- `<img src=x onerror=alert(1)//` gives the empty string with removals `[]`.
+
+What to do:
+- Keep dropping the bytes; that output is correct and safe.
+- Report the drop in `removals(in:)` so `[]` keeps meaning "nothing lost". Prefer reusing an existing `Removal.Kind` that fits, such as `.element(name)` for a named tag or `.truncated`. Add a case only if neither fits honestly, and say so in the PR body.
+- Update the doc comment at `HTMLSanitizer.swift` ~117-120 and the audit doc.
+- Add corpus or unit regressions for both examples, with pinned outputs and removals.
+
+**R2. Make `CanonicalGrammarChecker` as strict as "inert" means.** In `Tests/.../CanonicalGrammarChecker.swift`:
+- Take the sanitizer's embeds as input, and accept `iframe` only when its `src` matches one of them, with the same host and path-prefix rule. The current check accepts any `https://`.
+- Reject `iframe` entirely when there are no embeds.
+- Validate attribute values the way `tools/review/sanitizer-oracle/oracle.py` does: the `id` charset, digits-only `width`/`height`/`frameborder`, the `loading` enum and the `allow` tokens.
+- Reject NUL and C0 controls other than tab, LF and CR in output.
+- Add each new rule to the checker's must-reject self-suite.
+- Keep the checker independent: no code shared with the sanitizer.
+
+**R3. Widen the property generator.** In `SanitizerPropertyTests.swift`:
+- Add whole-tag fragments: `<div>`, `</div>`, `<p>`, `<h2 id="…">` with both valid and invalid ids, and `<blockquote>`.
+- Add colon-less scheme spellings: `javascript&colon;`, `java&#x09;script&colon;`.
+- Add a sanitizer run with `maximumDepth` of 1 and 2.
+- Assert coverage, not just that the run passes: over the run, the depth limit is reached at least N times and heading ids survive at least M times. Choose N and M from measured values and record them.
+- Keep the seeds fixed and the runtime reasonable.
+
+**R4. Correct the audit doc's `svg`/`math` row.** At `docs/security/html-sanitizer-audit.md:69`, Action Text sanitizes through `Rails::HTML4`, which uses libxml2's HTML4 parser. That parser probably does not namespace svg/math, so Rails' namespaced-node prune would not fire and their children would be kept.
+- Read the vendored or downloaded loofah/nokogiri source to settle this, without running Rails.
+- Record what the source shows; if it is not conclusive, record it as unverified.
+- State that ours is the stricter side.
+- Fix the PR body's "Rails parity" bullet to match. The orchestrator edits the PR body, so report the corrected wording.
+
+**R5. Document the remaining public API.** Add `///` comments, with the Rails analogue where one exists, to `Embed.init(host:pathPrefix:)`, `Removal.Kind` and `Removal.kind`. Sweep the sanitizer for any other undocumented `public` declaration.
+
+**Nits, in scope because they are cheap:**
+- Comment the flattening behaviour at `SanitizerSerializer.swift` ~104-107: a flattened element's end tag closes the nearest same-name ancestor.
+- Say clearly in the `Embed` doc comment that an invalid `Embed` matches nothing.
+
+Never weaken an existing corpus expectation. If R2's stricter checker fails a sanitizer output, that is a finding to report, not a reason to loosen the rule.
