@@ -2,28 +2,26 @@ import Foundation
 import Vapor
 
 /// Decodes a URL-encoded form into a flat `Decodable` Draft with the rules of
-/// ADR 0027 decision 3 and ADR 0028 decisions 5 and 7. `req.form` calls it;
-/// so will #211's `RenderedForm.decode`, so a test reads a form exactly as
-/// the server does.
+/// ADR 0027 decision 3 and ADR 0028 decisions 5 and 7. `req.form` calls it.
 ///
 /// It wraps Vapor's `URLEncodedFormDecoder` in a forwarding `Decoder` that
-/// applies the rules at each key:
+/// applies the rules at each key and each array element:
 ///
 /// - A blank value is nil for an optional field only; a required `String`
 ///   keeps `""`.
-/// - Every string has `\r\n` turned into `\n`.
-/// - `Bool`, `Date` and the standard numeric types go to Vapor's own keyed
-///   container: an absent `Bool` is false only there, and a `Date` reaches
-///   the `datetime-local` strategy there.
-/// - Any other type (an enum, an `ObjectID`, a single-value wrapper) is
-///   decoded from Vapor's `superDecoder(forKey:)`, rewrapped, so a string
+/// - Every string, in an array too, has `\r\n` turned into `\n`.
+/// - `Bool`, `Date`, `Decimal` and the standard numeric types go to Vapor's
+///   own container: an absent `Bool` is false only there, and a `Date`
+///   reaches the `datetime-local` strategy there.
+/// - Any other type (an enum, an `ObjectID`, a single-value wrapper, an
+///   array) is decoded from Vapor's `superDecoder`, rewrapped, so a string
 ///   inside it is normalized too.
 enum FormDecoder {
     /// Decodes `body` — the URL-encoded form, as sent — as a `T`.
     ///
     /// Every failure is a ``FormError``; no underlying error, whose text can
     /// echo the submitted input, escapes.
-    package static func decode<T: Decodable>(_: T.Type, fromURLEncoded body: String) throws(FormError) -> T {
+    static func decode<T: Decodable>(_: T.Type, fromURLEncoded body: String) throws(FormError) -> T {
         let decoder = URLEncodedFormDecoder(
             configuration: .init(dateDecodingStrategy: .custom(Self.datetimeLocal)))
         do {
@@ -123,9 +121,8 @@ private struct Envelope<T: Decodable>: Decodable {
     }
 }
 
-/// Forwards to Vapor's decoder, wrapping the keyed and single-value
-/// containers. The unkeyed container (an array field) is forwarded as is:
-/// a Draft is flat (ADR 0027 decision 3).
+/// Forwards to Vapor's decoder, wrapping every container it hands out, so
+/// a string reached through a nested struct or an array is normalized too.
 private struct Wrapped: Decoder {
     let base: any Decoder
 
@@ -137,7 +134,7 @@ private struct Wrapped: Decoder {
     }
 
     func unkeyedContainer() throws -> any UnkeyedDecodingContainer {
-        try base.unkeyedContainer()
+        Unkeyed(base: try base.unkeyedContainer())
     }
 
     func singleValueContainer() throws -> any SingleValueDecodingContainer {
@@ -145,9 +142,9 @@ private struct Wrapped: Decoder {
     }
 }
 
-/// Whether `T` goes straight to Vapor's keyed container.
+/// Whether `T` goes straight to Vapor's keyed or unkeyed container.
 private func isScalar<T>(_: T.Type) -> Bool {
-    T.self == Bool.self || T.self == Date.self || T.self is any BinaryInteger.Type
+    T.self == Bool.self || T.self == Date.self || T.self == Decimal.self || T.self is any BinaryInteger.Type
         || T.self is any BinaryFloatingPoint.Type
 }
 
@@ -170,13 +167,10 @@ private struct Keyed<Key: CodingKey>: KeyedDecodingContainerProtocol {
     /// Witnesses every `decode` requirement, as Vapor's own container does.
     func decode<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> T {
         do {
-            if T.self == String.self,
-                let value = FormDecoder.normalize(try base.decode(String.self, forKey: key)) as? T
-            {
-                return value
-            }
-            if isScalar(T.self) { return try base.decode(T.self, forKey: key) }
-            return try T(from: Wrapped(base: try base.superDecoder(forKey: key)))
+            return try decodeValue(
+                T.self, string: { try base.decode(String.self, forKey: key) },
+                scalar: { try base.decode(T.self, forKey: key) },
+                decoder: { try base.superDecoder(forKey: key) })
         } catch let error as DecodingError {
             throw error
         } catch {
@@ -194,7 +188,7 @@ private struct Keyed<Key: CodingKey>: KeyedDecodingContainerProtocol {
     }
 
     func nestedUnkeyedContainer(forKey key: Key) throws -> any UnkeyedDecodingContainer {
-        try base.nestedUnkeyedContainer(forKey: key)
+        Unkeyed(base: try base.nestedUnkeyedContainer(forKey: key))
     }
 
     func superDecoder() throws -> any Decoder {
@@ -203,6 +197,59 @@ private struct Keyed<Key: CodingKey>: KeyedDecodingContainerProtocol {
 
     func superDecoder(forKey key: Key) throws -> any Decoder {
         Wrapped(base: try base.superDecoder(forKey: key))
+    }
+}
+
+/// The rules for one value, shared by the keyed and unkeyed containers: a
+/// `String` is normalized, a scalar goes to Vapor's own container, and any
+/// other type is decoded from Vapor's `superDecoder`, rewrapped.
+private func decodeValue<T: Decodable>(
+    _: T.Type, string: () throws -> String, scalar: () throws -> T, decoder: () throws -> any Decoder
+) throws -> T {
+    if T.self == String.self, let value = FormDecoder.normalize(try string()) as? T { return value }
+    if isScalar(T.self) { return try scalar() }
+    return try T(from: Wrapped(base: try decoder()))
+}
+
+/// An array field's elements. Blank stays blank here: only a keyed field
+/// reads a blank as nil. A non-`DecodingError` an element throws is
+/// replaced by the keyed container that holds the array, which names the
+/// field.
+private struct Unkeyed: UnkeyedDecodingContainer {
+    var base: any UnkeyedDecodingContainer
+
+    var codingPath: [any CodingKey] { base.codingPath }
+    var count: Int? { base.count }
+    var isAtEnd: Bool { base.isAtEnd }
+    var currentIndex: Int { base.currentIndex }
+
+    mutating func decodeNil() throws -> Bool { try base.decodeNil() }
+
+    /// Witnesses every `decode` requirement, as Vapor's own container does.
+    mutating func decode<T: Decodable>(_ type: T.Type) throws -> T {
+        // Vapor's `superDecoder()` does not check for the end; its `decode`
+        // does, with this error.
+        guard !isAtEnd else {
+            throw DecodingError.valueNotFound(
+                T.self, .init(codingPath: codingPath, debugDescription: "Unkeyed container is at end."))
+        }
+        return try decodeValue(
+            T.self, string: { try base.decode(String.self) }, scalar: { try base.decode(T.self) },
+            decoder: { try base.superDecoder() })
+    }
+
+    mutating func nestedContainer<NestedKey: CodingKey>(
+        keyedBy type: NestedKey.Type
+    ) throws -> KeyedDecodingContainer<NestedKey> {
+        KeyedDecodingContainer(Keyed<NestedKey>(base: try base.nestedContainer(keyedBy: type)))
+    }
+
+    mutating func nestedUnkeyedContainer() throws -> any UnkeyedDecodingContainer {
+        Unkeyed(base: try base.nestedUnkeyedContainer())
+    }
+
+    mutating func superDecoder() throws -> any Decoder {
+        Wrapped(base: try base.superDecoder())
     }
 }
 

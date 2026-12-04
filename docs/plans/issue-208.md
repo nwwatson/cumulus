@@ -652,3 +652,48 @@ every app-side `Root` and `Get` call one same-file private type away from
 a build that never ends, on the toolchain the deploy image uses.
 
 Complexity stays **medium**.
+
+## Amendment: review fixes (PR #233 review, 2026-12-04, user-approved)
+
+The review found no blocking issues. The user asked for its five
+non-blocking findings to be fixed in this PR. Do these, and nothing else:
+
+1. **CRLF in array fields.** `FormDecoder`'s keyed wrapper hands arrays to
+   Vapor unwrapped (around `FormDecoder.swift:139-141` and `:196-198`), so
+   `tags[]=a%0D%0Ab` into `[String]?` keeps `\r\n`. Wrap the unkeyed
+   container too, so every `String` reached through an array is normalized,
+   applying the same rules as the keyed wrapper (scalars to Vapor; other
+   types rewrapped). Don't add blank-to-nil semantics for array elements
+   beyond what falls out of the shared code. Add rows to the decoding
+   table: `[String]` and `[String]?` with CRLF, and an array of a nested
+   struct with a CRLF string.
+2. **`Decimal`.** Add `Decimal` to the scalar set that goes to Vapor's own
+   container (`FormDecoder.swift:149-152`). Add rows: `price=1.5` into
+   `Decimal` and `Decimal?`, blank into `Decimal?` is nil, `price=abc` is
+   `.invalid(field: "price")`.
+3. **PATCH/PUT body limit.** Add a live-server test (`.running(port: 0)`,
+   as the long-post test does) that a 200 KB body reaches an `update`
+   action through PATCH and through PUT, and 1.1 MB is a 413. The mutant
+   `case .POST: formBody` must fail it.
+4. **The vacuous `reasonsDoNotEchoInput` row**
+   (`FormDecodingTests.swift:186-196`). The row
+   `&MARKER[b]=1&MARKER=2` decodes successfully, so it asserts nothing.
+   Make every row assert its outcome: a row that must throw uses
+   `#expect(throws:)` and then checks the reason; replace or drop a row
+   that cannot fail, and say which.
+5. **`package` on an internal type.** `FormDecoder` is `internal`, so
+   `package static func decode` is effectively internal, and its docs and
+   the planner memory claim #211 can call it from another module. No other
+   target uses it today. Make it `internal static` and drop the
+   cross-module claim from the doc comment. Don't add speculative API; #211
+   decides its own access when it lands.
+
+Also a plan correction (no code change): decision 1 and the "req.form"
+test notes treat a POST to a plural collection path as going straight to
+`create`. In fact `Resources.swift:148` wraps it in the override handler,
+so an unreadable body there is caught by `MethodOverride` before `create`.
+The code and `FormRequestTests.swift:131` are right.
+
+Verification: `swift format lint --strict`, `swift build`, and the touched
+suites (Form decoding, req.form, Method override) with
+`CUMULUS_TEST_MONGO_URL=mongodb://localhost:27208/cumulus_test`.

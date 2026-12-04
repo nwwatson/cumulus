@@ -46,6 +46,11 @@ struct DecodingDraft: Decodable, Equatable, Sendable {
         }
     }
 
+    /// An element of an array field, read through its own keyed container.
+    struct Link: Decodable, Equatable, Sendable {
+        var title: String
+    }
+
     var title: String
     var subtitle: String?
     var status: Status
@@ -54,11 +59,17 @@ struct DecodingDraft: Decodable, Equatable, Sendable {
     var pinned: Bool
     var count: Int?
     var slug: Slug
+    var price: Decimal
+    var discount: Decimal?
+    var tags: [String]
+    var aliases: [String]?
+    var links: [Link]?
 
-    /// What ``FormDecodingTests/base`` decodes to.
+    /// What ``FormDecodingTests/base`` decodes to. An absent `[String]` is
+    /// empty in Vapor's decoder.
     static let base = DecodingDraft(
         title: "T", subtitle: nil, status: .draft, publishedAt: nil, featured: false, pinned: false,
-        count: nil, slug: Slug("s"))
+        count: nil, slug: Slug("s"), price: 0, discount: nil, tags: [], aliases: nil, links: nil)
 
     func with(_ change: (inout DecodingDraft) -> Void) -> DecodingDraft {
         var copy = self
@@ -101,7 +112,7 @@ private func fails(_ fragment: String, _ error: FormError, base: String = FormDe
 @Suite("Form decoding")
 struct FormDecodingTests {
     /// The required fields, so each row adds only what it is about.
-    static let base = "title=T&status=draft&slug=s"
+    static let base = "title=T&status=draft&slug=s&price=0"
 
     static let cases: [DecodeCase] = [
         decodes(""),
@@ -131,7 +142,8 @@ struct FormDecodingTests {
         fails("&count=x", .invalid(field: "count")),
         fails("", .missing(field: "title"), base: "status=draft&slug=s"),
         DecodeCase(
-            body: "title=&status=draft&slug=s", expected: .value(DecodingDraft.base.with { $0.title = "" })),
+            body: "title=&status=draft&slug=s&price=0",
+            expected: .value(DecodingDraft.base.with { $0.title = "" })),
         decodes("&subtitle=") { $0.subtitle = nil },
         decodes("&subtitle=a+b%2Bc") { $0.subtitle = "a b+c" },
         decodes("&subtitle=a,b%7Cc") { $0.subtitle = "a,b|c" },
@@ -141,6 +153,17 @@ struct FormDecodingTests {
         fails("", .missing(field: "title"), base: ""),
         fails("", .missing(field: "slug"), base: "title=T&status=draft"),
         decodes("&role=admin"),
+        decodes("&price=1.5") { $0.price = Decimal(string: "1.5")! },
+        fails("&price=abc", .invalid(field: "price")),
+        fails("", .missing(field: "price"), base: "title=T&status=draft&slug=s"),
+        decodes("&discount=1.5") { $0.discount = Decimal(string: "1.5")! },
+        decodes("&discount="),
+        fails("&discount=abc", .invalid(field: "discount")),
+        decodes("&tags[]=a%0D%0Ab&tags[]=c") { $0.tags = ["a\nb", "c"] },
+        decodes("&aliases[]=a%0D%0Ab") { $0.aliases = ["a\nb"] },
+        decodes("&links[0][title]=x%0D%0Ay&links[1][title]=z") {
+            $0.links = [DecodingDraft.Link(title: "x\ny"), DecodingDraft.Link(title: "z")]
+        },
     ]
 
     @Test("a body decodes to its Draft or to its FormError", arguments: cases)
@@ -173,26 +196,26 @@ struct FormDecodingTests {
     func crlfBecomesLF() throws {
         let draft = try FormDecoder.decode(
             DecodingDraft.self,
-            fromURLEncoded: "title=a%0D%0Ab%0D%0A&subtitle=a%0Ab%0Dc&status=draft&slug=x%0D%0Ay")
+            fromURLEncoded: "title=a%0D%0Ab%0D%0A&subtitle=a%0Ab%0Dc&status=draft&slug=x%0D%0Ay&price=0")
         #expect(Array(draft.title.utf8) == Array("a\nb\n".utf8))
         #expect(Array(draft.subtitle!.utf8) == [97, 10, 98, 13, 99])
         #expect(Array(draft.slug.value.utf8) == Array("x\ny".utf8))
     }
 
+    /// Every row must throw, so none can pass by decoding. The last row puts
+    /// a submitted key beneath a field: the reason names the field only.
     @Test(
         "no reason contains the submitted value",
         arguments: [
             "&featured=MARKER", "&publishedAt=MARKER", "&count=MARKER", "&subtitle=%zzMARKER",
-            "&MARKER%zz=1", "&MARKER[b]=1&MARKER=2",
+            "&status=MARKER", "&MARKER%zz=1", "&links[0][MARKER]=1",
         ])
     func reasonsDoNotEchoInput(fragment: String) {
-        for body in [Self.base + fragment, "title=T&slug=s&status=MARKER"] {
-            do {
-                _ = try FormDecoder.decode(DecodingDraft.self, fromURLEncoded: body)
-            } catch {
-                #expect(!error.reason.contains("MARKER"))
-                #expect(!String(describing: error).contains("MARKER"))
-            }
+        let error = #expect(throws: FormError.self) {
+            try FormDecoder.decode(DecodingDraft.self, fromURLEncoded: Self.base + fragment)
         }
+        guard let error else { return }
+        #expect(!error.reason.contains("MARKER"))
+        #expect(!String(describing: error).contains("MARKER"))
     }
 }

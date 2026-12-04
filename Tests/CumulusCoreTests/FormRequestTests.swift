@@ -55,6 +55,27 @@ private enum FormUserRoutes: RouteDefinition {
     static var body: some RouteContent { users }
 }
 
+/// `update` reached straight through `PATCH` or `PUT`, not the `_method`
+/// override.
+private struct ProfilesController: Controller {
+    func index(_ req: Request) async throws -> some AsyncResponseEncodable {
+        req.adminLog("index")
+        return "index"
+    }
+
+    func update(_ req: Request, id: Int) async throws -> FormOutcome {
+        let draft = try req.form(User.Draft.self)
+        req.adminLog("update \(id) name=\(draft.name.count) bytes")
+        return .redirect(to: FormProfileRoutes.profiles.path().query(["saved": "1"]))
+    }
+}
+
+private enum FormProfileRoutes: RouteDefinition {
+    static let profiles = Resources(index: ProfilesController.index, update: ProfilesController.update)
+
+    static var body: some RouteContent { profiles }
+}
+
 private let form = "application/x-www-form-urlencoded"
 
 /// The `reason` in Vapor's JSON error body.
@@ -159,6 +180,33 @@ struct FormRequestTests {
                 #expect(response.status == .payloadTooLarge)
             }
             #expect(log.all.count == 3)
+        }
+    }
+
+    /// As ``aLongPost()``, for the methods a non-browser client sends to
+    /// `update`.
+    @Test(
+        "a long PATCH or PUT fits under the limit, and more than 1 MB is a 413",
+        arguments: [HTTPMethod.PATCH, .PUT])
+    func aLongUpdate(method: HTTPMethod) async throws {
+        try await withAdminRoutes(FormProfileRoutes.self) { app, log in
+            let tester = try app.testing(method: .running(port: 0))
+            let headers: HTTPHeaders = ["Content-Type": form]
+            try await tester.test(
+                method, "/profiles/7", headers: headers,
+                body: ByteBuffer(string: "name=" + String(repeating: "a", count: 200_000))
+            ) { response in
+                #expect(response.status == .ok)
+                #expect(response.body.string == "index")
+            }
+            #expect(log.all == ["update 7 name=200000 bytes", "index"])
+            try await tester.test(
+                method, "/profiles/7", headers: headers,
+                body: ByteBuffer(string: "name=" + String(repeating: "a", count: 1_100_000))
+            ) { response in
+                #expect(response.status == .payloadTooLarge)
+            }
+            #expect(log.all.count == 2)
         }
     }
 

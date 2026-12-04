@@ -42,6 +42,7 @@ Probed 2026-12-04 (Vapor 4.122.1, BSON 8.2.2, Swift 6.4.2 macOS; **not** on Linu
 **Why:** each of these decided a test method or a design line in the #208 plan; the body-limit one
 would otherwise have produced a test that cannot fail.
 
-**How to apply:** cite for #211 (`RenderedForm.decode` reuses the `package` decoder entry), #209/#210,
+**How to apply:** cite for #211 (`FormDecoder` and its `decode` are internal to CumulusCore; #211
+decides what access `RenderedForm.decode` needs to reach them), #209/#210,
 M5 multipart, and any plan with a request-size or content-type criterion. Related:
 [[cumulus-routes-dsl-facts]], [[cumulus-fixture-and-test-facts]], [[re-probe-issue-claims]].
