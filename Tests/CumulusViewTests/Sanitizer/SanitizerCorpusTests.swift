@@ -66,8 +66,10 @@ struct SanitizerCorpusTests {
     func payload(entry: CorpusEntry) {
         let plainOutput = Self.plain.sanitize(entry.input).value
         let output = Self.post.sanitize(entry.input).value
-        #expect(CanonicalGrammarChecker.violations(in: plainOutput) == [], "without embeds")
-        #expect(CanonicalGrammarChecker.violations(in: output) == [], "with the YouTube embed")
+        #expect(CanonicalGrammarChecker.violations(in: plainOutput, embeds: []) == [], "without embeds")
+        #expect(
+            CanonicalGrammarChecker.violations(in: output, embeds: [SanitizerFixtures.youTubeChecked]) == [],
+            "with the YouTube embed")
         #expect(
             Array(output.utf8) == Array(entry.expected.utf8),
             "output:   \(output)\nexpected: \(entry.expected)")

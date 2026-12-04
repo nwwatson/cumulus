@@ -24,9 +24,17 @@ enum SanitizerFixtures {
 }
 
 extension SanitizerFixtures {
+    static let youTubeHost = "www.youtube.com"
+    static let youTubePathPrefix = "/embed/"
+
     /// The tests' own equivalent of prose-swift's `Embed.youTube` (app code,
     /// #218), matching `youtube_videos/_youtube_video.html.erb`.
-    static let youTube = HTMLSanitizer.Embed(host: "www.youtube.com", pathPrefix: "/embed/")
+    static let youTube = HTMLSanitizer.Embed(host: youTubeHost, pathPrefix: youTubePathPrefix)
+
+    /// The same embed, as `CanonicalGrammarChecker` reads it: the two strings
+    /// are shared, the matching code is not.
+    static let youTubeChecked = CanonicalGrammarChecker.Embed(
+        host: youTubeHost, pathPrefix: youTubePathPrefix)
 }
 
 /// Expects `sanitize(input)` to be `expected`, compared as UTF-8 bytes

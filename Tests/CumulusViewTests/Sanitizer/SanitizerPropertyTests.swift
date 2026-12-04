@@ -64,19 +64,27 @@ enum HostileInput {
 /// The properties of ADR 0031 decision 4, over the corpus and generated input.
 @Suite("HTMLSanitizer properties")
 struct SanitizerPropertyTests {
-    static let sanitizers: [(name: String, sanitizer: HTMLSanitizer)] = [
-        ("plain", HTMLSanitizer()), ("youTube", HTMLSanitizer(embeds: [SanitizerFixtures.youTube])),
-    ]
+    /// Each sanitizer with the embeds `CanonicalGrammarChecker` is told it had.
+    static let sanitizers:
+        [(name: String, sanitizer: HTMLSanitizer, checked: [CanonicalGrammarChecker.Embed])] = [
+            ("plain", HTMLSanitizer(), []),
+            (
+                "youTube", HTMLSanitizer(embeds: [SanitizerFixtures.youTube]),
+                [SanitizerFixtures.youTubeChecked]
+            ),
+        ]
 
     /// Every property for one input. Returns a description of each failure.
-    static func failures(_ input: String, sanitizer: HTMLSanitizer) -> [String] {
+    static func failures(
+        _ input: String, sanitizer: HTMLSanitizer, checked: [CanonicalGrammarChecker.Embed]
+    ) -> [String] {
         var failures: [String] = []
         let output = sanitizer.sanitize(input).value
         let again = sanitizer.sanitize(output).value
         if Array(again.utf8) != Array(output.utf8) {
             failures.append("not a fixed point: \(output.debugDescription) -> \(again.debugDescription)")
         }
-        let violations = CanonicalGrammarChecker.violations(in: output)
+        let violations = CanonicalGrammarChecker.violations(in: output, embeds: checked)
         if !violations.isEmpty {
             failures.append("grammar: \(violations) in \(output.debugDescription)")
         }
@@ -138,8 +146,8 @@ struct SanitizerPropertyTests {
         var failed = 0
         for index in 0..<HostileInput.count {
             let input = HostileInput.make(index)
-            for (name, sanitizer) in Self.sanitizers {
-                let failures = Self.failures(input, sanitizer: sanitizer)
+            for (name, sanitizer, checked) in Self.sanitizers {
+                let failures = Self.failures(input, sanitizer: sanitizer, checked: checked)
                 guard !failures.isEmpty else { continue }
                 failed += 1
                 Issue.record(
@@ -157,8 +165,8 @@ struct SanitizerPropertyTests {
     func corpus() {
         #expect(!CorpusEntry.all.isEmpty)
         for entry in CorpusEntry.all {
-            for (name, sanitizer) in Self.sanitizers {
-                let failures = Self.failures(entry.input, sanitizer: sanitizer)
+            for (name, sanitizer, checked) in Self.sanitizers {
+                let failures = Self.failures(entry.input, sanitizer: sanitizer, checked: checked)
                 if !failures.isEmpty {
                     Issue.record("\(entry.id) (\(name)): \(failures.joined(separator: "\n"))")
                 }
@@ -179,7 +187,11 @@ struct SanitizerPropertyTests {
                 failures.append("not a fixed point")
             }
             if !small.removals(in: output).isEmpty { failures.append("removals in output") }
-            if !CanonicalGrammarChecker.violations(in: output).isEmpty { failures.append("grammar") }
+            if !CanonicalGrammarChecker.violations(in: output, embeds: [SanitizerFixtures.youTubeChecked])
+                .isEmpty
+            {
+                failures.append("grammar")
+            }
             guard !failures.isEmpty else { continue }
             failed += 1
             Issue.record(

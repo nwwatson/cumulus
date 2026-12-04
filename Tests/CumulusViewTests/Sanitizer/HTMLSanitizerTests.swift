@@ -403,7 +403,8 @@ struct HTMLSanitizerTests {
         #expect(
             Self.plain.removals(in: nested(300))
                 == Array(repeating: Removal(kind: .element("div")), count: 44))
-        #expect(CanonicalGrammarChecker.violations(in: Self.plain.sanitize(nested(300)).value) == [])
+        #expect(
+            CanonicalGrammarChecker.violations(in: Self.plain.sanitize(nested(300)).value, embeds: []) == [])
         // A void element at the limit is still written.
         expectSanitized(
             String(repeating: "<p>", count: 256) + "<br>",
