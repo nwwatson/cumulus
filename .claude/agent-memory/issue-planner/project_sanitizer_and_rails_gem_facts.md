@@ -1,0 +1,50 @@
+---
+name: cumulus-sanitizer-and-rails-gem-facts
+description: Facts for any plan touching HTMLSanitizer (ADR 0031), rich-text allowlists, or claims about what Prose's Rails gems allow — Character-level scanning misses markup, entity-table compile cost, how to read the pinned gems without a bundle, Lexxy's own allowlist override, no real Prose export or Lexxy output exists
+metadata:
+  type: project
+---
+
+Established 2026-12-04 while planning #16 (sanitizer implementation).
+
+- **Never scan markup with `Character`/`String` APIs.** Probed on 6.4.2:
+  `"<\u{0338}script>".contains("<")` is false and `firstIndex(of: "<")` is
+  nil (a combining mark fuses with the preceding scalar); same for `"`.
+  `"e\u{301}" == "\u{E9}"` is true. Security-relevant string work scans
+  UTF-8 bytes; tests compare `Array(x.utf8)`. `SafeHTML: Equatable` uses
+  `String ==`.
+- **Large lookup tables: one string literal, not a dictionary literal.**
+  WHATWG's 2,231 named entities as `[String: String]` cost 1.3 s
+  emit-module / 7.0 s `-O`; a multi-line string parsed lazily costs
+  0.15 s / 0.26 s (6.4.2 only; 6.2 unprobed).
+- CumulusView's sources contain no `import` at all (not even Foundation).
+- **Reading Prose's pinned gems:** none are installed locally (no rbenv
+  gems, no vendor/bundle; system ruby is 2.6). `curl
+  https://rubygems.org/downloads/<gem>-<ver>.gem`, then `tar -xf` and untar
+  `data.tar.gz`. Pins in `prose-rails/Gemfile.lock`: rails-html-sanitizer
+  1.7.1, loofah 2.25.2, actiontext 8.1.3.1, lexxy 0.9.32 (all MIT).
+  Nothing can be *run* under Rails here: say "read, not run".
+- **Lexxy overrides Action Text's allowlist itself:** `lib/lexxy/engine.rb`
+  initializer `lexxy.sanitization` adds tags `video audio source embed
+  table tbody tr th td` and attributes `controls poster data-language style
+  value start` in `on_load(:action_text_content)`. Prose's
+  `action_text.rb` assigns the same accessors in `after_initialize`, so the
+  effective list depends on load order (unverified). ADR 0031 does not
+  mention this.
+- Rails' `PermitScrubber` replaces a disallowed element by its children, so
+  it keeps `<script>` text; Action Text still uses the HTML4 sanitizer;
+  Loofah has 27 schemes including `data`.
+- **No real Prose export and no captured Lexxy output exist** in any of the
+  three repos. `prose-swift/Tests/AppTests/Fixtures/prose-export/` is
+  hand-written (4 bodies). A criterion that says "real export" needs an
+  owner decision, not an invented fixture.
+- Review-time oracle precedent: `tools/review/html5-oracle/` (html5lib in
+  `.build/oracle-venv`), not a test target and not in `bin/check`.
+
+**Why:** #16's ADR wrote the Rails lists from memory and its acceptance
+assumed an export that does not exist; each fact above cost a probe.
+**How to apply:** cite for #218 (post bodies), M4 comments (second
+preset), M5 attachments/import cutover, and any plan that adds
+byte-sensitive parsing to a runtime target. Related:
+[[prose-rails-render-facts]], [[reprobe-issue-claims]],
+[[spec-anchored-grammar]].
