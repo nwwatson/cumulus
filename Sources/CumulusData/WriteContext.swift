@@ -4,7 +4,9 @@ import Foundation
 /// creates or updates, and the instant it stamps into `createdAt` and
 /// `updatedAt` (ADR 0026 §5).
 ///
-/// `create(on:)` and `save(on:)` build one per call. Rails analogue: none —
+/// `create(on:)` and `save(on:)` build one per call and hand the same one to
+/// every write hook (`beforeValidation(_:)`, `beforeSave(_:)`,
+/// `beforeCreate(_:)`) and every custom rule. Rails analogue: none —
 /// a Rails callback reads `self`, `new_record?` and `Time.current`; a Swift
 /// value has no `new_record?`, so the operation travels with the write.
 public struct WriteContext: Sendable {
