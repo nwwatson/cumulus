@@ -419,9 +419,11 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   declaration site (`PagesController (App/routes.swift:12)`), because Swift
   cannot recover a method name (ADR 0010 §6); no helper-name column.
 - `Resources` has no `only:`: the actions are the labelled method
-  references you pass (`index:`, `show:`; M2 adds the other five), so a
-  missing method is a compile error. The path segment is the controller
-  name minus `Controller`, snake-cased. No `PostsController.self` argument.
+  references you pass, in the order `index:`, `new:`, `create:`, `show:`,
+  `edit:`, `update:`, `destroy:` (Rails' verbs and paths; `update` answers
+  PATCH and PUT), so a missing method is a compile error. The path segment
+  is the controller name minus `Controller`, snake-cased. No
+  `PostsController.self` argument.
 - A member action takes its param as a typed second argument:
   `func show(_ req: Request, slug: String) async throws -> some AsyncResponseEncodable`.
   Collection actions keep ADR 0006's `(Request)` signature. A param that
@@ -450,11 +452,22 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   actions and templates. Not `@RequestLocal static var` — that is global
   mutable state and does not compile in Swift 6 mode. One scope spans
   filters → action → render.
-- Namespaces (M2): the prefix lives on the value
-  (`Resources(in: Namespace("admin"), …)`), filters live in `body`'s
-  `Group`. No `Namespace("admin") { … }` block form.
-- An action returns one kind of thing. Branching render-vs-redirect is an
-  M2 gap, not something to hack with `Response`.
+- Namespaces (ADR 0010 §5): `static let admin = Namespace("admin")`, passed
+  as `in: admin` to `Root`, `Resources` or `Resource`. The prefix lives on
+  the value, filters live in `body`'s `Group`. No `Namespace("admin") { … }`
+  block form.
+- Use `Resource("session", in: admin, new:, create:, …)` for a thing there
+  is one of: no param, no `index:`, name written out (no singularizer).
+- Form pages have helpers: `newPath()` and `editPath(slug)` (`editPath()` on
+  a singular `Resource`). A form posts to `path()` or `path(slug)`.
+- `create`, `update` and `destroy` must return `FormOutcome` (ADR 0027):
+  `.redirect(to: Routes.posts.path(), notice: "…")` is a 303,
+  `.invalid(render(PostsNew(…)))` is a 422. A plain page does not compile.
+  Never hand-build a `Response` for this. `notice`/`alert` wait on #209.
+- A form that updates or deletes POSTs to the member path with a hidden
+  `_method` field: `patch`, `put` or `delete`, in a URL-encoded body only.
+  The router reads it before any filter runs. Unknown value: 400. Action
+  not declared, or no `_method` where there is no `create`: 404.
 - RESTful resources over ad-hoc `Get`s; custom actions are a smell —
   prefer a new resource (Rails doctrine holds here).
 - Mass assignment is impossible: forms decode into generated `Draft` structs,

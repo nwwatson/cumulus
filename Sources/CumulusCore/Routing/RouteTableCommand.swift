@@ -5,7 +5,7 @@ import Vapor
 /// columns with two-space gutters, no header and no borders (so the output
 /// stays grep-friendly).
 ///
-/// Columns: method, path, `Controller#action` (a `Resources` row) or
+/// Columns: method, path, `Controller#action` (a `Resources` or `Resource` row) or
 /// `Controller (file:line)` (a `Root`/`Get` row, ADR 0010 §6 — Swift cannot
 /// recover a method's name from a function value, so the declaration site
 /// stands in), filters, and the param check (`String`, or `String, .slug`
