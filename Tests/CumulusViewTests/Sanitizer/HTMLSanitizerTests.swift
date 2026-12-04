@@ -430,6 +430,19 @@ struct HTMLSanitizerTests {
         #expect(Self.plain.removals(in: output) == [])
     }
 
+    /// From the plan's regression list; it lives here rather than in
+    /// `regressions.jsonl` because its `expected` would be 4 MiB.
+    @Test("2 MiB of < is cut to fit the limit and stays a fixed point", .timeLimit(.minutes(1)))
+    func twoMiBOfLessThan() {
+        let input = String(repeating: "<", count: 2 * 1024 * 1024)
+        let output = Self.plain.sanitize(input).value
+        #expect(output.utf8.count == HTMLSanitizer.maximumBytes)
+        #expect(output.utf8.allSatisfy { "&lt;".utf8.contains($0) })
+        #expect(Self.plain.removals(in: input) == [Removal(kind: .truncated)])
+        #expect(Array(Self.plain.sanitize(output).value.utf8) == Array(output.utf8))
+        #expect(Self.plain.removals(in: output) == [])
+    }
+
     @Test("100,000 attributes on one tag", .timeLimit(.minutes(1)))
     func manyAttributes() {
         var tag = "<p"
