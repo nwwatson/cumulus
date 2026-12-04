@@ -1,0 +1,52 @@
+import Foundation
+import Testing
+
+@testable import CumulusView
+
+/// What real rich text keeps and loses: Lexxy 0.9.32 output and Prose's
+/// YouTube partial, against goldens in `Fixtures/fidelity/` (see its README).
+@Suite("HTMLSanitizer fidelity goldens")
+struct SanitizerFidelityTests {
+    static let cases = [
+        "headings", "lists", "code-block", "figure", "links", "inline-formatting", "table", "youtube",
+    ]
+
+    @Test("every fixture directory is a case")
+    func caseCount() throws {
+        let directories = try FileManager.default.contentsOfDirectory(
+            at: SanitizerFixtures.url("fidelity"), includingPropertiesForKeys: [.isDirectoryKey]
+        )
+        .filter { try $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true }
+        .map(\.lastPathComponent)
+        #expect(Set(directories) == Set(Self.cases))
+        #expect(Self.cases.count == 8)
+    }
+
+    @Test("input sanitizes to expected, and expected is a fixed point", arguments: cases)
+    func golden(_ name: String) throws {
+        let input = try SanitizerFixtures.text("fidelity/\(name)/input.html")
+        let expected = try SanitizerFixtures.text("fidelity/\(name)/expected.html")
+        expectSanitized(input, expected, embeds: [SanitizerFixtures.youTube])
+        expectSanitized(expected, expected, embeds: [SanitizerFixtures.youTube])
+        #expect(HTMLSanitizer(embeds: [SanitizerFixtures.youTube]).removals(in: expected).isEmpty)
+    }
+
+    @Test("the YouTube partial keeps its iframe with the embed and no removals")
+    func youTubeKept() throws {
+        let input = try SanitizerFixtures.text("fidelity/youtube/input.html")
+        let sanitizer = HTMLSanitizer(embeds: [SanitizerFixtures.youTube])
+        #expect(sanitizer.removals(in: input).isEmpty)
+        #expect(
+            sanitizer.sanitize(input).value.contains(
+                "<iframe src=\"https://www.youtube.com/embed/dQw4w9WgXcQ\""))
+    }
+
+    @Test("without embeds the YouTube partial loses its iframe")
+    func youTubeDropped() throws {
+        let input = try SanitizerFixtures.text("fidelity/youtube/input.html")
+        let expected = try SanitizerFixtures.text("fidelity/youtube/expected-no-embeds.html")
+        expectSanitized(input, expected)
+        expectSanitized(expected, expected)
+        #expect(HTMLSanitizer().removals(in: input) == [HTMLSanitizer.Removal(kind: .element("iframe"))])
+    }
+}
