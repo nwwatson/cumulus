@@ -74,7 +74,10 @@ Tracked as issues rather than prose, so they cannot be forgotten:
   ADR-0002 bet pays off.
 - No Swift HTML sanitizer exists
   ([#16](https://github.com/nwwatson/cumulus/issues/16)) — it is the entire XSS
-  boundary and must be settled before M5 stores user rich text.
+  boundary. Moved from M5 to M2 by
+  [#215](https://github.com/nwwatson/cumulus/issues/215): it must be done
+  before the admin can save post HTML
+  ([#218](https://github.com/nwwatson/cumulus/issues/218)).
 - Remaining PRD §6 risks (MongoKitten bus factor, image processing, macro build
   cost, WebSocket Turbo streams) get issues when their milestone is expanded.
 

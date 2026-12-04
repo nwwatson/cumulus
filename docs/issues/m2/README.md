@@ -38,8 +38,8 @@ The survey turned up things the epic didn't list:
 - **Prose's editor never submits a form.** It autosaves JSON. M2 ports
   the HTML redirect/422 branch and fences autosave. Draft 20, decision 1.
 - **Admin-authored HTML crosses the XSS boundary before #16 (M5).**
-  Draft 17 (risk) decides whether to trust it, pull #16 forward, or
-  store a non-HTML source.
+  Draft 17 (risk) was to decide whether to trust it, pull #16 forward, or
+  store a non-HTML source. #215 chose to pull #16 forward.
 - **TOC, `bodyPlain` and reading time must now be computed on save**,
   with no HTML parser in the graph. Draft 20, decision 5, with a
   `kind:gap` exit.
@@ -53,8 +53,7 @@ Fenced out of M2 on purpose:
   dashboard analytics, `require_admin` sections.
 
 Standing risks pulled in because this is their milestone: none listed
-in PLAN.md is M2's. #16 (sanitizer) is M5, but draft 17 decides whether
-M2 pulls it forward.
+in PLAN.md was M2's. #16 (sanitizer) was M5; #215 moved it into M2.
 
 Already filed, so skipped as drafts (no duplicates):
 - **#168:** `Root`/`Get` refuse `any AsyncResponseEncodable`.
@@ -85,20 +84,22 @@ Both are listed in the progress checklist below.
 | #213 (15) | `cumulus g model\|controller\|scaffold` | high | cli | feature | yes | 05, 06, 09, 10, 13 |
 | #214 (16) | Risk: first deployed index upgrade; session TTL | medium | odm, cli | risk | | 14 |
 | #215 (17) | Risk: admin HTML before #16 | high | view | risk | | — |
+| #16 | Risk: HTML sanitizer (moved from M5 by #215) | high | view | risk | **yes** | — |
 | #216 (18) | Port: setup, sign in/out, User/Session | high | port | feature | | 14 |
 | #217 (19) | Port: admin layout, flash, dashboard stub | medium | port | feature | | 11, 12, 18 |
-| #218 (20) | Port: admin posts CRUD; publish goes live | high | port | feature | | 05–07, 09, 10, 13, 15, 17, 19 |
+| #218 (20) | Port: admin posts CRUD; publish goes live | high | port | feature | | 05–07, 09, 10, 13, 15, 17, 19, #16 |
 | #219 (21) | M2 demo, production-shaped | medium | port | chore | | 16, 18–20 |
 
 **Counts:** 18 high and 3 medium. Every implementation draft waits on
 one of four design ADRs, so `/design-api` runs four times before any M2
-code.
+code. #16, added later, is not in these counts and needs its own ADR.
 
 ## Progress — suggested order of work
 
 - [x] #199 — Design: the ODM write surface — save/update/delete, validations, callbacks, partial updates — `/design-api`
 - [x] #200 — Design: form requests and responses — write routes, method override, Draft decoding, redirect/422 outcomes — `/design-api` (answers #168)
-- [ ] #215 — Risk: storing admin-authored post HTML before the sanitizer (#16) exists — decision only; can run any time before #218
+- [x] #215 — Risk: storing admin-authored post HTML before the sanitizer (#16) exists — decided 2026-12-03: option (b), #16 moves into M2
+- [ ] #16 — Risk: no Swift HTML sanitizer for rich text — `/design-api`; must be done before #218 (moved from M5 by #215)
 - [x] #201 — Design: the form builder — KeyPath-typed fields, error rendering, CSRF field (or the verdict that plain HTML wins) — `/design-api` (decides #166 for M2)
 - [x] #202 — Design: sessions, flash and auth primitives — what the framework owns vs what `cumulus g auth` generates — `/design-api`
 - [ ] #166 — Gap: templates can't name Foundation/CumulusData types (not pulled into M2: ADR 0028 decision 5)
