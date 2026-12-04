@@ -99,7 +99,8 @@ code. #16, added later, is not in these counts and needs its own ADR.
 - [x] #199 — Design: the ODM write surface — save/update/delete, validations, callbacks, partial updates — `/design-api`
 - [x] #200 — Design: form requests and responses — write routes, method override, Draft decoding, redirect/422 outcomes — `/design-api` (answers #168)
 - [x] #215 — Risk: storing admin-authored post HTML before the sanitizer (#16) exists — decided 2026-12-03: option (b), #16 moves into M2
-- [ ] #16 — Risk: no Swift HTML sanitizer for rich text — `/design-api`; must be done before #218 (moved from M5 by #215)
+- [x] #16 — Risk: no Swift HTML sanitizer for rich text — `/design-api`; must be done before #218 (moved from M5 by #215)
+- [ ] #236 — Risk: run the sanitizer's export round-trip against a real Prose export (follow-up to #16, criterion 5; before M5 cutover)
 - [x] #201 — Design: the form builder — KeyPath-typed fields, error rendering, CSRF field (or the verdict that plain HTML wins) — `/design-api` (decides #166 for M2)
 - [x] #202 — Design: sessions, flash and auth primitives — what the framework owns vs what `cumulus g auth` generates — `/design-api`
 - [ ] #166 — Gap: templates can't name Foundation/CumulusData types (not pulled into M2: ADR 0028 decision 5)
