@@ -72,12 +72,15 @@ Tracked as issues rather than prose, so they cannot be forgotten:
   ([#8](https://github.com/nwwatson/cumulus/issues/8)) and plugin incrementality
   ([#10](https://github.com/nwwatson/cumulus/issues/10)) decide whether the
   ADR-0002 bet pays off.
-- No Swift HTML sanitizer exists
-  ([#16](https://github.com/nwwatson/cumulus/issues/16)) — it is the entire XSS
-  boundary. Moved from M5 to M2 by
-  [#215](https://github.com/nwwatson/cumulus/issues/215): it must be done
+- The HTML sanitizer is the entire XSS boundary for rich text. It now
+  exists: `HTMLSanitizer` in CumulusView
+  ([#16](https://github.com/nwwatson/cumulus/issues/16), ADR 0031), built
   before the admin can save post HTML
-  ([#218](https://github.com/nwwatson/cumulus/issues/218)).
+  ([#218](https://github.com/nwwatson/cumulus/issues/218)). Its adversarial
+  corpus (`Tests/CumulusViewTests/Sanitizer/Fixtures/corpus/`) is the
+  standing regression suite: every new report becomes a corpus line. Still
+  open: the round-trip against a real Prose export
+  (`docs/security/html-sanitizer-audit.md`).
 - Remaining PRD §6 risks (MongoKitten bus factor, image processing, macro build
   cost, WebSocket Turbo streams) get issues when their milestone is expanded.
 
