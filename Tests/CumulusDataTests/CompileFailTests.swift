@@ -4,7 +4,8 @@ import Testing
 /// Compile-time guarantees of the query builder (#104, ADR 0013 §3), the
 /// routes DSL (#112, ADR 0010 §1 and §7, the `routes-` fixtures), the
 /// non-HTML buffers (#173, ADR 0012, the `view-` fixtures) and `HTMLBuffer.css`
-/// inside `<style>` (#165, ADR 0021, the `view-css-` fixtures) that no
+/// inside `<style>` (#165, ADR 0021, the `view-css-` fixtures), and the
+/// validation rules (#204, ADR 0030, the `validation-` fixture) that no
 /// runtime test can pin: each fixture under `CompileFail/` is handed to
 /// `swiftc -typecheck` against the `CumulusData` module `swift build` just
 /// produced, and must fail at its marked line.
@@ -47,6 +48,17 @@ struct CompileFailTests {
         try Self.expectCompileFailure(
             fixture: "wrong-root-index-keypath.swift",
             naming: ["PartialKeyPath<Category>", "PartialKeyPath<Post>"]
+        )
+    }
+
+    @Test(
+        "a validation rule on a KeyPath rooted at another model does not compile",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func wrongRootValidationKeyPathDoesNotCompile() throws {
+        try Self.expectCompileFailure(
+            fixture: "validation-wrong-root-keypath.swift",
+            naming: ["KeyPath<Category, String>", "KeyPath<Post, String>"]
         )
     }
 

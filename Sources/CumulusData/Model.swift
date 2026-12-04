@@ -9,7 +9,8 @@ import MongoKitten
 /// (declared defaults apply to keys a stored document lacks; a `nil`
 /// optional is encoded as an absent key, as synthesized Codable does), the
 /// `id` → `"_id"` rename, `fieldPath(_:)`, and `stampTimestamps(at:creating:)`
-/// when the struct declares `createdAt` or `updatedAt`.
+/// when the struct declares `createdAt` or `updatedAt`. `indexes` and
+/// `validations` are the struct's own to declare; both default to none.
 public protocol Model: Codable, Sendable {
     /// Collection name; defaults to the pluralized, lowercased type name.
     static var collection: String { get }
@@ -43,6 +44,22 @@ public protocol Model: Codable, Sendable {
     /// register the model in `app.cumulus.models` and run `db prepare`.
     static var indexes: [Index<Self>] { get }
 
+    /// The rules `create(on:)` and `save(on:)` check before they write, as an
+    /// array literal over the model's own KeyPaths; defaults to none.
+    ///
+    /// ```swift
+    /// static var validations: [ValidationRule<Post>] {
+    ///     [.presence(\.title), .length(\.metaDescription, max: 160), .unique(\.slug)]
+    /// }
+    /// ```
+    ///
+    /// Every rule runs, in order; if any fails, the write throws
+    /// ``ValidationFailed`` with all of their messages. `insert` never runs
+    /// them. Rails analogue: `validates :title, presence: true`. The
+    /// divergence (ADR 0026 §4): an array of values checked by the compiler,
+    /// not class macros run at load.
+    static var validations: [ValidationRule<Self>] { get }
+
     /// Sets `createdAt` (only when `creating`) and `updatedAt` to `now`;
     /// called by `create(on:)` and `save(on:)` just before they write, never
     /// by `insert` (ADR 0026 §8). Defaults to doing nothing.
@@ -62,6 +79,8 @@ extension Model {
     }
 
     public static var indexes: [Index<Self>] { [] }
+
+    public static var validations: [ValidationRule<Self>] { [] }
 
     public mutating func stampTimestamps(at now: Date, creating: Bool) {}
 }

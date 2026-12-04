@@ -150,8 +150,8 @@ struct WriteIntegrationTests {
         }
     }
 
-    @Test("a duplicate unique key on save throws UpdateFailed with code 11000")
-    func duplicateKeyOnSaveThrowsUpdateFailed() async throws {
+    @Test("a duplicate unique key on save throws ValidationFailed, value untouched")
+    func duplicateKeyOnSaveThrowsValidationFailed() async throws {
         try await withProbes { db async throws in
             var first = probe("taken")
             try await first.create(on: db.withClock { t1 })
@@ -160,32 +160,28 @@ struct WriteIntegrationTests {
 
             second.slug = "taken"
             let edited = second
-            let error = await #expect(throws: UpdateFailed<Probe>.self) {
+            let error = await #expect(throws: ValidationFailed<Probe>.self) {
                 try await second.save(on: db.withClock { t2 })
             }
-            #expect(error?.code == 11000)
-            #expect(error?.id == second.id)
-            #expect(error?.message.contains("E11000") == true)
-            #expect(error?.message.contains("slug_1") == true)
-            #expect(error?.description.contains("Probe") == true)
+            #expect(error?.errors.fullMessages == ["Slug has already been taken"])
             #expect(second == edited)
             #expect(second.updatedAt == t1)
             #expect(try await Probe.find(\.id, second.id, on: db).slug == "free")
         }
     }
 
-    @Test("a duplicate unique key on create throws InsertFailed, timestamps untouched")
-    func duplicateKeyOnCreateThrowsInsertFailed() async throws {
+    @Test("a duplicate unique key on create throws ValidationFailed, timestamps untouched")
+    func duplicateKeyOnCreateThrowsValidationFailed() async throws {
         try await withProbes { db async throws in
             var first = probe("taken")
             try await first.create(on: db.withClock { t1 })
 
             let original = probe("taken")
             var second = original
-            let error = await #expect(throws: InsertFailed<Probe>.self) {
+            let error = await #expect(throws: ValidationFailed<Probe>.self) {
                 try await second.create(on: db.withClock { t2 })
             }
-            #expect(error?.failures.map(\.code) == [11000])
+            #expect(error?.errors.fullMessages == ["Slug has already been taken"])
             #expect(second == original)
             #expect(second.createdAt == given)
             #expect(second.updatedAt == given)

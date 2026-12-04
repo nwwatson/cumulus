@@ -2,6 +2,11 @@
 /// `insert(_:on:)` when the server accepts the command but refuses a
 /// document, most often a duplicate `_id` or unique-index key (code 11000).
 ///
+/// `create(on:)` throws it too, but turns a duplicate on a declared
+/// single-field unique index into ``ValidationFailed``; a duplicate `_id`, a
+/// duplicate on a compound or undeclared index, and every other refusal
+/// still arrive here.
+///
 /// Rails analogue: `ActiveRecord::RecordNotUnique` (from `create!`). The
 /// driver reports a refused document as a `writeErrors` entry on a reply
 /// whose `ok` is 1, not as a thrown error, so Cumulus raises this one; it

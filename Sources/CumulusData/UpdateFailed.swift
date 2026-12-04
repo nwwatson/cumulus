@@ -1,5 +1,9 @@
-/// A `save(on:)` the server refused — most often a unique-index key another
-/// document already holds (code 11000).
+/// A `save(on:)` the server refused — most often a compound unique-index key
+/// another document already holds (code 11000).
+///
+/// A duplicate on a declared single-field unique index is thrown as
+/// ``ValidationFailed`` instead; a duplicate on a compound or undeclared
+/// index, and every other refusal, arrives here.
 ///
 /// Rails analogue: `ActiveRecord::RecordNotUnique` from `save!`. Like
 /// ``InsertFailed``, it exists because the driver reports a refused write
