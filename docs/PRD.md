@@ -152,13 +152,12 @@ struct PostsController: Controller {
 
   func show(_ req: Request) async throws -> some ResponseEncodable {
     let post = try await Post.published.find(slug: req.params.slug, on: db)
-    return render(PostsShow(post: post, comments: try await post.approvedComments(on: db),
-                            currentIdentity: req.identity))
+    return render(PostsShow(post: post, comments: try await post.approvedComments(on: db)))
   }
 }
 ```
 
-Strong params: `cumulus g scaffold` generates a `Post.Draft` struct (subset of fields, all optional/defaulted) that forms decode into; mass assignment is impossible by construction. Filters/middleware compose in declaration order (`before`, `after`, per-namespace middleware). Sessions are cookie-backed with a signed/encrypted store; `Current`-style request context (identity, request ID) flows through TaskLocals.
+Strong params: `cumulus g scaffold` generates a `Post.Draft` struct (subset of fields, all optional/defaulted) that forms decode into; mass assignment is impossible by construction. Filters/middleware compose in declaration order (`before`, `after`, per-namespace middleware). Sessions are app models found by a signed cookie (ADR 0029); `Current`-style request context (identity, request ID) flows through TaskLocals.
 
 ### 4.4 Hotwire + CumulusAssets
 
@@ -174,7 +173,7 @@ Locked: Mongo-backed, no Redis. Jobs are Codable structs claimed via atomic `fin
 
 ### 4.7 Auth
 
-Rails-8-style: auth is **generated into the app**, not hidden in the framework. `cumulus g auth` emits sessions + bcrypt (password hashing via swift-crypto/bcrypt), password reset, and the `Authenticatable` protocol wiring; the framework supplies primitives (secure session store, token generation, `req.identity`). Prose additions arrive on the ladder: subscriber magic-link sessions (M3), WebAuthn passkeys via the swift-webauthn library (M5).
+Rails-8-style: auth is **generated into the app**, not hidden in the framework. `cumulus g auth` emits users, sessions and bcrypt sign-in; the framework supplies primitives (signed cookies, token generation, flash, CSRF). Identity is app code (`Current.user`), and there is no password reset, because Prose has none (ADR 0029). Prose additions arrive on the ladder: subscriber magic-link sessions (M3), WebAuthn passkeys via the swift-webauthn library (M5).
 
 ## 5. Milestone ladder
 

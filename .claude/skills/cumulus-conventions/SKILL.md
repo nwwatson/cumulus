@@ -145,7 +145,7 @@ Rules that must hold in every template you write:
 - Literal `{` `}` in text must be written `\{` `\}`.
 - A view's Swift type is its path in UpperCamelCase: `posts/show.html` becomes
   `PostsShow`, constructed with its props and handed to `render`
-  (`render(PostsShow(post: post, currentUser: req.identity))`). A leading
+  (`render(PostsShow(post: post))`). A leading
   `components/` is dropped, so a component is named by the rest of its path:
   `components/card.html` is `Card` (`<Card …>`), `components/comment_row.html`
   is `CommentRow`, `components/forms/field.html` is `FormsField`. A leading
