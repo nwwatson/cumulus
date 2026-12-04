@@ -2,9 +2,9 @@ import Foundation
 import MongoKitten
 
 extension Model {
-    /// Writes this model as a new document, stamping `createdAt` and
-    /// `updatedAt` with the database clock's current instant first (ADR 0026
-    /// §1, §8). Rails analogue: `post.save!` on a new record, or
+    /// Writes this model as a new document, once its `validations` pass,
+    /// stamping `createdAt` and `updatedAt` with the database clock's current
+    /// instant first (ADR 0026 §1, §4, §8). Rails analogue: `post.save!` on a new record, or
     /// `Post.create!`.
     ///
     /// ```swift
@@ -21,22 +21,34 @@ extension Model {
     /// than the reading. `insert(on:)` is the path that writes a value
     /// verbatim.
     ///
-    /// - Throws: ``InsertFailed`` when the server refuses the document, for
-    ///   example a duplicate `_id` or unique-index key (code 11000).
+    /// - Throws: ``ValidationFailed`` when a rule fails, or when the server
+    ///   refuses the document for a key held under a unique index `indexes`
+    ///   declares on a single field; ``InsertFailed`` when it refuses the
+    ///   document for anything else, for example a duplicate `_id` or
+    ///   compound key (code 11000); whatever a custom rule throws.
     public mutating func create(on db: Database) async throws {
         let write = WriteContext(db: db, operation: .create, now: db.clock().snappedToBSONMillisecond)
+        // ADR 0026 §1 step 2.
+        let errors = try await validationErrors(write)
+        guard errors.isEmpty else { throw ValidationFailed(errors: errors) }
         // ADR 0026 §1 steps 5 (stamp) and 6 (write), on a copy so a refused
         // write leaves `self` unstamped.
         var stamped = self
         stamped.stampTimestamps(at: write.now, creating: true)
         let reply = try await db.mongo[Self.collection].insertEncoded(stamped)
+        if let refusal = reply.writeErrors?.first,
+            let taken = Self.duplicateKeyFailure(
+                code: refusal.code, message: refusal.message, databaseName: db.mongo.name)
+        {
+            throw taken
+        }
         try Self.throwIfRefused(reply)
         self = stamped
     }
 
     /// Replaces the stored document that has this model's `_id` with this
-    /// model, stamping `updatedAt` with the database clock's current instant
-    /// first (ADR 0026 §1, §7, §8). Rails analogue: `post.save!` on a
+    /// model, once its `validations` pass, stamping `updatedAt` with the
+    /// database clock's current instant first (ADR 0026 §1, §4, §7, §8). Rails analogue: `post.save!` on a
     /// persisted record (Rails' `update!` is: assign, then `save!`).
     ///
     /// ```swift
@@ -57,11 +69,17 @@ extension Model {
     /// snapped to a whole millisecond BSON stores exactly, so the value equals
     /// its reload; it can be a millisecond or two earlier than the reading.
     ///
-    /// - Throws: ``UpdateFailed`` when the server refuses the replacement,
-    ///   for example a unique-index key another document holds (code
-    ///   11000); ``ModelNotFound`` when no document has this `_id`.
+    /// - Throws: ``ValidationFailed`` when a rule fails, or when the server
+    ///   refuses the replacement for a key another document holds under a
+    ///   unique index `indexes` declares on a single field; ``UpdateFailed``
+    ///   when it refuses the replacement for anything else, for example a
+    ///   compound key (code 11000); ``ModelNotFound`` when no document has
+    ///   this `_id`; whatever a custom rule throws.
     public mutating func save(on db: Database) async throws {
         let write = WriteContext(db: db, operation: .update, now: db.clock().snappedToBSONMillisecond)
+        // ADR 0026 §1 step 2.
+        let errors = try await validationErrors(write)
+        guard errors.isEmpty else { throw ValidationFailed(errors: errors) }
         // ADR 0026 §1 steps 5 (stamp) and 6 (write), on a copy so a refused
         // write leaves `self` unstamped.
         var stamped = self
@@ -72,6 +90,11 @@ extension Model {
         // `ModelNotFound`. Not found is zero *matched*: an unchanged
         // replacement matches one and modifies none, and must succeed.
         if let refusal = reply.writeErrors?.first {
+            if let taken = Self.duplicateKeyFailure(
+                code: refusal.code, message: refusal.message, databaseName: db.mongo.name)
+            {
+                throw taken
+            }
             throw UpdateFailed<Self>(id: id, code: refusal.code, message: refusal.message)
         }
         guard reply.updatableCount > 0 else { throw ModelNotFound<Self>(id: id) }
@@ -92,6 +115,33 @@ extension Model {
         // command-level failure is thrown by the driver. Surface it here if
         // one is ever found.
         _ = try await db.mongo[Self.collection].deleteOne(where: ["_id": id])
+    }
+
+    /// The field error for a duplicate key on one of the single-field unique
+    /// indexes this model declares, or `nil` for any other refusal (ADR 0026
+    /// §6, ADR 0030 §8). It carries the message of the field's `.unique` rule
+    /// when there is one, so the pre-check and the index read the same.
+    ///
+    /// The server's message is parsed because the driver drops the reply's
+    /// `keyPattern`. It repeats the duplicated value, which is user input, so
+    /// the match is of the namespace and the whole index name right after the
+    /// *first* `E11000 …` — everything before that is the server's own text.
+    static func duplicateKeyFailure(
+        code: Int, message: String, databaseName: String
+    ) -> ValidationFailed<Self>? {
+        guard code == 11000,
+            let opening = message.range(of: "E11000 duplicate key error collection: ")
+        else { return nil }
+        let refusal = message[opening.upperBound...]
+        let index = indexes.first {
+            $0.unique && $0.fields.count == 1
+                && refusal.hasPrefix("\(databaseName).\(collection) index: \($0.name) dup key: ")
+        }
+        guard let field = index?.fields[0] else { return nil }
+        let rule = validations.first { $0.kind == .unique && $0.field == field }
+        var errors = ValidationErrors<Self>()
+        errors.add(field: field, rule?.message ?? "has already been taken")
+        return ValidationFailed(errors: errors)
     }
 }
 

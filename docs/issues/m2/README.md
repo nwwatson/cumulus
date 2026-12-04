@@ -103,7 +103,7 @@ code.
 - [x] #202 — Design: sessions, flash and auth primitives — what the framework owns vs what `cumulus g auth` generates — `/design-api`
 - [ ] #166 — Gap: templates can't name Foundation/CumulusData types (not pulled into M2: ADR 0028 decision 5)
 - [x] #203 — ODM: save, update and delete with timestamp maintenance
-- [ ] #204 — ODM: declarative validations with field-keyed errors and uniqueness against the live database
+- [x] #204 — ODM: declarative validations with field-keyed errors and uniqueness against the live database
 - [ ] #205 — ODM: lifecycle callbacks (BeforeValidation, BeforeSave, BeforeCreate, AfterCreate)
 - [x] #206 — ODM: partial updates — `$set` only the changed paths (or the ADR's recorded verdict against it) (closed by ADR 0026 decision 7)
 - [ ] #207 — Routes: CRUD verbs on Resources, Namespace + Resources(in:), method override
