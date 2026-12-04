@@ -17,6 +17,11 @@ enum HTMLToken: Equatable {
     /// A comment, bogus comment, doctype, `<?…>`, `<!…>` or CDATA section.
     /// Its content is never emitted, so it is not kept.
     case comment
+    /// A start or end tag that the end of input cut off ("EOF in tag"). The
+    /// spec emits nothing for it, and the tag has swallowed the rest of the
+    /// input; this token lets the serializer report that loss. Always the
+    /// last token.
+    case unterminatedTag(name: [UInt8])
 }
 
 /// A byte-level HTML tokenizer for the sanitizer. Not an HTML parser: it
@@ -39,7 +44,7 @@ enum HTMLToken: Equatable {
 /// | Data (.1) | `<` opens a tag, `&` a reference, else text |
 /// | Tag open (.6) | ASCII letter → start tag; `/` → end tag open; `!` → markup declaration; `?` → bogus comment; else `<` is text |
 /// | End tag open (.7) | letter → end tag; `>` → nothing; EOF → `</` is text; else bogus comment |
-/// | Tag name (.8) | ends at tab/LF/FF/space, `/`, `>`; ASCII-lowercased; NUL → U+FFFD; EOF drops the tag |
+/// | Tag name (.8) | ends at tab/LF/FF/space, `/`, `>`; ASCII-lowercased; NUL → U+FFFD; EOF drops the tag (`unterminatedTag`) |
 /// | Before/in/after attribute name (.32–.34) | name ends at whitespace, `/`, `>`, `=`; a leading `=` and any `"`, `'`, `<` are part of the name, as in the spec |
 /// | Before value, double/single/unquoted (.35–.38) | unquoted ends at whitespace or `>` only; backtick is an ordinary byte |
 /// | After quoted value (.39), self-closing (.40) | missing whitespace tolerated; `/` not followed by `>` ignored |
@@ -103,8 +108,7 @@ struct HTMLTokenizer {
             if let token = markup() {
                 return token
             }
-            // `</>` is consumed and yields nothing; a tag cut off by EOF
-            // leaves `position` at the end. Either way, loop.
+            // `</>` is consumed and yields nothing: loop.
         }
         return nil
     }
@@ -179,7 +183,7 @@ struct HTMLTokenizer {
     }
 
     /// Markup at the `<` at `position`. Returns `nil` when it yields no
-    /// token (`</>`, or a tag cut off by the end of input).
+    /// token (`</>`).
     private mutating func markup() -> HTMLToken? {
         let open = position + 1
         let byte = bytes[open]
@@ -256,8 +260,8 @@ struct HTMLTokenizer {
     /// `nameStart` is the first letter of the name. End tags are parsed the
     /// same way so a quoted `>` does not end them; their attributes are
     /// discarded. The end of input inside a tag drops the tag (spec: "EOF in
-    /// tag").
-    private mutating func tag(nameStart: Int, isEnd: Bool) -> HTMLToken? {
+    /// tag") and yields `unterminatedTag`.
+    private mutating func tag(nameStart: Int, isEnd: Bool) -> HTMLToken {
         let end = bytes.count
         var index = nameStart
         var name: [UInt8] = []
@@ -272,7 +276,7 @@ struct HTMLTokenizer {
         while true {
             // Before attribute name (.32).
             while index < end, Self.isWhitespace(bytes[index]) { index += 1 }
-            guard index < end else { return droppedAtEndOfInput() }
+            guard index < end else { return droppedAtEndOfInput(name) }
             let byte = bytes[index]
             if byte == greaterThan {
                 index += 1
@@ -280,7 +284,7 @@ struct HTMLTokenizer {
             }
             if byte == slash {
                 // Self-closing start tag (.40).
-                guard index + 1 < end else { return droppedAtEndOfInput() }
+                guard index + 1 < end else { return droppedAtEndOfInput(name) }
                 if bytes[index + 1] == greaterThan {
                     selfClosing = true
                     index += 2
@@ -303,7 +307,7 @@ struct HTMLTokenizer {
             }
             // After attribute name (.34).
             while index < end, Self.isWhitespace(bytes[index]) { index += 1 }
-            guard index < end else { return droppedAtEndOfInput() }
+            guard index < end else { return droppedAtEndOfInput(name) }
             guard bytes[index] == equals else {
                 if !isEnd {
                     attributes.append(HTMLAttribute(name: attributeName, value: []))
@@ -313,14 +317,14 @@ struct HTMLTokenizer {
             // Before attribute value (.35).
             index += 1
             while index < end, Self.isWhitespace(bytes[index]) { index += 1 }
-            guard index < end else { return droppedAtEndOfInput() }
+            guard index < end else { return droppedAtEndOfInput(name) }
             let quote = bytes[index]
             let valueRange: Range<Int>
             if quote == doubleQuote || quote == singleQuote {
                 // Attribute value, double- or single-quoted (.36, .37).
                 let valueStart = index + 1
                 guard let close = bytes[valueStart..<end].firstIndex(of: quote) else {
-                    return droppedAtEndOfInput()
+                    return droppedAtEndOfInput(name)
                 }
                 valueRange = valueStart..<close
                 index = close + 1
@@ -337,7 +341,7 @@ struct HTMLTokenizer {
                 while index < end, !Self.isWhitespace(bytes[index]), bytes[index] != greaterThan {
                     index += 1
                 }
-                guard index < end else { return droppedAtEndOfInput() }
+                guard index < end else { return droppedAtEndOfInput(name) }
                 valueRange = valueStart..<index
             }
             if !isEnd {
@@ -354,9 +358,9 @@ struct HTMLTokenizer {
         return .startTag(name: name, attributes: attributes, selfClosing: selfClosing)
     }
 
-    private mutating func droppedAtEndOfInput() -> HTMLToken? {
+    private mutating func droppedAtEndOfInput(_ name: [UInt8]) -> HTMLToken {
         position = bytes.count
-        return nil
+        return .unterminatedTag(name: name)
     }
 
     // MARK: - Bytes

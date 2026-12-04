@@ -358,6 +358,24 @@ struct HTMLSanitizerTests {
         #expect(Self.plain.removals(in: "a\r\nb") == [])
     }
 
+    /// PR #237 review, R1: the bytes are still dropped, but `[]` must keep
+    /// meaning "nothing lost".
+    @Test("a tag cut off by the end of input is dropped with the rest of the input, and reported")
+    func tagCutOffByEndOfInput() {
+        let quoted = "keep <p title=\"oops>rest <b>bold</b> end"
+        expectSanitized(quoted, "keep ")
+        #expect(Self.plain.removals(in: quoted) == [Removal(kind: .element("p"))])
+        let unquoted = "<img src=x onerror=alert(1)//"
+        expectSanitized(unquoted, "")
+        #expect(Self.plain.removals(in: unquoted) == [Removal(kind: .element("img"))])
+        // An end tag cut off the same way, and a bare name at the end.
+        expectSanitized("a</p title=\"x>b", "a")
+        #expect(Self.plain.removals(in: "a</p title=\"x>b") == [Removal(kind: .element("p"))])
+        #expect(Self.plain.removals(in: "a<div") == [Removal(kind: .element("div"))])
+        // Inside content that is dropped anyway, only the dropped element is reported.
+        #expect(Self.plain.removals(in: "<svg><a title=\"x") == [Removal(kind: .element("svg"))])
+    }
+
     @Test("removals come in document order, one per occurrence")
     func removalOrder() {
         #expect(
@@ -398,6 +416,8 @@ struct HTMLSanitizerTests {
         let input = "<p>0123456789</p><p class=\"abcdefghij\">x</p>"
         let output = small.sanitize(input).value
         #expect(Array(output.utf8) == Array("<p>0123456789</p>".utf8))
+        // The cut leaves `<p class="abcde` unfinished: that is the truncation,
+        // reported once, not also as a tag cut off by the end of input.
         #expect(small.removals(in: input) == [Removal(kind: .truncated)])
         #expect(small.removals(in: output) == [])
         // A cut inside a multi-byte scalar backs off to the scalar's start.

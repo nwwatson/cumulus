@@ -54,7 +54,10 @@ public struct HTMLSanitizer: Sendable {
     public struct Removal: Sendable, Equatable {
         public enum Kind: Sendable, Equatable {
             /// An element that was stripped (text kept), dropped with its
-            /// content, or flattened because it was nested too deep.
+            /// content, or flattened because it was nested too deep. Also a
+            /// start or end tag that the end of input cut off (`<p title="x`
+            /// with no closing quote): the tag and everything after it are
+            /// dropped, as a browser drops them.
             case element(String)
             /// An attribute present in the input and absent from, or
             /// narrowed in, the output.
@@ -115,9 +118,12 @@ public struct HTMLSanitizer: Sendable {
     }
 
     /// What `sanitize` would remove from `html`, in document order. Empty
-    /// for anything `sanitize` returned. Re-serialization (`<br/>` to `<br>`,
-    /// quoting, case, entity spelling), stray end tags, auto-closing and
-    /// CR/LF folding are not removals.
+    /// for anything `sanitize` returned, and empty only when no content was
+    /// lost. Re-serialization (`<br/>` to `<br>`, quoting, case, entity
+    /// spelling), stray end tags, auto-closing and CR/LF folding are not
+    /// removals. A tag cut off by the end of input swallows the rest of the
+    /// input; it is reported as `.element(name)` (or, when the input was
+    /// over `maximumBytes`, as part of `.truncated`).
     ///
     /// Rails analogue: none; Loofah scrubbers do not report what they drop.
     public func removals(in html: String) -> [Removal] {

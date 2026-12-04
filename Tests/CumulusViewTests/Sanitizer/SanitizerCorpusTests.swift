@@ -17,7 +17,7 @@ struct CorpusEntry: Decodable, Sendable, CustomTestStringConvertible {
     /// count when you append a payload.
     static let expectedCounts: [(file: String, count: Int)] = [
         ("owasp", 248), ("portswigger", 189), ("mxss", 98), ("entities", 33), ("hotwire", 19),
-        ("regressions", 35),
+        ("regressions", 37),
     ]
 
     static func load(_ file: String) throws -> [CorpusEntry] {

@@ -95,6 +95,19 @@ Ours: `http https mailto tel` for `href` and `cite`; `http https` for
 `data`, is dropped. The URI attributes are a subset of Loofah's
 `ATTR_VAL_IS_URI` (lines 582–592).
 
+### What `removals(in:)` reports
+
+Rails has no analogue: Loofah's scrubbers do not report what they drop.
+Ours promises that `[]` means nothing was lost, so one case the review of
+PR #237 found is reported too. A start or end tag that the end of input cuts
+off (`keep <p title="oops>rest`, `<img src=x onerror=alert(1)//`) swallows
+everything after it. The bytes are dropped, as the HTML Standard's "EOF in
+tag" rule drops them, and the loss is reported as `.element(name)` for the
+cut tag's name. When the input was over 4 MiB, the cut is the truncation's
+and `.truncated` alone reports it. No `Removal.Kind` case was added. Both
+examples are in `regressions.jsonl`, and `HTMLSanitizerTests` pins their
+removals.
+
 ## Lexxy
 
 ### Lexxy versus Prose's initializer (reasoned from source, not run)
@@ -176,8 +189,8 @@ Each needs an ADR that extends 0031 before it can come back:
 
 ## Independent checks
 
-- **Corpus:** 622 cited payloads (OWASP 248, PortSwigger 189, mXSS 98,
-  entity-obfuscated schemes 33, Hotwire 19, regressions 35), each checked
+- **Corpus:** 624 cited payloads (OWASP 248, PortSwigger 189, mXSS 98,
+  entity-obfuscated schemes 33, Hotwire 19, regressions 37), each checked
   inert by `CanonicalGrammarChecker`, a fixed point, and equal to its
   recorded output. Sources and licences are in the corpus README.
 - **Properties:** 20,000 generated inputs plus the corpus, with and

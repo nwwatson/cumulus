@@ -78,6 +78,14 @@ struct SanitizerSerializer {
             case .startTag(let name, let attributes, let selfClosing):
                 fits = startElement(
                     name, attributes: attributes, selfClosing: selfClosing, tokenizer: &tokenizer)
+            case .unterminatedTag(let name):
+                // The tag and everything after it are dropped, as the spec
+                // does. When the input was cut at `maximumBytes`, the cut made
+                // this tag and `truncated` already reports it.
+                if !truncated {
+                    removals.append(.init(kind: .element(Self.string(name))))
+                }
+                fits = true
             }
             guard fits else {
                 truncated = true

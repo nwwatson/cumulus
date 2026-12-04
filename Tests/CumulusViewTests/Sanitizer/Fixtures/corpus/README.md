@@ -25,7 +25,7 @@ again changes nothing; and that `removals(in:)` finds nothing in it.
 | `mxss.jsonl` | 98 | DOMPurify test fixtures (`cure53/DOMPurify@dcc3c0d`, `test/fixtures/expect.mjs`, Apache-2.0, copied verbatim); GitHub advisories for DOMPurify, jsoup, Loofah and rails-html-sanitizer; the HTML Standard's tokenizer rules for ADR 0031's own mXSS list (`noscript`, `svg`/`math` namespace confusion, `</p>` in foreign content, backtick and unquoted attributes, `<!-->`, nested comments) | Where an advisory quotes a payload it is copied and the reference says so. Where it only describes the technique, the payload was written from that description and the reference says "constructed". |
 | `entities.jsonl` | 33 | The HTML Standard's character reference states and the URL parser's stripping rules | Written here. Schemes hidden behind named, decimal, hex, zero-padded and semicolon-less references, leading controls, embedded tab/CR/LF, mixed case, `data:`, `//host`, U+00A0 before a scheme. |
 | `hotwire.jsonl` | 19 | Turbo handbook and attribute reference, Stimulus reference | Written here. `data-turbo-method`, `-confirm`, `-stream`, `-frame`, `-action`, Stimulus `data-controller`, `data-action`, targets, values and params, and the `turbo-frame`, `turbo-stream` and `turbo-stream-source` elements. |
-| `regressions.jsonl` | 35 | Cases found while planning and building #16 | Written here. |
+| `regressions.jsonl` | 37 | Cases found while planning, building and reviewing #16 | Written here. |
 
 Two cases the plan listed under regressions run in `HTMLSanitizerTests`
 instead, because a JSONL line cannot express them: an `Embed` with an empty

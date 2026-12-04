@@ -16,6 +16,8 @@ struct HTMLTokenizerTests {
                 result.append("text(" + String(decoding: tokenizer.bytes[range], as: UTF8.self) + ")")
             case .comment:
                 result.append("comment")
+            case .unterminatedTag(let name):
+                result.append("eof-in-tag(" + String(decoding: name, as: UTF8.self) + ")")
             case .endTag(let name):
                 result.append("end(" + String(decoding: name, as: UTF8.self) + ")")
             case .startTag(let name, let attributes, let selfClosing):
@@ -56,7 +58,8 @@ struct HTMLTokenizerTests {
         #expect(Self.tokens("</ x>y") == ["comment", "text(y)"])
         #expect(Self.tokens("</1>y") == ["comment", "text(y)"])
         #expect(Self.tokens("</") == ["text(</)"])
-        #expect(Self.tokens("</p") == [])
+        #expect(Self.tokens("</p") == ["eof-in-tag(p)"])
+        #expect(Self.tokens("a</p title=\">x") == ["text(a)", "eof-in-tag(p)"])
         #expect(Self.tokens("</p title=\">\">x") == ["end(p)", "text(x)"])
     }
 
@@ -69,7 +72,7 @@ struct HTMLTokenizerTests {
         #expect(Self.tokens("<br/>") == ["start(br /)"])
         #expect(Self.tokens("<sc\u{0}ript>") == ["start(sc\u{FFFD}ript)"])
         #expect(Self.tokens("<scr\u{338}ipt>") == ["start(scr\u{338}ipt)"])
-        #expect(Self.tokens("a<div") == ["text(a)"])
+        #expect(Self.tokens("a<div") == ["text(a)", "eof-in-tag(div)"])
     }
 
     @Test("attribute names: delimiters, a leading =, quotes and < inside names")
@@ -79,10 +82,10 @@ struct HTMLTokenizerTests {
         #expect(Self.tokens("<a \"b'c<d=1>") == ["start(a \"b'c<d=[1])"])
         #expect(Self.tokens("<a b c>") == ["start(a b=[] c=[])"])
         #expect(Self.tokens("<a b = 1>") == ["start(a b=[1])"])
-        #expect(Self.tokens("<a b") == [])
-        #expect(Self.tokens("<a b ") == [])
-        #expect(Self.tokens("<a b=") == [])
-        #expect(Self.tokens("<a b= ") == [])
+        #expect(Self.tokens("<a b") == ["eof-in-tag(a)"])
+        #expect(Self.tokens("<a b ") == ["eof-in-tag(a)"])
+        #expect(Self.tokens("<a b=") == ["eof-in-tag(a)"])
+        #expect(Self.tokens("<a b= ") == ["eof-in-tag(a)"])
     }
 
     @Test("attribute values: quoted, unquoted, backtick, missing, references")
@@ -93,9 +96,9 @@ struct HTMLTokenizerTests {
         #expect(Self.tokens("<a b=x\"y'z<w=v>") == ["start(a b=[x\"y'z<w=v])"])
         #expect(Self.tokens("<a b=>") == ["start(a b=[])"])
         #expect(Self.tokens("<a b=\"&amp;&colon;&copy=\">") == ["start(a b=[&:&copy=])"])
-        #expect(Self.tokens("<a b=\"x") == [])
-        #expect(Self.tokens("<a b='x") == [])
-        #expect(Self.tokens("<a b=x") == [])
+        #expect(Self.tokens("<a b=\"x") == ["eof-in-tag(a)"])
+        #expect(Self.tokens("<a b='x") == ["eof-in-tag(a)"])
+        #expect(Self.tokens("<a b=x") == ["eof-in-tag(a)"])
     }
 
     @Test("after a quoted value and in the self-closing state")
@@ -104,8 +107,8 @@ struct HTMLTokenizerTests {
         #expect(Self.tokens("<a b=\"1\"/>") == ["start(a b=[1] /)"])
         #expect(Self.tokens("<a / b>") == ["start(a b=[])"])
         #expect(Self.tokens("<a/b>") == ["start(a b=[])"])
-        #expect(Self.tokens("<a b=\"1\"") == [])
-        #expect(Self.tokens("<a /") == [])
+        #expect(Self.tokens("<a b=\"1\"") == ["eof-in-tag(a)"])
+        #expect(Self.tokens("<a /") == ["eof-in-tag(a)"])
     }
 
     @Test("bogus comments end at the first > or the end of input")

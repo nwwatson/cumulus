@@ -118,6 +118,8 @@ struct SanitizerPropertyTests {
                 }
             case .comment:
                 return "a comment"
+            case .unterminatedTag(let name):
+                return "unterminated tag " + String(decoding: name, as: UTF8.self)
             case .text:
                 continue
             }
