@@ -375,7 +375,17 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   `updatedAt` (throws `UpdateFailed` on a refused write, `ModelNotFound` when
   the `_id` is not stored — it never upserts); `post.delete(on: db)` is
   silent when the document is gone. `insert(on:)` writes verbatim, no
-  stamping (imports, seeds). There is no aggregation builder in M1 — rank in
+  stamping and no validations (imports, seeds).
+- Validations (ADR 0030): `static var validations: [ValidationRule<Post>] {
+  [.presence(\.title), .length(\.metaDescription, max: 160), .format(\.slug,
+  Slug.format), .unique(\.slug), .custom { post, errors, write in … }] }`.
+  `create` and `save` run them all first and throw `ValidationFailed<Post>`
+  (`errors[\.title]`, `errors.fullMessages`); a blank string passes
+  `length` and `format`. A shared regex is a computed static (`static var format:
+  Regex<Substring> { /…/ }`) — `Regex` is not `Sendable`, so `static let` does
+  not compile. Declare the unique index beside `.unique`: a duplicate it
+  refuses becomes the same field error.
+- There is no aggregation builder in M1 — rank in
   Swift or use `count(groupedBy:)`; if a page truly needs a pipeline, file
   the gap.
 - Apps never `import MongoKitten`; `db.mongo` is the one documented escape
