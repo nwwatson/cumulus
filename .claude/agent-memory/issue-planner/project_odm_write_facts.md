@@ -73,3 +73,56 @@ establish.
 (`$inc`) design, and any plan touching `Model+Write.swift`. Related:
 [[cumulus-macro-and-bson-facts]], [[cumulus-fixture-and-test-facts]],
 [[public-type-naming-facts]], [[cumulus-issue-overlap]].
+
+**Validation-layer facts (probed 2026-12-03 planning #204; 6.4.2 macOS,
+stub probe also on 6.2.4 noble; real-module scratch copy on macOS only)**
+- **ADR 0026's type name `Validation<M>` clashes with Vapor's public
+  `struct Validation`.** In a file importing Vapor beside CumulusData,
+  `[Validation<Post>]` fails with `cannot specialize non-generic type
+  'Validation'` (Vapor's wins silently, no ambiguity diagnostic); it
+  compiles with only CumulusData + Foundation, which is why the ADR's
+  probe missed it. `ValidationRule`, `ValidationErrors`,
+  `ValidationFailed` are free. #204's plan gates on an extends-record;
+  check `docs/adr/` for the chosen name before writing the type anywhere.
+  Lesson: probe every ADR-proposed public name with `import Vapor`
+  ([[public-type-naming-facts]]) even when the ADR is already accepted.
+- `Regex` is not `Sendable` on either toolchain: no `static let` regex, no
+  capture in a `@Sendable` closure. A factory parameter `@autoclosure
+  @escaping @Sendable () -> Regex<Output>` keeps the call site
+  `.format(\.slug, Slug.format)` and works when `Slug.format` is a
+  computed static; a local regex variable is refused at the call.
+- A generic `KeyPath<M, V> & Sendable where V: Encodable` accepts `V =
+  String?`; the nil encodes to `{field: null}`, which matches every
+  document lacking the field. Add a `KeyPath<M, V?>` overload whenever nil
+  must behave differently (specificity picks it).
+- Overload picks verified by running: `String` / `String?` / generic `V?`
+  / `[E]` factories resolve as written; `.presence(\.int)` is `no exact
+  matches`. Wrong-root wording is identical on both toolchains (`cannot
+  convert value of type 'KeyPath<Category, String>' to expected argument
+  type 'KeyPath<Post, String>'`).
+- Duplicate-key message shape: `[prefix]E11000 duplicate key error
+  collection: <db>.<coll> index: <name> dup key: { <field>: <value> }`.
+  Embedded: `index: seo.slug_1 dup key: { seo.slug: … }`; `_id`: `index:
+  _id_`; missing field on a non-sparse unique index: `dup key: { handle:
+  null }`. Two violated indexes report one. The collection name and the
+  duplicated value (user input) appear verbatim, so match by anchoring on
+  the first `E11000 duplicate key error collection: ` and `hasPrefix`
+  with `<db>.<coll> index: <name> dup key: `; never `contains(name)`
+  (`slug_1` is a prefix of `slug_1_title_1`). The reply's `keyPattern` is
+  not exposed by `MongoWriteError`. `MongoDatabase.name` is public.
+- A race between a pre-check and the write needs no test seam: a
+  `.custom` rule after `.unique` gets `write.db` and inserts the collider.
+- A trailing closure passed to a `withApp`-style helper that contains
+  `#expect(try await …)` must spell `{ db async throws in`; otherwise the
+  macro expansion reports "errors thrown from here are not handled".
+- Rails claims are runnable locally: `~/.local/share/mise/installs/ruby/
+  4.0.10/bin/ruby` with `require "active_model"` (8.1.4.1) and
+  `active_support/core_ext/string`; put non-ASCII in `\u{…}` escapes.
+  Verified: `allow_blank` passes whitespace-only through length min and
+  max; Prose's slug `format:` has no `allow_blank`, so a blank slug gives
+  two messages in Rails; `"author_id".humanize` is `Author`; `length`
+  counts code points.
+- No mongod on `localhost:27017` in planner sessions; publish a throwaway
+  `mongo:8` on a spare port (`-p 127.0.0.1:27204:27017`) and point
+  `CUMULUS_TEST_MONGO_URL` at it. A cold scratch `swift build
+  --build-tests` was not timed this run; budget 10 min and background it.
