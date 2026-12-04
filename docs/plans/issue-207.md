@@ -624,3 +624,12 @@ No golden template files and no MongoDB tests are involved.
 routine, but the override handler is new routing behaviour with a large
 decision table, hidden registrations change how boot validation and the
 route table relate, and ten points need a human ruling.
+
+## Review follow-ups (PR #229)
+
+The review found nothing blocking. Two of its notes are done on the same PR:
+
+- **Compile-fail coverage.** `routes-singular-write-action-returns-page.swift` adds a second fixture. It pins the singular `Resource` and a write slot other than `create` (`destroy`). Loosening that parameter to `any AsyncResponseEncodable` was tried, and the new test failed as it should.
+- **Multipart `_method`.** Filed as #230 under M5. There is no M5 checklist yet (later milestones stay coarse, per docs/PLAN.md), so no box was added to the M2 one.
+
+Left as is: the order when a bad param and an unknown `_method` arrive together (400 wins), and a resource declared with no actions, which compiles and serves nothing.
