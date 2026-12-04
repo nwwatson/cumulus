@@ -1,0 +1,135 @@
+/// Turns untrusted rich text (an editor's HTML) into `SafeHTML` (ADR 0031).
+///
+/// Rails analogue: `Rails::HTML5::SafeListSanitizer`, i.e. the `sanitize`
+/// view helper with Action Text's `allowed_tags` and `allowed_attributes`.
+/// The divergences are deliberate:
+///
+/// - Rails sanitizes in the view on every render; here a model sanitizes
+///   once, on save, and stores the `SafeHTML` the type says was cleaned.
+/// - Rails' lists are global and mutable (`allowed_tags=` in an
+///   initializer); here the rules are fixed and the one knob, `embeds`, is
+///   a `Sendable` value an app names (`HTMLSanitizer.post`).
+/// - Rails parses into a Nokogiri tree and scrubs it; this tokenizes and
+///   writes a small canonical grammar, so safety rests on what is written,
+///   not on parsing exactly as a browser does.
+///
+/// The policy is Rails' default safelist plus `figure` and `figcaption`,
+/// with attributes per element, only `http`, `https`, `mailto` and `tel`
+/// URLs (`http` and `https` for images), no `style`, no `data-*` (so no
+/// `data-turbo-method`), and no `id` outside `h2`–`h4`. Elements whose
+/// content is not text (`script`, `style`, `svg`, `noscript`, …) go with
+/// their content; any other element outside the list loses its tag and
+/// keeps its text. `docs/adr/0031-html-sanitizer.md` lists every rule.
+///
+/// ```swift
+/// extension HTMLSanitizer {
+///     static let post = HTMLSanitizer(embeds: [.youTube])
+/// }
+/// post.bodyHTML = HTMLSanitizer.post.sanitize(draft.bodyHTML)
+/// ```
+public struct HTMLSanitizer: Sendable {
+    /// An `<iframe>` source the sanitizer admits: `src` must be exactly
+    /// `https://` + `host` + `pathPrefix` + an id of 1–64 characters from
+    /// `[A-Za-z0-9_-]`, with no port, userinfo, query or fragment.
+    ///
+    /// Rails analogue: none. Prose widens Rails' list with `iframe` for its
+    /// YouTube partial; here the widening names the one source it is for.
+    ///
+    /// `host` must be non-empty and use only `a`–`z`, `0`–`9`, `.` and `-`
+    /// (lowercase: it is compared byte for byte), and `pathPrefix` must start
+    /// with `/`. An `Embed` that breaks either rule matches nothing, so
+    /// `Embed(host: "www.youtube.com", pathPrefix: "")` cannot admit
+    /// `https://www.youtube.comevil…`.
+    public struct Embed: Sendable, Hashable {
+        let host: [UInt8]
+        let pathPrefix: [UInt8]
+
+        public init(host: String, pathPrefix: String) {
+            self.host = Array(host.utf8)
+            self.pathPrefix = Array(pathPrefix.utf8)
+        }
+    }
+
+    /// One thing `sanitize` removed, in document order.
+    public struct Removal: Sendable, Equatable {
+        public enum Kind: Sendable, Equatable {
+            /// An element that was stripped (text kept), dropped with its
+            /// content, or flattened because it was nested too deep.
+            case element(String)
+            /// An attribute present in the input and absent from, or
+            /// narrowed in, the output.
+            case attribute(element: String, name: String)
+            /// A comment, doctype, processing instruction, CDATA section or
+            /// other `<!…>` declaration.
+            case comment
+            /// The input or the output reached `maximumBytes` (4 MiB) and the
+            /// rest was cut at a token boundary. Reported once.
+            case truncated
+        }
+
+        public let kind: Kind
+
+        init(kind: Kind) {
+            self.kind = kind
+        }
+    }
+
+    /// Nesting deeper than this is flattened: the start tag is removed and
+    /// its content kept.
+    static let maximumDepth = 256
+
+    /// Input over this many UTF-8 bytes is truncated, and output never
+    /// exceeds it.
+    static let maximumBytes = 4 * 1024 * 1024
+
+    let embeds: Set<Embed>
+    let depthLimit: Int
+    let byteLimit: Int
+
+    /// Rich text: Rails' default safelist plus `figure`/`figcaption`, narrowed
+    /// as ADR 0031 decision 2 lists. `embeds` admits `<iframe>` whose `src` is
+    /// exactly `https://<host><pathPrefix><id>`; none by default.
+    public init(embeds: Set<Embed> = []) {
+        self.init(embeds: embeds, maximumDepth: Self.maximumDepth, maximumBytes: Self.maximumBytes)
+    }
+
+    /// Lets tests lower the limits.
+    init(embeds: Set<Embed>, maximumDepth: Int, maximumBytes: Int) {
+        self.embeds = embeds
+        self.depthLimit = maximumDepth
+        self.byteLimit = maximumBytes
+    }
+
+    /// Cleans `html`. Never fails: whatever is not allowed is removed.
+    ///
+    /// Output is canonical (ADR 0031 decision 4): names lowercased,
+    /// attributes double-quoted in source order with the first occurrence of
+    /// a name winning, entities decoded and only `&`, `<`, `>` (and U+00A0 as
+    /// `&nbsp;`) re-escaped, void elements as `<br>`, unclosed elements
+    /// closed, stray end tags dropped. So
+    /// `sanitize(sanitize(x).value) == sanitize(x)`.
+    ///
+    /// Rails analogue: `sanitize(html)` with Action Text's lists.
+    public func sanitize(_ html: String) -> SafeHTML {
+        SafeHTML(trusted: String(decoding: run(html).output, as: UTF8.self))
+    }
+
+    /// What `sanitize` would remove from `html`, in document order. Empty
+    /// for anything `sanitize` returned. Re-serialization (`<br/>` to `<br>`,
+    /// quoting, case, entity spelling), stray end tags, auto-closing and
+    /// CR/LF folding are not removals.
+    ///
+    /// Rails analogue: none; Loofah scrubbers do not report what they drop.
+    public func removals(in html: String) -> [Removal] {
+        run(html).removals
+    }
+
+    private func run(_ html: String) -> (output: [UInt8], removals: [Removal]) {
+        let usable =
+            embeds
+            .filter { SanitizerURL.isUsableEmbed(host: $0.host, pathPrefix: $0.pathPrefix) }
+            .map { (host: $0.host, pathPrefix: $0.pathPrefix) }
+        return SanitizerSerializer.run(
+            html, embeds: usable, maximumDepth: depthLimit, maximumBytes: byteLimit)
+    }
+}
