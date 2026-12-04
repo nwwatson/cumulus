@@ -32,3 +32,4 @@
 - [Exit-test probes](cumulus-exit-test-probes.md) — #185 (#180) clean; three source mutants for a trap pin; contiguous "<Model> has no…" substring is what catches a dropped model name; unfiled doc-comment follow-up recurs.
 - [Type-name pin probes](cumulus-type-name-pin-probes.md) — #192 (#190, ADR 0024) r1 blocking, r2 clean: scoped `@_exported import struct M.X` shadows silently; cannot-find direction is the fix; ZZScratchProbe-with-helpers recipe; stale PR body after fix commit.
 - [Form decoding probes](cumulus-form-decoding-probes.md) — #233 (#208) clean; arrays skip CRLF, Decimal regress, package-in-internal enum; five-mutant recipe (PATCH/PUT limit unpinned); catch-only assertion vacuity; xcbuild log cut trap.
+- [Signed cookie and flash probes](cumulus-signed-cookie-flash-probes.md) — #235 (#209) clean; stale local master trap, --filter needs type names, seven-mutant recipe, base64url malleability, HEAD eats flash.

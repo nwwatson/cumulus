@@ -8,7 +8,8 @@
 /// this file rather than discovered at runtime.
 ///
 /// It exists so the render signature (`render(into:context:)`, ADR 0004) is
-/// stable while it fills in. M1 gave it the asset members below (ADR 0011).
+/// stable while it fills in. M1 gave it the asset members below (ADR 0011);
+/// M2 gave it `flash` (ADR 0029).
 ///
 /// ## Growth policy
 ///
@@ -25,7 +26,7 @@
 ///   name (`{ context.x }`) is app-developer-facing API, so it takes the ADR
 ///   gate like any other. ADR 0028 settled `csrfTokenField` and
 ///   `csrfMetaTags`, both `SafeHTML`, which #210 adds (M2).
-///   ADR 0029 settled `flash`, which #209 adds (M2).
+///   ADR 0029 settled `flash`, added by #209 (M2).
 /// - It is a plain value. Never a `Vapor.Request`, never anything
 ///   request-typed: `CumulusView` renders with no request in hand (tests,
 ///   mailers, jobs), which is also why this target depends on nothing.
@@ -52,16 +53,27 @@ public struct RenderContext: Sendable {
     /// Rails analogue: `javascript_importmap_tags`. Pulled by M1, ADR 0011.
     public let importmapTags: SafeHTML
 
+    /// The `notice` and `alert` this page shows: the message the previous
+    /// request left with `req.flash` or `.redirect(to:notice:alert:)`, and
+    /// any given to `render(page, notice:, alert:)` for this page only.
+    /// Empty when there is none.
+    ///
+    /// Rails analogue: `flash` in a view. Pulled by M2, ADR 0029.
+    public let flash: FlashMessages
+
     /// Creates a render context. The framework's render entry point
     /// (`Rendered.encodeResponse` in CumulusCore) fills it; tests, mailers
     /// and jobs pass what they need, or nothing for the empty context.
-    /// Pulled by M1, ADR 0011.
+    /// `assetPaths` and `importmapTags` were pulled by M1 (ADR 0011);
+    /// `flash`, empty by default, by M2 (ADR 0029).
     public init(
         assetPaths: [String: String] = [:],
-        importmapTags: SafeHTML = SafeHTML(trusted: "")
+        importmapTags: SafeHTML = SafeHTML(trusted: ""),
+        flash: FlashMessages = FlashMessages()
     ) {
         self.assetPaths = assetPaths
         self.importmapTags = importmapTags
+        self.flash = flash
     }
 
     /// The path to serve `logicalPath` at: `/assets/<name>-<digest>.<ext>`

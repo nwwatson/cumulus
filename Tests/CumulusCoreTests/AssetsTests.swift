@@ -22,6 +22,11 @@ final class LogRecorder: Sendable {
     var warnings: [String] {
         recorded.withLock { $0.filter { $0.0 == .warning }.map(\.1) }
     }
+
+    /// The messages logged at `.error`.
+    var errors: [String] {
+        recorded.withLock { $0.filter { $0.0 == .error }.map(\.1) }
+    }
 }
 
 /// A `LogHandler` that records into a ``LogRecorder``. Requests log through

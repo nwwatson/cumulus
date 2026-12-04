@@ -204,6 +204,7 @@ struct RouteErrorTests {
     @Test("a hidden _method handler is still taken in a second routes(_:) call")
     func aHiddenHandlerIsTakenInASecondCall() async throws {
         try await withApp { app in
+            try app.cumulus.secrets.configure()
             try app.cumulus.routes(DestroyRoutes.self)
             #expect(throws: RouteError.duplicate(method: "POST", path: "/posts/:slug")) {
                 try app.cumulus.routes(UpdateRoutes.self)
@@ -225,6 +226,7 @@ struct RouteErrorTests {
     @Test("different placeholder names at different positions boot")
     func compatibleNamesBoot() async throws {
         try await withApp { app in
+            try app.cumulus.secrets.configure()
             try app.cumulus.routes(CompatibleNameRoutes.self)
             #expect(app.cumulus.routeTable.count == 7)
             #expect(app.routes.all.count == 9)
