@@ -1,0 +1,195 @@
+import Testing
+
+@testable import CumulusView
+
+/// The allowlist against the upstream lists vendored in `Fixtures/upstream/`
+/// (rails-html-sanitizer 1.7.1, loofah 2.25.2, actiontext 8.1.3.1, lexxy
+/// 0.9.32, and Prose's `config/initializers/action_text.rb`). Every
+/// difference must be in one of the tables below with its reason; adding or
+/// removing an allowlist entry without recording it here fails. The prose
+/// version of these tables is `docs/security/html-sanitizer-audit.md`.
+@Suite("HTMLSanitizer allowlist audit")
+struct SanitizerAllowlistAuditTests {
+    /// Reads `[section]` lists out of one vendored upstream file.
+    static func sections(_ file: String) throws -> [String: [String]] {
+        var result: [String: [String]] = [:]
+        var current: String?
+        for line in try SanitizerFixtures.text("upstream/\(file).txt").split(separator: "\n") {
+            if line.hasPrefix("#") { continue }
+            if line.hasPrefix("[") && line.hasSuffix("]") {
+                current = String(line.dropFirst().dropLast())
+                result[current!] = []
+            } else if let current {
+                result[current, default: []].append(String(line))
+            }
+        }
+        return result
+    }
+
+    static func list(_ file: String, _ section: String) throws -> Set<String> {
+        let names = try #require(try sections(file)[section], "\(file).txt has no [\(section)]")
+        #expect(Set(names).count == names.count, "\(file).txt [\(section)] repeats a name")
+        return Set(names)
+    }
+
+    // MARK: - Ours
+
+    static var ourElements: Set<String> {
+        Set(SanitizerAllowlist.keptElementNames).union(["iframe"])
+    }
+
+    static var ourAttributes: Set<String> {
+        SanitizerAllowlist.elementAttributes.values.reduce(Set(SanitizerAllowlist.globalAttributeNames)) {
+            $0.union($1.keys)
+        }
+    }
+
+    static var ourSchemes: Set<String> {
+        Set(
+            (SanitizerURL.linkSchemes + SanitizerURL.imageSchemes).map { String(decoding: $0, as: UTF8.self) }
+        )
+    }
+
+    // MARK: - Recorded differences
+
+    /// In Prose's effective tag list, not in ours.
+    static let elementsProseHasAndWeDropped: [String: String] = [
+        "action-text-attachment":
+            "ADR 0031 decision 2: the M1 export unwraps attachments and nothing in M2 emits one; M5 brings it back"
+    ]
+
+    /// In ours, not in Prose's effective tag list.
+    static let elementsWeAddedOverProse: [String: String] = [:]
+
+    /// In Prose's effective attribute list, not in ours.
+    static let attributesProseHasAndWeDropped: [String: String] = [
+        "abbr": "decision 2: Rails' global list; no Prose body uses <td abbr>",
+        "name": "decision 2: DOM clobbering; old <a name> anchors lose their name",
+        "xml:lang": "decision 2: Rails' global list; lang covers it",
+        "sgid": "decision 2: action-text-attachment attribute; the element is not allowed",
+        "content-type": "decision 2: action-text-attachment attribute; the element is not allowed",
+        "url": "decision 2: action-text-attachment attribute; the element is not allowed",
+        "filename": "decision 2: action-text-attachment attribute; the element is not allowed",
+        "filesize": "decision 2: action-text-attachment attribute; the element is not allowed",
+        "previewable": "decision 2: action-text-attachment attribute; the element is not allowed",
+        "presentation": "decision 2: action-text-attachment attribute; the element is not allowed",
+        "caption": "decision 2: action-text-attachment attribute; the element is not allowed",
+        "content":
+            "decision 2: action-text-attachment attribute (serialized HTML); the element is not allowed",
+    ]
+
+    /// In ours, not in Prose's initializer list.
+    static let attributesWeAddedOverProse: [String: String] = [
+        "id":
+            "decision 3: Prose adds id in posts/show.html.erb's second sanitize, not the initializer; "
+            + "ours keeps it only on h2-h4 and only TocExtractor's pattern"
+    ]
+
+    /// Lexxy 0.9.32's server-side additions (`lexxy.sanitization`) that we do
+    /// not keep: planned losses.
+    static let lexxyServerLosses: [String: String] = [
+        "video": "not in ADR 0031's list; Prose embeds video through the YouTube partial",
+        "audio": "not in ADR 0031's list",
+        "source": "not in ADR 0031's list (child of video/audio)",
+        "embed": "decision 2: dropped with its content (plugin content is not text)",
+        "table":
+            "planned loss: tables lose their tags and keep their text; adding them needs an extends-0031 ADR",
+        "tbody": "planned loss with table",
+        "tr": "planned loss with table",
+        "th": "planned loss with table",
+        "td": "planned loss with table",
+        "controls": "with video/audio",
+        "poster": "with video",
+        "data-language": "decision 2: every data-* attribute is dropped; code blocks lose their language",
+        "style": "decision 2: CSS is a second language to sanitize; highlight colours are lost",
+        "value": "planned loss: <li value> numbering is lost",
+        "start": "planned loss: <ol start> numbering is lost",
+    ]
+
+    /// Lexxy 0.9.32's client-side DOMPurify attributes we do not keep.
+    static let lexxyClientLosses: [String: String] = [
+        "contenteditable": "editor-only state; never meaningful in a published body",
+        "style": "decision 2: CSS is a second language to sanitize",
+    ]
+
+    // MARK: - Tests
+
+    @Test("the vendored Rails tag list is the ADR's element list minus figure and figcaption")
+    func railsTags() throws {
+        let rails = try Self.list("rails-html-sanitizer-1.7.1", "tags")
+        #expect(rails.count == 43)
+        #expect(Set(SanitizerAllowlist.keptElementNames) == rails.union(["figure", "figcaption"]))
+    }
+
+    @Test("every element difference from Prose's effective list is recorded")
+    func elements() throws {
+        let prose = try Self.list("rails-html-sanitizer-1.7.1", "tags")
+            .union(Self.list("prose-action-text", "added-tags"))
+        #expect(prose.subtracting(Self.ourElements) == Set(Self.elementsProseHasAndWeDropped.keys))
+        #expect(Self.ourElements.subtracting(prose) == Set(Self.elementsWeAddedOverProse.keys))
+    }
+
+    @Test("every attribute difference from Prose's effective list is recorded")
+    func attributes() throws {
+        let prose = try Self.list("rails-html-sanitizer-1.7.1", "attributes")
+            .union(Self.list("prose-action-text", "added-attributes"))
+        #expect(prose.subtracting(Self.ourAttributes) == Set(Self.attributesProseHasAndWeDropped.keys))
+        #expect(Self.ourAttributes.subtracting(prose) == Set(Self.attributesWeAddedOverProse.keys))
+    }
+
+    @Test("Prose's initializer adds to Action Text's defaults, which add to Rails'")
+    func actionTextDefaults() throws {
+        let actionText = try Self.list("actiontext-8.1.3.1", "added-tags")
+        #expect(actionText == ["action-text-attachment", "figure", "figcaption"])
+        #expect(try Self.list("prose-action-text", "added-tags") == actionText.union(["iframe"]))
+        #expect(
+            try Self.list("prose-action-text", "added-attributes")
+                == Self.list("actiontext-8.1.3.1", "added-attributes")
+                .union(["frameborder", "allowfullscreen", "allow", "loading"]))
+    }
+
+    @Test("our schemes are a subset of Loofah's, and our URL attributes of its URI attributes")
+    func schemes() throws {
+        let loofah = try Self.list("loofah-2.25.2", "protocols")
+        #expect(loofah.count == 27)
+        #expect(Self.ourSchemes == ["http", "https", "mailto", "tel"])
+        #expect(Self.ourSchemes.isSubset(of: loofah))
+        #expect(Set(["href", "src", "cite"]).isSubset(of: try Self.list("loofah-2.25.2", "uri-attributes")))
+    }
+
+    @Test("each of Lexxy's server-side additions is kept or recorded as a planned loss")
+    func lexxyServer() throws {
+        for tag in try Self.list("lexxy-0.9.32", "server-added-tags") {
+            #expect(Self.ourElements.contains(tag) || Self.lexxyServerLosses[tag] != nil, "\(tag)")
+        }
+        for attribute in try Self.list("lexxy-0.9.32", "server-added-attributes") {
+            #expect(
+                Self.ourAttributes.contains(attribute) || Self.lexxyServerLosses[attribute] != nil,
+                "\(attribute)")
+        }
+        let listed = try Self.list("lexxy-0.9.32", "server-added-tags")
+            .union(Self.list("lexxy-0.9.32", "server-added-attributes"))
+        #expect(Set(Self.lexxyServerLosses.keys).isSubset(of: listed), "a recorded loss Lexxy does not add")
+    }
+
+    @Test("each of Lexxy's client-side attributes is kept or recorded, and its forbidden ones are not kept")
+    func lexxyClient() throws {
+        for attribute in try Self.list("lexxy-0.9.32", "client-allowed-attributes")
+            .union(Self.list("lexxy-0.9.32", "client-img-attributes"))
+        {
+            #expect(
+                Self.ourAttributes.contains(attribute) || Self.lexxyClientLosses[attribute] != nil,
+                "\(attribute)")
+        }
+        for attribute in try Self.list("lexxy-0.9.32", "client-forbid-attributes") {
+            #expect(!Self.ourAttributes.contains(attribute), "\(attribute)")
+        }
+    }
+
+    @Test("no data-* attribute and no on* handler is ever allowed")
+    func noDataOrHandlers() {
+        for attribute in Self.ourAttributes {
+            #expect(!attribute.hasPrefix("data-") && !attribute.hasPrefix("on"), "\(attribute)")
+        }
+    }
+}

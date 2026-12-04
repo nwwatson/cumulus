@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Generate Sources/CumulusView/Sanitizer/HTMLNamedEntities.swift.
+
+Reads the vendored WHATWG table (Tests/CumulusViewTests/Sanitizer/Fixtures/
+whatwg/entities.json) and writes the Swift source to stdout. Not run by
+bin/check; run it by hand when the vendored table changes, then run
+NamedEntityTableTests:
+
+    tools/sanitizer/generate-entities \
+      Tests/CumulusViewTests/Sanitizer/Fixtures/whatwg/entities.json \
+      > Sources/CumulusView/Sanitizer/HTMLNamedEntities.swift
+
+The table is one multi-line string literal parsed once into a dictionary,
+not a dictionary literal: on Swift 6.4.2 a 2,231-entry literal cost 1.3 s
+to emit-module and 7.0 s at -O, the string form 0.15 s and 0.26 s (#16).
+Each line is `name hex[ hex]`: the name without its leading `&` (with its
+`;` when it has one), then the code points in hex, so the file stays ASCII
+and no value can be a line break.
+"""
+import hashlib
+import json
+import sys
+
+path = sys.argv[1]
+raw = open(path, "rb").read()
+digest = hashlib.sha256(raw).hexdigest()
+table = json.loads(raw)
+
+lines = []
+for key in sorted(table):
+    assert key.startswith("&")
+    name = key[1:]
+    assert all(c.isascii() and (c.isalnum() or c == ";") for c in name), key
+    points = table[key]["codepoints"]
+    assert 1 <= len(points) <= 2, key
+    lines.append(name + " " + " ".join("%X" % p for p in points))
+
+out = sys.stdout
+out.write("""// GENERATED FILE. Do not edit by hand.
+//
+// Source: https://html.spec.whatwg.org/entities.json, retrieved 2026-12-04,
+// vendored at Tests/CumulusViewTests/Sanitizer/Fixtures/whatwg/entities.json
+// sha256 %s, %d entries.
+// Generator: tools/sanitizer/generate-entities (see its header for the
+// command and for why this is a string, not a dictionary literal).
+
+/// The WHATWG named character references (HTML Standard, section 13.5).
+///
+/// Names keep their trailing `;` when they have one, so `amp` (a legacy
+/// name the tokenizer accepts without `;`) and `amp;` are separate keys.
+enum HTMLNamedEntities {
+    /// Every reference, keyed by its name bytes without the leading `&`.
+    /// Values are the UTF-8 bytes of the one or two code points it stands for.
+    static let table: [[UInt8]: [UInt8]] = parse(source)
+
+    /// The names that are valid without a trailing `;`, keyed without it.
+    static let legacy: [[UInt8]: [UInt8]] = {
+        var legacy: [[UInt8]: [UInt8]] = [:]
+        for (name, value) in table where name.last != UInt8(ascii: ";") {
+            legacy[name] = value
+        }
+        return legacy
+    }()
+
+    /// The longest name in `legacy`, so a lookup tries at most this many prefixes.
+    static let longestLegacyName: Int = legacy.keys.reduce(0) { max($0, $1.count) }
+
+    /// The longest name in `table`, including its `;`.
+    static let longestName: Int = table.keys.reduce(0) { max($0, $1.count) }
+
+    private static func parse(_ source: String) -> [[UInt8]: [UInt8]] {
+        var table: [[UInt8]: [UInt8]] = [:]
+        table.reserveCapacity(%d)
+        for line in source.utf8.split(separator: UInt8(ascii: "\\n")) {
+            let fields = line.split(separator: UInt8(ascii: " "))
+            var value: [UInt8] = []
+            for field in fields.dropFirst() {
+                var scalar: UInt32 = 0
+                for byte in field {
+                    let digit: UInt8 =
+                        byte <= UInt8(ascii: "9")
+                        ? byte &- UInt8(ascii: "0") : byte &- UInt8(ascii: "A") &+ 10
+                    scalar = scalar << 4 | UInt32(digit)
+                }
+                HTMLCharacterReferences.appendUTF8(scalar, to: &value)
+            }
+            table[Array(fields[0])] = value
+        }
+        return table
+    }
+
+    // swift-format-ignore
+    private static let source = \"\"\"
+""" % (digest, len(table), len(table)))
+for line in lines:
+    out.write("        " + line + "\n")
+out.write("""        \"\"\"
+}
+""")

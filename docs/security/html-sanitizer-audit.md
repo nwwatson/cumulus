@@ -1,0 +1,273 @@
+# HTMLSanitizer audit (#16, ADR 0031)
+
+This records how `HTMLSanitizer`'s allowlist (`Sources/CumulusView/Sanitizer/SanitizerAllowlist.swift`)
+compares with what Prose runs today, and what Prose content loses in the
+move. Written 2026-12-04 for issue #16.
+
+`SanitizerAllowlistAuditTests` turns the tables below into executable checks
+against the vendored lists in `Tests/CumulusViewTests/Sanitizer/Fixtures/upstream/`.
+If the allowlist changes and these tables do not, that suite fails. The
+fixtures' README gives each gem's sha256 and the exact lines each list was
+copied from.
+
+**Status of acceptance criterion 5 (export round-trip): NOT MET.** The test
+exists and passes against prose-swift's hand-written fixture, but no real
+Prose export exists yet. See [Export round-trip](#export-round-trip).
+
+## Sources
+
+All four gems are the versions in prose-rails' `Gemfile.lock`, downloaded
+from rubygems.org and checked against their sha256 (fixtures README). Paths
+below are inside each unpacked gem. Nothing was run under Rails; every
+statement here comes from reading source.
+
+| Source | Version | What was read |
+|---|---|---|
+| rails-html-sanitizer | 1.7.1 | `lib/rails/html/sanitizer.rb`, `lib/rails/html/scrubbers.rb` |
+| loofah | 2.25.2 | `lib/loofah/html5/safelist.rb` |
+| actiontext | 8.1.3.1 | `app/helpers/action_text/content_helper.rb`, `lib/action_text/attachment.rb`, `lib/action_text/content.rb`, `lib/action_text/engine.rb`, `app/models/action_text/rich_text.rb` |
+| lexxy | 0.9.32 | `lib/lexxy/engine.rb`, `app/assets/javascript/lexxy.js` |
+| railties | 8.1.3.1 | `lib/rails/application/finisher.rb` (boot order), `lib/rails/application/configuration.rb` (`load_defaults`) |
+| nokogiri | 1.19.4 (`ruby` platform `.gem`, sha256 `50c95161…`; the lockfile pins only native builds of the same version) | `lib/nokogiri/html4/document_fragment.rb`, `lib/nokogiri/version/info.rb`, `ext/nokogiri/gumbo.c`, `ext/nokogiri/xml_node.c`; the bundled `ports/archives/libxml2-2.13.9.tar.xz`: `SAX2.c` |
+| prose-rails | working tree, 2026-12-04 | `config/initializers/action_text.rb` (sha256 `533f28f3…`), `config/application.rb`, `app/views/posts/show.html.erb`, `app/services/toc_extractor.rb`, `app/views/youtube_videos/_youtube_video.html.erb` |
+
+## What Prose's effective list is
+
+1. **Rails' defaults.** `rails-html-sanitizer` `lib/rails/html/sanitizer.rb`
+   line 83 `DEFAULT_ALLOWED_TAGS` (43 tags) and line 130
+   `DEFAULT_ALLOWED_ATTRIBUTES` (`abbr alt cite class datetime height href
+   lang name src title width xml:lang`). Lines 152–153 copy them into each
+   safe-list sanitizer class's `allowed_tags`/`allowed_attributes`.
+2. **Action Text's additions.** `app/helpers/action_text/content_helper.rb`
+   line 9 makes the default sanitizer `Rails::HTML4::Sanitizer.safe_list_sanitizer`
+   (libxml2's HTML4 parser). `lib/action_text/engine.rb` lines 89–94 swap
+   it for `sanitizer_vendor.safe_list_sanitizer` when that is configured,
+   and Prose configures it: see [Which parser Prose
+   uses](#which-parser-prose-uses). Lines 68–74 add `action-text-attachment` (`lib/action_text/attachment.rb`
+   line 22), `figure`, `figcaption` and `ActionText::Attachment::ATTRIBUTES`
+   (line 24: `sgid content-type url href filename filesize width height
+   previewable presentation caption content`).
+3. **Prose's initializer.** `config/initializers/action_text.rb`, in
+   `after_initialize`, sets the two lists to Rails' defaults plus the
+   attachment tag, `figure`, `figcaption`, `iframe`, the attachment
+   attributes and `frameborder allowfullscreen allow loading`.
+4. **The TOC's second pass.** `app/views/posts/show.html.erb` line 51
+   sanitizes the TOC-anchored body again with `id` added to both lists. So
+   `id` survives on any element there, not only headings.
+
+ADR 0031's list is Rails' 43 tags plus `figure` and `figcaption` (45), with
+`iframe` admitted only through an `Embed`.
+
+## Differences from Prose
+
+### Elements
+
+| Element | Prose | Ours | Why |
+|---|---|---|---|
+| `action-text-attachment` | kept | stripped (text kept) | Decision 2: the M1 export unwraps attachments and nothing in M2 emits one. M5 brings it back. |
+| `iframe` | any `src` whose scheme is one of Loofah's 27 | only `https://www.youtube.com/embed/<id>` through `Embed` | Decision 2b. Prose admits an iframe from any host. |
+| `script`, `style` | **text kept**: `PermitScrubber#scrub_node` (`lib/rails/html/scrubbers.rb` lines 103–109) replaces a disallowed node with its children | dropped with their content | Decision 2. Rails' output is still inert (the text is escaped), but a script's source appearing as body text is not useful. |
+| `noscript`, `template`, `textarea`, `title`, `xmp`, `noembed`, `noframes`, `object`, `select` | children kept | dropped with content | Decision 2 / mXSS: these change how a parser reads what follows. |
+| `svg`, `math` | dropped with content, except HTML that breaks out of foreign content (below) | dropped with content | Ours is the stricter side. Corrected after the PR #237 review; see the next section. |
+
+### Which parser Prose uses
+
+The review of PR #237 pointed out that the `svg`/`math` row above
+depended on the parser, and that libxml2's HTML4 parser probably does not
+namespace foreign elements. Read from source, not run:
+
+- **Prose runs the HTML5 sanitizer, not the HTML4 one.** prose-rails'
+  `config/application.rb` line 12 is `config.load_defaults 8.1`. In
+  railties' `configuration.rb`, 8.1 loads 8.0 (line 344), 8.0 loads 7.2
+  (line 336), 7.2 loads 7.1 (line 323), and the 7.1 defaults set
+  `action_text.sanitizer_vendor` and `action_view.sanitizer_vendor` to
+  `Rails::HTML::Sanitizer.best_supported_vendor` (lines 315 and 320).
+  rails-html-sanitizer's `sanitizer.rb` lines 7–15 make that
+  `Rails::HTML5::Sanitizer` when `Loofah.html5_support?`, which loofah's
+  `loofah.rb` lines 7–13 make true for Nokogiri above 1.14.0 with
+  `uses_gumbo?` (nokogiri `version/info.rb` lines 211–213: true wherever
+  libxml2 is used, so on CRuby). Action Text's `engine.rb` lines 89–94 then
+  install `Rails::HTML5::SafeListSanitizer`, and the TOC pass's `sanitize`
+  helper uses the Action View vendor, also HTML5.
+- **Under HTML5, Rails prunes `svg` and `math`.** nokogiri's `gumbo.c`
+  lines 186–198 give every element gumbo puts in the SVG or MathML
+  namespace an XML namespace. rails-html-sanitizer's `scrubbers.rb` line
+  106 then removes such a node with its children instead of keeping them.
+  The HTML Standard's rules for foreign content move some HTML start tags
+  (`<p>`, `<b>`, `<div>`, …) out of `svg`/`math` before the scrubber sees
+  them, so in `<svg><p>x</p></svg>` Rails keeps `<p>x</p>`. That
+  breakout follows from the spec gumbo implements; it was not run.
+- **Under HTML4 the prune would not fire.** If the vendor were HTML4
+  (`load_defaults` below 7.1, or no gumbo), Nokogiri's HTML4 fragment
+  (`html4/document_fragment.rb` line 158) is parsed by libxml2 with
+  `ctxt->html` set, and libxml2 2.13.9's `SAX2.c` `xmlSAX2StartElement`
+  resolves namespaces only when `!ctxt->html` (line 1570). The element's
+  `ns` stays NULL, so Nokogiri's `namespace` is nil (`xml_node.c` lines
+  1372–1376), `scrub_node` takes the default `prune: false` path
+  (`scrubbers.rb` lines 52–54, 106–108), strips the `svg` tag and keeps its
+  children. That is the case the review describes, but it is not the
+  configuration Prose runs.
+
+Ours drops `svg` and `math` with everything up to the matching end tag,
+breakout or not. Rails keeps the children (HTML4) or the breakout content
+(HTML5); ours keeps neither. Under either parser, ours is the stricter
+side.
+
+### Attributes
+
+| Attribute | Prose | Ours | Why |
+|---|---|---|---|
+| `abbr` | global | dropped | Not in decision 2's per-element table. No Prose body uses `<td abbr>`, and `td` is not kept. |
+| `name` | global | dropped | Decision 2: DOM clobbering. Old `<a name>` anchors lose their name. |
+| `xml:lang` | global | dropped | `lang` covers it. |
+| `sgid content-type url filename filesize previewable presentation caption content` | global (attachment attributes) | dropped | The attachment element is not kept. |
+| `href`, `src`, `cite`, `alt`, `width`, `height`, `datetime` | **global**, on any element | only on the elements decision 2 lists (`a href`; `img src alt width height`; `blockquote/del/ins cite`; `del/ins/time datetime`; `iframe` attributes) | Decision 2 narrows each attribute to the elements it means something on. |
+| `width`, `height`, `frameborder` | any value | digits only | Decision 2 (`frameborder` digits-only is this implementation's reading; the ADR is silent). |
+| `loading` | any value | `lazy` or `eager` | Decision 2. |
+| `allow` | any value | narrowed to the YouTube partial's seven tokens | Decision 2b. |
+| `id` | not in the initializer; any value on any element in the TOC pass | `h2`–`h4` only, and only `^[a-z0-9]+(-[a-z0-9]+)*$` | Decision 3. `TocExtractor#generate_id` (`app/services/toc_extractor.rb` line 41) produces only that pattern. |
+| `style`, every `data-*`, every `on*` | dropped | dropped | Same. Rails drops `data-*` because an explicit attribute list is set (`scrub_attribute?`, `scrubbers.rb` line 91). |
+
+### URL schemes
+
+Loofah's `ACCEPTABLE_PROTOCOLS` (`lib/loofah/html5/safelist.rb` lines
+988–1016) has **27** schemes: `afs aim callto data ed2k fax ftp gopher http
+https irc line mailto modem news nntp rsync rtsp sftp sms ssh tag tel
+telnet urn webcal xmpp`. ADR 0031 said "about 25"; the count is 27.
+
+Ours: `http https mailto tel` for `href` and `cite`; `http https` for
+`img src`; the `Embed` rule for `iframe src`. Every other scheme, including
+`data`, is dropped. The URI attributes are a subset of Loofah's
+`ATTR_VAL_IS_URI` (lines 582–592).
+
+### What `removals(in:)` reports
+
+Rails has no analogue: Loofah's scrubbers do not report what they drop.
+Ours promises that `[]` means nothing was lost, so one case the review of
+PR #237 found is reported too. A start or end tag that the end of input cuts
+off (`keep <p title="oops>rest`, `<img src=x onerror=alert(1)//`) swallows
+everything after it. The bytes are dropped, as the HTML Standard's "EOF in
+tag" rule drops them, and the loss is reported as `.element(name)` for the
+cut tag's name. When the input was over 4 MiB, the cut is the truncation's
+and `.truncated` alone reports it. No `Removal.Kind` case was added. Both
+examples are in `regressions.jsonl`, and `HTMLSanitizerTests` pins their
+removals.
+
+## Lexxy
+
+### Lexxy versus Prose's initializer (reasoned from source, not run)
+
+Lexxy's `lib/lexxy/engine.rb` lines 52–62 (initializer `lexxy.sanitization`)
+register an `on_load(:action_text_content)` hook. It reads the current
+lists through `sanitizer_allowed_tags`/`sanitizer_allowed_attributes` (which
+return `allowed_tags` if set, else the defaults) and adds `video audio
+source embed table tbody tr th td` and `controls poster data-language style
+value start`. The hook fires when `ActionText::Content` loads
+(`lib/action_text/content.rb` line 198).
+
+Prose's initializer instead **assigns** the lists from Rails' class-level
+defaults, ignoring whatever is already there, in `after_initialize`.
+
+- **Production (eager loading).** railties' `finisher.rb` runs
+  `:eager_load!` (line 76) before `:finisher_hook` (lines 92–93, which runs
+  `after_initialize`). Eager loading loads `ActionText::RichText`, whose
+  `serialize :body, coder: ActionText::Content` (`rich_text.rb` line 39)
+  loads `Content` and fires Lexxy's hook first. Prose's assignment then
+  replaces Lexxy's lists. **So production Prose strips Lexxy's tables,
+  `data-language`, `style`, `value` and `start` today.**
+- **Development (lazy loading).** `after_initialize` runs first, so
+  `allowed_tags` is already Prose's list when `Content` first loads. Lexxy's
+  hook reads that list through `sanitizer_allowed_tags` and adds to it, so
+  both survive: tables **and** `iframe`. The plan expected the opposite
+  (`iframe` stripped in development); reading `content_helper.rb` lines
+  68–69, `allowed_tags ||` returns the list Prose set, so this audit
+  records that development keeps both. Nothing loaded `Content` during
+  boot in what was read, but an initializer that touches it would flip
+  this.
+
+Either way the production behaviour, which is what Prose's published posts
+went through, already drops tables and the Lexxy attributes. ADR 0031 drops
+them too, so for production content these are not new losses.
+
+### Lexxy's client-side DOMPurify configuration
+
+`app/assets/javascript/lexxy.js` line 7843 `ALLOWED_HTML_ATTRIBUTES` (`alt
+class contenteditable href src style title`), line 7850
+`DEFAULT_TAG_ATTRIBUTES` (`img`: `width height`), line 7909 `FORBID_ATTR`
+(`data-controller data-action`). We keep all of them except
+`contenteditable` (editor state) and `style`, and never keep either
+forbidden attribute.
+
+### What Lexxy emits, and what survives
+
+The fidelity goldens (`Tests/CumulusViewTests/Sanitizer/Fixtures/fidelity/`)
+are built from lexxy.js 0.9.32's export code (no captured editor output
+exists in any repo) and pin each of these:
+
+| Lexxy output | Where in lexxy.js | Result |
+|---|---|---|
+| Headings, paragraphs, `dir="ltr"` | Lexical element export | Tags kept; **`dir` dropped** |
+| `h2`–`h4` `id` | (Prose's TOC pass) | Kept when it matches decision 3; others dropped |
+| `<ol start>`, `<li value>` | line 16905 | **Numbering lost** |
+| Checklist items: `role="checkbox"`, `aria-checked`, `tabindex` | ListItem export | **Checked state lost**; the items stay as plain `li` |
+| `class="lexxy-nested-listitem"` and other theme classes | lines 11100–11114 | Kept (`class` is global) |
+| Code block `<pre data-language spellcheck>` | lines 11468, 16760, 20007 | `pre` kept; **`data-language` and `spellcheck` dropped** |
+| `style="white-space: pre-wrap;"` and highlight colours | `exportTextNodeDOM` line 15788, `unwrapSpans` line 15831 | **Every `style` dropped**; `mark` kept, colour lost |
+| `<s>`, `<u>` | text format export | **Tags stripped**, text kept |
+| Tables in `<figure class="lexxy-content__table-wrapper">` | line 16131 | `figure` kept; **table structure lost**, cell text kept |
+| Links with `target`/`rel` | link export | `href` and `title` kept; **`target` and `rel` dropped** |
+| `video`, `audio`, `source`, `embed` | engine.rb additions | Not in decision 2's list; `embed` dropped, the others stripped |
+
+### Planned losses
+
+Each needs an ADR that extends 0031 before it can come back:
+
+- tables (`table tbody tr th td`); the text stays as paragraphs;
+- `data-language` on code blocks;
+- every `style`, including highlight colours;
+- `ol start` and `li value` numbering;
+- `dir`;
+- `target` and `rel` on links;
+- `<s>` and `<u>` (text kept);
+- checklist `role`, `aria-checked` and `tabindex`;
+- `action-text-attachment` (M5).
+
+## Independent checks
+
+- **Corpus:** 624 cited payloads (OWASP 248, PortSwigger 189, mXSS 98,
+  entity-obfuscated schemes 33, Hotwire 19, regressions 37), each checked
+  inert by `CanonicalGrammarChecker`, a fixed point, and equal to its
+  recorded output. Sources and licences are in the corpus README.
+- **Properties:** 20,000 generated inputs plus the corpus, with and
+  without the YouTube embed and with nesting capped at 1 and 2:
+  idempotent, canonical grammar, only allowlisted names under the
+  sanitizer's own tokenizer, no removals in output, output at most 4 MiB.
+  The generated run also asserts its own coverage: the depth limit is
+  reached at least 4,000 times (8,915 measured) and a heading `id`
+  survives at least 2,000 times (4,558 measured).
+- **html5lib oracle** (`tools/review/sanitizer-oracle/`, review time only):
+  `parsed=20622 outputs-with-findings=0` at commit `bf3b94b`.
+
+## Export round-trip
+
+**Criterion 5 is NOT met.** It is prepared only.
+
+`ProseExportRoundTripTests` reads `CUMULUS_PROSE_EXPORT_DIR` and expects
+`removals(in: content_html)` to be empty, with the YouTube embed, for every
+record in `posts.jsonl` and `pages.jsonl`, naming the slug of any that is
+not. When the variable is unset it skips.
+
+No real Prose export exists: the Rails Prose database has no content to
+export yet (`docs/demos/m1/README.md`). The only export-shaped data is
+prose-swift's `Tests/AppTests/Fixtures/prose-export/`, which was
+**hand-written** for the importer's tests and is not a real export.
+
+Fixture run, 2026-12-04: prose-swift `6945fce` (fixture last changed at
+`ea15a77`; `posts.jsonl` sha256 `42a642a8…`, `pages.jsonl` sha256
+`1a5173e9…`). 3 posts and 1 page, **0 removals**. This shows the test runs;
+it says nothing about real Prose content.
+
+To close criterion 5, run the test against a `prose:export` directory from
+production Prose before the M5 cutover, never committing the export, and
+record the result here. A non-empty removal list is either a planned loss
+listed above or a gap to raise against ADR 0031.

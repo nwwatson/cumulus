@@ -1,0 +1,43 @@
+# loofah 2.25.2, lib/loofah/html5/safelist.rb
+# [protocols] = SafeList::ACCEPTABLE_PROTOCOLS (lines 988-1016)
+# [uri-attributes] = SafeList::ATTR_VAL_IS_URI (lines 582-592)
+
+[protocols]
+afs
+aim
+callto
+data
+ed2k
+fax
+ftp
+gopher
+http
+https
+irc
+line
+mailto
+modem
+news
+nntp
+rsync
+rtsp
+sftp
+sms
+ssh
+tag
+tel
+telnet
+urn
+webcal
+xmpp
+
+[uri-attributes]
+action
+cite
+href
+longdesc
+poster
+preload
+src
+xlink:href
+xml:base
