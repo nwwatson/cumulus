@@ -44,6 +44,14 @@ public struct HTMLSanitizer: Sendable {
         let host: [UInt8]
         let pathPrefix: [UInt8]
 
+        /// An embed for iframes served from `https://` + `host` +
+        /// `pathPrefix` + an id, such as `Embed(host: "www.youtube.com",
+        /// pathPrefix: "/embed/")`. Both strings are kept byte for byte:
+        /// nothing is lowercased or normalized, and an invalid pair is not
+        /// an error but an `Embed` that matches nothing.
+        ///
+        /// Rails analogue: none; Prose adds `iframe` to `allowed_tags` and
+        /// admits any `src` with an allowed scheme.
         public init(host: String, pathPrefix: String) {
             self.host = Array(host.utf8)
             self.pathPrefix = Array(pathPrefix.utf8)
@@ -51,7 +59,14 @@ public struct HTMLSanitizer: Sendable {
     }
 
     /// One thing `sanitize` removed, in document order.
+    ///
+    /// Rails analogue: none; Loofah's scrubbers remove nodes without
+    /// reporting them.
     public struct Removal: Sendable, Equatable {
+        /// What was removed. Names are lowercased, as the tokenizer reads
+        /// them.
+        ///
+        /// Rails analogue: none.
         public enum Kind: Sendable, Equatable {
             /// An element that was stripped (text kept), dropped with its
             /// content, or flattened because it was nested too deep. Also a
@@ -70,6 +85,8 @@ public struct HTMLSanitizer: Sendable {
             case truncated
         }
 
+        /// What was removed: an element, an attribute, a comment, or the
+        /// part of a body that did not fit under the 4 MiB limit.
         public let kind: Kind
 
         init(kind: Kind) {
@@ -92,6 +109,10 @@ public struct HTMLSanitizer: Sendable {
     /// Rich text: Rails' default safelist plus `figure`/`figcaption`, narrowed
     /// as ADR 0031 decision 2 lists. `embeds` admits `<iframe>` whose `src` is
     /// exactly `https://<host><pathPrefix><id>`; none by default.
+    ///
+    /// Rails analogue: `Rails::HTML5::SafeListSanitizer.new` with Action
+    /// Text's `allowed_tags` and `allowed_attributes`, fixed here rather than
+    /// passed in.
     public init(embeds: Set<Embed> = []) {
         self.init(embeds: embeds, maximumDepth: Self.maximumDepth, maximumBytes: Self.maximumBytes)
     }
