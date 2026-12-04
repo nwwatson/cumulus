@@ -11,6 +11,12 @@ extension Application.Cumulus {
     /// ```swift
     /// try app.cumulus.routes(Routes.self)
     /// ```
+    ///
+    /// A POST, PATCH or PUT route accepts a body of up to 1 MB — or
+    /// `app.routes.defaultMaxBodySize`, if that is larger when this runs —
+    /// so a long article fits; more is Vapor's 413. Other methods keep
+    /// Vapor's default (16 KB). Raise `defaultMaxBodySize` before this call
+    /// for it to count.
     public func routes<R: RouteDefinition>(_ table: R.Type) throws {
         var registrar = RouteRegistrar()
         R.body.collect(into: &registrar)
@@ -18,6 +24,8 @@ extension Application.Cumulus {
         var hidden = application.storage[HiddenRoutesKey.self] ?? []
         let taken = entries.map { ($0.method, $0.path) } + hidden
         try RouteValidation.validate(registrar.routes, after: taken)
+        let formBody = HTTPBodyStreamStrategy.collect(
+            maxSize: ByteCount(value: max(formBodyLimit, application.routes.defaultMaxBodySize.value)))
         for route in registrar.routes {
             let components: [PathComponent] = route.segments.map {
                 switch $0 {
@@ -25,7 +33,12 @@ extension Application.Cumulus {
                 case .parameter(let name): .parameter(name)
                 }
             }
-            application.on(route.method, components, use: route.handler)
+            let body: HTTPBodyStreamStrategy =
+                switch route.method {
+                case .POST, .PATCH, .PUT: formBody
+                default: .collect
+                }
+            application.on(route.method, components, body: body, use: route.handler)
             guard route.listed else {
                 hidden.append((route.method, route.path))
                 continue
@@ -56,6 +69,14 @@ extension Application.Cumulus {
         application.storage[RouteTableKey.self] ?? []
     }
 }
+
+/// The smallest body a POST, PATCH or PUT route accepts: 1 MB, nginx's
+/// default `client_max_body_size` and so the limit most Rails apps run
+/// behind (ADR 0027 decision 3). URL-encoding roughly doubles HTML, so a
+/// 300 KB article fits. GET and DELETE keep Vapor's 16 KB: the body is
+/// collected before any filter runs, so an unauthenticated request can make
+/// the server buffer this much.
+let formBodyLimit = 1_048_576
 
 private struct RouteTableKey: StorageKey {
     typealias Value = [RouteEntry]
