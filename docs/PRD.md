@@ -152,8 +152,7 @@ struct PostsController: Controller {
 
   func show(_ req: Request) async throws -> some ResponseEncodable {
     let post = try await Post.published.find(slug: req.params.slug, on: db)
-    return render(PostsShow(post: post, comments: try await post.approvedComments(on: db),
-                            currentIdentity: req.identity))
+    return render(PostsShow(post: post, comments: try await post.approvedComments(on: db)))
   }
 }
 ```
