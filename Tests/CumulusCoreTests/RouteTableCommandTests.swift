@@ -36,11 +36,11 @@ final class CapturingConsole: Console {
 @Suite("Route table command")
 struct RouteTableCommandTests {
     private static func entry(
-        _ path: String, _ controller: String, action: String? = nil, line: Int = 0,
+        _ path: String, _ controller: String, method: HTTPMethod = .GET, action: String? = nil, line: Int = 0,
         filters: [String] = ["LoadSiteContext"], parameter: String? = nil, constraint: String? = nil
     ) -> RouteEntry {
         RouteEntry(
-            method: .GET, path: path, controller: controller, action: action,
+            method: method, path: path, controller: controller, action: action,
             file: "App/routes.swift", line: line, filters: filters, parameter: parameter,
             constraint: constraint)
     }
@@ -86,6 +86,58 @@ struct RouteTableCommandTests {
                 return characters[23] == " " && characters[24] != " "
             })
         #expect(lines.allSatisfy { !$0.hasSuffix(" ") })
+    }
+
+    private static let admin: [RouteEntry] = [
+        entry("/admin", "DashboardController", line: 5, filters: ["RequireAdmin"]),
+        entry("/admin/posts", "PostsController", action: "index", filters: ["RequireAdmin"]),
+        entry("/admin/posts/new", "PostsController", action: "new", filters: ["RequireAdmin"]),
+        entry("/admin/posts", "PostsController", method: .POST, action: "create", filters: ["RequireAdmin"]),
+        entry(
+            "/admin/posts/:slug/edit", "PostsController", action: "edit", filters: ["RequireAdmin"],
+            parameter: "String"),
+        entry(
+            "/admin/posts/:slug", "PostsController", method: .PATCH, action: "update",
+            filters: ["RequireAdmin"], parameter: "String"),
+        entry(
+            "/admin/posts/:slug", "PostsController", method: .PUT, action: "update",
+            filters: ["RequireAdmin"], parameter: "String"),
+        entry(
+            "/admin/posts/:slug", "PostsController", method: .DELETE, action: "destroy",
+            filters: ["RequireAdmin"], parameter: "String"),
+        entry("/admin/session/new", "SessionsController", action: "new", filters: []),
+        entry("/admin/session", "SessionsController", method: .POST, action: "create", filters: []),
+        entry("/admin/session", "SessionsController", method: .DELETE, action: "destroy", filters: []),
+    ]
+
+    @Test("formats the admin table: every verb, namespaced paths, a wider method column")
+    func formatsTheAdminTable() {
+        let lines = RouteTableFormat.lines(Self.admin)
+        #expect(
+            lines == [
+                "GET     /admin                   DashboardController (App/routes.swift:5)  RequireAdmin",
+                "GET     /admin/posts             PostsController#index                     RequireAdmin",
+                "GET     /admin/posts/new         PostsController#new                       RequireAdmin",
+                "POST    /admin/posts             PostsController#create                    RequireAdmin",
+                "GET     /admin/posts/:slug/edit  PostsController#edit                      RequireAdmin  String",
+                "PATCH   /admin/posts/:slug       PostsController#update                    RequireAdmin  String",
+                "PUT     /admin/posts/:slug       PostsController#update                    RequireAdmin  String",
+                "DELETE  /admin/posts/:slug       PostsController#destroy                   RequireAdmin  String",
+                "GET     /admin/session/new       SessionsController#new",
+                "POST    /admin/session           SessionsController#create",
+                "DELETE  /admin/session           SessionsController#destroy",
+            ])
+        #expect(lines.allSatisfy { !$0.hasSuffix(" ") })
+    }
+
+    @Test("the command prints no row for a hidden _method handler")
+    func printsNoHiddenRow() async throws {
+        try await withApp { app in
+            try app.cumulus.routes(AdminRoutes.self)
+            let lines = RouteTableFormat.lines(app.cumulus.routeTable)
+            #expect(lines.filter { $0.hasPrefix("POST ") }.count == 2)
+            #expect(!lines.contains { $0.hasPrefix("POST ") && $0.contains(":slug") })
+        }
     }
 
     @Test("an empty table prints the no-routes line")

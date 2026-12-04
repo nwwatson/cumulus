@@ -15,7 +15,9 @@ extension Application.Cumulus {
         var registrar = RouteRegistrar()
         R.body.collect(into: &registrar)
         var entries = routeTable
-        try RouteValidation.validate(registrar.routes, after: entries)
+        var hidden = application.storage[HiddenRoutesKey.self] ?? []
+        let taken = entries.map { ($0.method, $0.path) } + hidden
+        try RouteValidation.validate(registrar.routes, after: taken)
         for route in registrar.routes {
             let components: [PathComponent] = route.segments.map {
                 switch $0 {
@@ -24,6 +26,10 @@ extension Application.Cumulus {
                 }
             }
             application.on(route.method, components, use: route.handler)
+            guard route.listed else {
+                hidden.append((route.method, route.path))
+                continue
+            }
             entries.append(
                 RouteEntry(
                     method: route.method, path: route.path, controller: route.controller,
@@ -33,6 +39,7 @@ extension Application.Cumulus {
                     parameter: route.parameter, constraint: route.constraint?.description))
         }
         application.storage[RouteTableKey.self] = entries
+        application.storage[HiddenRoutesKey.self] = hidden
         // Vapor registers its stock `routes` command in `Application.init`;
         // this runs later, from `configure`, and replaces it. `use` is a
         // dictionary set, so a second `routes(_:)` call is harmless. This
@@ -42,8 +49,9 @@ extension Application.Cumulus {
         application.asyncCommands.use(RouteTableCommand(), as: "routes")
     }
 
-    /// Every route registered through ``routes(_:)``, in registration order —
-    /// what `App routes` / `cumulus routes` prints. Rails analogue: `rails routes`.
+    /// Every route registered through ``routes(_:)``, in registration order,
+    /// except the POST handlers that exist only for `_method` — what
+    /// `App routes` / `cumulus routes` prints. Rails analogue: `rails routes`.
     public var routeTable: [RouteEntry] {
         application.storage[RouteTableKey.self] ?? []
     }
@@ -53,6 +61,12 @@ private struct RouteTableKey: StorageKey {
     typealias Value = [RouteEntry]
 }
 
+/// The routes that are served but not in `routeTable`. A later table must
+/// not reuse their paths.
+private struct HiddenRoutesKey: StorageKey {
+    typealias Value = [(HTTPMethod, String)]
+}
+
 /// The one handler shape every route registers (ADR 0010 §6): read and
 /// check the param, then run the filters and the action — which encodes its
 /// response — in one body, inside one ``RequestScope``, with nothing between
@@ -60,6 +74,26 @@ private struct RouteTableKey: StorageKey {
 /// middleware (a thrown filter's response) and any streamed body run outside
 /// it.
 enum RouteHandler {
+    typealias Handler = @Sendable (Request) async throws -> Response
+
+    /// A collection action on `controller`, its result encoded.
+    static func bind<C: Controller>(
+        _ action: @Sendable (C) -> @Sendable (Request) async throws -> any AsyncResponseEncodable,
+        to controller: C
+    ) -> Handler {
+        let bound = action(controller)
+        return { req in try await bound(req).encodeResponse(for: req) }
+    }
+
+    /// A member action on `controller`, its result encoded.
+    static func bind<C: Controller, P: Sendable>(
+        _ action: @Sendable (C) -> @Sendable (Request, P) async throws -> any AsyncResponseEncodable,
+        to controller: C
+    ) -> @Sendable (Request, P) async throws -> Response {
+        let bound = action(controller)
+        return { req, value in try await bound(req, value).encodeResponse(for: req) }
+    }
+
     static func collection(
         filters: [any BeforeFilter], action: @escaping @Sendable (Request) async throws -> Response
     ) -> @Sendable (Request) async throws -> Response {
@@ -90,7 +124,7 @@ enum RouteHandler {
 /// The three boot-time checks (ADR 0010 §3), run on the collected table
 /// before anything reaches Vapor's router.
 enum RouteValidation {
-    static func validate(_ routes: [PendingRoute], after existing: [RouteEntry]) throws {
+    static func validate(_ routes: [PendingRoute], after taken: [(HTTPMethod, String)]) throws {
         for route in routes {
             let found = route.segments.filter { if case .parameter = $0 { true } else { false } }.count
             if found != route.expectedPlaceholders {
@@ -102,9 +136,10 @@ enum RouteValidation {
         }
 
         // A registered route's display path round-trips through `parse`:
-        // only a placeholder starts with `:`.
+        // only a placeholder starts with `:` (or a `Namespace` or `Resource`
+        // name that does, which is documented as literal but not checked).
         let all =
-            existing.map { ($0.method, PendingRoute.parse($0.path)) }
+            taken.map { ($0.0, PendingRoute.parse($0.1)) }
             + routes.map { ($0.method, $0.segments) }
         // Vapor's trie keeps one name per wildcard position and traps
         // (`precondition`, routing-kit `TrieRouter.buildOrFetchChild`) when a

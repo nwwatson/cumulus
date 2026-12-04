@@ -46,6 +46,50 @@ private enum HandleAtRootRoutes: RouteDefinition {
     }
 }
 
+/// `POST /posts` twice: one resource's `create`, the other's hidden
+/// `_method` handler.
+private enum HiddenDuplicateRoutes: RouteDefinition {
+    static var body: some RouteContent {
+        Resources(create: Admin.PostsController.create)
+        Resource("posts", destroy: Admin.SessionsController.destroy)
+    }
+}
+
+private enum DestroyRoutes: RouteDefinition {
+    static var body: some RouteContent {
+        Resources(param: "slug", destroy: Admin.PostsController.destroy)
+    }
+}
+
+/// Only its hidden `POST /posts/:slug` collides with `DestroyRoutes`.
+private enum UpdateRoutes: RouteDefinition {
+    static var body: some RouteContent {
+        Resources(param: "slug", update: Admin.PostsController.update)
+    }
+}
+
+/// A singular and a plural resource that share `GET /posts`.
+private enum SharedPathRoutes: RouteDefinition {
+    static var body: some RouteContent {
+        Resources(index: Admin.PostsController.index)
+        Resource("posts", show: Admin.SessionsController.show)
+    }
+}
+
+/// Placeholder names that differ but never meet at one position.
+private enum CompatibleNameRoutes: RouteDefinition {
+    static let admin = Namespace("admin")
+
+    static var body: some RouteContent {
+        Resources(
+            in: admin, param: "slug", show: Admin.PostsController.show, update: Admin.PostsController.update)
+        Resources(
+            in: admin, param: "id", update: Admin.ThingsController.update,
+            destroy: Admin.ThingsController.destroy)
+        Get(":name", PagesController.show, constraint: .slug)
+    }
+}
+
 /// The three boot errors (ADR 0010 §3). Each leaves Vapor's router and
 /// `routeTable` as they were: validation runs on the collected table before
 /// any route is registered.
@@ -138,6 +182,52 @@ struct RouteErrorTests {
             }
             #expect(app.cumulus.routeTable.count == 12)
             #expect(app.routes.all.count == 12)
+        }
+    }
+
+    @Test("a hidden _method handler takes its path, and the message says why")
+    func aHiddenHandlerTakesItsPath() async throws {
+        try await withApp { app in
+            let expected = RouteError.duplicate(method: "POST", path: "/posts")
+            #expect(throws: expected) { try app.cumulus.routes(HiddenDuplicateRoutes.self) }
+            #expect(app.routes.all.isEmpty)
+            #expect(app.cumulus.routeTable.isEmpty)
+            #expect(
+                expected.description
+                    == "POST /posts is declared twice (a resource with update or destroy also answers POST at its path, for _method)"
+            )
+            #expect(
+                RouteError.duplicate(method: "GET", path: "/up").description == "GET /up is declared twice")
+        }
+    }
+
+    @Test("a hidden _method handler is still taken in a second routes(_:) call")
+    func aHiddenHandlerIsTakenInASecondCall() async throws {
+        try await withApp { app in
+            try app.cumulus.routes(DestroyRoutes.self)
+            #expect(throws: RouteError.duplicate(method: "POST", path: "/posts/:slug")) {
+                try app.cumulus.routes(UpdateRoutes.self)
+            }
+            #expect(app.cumulus.routeTable.count == 1)
+            #expect(app.routes.all.count == 2)
+        }
+    }
+
+    @Test("a singular and a plural resource at one path throw .duplicate")
+    func aSharedPathThrows() async throws {
+        try await withApp { app in
+            #expect(throws: RouteError.duplicate(method: "GET", path: "/posts")) {
+                try app.cumulus.routes(SharedPathRoutes.self)
+            }
+        }
+    }
+
+    @Test("different placeholder names at different positions boot")
+    func compatibleNamesBoot() async throws {
+        try await withApp { app in
+            try app.cumulus.routes(CompatibleNameRoutes.self)
+            #expect(app.cumulus.routeTable.count == 7)
+            #expect(app.routes.all.count == 9)
         }
     }
 }

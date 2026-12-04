@@ -5,7 +5,9 @@ public enum RouteError: Error, Equatable, CustomStringConvertible {
     /// action: a collection action takes none, a member action exactly one.
     case placeholderCount(pattern: String, expected: Int, found: Int, file: String, line: Int)
 
-    /// Two routes with the same method and path.
+    /// Two routes with the same method and path. A resource with `update` or
+    /// `destroy` also takes POST at its path, for `_method` (ADR 0027
+    /// decision 2).
     case duplicate(method: String, path: String)
 
     /// Two routes that name the placeholder at one position differently
@@ -20,6 +22,8 @@ public enum RouteError: Error, Equatable, CustomStringConvertible {
             "\(file):\(line): route pattern \"\(pattern)\" has \(found) placeholder(s), but its action takes \(expected)"
         case .duplicate(let method, let path):
             "\(method) \(path) is declared twice"
+                + (method == "POST"
+                    ? " (a resource with update or destroy also answers POST at its path, for _method)" : "")
         case .conflictingParameterNames(let path, let names):
             "routes under \(path) name one placeholder differently (\(names.map { ":\($0)" }.joined(separator: ", "))); use one name"
         }

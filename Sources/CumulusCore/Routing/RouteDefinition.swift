@@ -34,10 +34,10 @@ public protocol RouteDefinition {
     @RouteBuilder static var body: Body { get }
 }
 
-/// Something a ``RouteBuilder`` body can list: `Root`, `Get`, `Resources`
-/// and `Group`.
+/// Something a ``RouteBuilder`` body can list: `Root`, `Get`, `Resources`,
+/// `Resource` and `Group`. (`Namespace` is not one: it is passed as `in:`.)
 ///
-/// `collect(into:)` is implemented by the four route values; app code never
+/// `collect(into:)` is implemented by those values; app code never
 /// calls it, and never conforms a type of its own.
 public protocol RouteContent: Sendable {
     /// Appends this content's routes to `registrar`.
@@ -78,6 +78,9 @@ struct PendingRoute: Sendable {
     var filters: [any BeforeFilter]
     var parameter: String?
     var constraint: ParamConstraint?
+    /// Whether the route is a row in `routeTable`. False only for the POST
+    /// handler that exists just for `_method` (ADR 0027 decision 2).
+    var listed = true
     /// Param → constraint → parse → filters → action → encode.
     var handler: @Sendable (Request) async throws -> Response
 

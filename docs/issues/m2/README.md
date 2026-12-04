@@ -107,7 +107,7 @@ code. #16, added later, is not in these counts and needs its own ADR.
 - [ ] #204 — ODM: declarative validations with field-keyed errors and uniqueness against the live database
 - [ ] #205 — ODM: lifecycle callbacks (BeforeValidation, BeforeSave, BeforeCreate, AfterCreate)
 - [x] #206 — ODM: partial updates — `$set` only the changed paths (or the ADR's recorded verdict against it) (closed by ADR 0026 decision 7)
-- [ ] #207 — Routes: CRUD verbs on Resources, Namespace + Resources(in:), method override
+- [x] #207 — Routes: CRUD verbs on Resources, Namespace + Resources(in:), method override
 - [ ] #208 — Controllers: decode forms into Draft structs; render-or-redirect outcomes with 303/422
 - [ ] #168 — Gap: Root/Get refuse `any AsyncResponseEncodable` (closed by #208, or restated)
 - [ ] #209 — Core: signed cookie sessions, secure tokens and flash through the render context

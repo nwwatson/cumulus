@@ -2,7 +2,8 @@ import Foundation
 import Testing
 
 /// Compile-time guarantees of the query builder (#104, ADR 0013 §3), the
-/// routes DSL (#112, ADR 0010 §1 and §7, the `routes-` fixtures), the
+/// routes DSL (#112, ADR 0010 §1 and §7, and #207, ADR 0027 decision 4: the
+/// `routes-` fixtures, the two `…write-action-returns-page.swift` the latest), the
 /// non-HTML buffers (#173, ADR 0012, the `view-` fixtures) and `HTMLBuffer.css`
 /// inside `<style>` (#165, ADR 0021, the `view-css-` fixtures) that no
 /// runtime test can pin: each fixture under `CompileFail/` is handed to
@@ -88,6 +89,28 @@ struct CompileFailTests {
         try Self.expectCompileFailure(
             fixture: "routes-get-without-placeholder-path.swift",
             naming: ["cannot conform to 'LosslessStringConvertible'"]
+        )
+    }
+
+    @Test(
+        "a write action that returns a page does not compile",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func routesWriteActionReturningAPageDoesNotCompile() throws {
+        try Self.expectCompileFailure(
+            fixture: "routes-write-action-returns-page.swift",
+            naming: ["to expected argument type", "async throws -> FormOutcome'"]
+        )
+    }
+
+    @Test(
+        "a singular resource's write action that returns a page does not compile",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func singularWriteActionReturningAPageDoesNotCompile() throws {
+        try Self.expectCompileFailure(
+            fixture: "routes-singular-write-action-returns-page.swift",
+            naming: ["to expected argument type", "async throws -> FormOutcome'"]
         )
     }
 

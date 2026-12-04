@@ -19,38 +19,59 @@ import Vapor
 /// A member action takes the param as its typed second argument —
 /// `func show(_ req: Request, slug: String)` — and a value that does not
 /// parse as `P` is a 404 before any filter runs (ADR 0010 §2).
+///
+/// `create`, `update` and `destroy` must return ``FormOutcome``. A browser
+/// form can only POST, so a POST to the member path whose URL-encoded body
+/// has `_method` reaches `update` (`patch`, `put`) or `destroy` (`delete`),
+/// behind the same filters (ADR 0027 decision 2).
 public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>: RouteContent {
-    let segment: String
+    /// The namespace's segments, then the controller's.
+    let base: [String]
     let param: String
-    let index: (@Sendable (Request) async throws -> Response)?
+    let index: RouteHandler.Handler?
+    let new: RouteHandler.Handler?
+    let create: RouteHandler.Handler?
     let show: (@Sendable (Request, P) async throws -> Response)?
+    let edit: (@Sendable (Request, P) async throws -> Response)?
+    let update: (@Sendable (Request, P) async throws -> Response)?
+    let destroy: (@Sendable (Request, P) async throws -> Response)?
     let file: String
     let line: Int
 
-    /// Serves `index` at `GET /<segment>` and `show` at
-    /// `GET /<segment>/:<param>`; leave one out and that route does not exist.
-    /// `param` names the URL placeholder (display and Vapor's parameter key),
-    /// not the action's argument. `file` and `line` locate the declaration
-    /// in `app.cumulus.routeTable`.
+    /// Serves, under `/<segment>`: `index` at `GET`, `new` at `GET /new`,
+    /// `create` at `POST`, `show` at `GET /:<param>`, `edit` at
+    /// `GET /:<param>/edit`, `update` at `PATCH` and `PUT /:<param>`,
+    /// `destroy` at `DELETE /:<param>`. Leave an action out and its route
+    /// does not exist. `/new` always means `new`, never a param.
+    ///
+    /// `namespace` goes in front of every path. `param` names the URL
+    /// placeholder (display and Vapor's parameter key), not the action's
+    /// argument. `file` and `line` locate the declaration in
+    /// `app.cumulus.routeTable`.
     public init(
+        in namespace: Namespace? = nil,
         param: String = "id",
         index: (@Sendable (C) -> @Sendable (Request) async throws -> any AsyncResponseEncodable)? = nil,
+        new: (@Sendable (C) -> @Sendable (Request) async throws -> any AsyncResponseEncodable)? = nil,
+        create: (@Sendable (C) -> @Sendable (Request) async throws -> FormOutcome)? = nil,
         show: (@Sendable (C) -> @Sendable (Request, P) async throws -> any AsyncResponseEncodable)? = nil,
+        edit: (@Sendable (C) -> @Sendable (Request, P) async throws -> any AsyncResponseEncodable)? = nil,
+        update: (@Sendable (C) -> @Sendable (Request, P) async throws -> FormOutcome)? = nil,
+        destroy: (@Sendable (C) -> @Sendable (Request, P) async throws -> FormOutcome)? = nil,
         file: String = #fileID, line: Int = #line
     ) {
         let controller = C()
-        self.segment = Self.segment
+        self.base = (namespace?.segments ?? []) + [Self.segment]
         self.param = param
         self.file = file
         self.line = line
-        self.index = index.map { action in
-            let bound = action(controller)
-            return { req in try await bound(req).encodeResponse(for: req) }
-        }
-        self.show = show.map { action in
-            let bound = action(controller)
-            return { req, value in try await bound(req, value).encodeResponse(for: req) }
-        }
+        self.index = index.map { RouteHandler.bind($0, to: controller) }
+        self.new = new.map { RouteHandler.bind($0, to: controller) }
+        self.create = create.map { RouteHandler.bind($0, to: controller) }
+        self.show = show.map { RouteHandler.bind($0, to: controller) }
+        self.edit = edit.map { RouteHandler.bind($0, to: controller) }
+        self.update = update.map { RouteHandler.bind($0, to: controller) }
+        self.destroy = destroy.map { RouteHandler.bind($0, to: controller) }
     }
 
     /// The path segment: the controller's name minus `Controller`,
@@ -63,50 +84,94 @@ public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>:
     }
 
     /// The collection path: `/posts`. Rails analogue: `posts_path`. In debug
-    /// builds, asserts that the resource has a collection action — a link to
-    /// a resource with no `index` would 404 (ADR 0010 §7).
+    /// builds, asserts that the resource has an `index` or a `create` — a
+    /// link to a resource with neither would 404 (ADR 0010 §7).
     public func path() -> RoutePath {
-        assert(index != nil, "\(C.self) has no index action in this Resources; /\(segment) is not served")
-        return RoutePath.joining([segment])
+        assert(
+            index != nil || create != nil,
+            "\(C.self) has no index or create action in this Resources; /\(base.joined(separator: "/")) is not served"
+        )
+        return RoutePath.joining(base)
     }
 
     /// A member path, `value` percent-encoded: `/posts/hello-world`. Rails
     /// analogue: `post_path(post)`.
     public func path(_ value: P) -> RoutePath {
-        RoutePath.joining([segment, RoutePath.encodeSegment(value.description)])
+        RoutePath.joining(base + [RoutePath.encodeSegment(value.description)])
+    }
+
+    /// The new form's path: `/posts/new`. Rails analogue: `new_post_path`.
+    /// In debug builds, asserts that `new` is declared.
+    public func newPath() -> RoutePath {
+        assert(new != nil, "\(C.self) has no new action in this Resources")
+        return RoutePath.joining(base + ["new"])
+    }
+
+    /// A member's edit form, `value` percent-encoded:
+    /// `/posts/hello-world/edit`. Rails analogue: `edit_post_path(post)`. In
+    /// debug builds, asserts that `edit` is declared.
+    public func editPath(_ value: P) -> RoutePath {
+        assert(edit != nil, "\(C.self) has no edit action in this Resources")
+        return RoutePath.joining(base + [RoutePath.encodeSegment(value.description), "edit"])
     }
 
     public func collect(into registrar: inout RouteRegistrar) {
-        let controller = String(describing: C.self)
-        if let index {
-            registrar.routes.append(
-                PendingRoute(
-                    method: .GET, segments: [.constant(segment)], expectedPlaceholders: 0, pattern: segment,
-                    controller: controller, action: "index", file: file, line: line,
-                    filters: registrar.filters, parameter: nil, constraint: nil,
-                    handler: RouteHandler.collection(filters: registrar.filters, action: index)))
+        let filters = registrar.filters
+        func collection(_ action: RouteHandler.Handler?) -> RouteHandler.Handler? {
+            action.map { RouteHandler.collection(filters: filters, action: $0) }
         }
-        if let show {
+        func member(
+            _ action: (@Sendable (Request, P) async throws -> Response)?
+        ) -> RouteHandler.Handler? {
+            action.map {
+                RouteHandler.member(placeholder: param, constraint: nil, filters: filters, action: $0)
+            }
+        }
+        func add(
+            _ method: HTTPMethod, _ suffix: [PendingRoute.Segment], _ role: String?,
+            _ handler: RouteHandler.Handler?
+        ) {
+            guard let handler else { return }
+            let segments = base.map { .constant($0) } + suffix
+            let isMember = suffix.contains(.parameter(param))
             registrar.routes.append(
                 PendingRoute(
-                    method: .GET, segments: [.constant(segment), .parameter(param)], expectedPlaceholders: 1,
-                    pattern: "\(segment)/:\(param)", controller: controller, action: "show", file: file,
-                    line: line, filters: registrar.filters, parameter: String(describing: P.self),
-                    constraint: nil,
-                    handler: RouteHandler.member(
-                        placeholder: param, constraint: nil, filters: registrar.filters, action: show)))
+                    method: method, segments: segments, expectedPlaceholders: isMember ? 1 : 0,
+                    pattern: String(PendingRoute.display(segments).dropFirst()),
+                    controller: String(describing: C.self), action: role, file: file, line: line,
+                    filters: filters, parameter: isMember ? String(describing: P.self) : nil,
+                    constraint: nil, listed: role != nil, handler: handler))
+        }
+
+        add(.GET, [], "index", collection(index))
+        add(.GET, [.constant("new")], "new", collection(new))
+        add(.POST, [], "create", collection(create).map { MethodOverride.handler(create: $0) })
+        add(.GET, [.parameter(param)], "show", member(show))
+        add(.GET, [.parameter(param), .constant("edit")], "edit", member(edit))
+        add(.PATCH, [.parameter(param)], "update", member(update))
+        add(.PUT, [.parameter(param)], "update", member(update))
+        add(.DELETE, [.parameter(param)], "destroy", member(destroy))
+        if update != nil || destroy != nil {
+            add(
+                .POST, [.parameter(param)], nil,
+                MethodOverride.handler(update: member(update), destroy: member(destroy)))
         }
     }
 }
 
 extension Resources where P == String {
-    /// Serves a collection action only: `Resources(index:
+    /// Serves collection actions only: `Resources(index:
     /// AuthorsController.index)`. With no member action there is nothing to
     /// infer `P` from, so this overload fixes it to `String`.
     public init(
-        index: @escaping @Sendable (C) -> @Sendable (Request) async throws -> any AsyncResponseEncodable,
+        in namespace: Namespace? = nil,
+        index: (@Sendable (C) -> @Sendable (Request) async throws -> any AsyncResponseEncodable)? = nil,
+        new: (@Sendable (C) -> @Sendable (Request) async throws -> any AsyncResponseEncodable)? = nil,
+        create: (@Sendable (C) -> @Sendable (Request) async throws -> FormOutcome)? = nil,
         file: String = #fileID, line: Int = #line
     ) {
-        self.init(param: "id", index: index, show: nil, file: file, line: line)
+        self.init(
+            in: namespace, param: "id", index: index, new: new, create: create, show: nil, edit: nil,
+            update: nil, destroy: nil, file: file, line: line)
     }
 }

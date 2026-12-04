@@ -3,21 +3,23 @@ import Vapor
 /// One registered route, as `app.cumulus.routeTable` reports it.
 ///
 /// Rails analogue: one row of `rails routes`. Swift cannot recover a
-/// method's name from a function value, so a `Resources` row names its REST
-/// role (`action: "show"`) and a `Root`/`Get` row names the source location
-/// that declared it instead (`action: nil`, ADR 0010 §6).
+/// method's name from a function value, so a `Resources` or `Resource` row
+/// names its REST role (`action: "show"`) and a `Root`/`Get` row names the
+/// source location that declared it instead (`action: nil`, ADR 0010 §6).
 public struct RouteEntry: Sendable, Hashable {
-    /// The HTTP method: `.GET` for every M1 route.
+    /// The HTTP method. `update` is two rows, `.PATCH` and `.PUT`.
     public let method: HTTPMethod
 
     /// The display path: `/`, `/posts/:slug`.
     public let path: String
 
-    /// The controller type's name: `PostsController`.
+    /// The controller type's name, without any enclosing type:
+    /// `PostsController` for `Admin.PostsController`.
     public let controller: String
 
-    /// The REST role for a `Resources` row (`index`, `show`); `nil` for
-    /// `Root` and `Get`.
+    /// The REST role for a `Resources` or `Resource` row (`index`, `new`,
+    /// `create`, `show`, `edit`, `update`, `destroy`); `nil` for `Root` and
+    /// `Get`.
     public let action: String?
 
     /// The `#fileID` of the declaration: `App/routes.swift`.

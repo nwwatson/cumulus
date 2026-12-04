@@ -26,6 +26,9 @@
 /// }
 /// ```
 ///
+/// `create`, `update` and `destroy` return ``FormOutcome``, a redirect or the
+/// form again, instead of a page (ADR 0027 decision 4).
+///
 /// The one requirement, `init()`, exists because the DSL is handed unapplied
 /// references and must build the instance itself: it creates one instance
 /// per route value (a `Resources` shares one between its actions) when the

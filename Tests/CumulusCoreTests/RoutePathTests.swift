@@ -4,8 +4,8 @@ import Testing
 @testable import CumulusCore
 
 /// Path helpers are methods on the route values (ADR 0010 §7). The debug
-/// `assert` in `Resources.path()` for a resource with no collection action
-/// is not tested: Swift Testing cannot catch an assertion failure.
+/// `assert`s in the helpers of an action the resource does not declare
+/// are not tested: Swift Testing cannot catch an assertion failure.
 @Suite("RoutePath")
 struct RoutePathTests {
     @Test("helpers build each route's path")
@@ -18,6 +18,30 @@ struct RoutePathTests {
         #expect(ProseRoutes.feed.path().description == "/feed.xml")
         #expect(ProseRoutes.page.path("about").description == "/about")
         #expect(FilterRoutes.things.path(7).description == "/things/7")
+    }
+
+    @Test("a namespace prefixes every helper")
+    func aNamespacePrefixesEveryHelper() {
+        #expect(AdminRoutes.root.path().description == "/admin")
+        #expect(AdminRoutes.posts.path().description == "/admin/posts")
+        #expect(AdminRoutes.posts.newPath().description == "/admin/posts/new")
+        #expect(AdminRoutes.posts.path("a-post").description == "/admin/posts/a-post")
+        #expect(AdminRoutes.posts.editPath("a-post").description == "/admin/posts/a-post/edit")
+        #expect(AdminRoutes.session.path().description == "/admin/session")
+        #expect(AdminRoutes.session.newPath().description == "/admin/session/new")
+        #expect(DeepRoutes.root.path().description == "/admin/blog")
+        #expect(DeepRoutes.posts.editPath("x").description == "/admin/blog/posts/x/edit")
+        #expect(DeepRoutes.session.path().description == "/admin/blog/session")
+    }
+
+    @Test("new and edit helpers work without a namespace")
+    func newAndEditHelpersWithoutANamespace() {
+        #expect(PlainAdminRoutes.posts.path().description == "/posts")
+        #expect(PlainAdminRoutes.posts.newPath().description == "/posts/new")
+        #expect(PlainAdminRoutes.posts.editPath("a/b c").description == "/posts/a%2Fb%20c/edit")
+        #expect(FullSessionRoutes.session.path().description == "/session")
+        #expect(FullSessionRoutes.session.newPath().description == "/session/new")
+        #expect(FullSessionRoutes.session.editPath().description == "/session/edit")
     }
 
     @Test("a param is percent-encoded outside RFC 3986's unreserved set")
