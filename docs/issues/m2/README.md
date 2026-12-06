@@ -78,7 +78,7 @@ Both are listed in the progress checklist below.
 | #207 (09) | CRUD verbs, Namespace, method override | high | core | feature | no (ADR 0027) | 02 |
 | #208 (10) | `req.form(Draft)`, 303/422 outcomes, filter redirect | high | core | feature | no (ADR 0027) | 02, 09 |
 | #209 (11) | Signed cookies, SecureToken, flash in RenderContext | high | core, view | feature | no (ADR 0029) | 04, 10 |
-| #210 (12) | CSRF token, meta tags, verification | high | core, view | feature | no (ADR 0029) | 03, 04, 11 |
+| #210 (12) | CSRF token, meta tags, verification | high | core, view | feature | no (ADR 0029, 0032) | 03, 04, 11 |
 | #211 (13) | `datetimeLocal`, `RenderedForm`, form round-trip tests | high | core, cli | feature | no (ADR 0028) | 03, 06, 10, 12 |
 | #212 (14) | `cumulus g auth` | high | cli, core | feature | no (ADR 0029) | 04–07, 09–13 |
 | #213 (15) | `cumulus g model\|controller\|scaffold` | high | cli | feature | yes | 05, 06, 09, 10, 13 |
