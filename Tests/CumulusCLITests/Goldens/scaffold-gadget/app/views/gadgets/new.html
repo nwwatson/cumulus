@@ -1,0 +1,10 @@
+@template(gadget: Gadget, errors: [String])
+@layout(Layouts.Application(title: "New gadget"))
+<h1>New gadget</h1>
+<form id="gadget_form" action={ Routes.gadgets.path() } method="post">
+  { context.csrfTokenField }
+  <FormErrors messages={ errors } />
+  <GadgetFields gadget={ gadget } />
+  <button>Create gadget</button>
+</form>
+<a href={ Routes.gadgets.path() }>Back to gadgets</a>

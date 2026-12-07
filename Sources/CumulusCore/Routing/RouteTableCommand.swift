@@ -9,7 +9,9 @@ import Vapor
 /// `Controller (file:line)` (a `Root`/`Get` row, ADR 0010 §6 — Swift cannot
 /// recover a method's name from a function value, so the declaration site
 /// stands in), filters, and the param check (`String`, or `String, .slug`
-/// when constrained).
+/// when constrained). A non-GET row whose form-token check is off ends its
+/// filters cell with `formToken: .skip`, spelled as the source spells it
+/// (ADR 0033 decision 7).
 enum RouteTableFormat {
     static func lines(_ entries: [RouteEntry]) -> [String] {
         guard !entries.isEmpty else { return ["no routes registered"] }
@@ -21,9 +23,9 @@ enum RouteTableFormat {
                 entry.parameter.map { parameter in
                     entry.constraint.map { "\(parameter), .\($0)" } ?? parameter
                 } ?? ""
-            return [
-                entry.method.rawValue, entry.path, action, entry.filters.joined(separator: ", "), param,
-            ]
+            let skipsFormToken = entry.method != .GET && !entry.checksFormToken
+            let filters = entry.filters + (skipsFormToken ? ["formToken: .skip"] : [])
+            return [entry.method.rawValue, entry.path, action, filters.joined(separator: ", "), param]
         }
         let widths = (0..<5).map { column in rows.map { $0[column].count }.max() ?? 0 }
         return rows.map { row in
@@ -44,7 +46,7 @@ struct RouteTableCommand: AsyncCommand {
     }
 
     let help =
-        "Print the application's route table: method, path, controller#action or declaration site, filters, param check."
+        "Print the application's route table: method, path, controller#action or declaration site, filters (and formToken: .skip), param check."
 
     func run(using context: CommandContext, signature: Signature) async throws {
         for line in RouteTableFormat.lines(context.application.cumulus.routeTable) {

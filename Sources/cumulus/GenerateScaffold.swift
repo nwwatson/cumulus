@@ -1,0 +1,141 @@
+import ArgumentParser
+import Foundation
+
+/// `cumulus g scaffold <Name> <field specs…> [--namespace <ns>]`: the model,
+/// `Draft`, a controller with Rails' seven actions, its routes file, four
+/// pages, the item and fields components, the error box and two test files
+/// (ADR 0033), then the lines to add by hand.
+///
+/// Rails analogue: `bin/rails generate scaffold Post title:string`. The
+/// divergences: nothing existing is edited — the routes entry, the model
+/// registration and the secrets call are printed (ADR 0029 decision 5); the
+/// permitted fields are a `Draft` struct (ADR 0027); the forms are plain
+/// HTML with round-trip tests (ADR 0028); and a file that exists with other
+/// bytes refuses the run unless `--skip` or `--force` says what to do.
+struct GenerateScaffold: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "scaffold",
+        abstract: "Generate a model, its controller, routes, views and tests.",
+        discussion: """
+            Field specs are name[:type[?]][:modifier]. Types: \
+            \(FieldType.accepted.joined(separator: ", ")) (default string); ? makes the field \
+            optional. Modifiers: unique, index. In zsh, quote a spec that ends in ?: \
+            'published_at:datetime?'.
+            """
+    )
+
+    @Argument(help: "The model's name, singular: Post, post or blog_post.")
+    var name: String
+
+    @Argument(help: "Field specs: name[:type[?]][:modifier].")
+    var fields: [String] = []
+
+    @Option(help: "A single-segment namespace for the controller, routes and views, such as admin.")
+    var namespace: String?
+
+    @Option(help: "Application directory; defaults to the current directory.")
+    var directory: String = "."
+
+    @OptionGroup var write: WriteOptions
+
+    func validate() throws {
+        _ = try write.policy()
+        _ = try parsed()
+    }
+
+    func run() throws {
+        let app = try Dev.applicationDirectory(directory)
+        let (names, specs) = try parsed()
+        let outcomes = try GeneratedFileWriter(app: app).write(
+            Self.files(names, fields: specs), policy: write.policy())
+        let configure =
+            (try? String(
+                contentsOf: app.appendingPathComponent("app/config/configure.swift"), encoding: .utf8))
+            ?? ""
+        let manifest =
+            (try? String(contentsOf: app.appendingPathComponent("Package.swift"), encoding: .utf8)) ?? ""
+        let steps = Self.steps(names, configure: configure, manifest: manifest)
+        print(GeneratedFileWriter.report(outcomes, steps: steps), terminator: "")
+    }
+
+    /// The names and fields, or a usage error naming what is wrong. A
+    /// scaffold needs at least one field.
+    func parsed() throws -> (GeneratorNames, [FieldSpec]) {
+        do {
+            let names = try GeneratorNames.model(name, namespace: namespace)
+            let specs = try FieldSpec.parse(all: fields)
+            guard !specs.isEmpty else {
+                throw ValidationError("a scaffold needs at least one field spec, such as title:string")
+            }
+            return (names, specs)
+        } catch let error as GeneratorNameError {
+            throw ValidationError(error.description)
+        } catch let error as FieldSpecError {
+            throw ValidationError(error.description)
+        }
+    }
+
+    /// Every file, in ADR 0033's table order.
+    static func files(_ names: GeneratorNames, fields: [FieldSpec]) throws -> [GeneratedFile] {
+        let emitter = ScaffoldEmitter(names: names, fields: fields)
+        var files = GenerateModel.files(names, fields: fields)
+        files.append(GeneratedFile(path: names.draftPath, text: emitter.draft()))
+        if let namespaceEnum = try SharedTemplateFiles.namespaceEnum(names) { files.append(namespaceEnum) }
+        files += [
+            GeneratedFile(path: names.controllerPath, text: emitter.controller()),
+            GeneratedFile(path: names.routesPath, text: emitter.routes()),
+            GeneratedFile(path: names.pagePath("index"), text: emitter.indexPage()),
+            GeneratedFile(path: names.pagePath("show"), text: emitter.showPage()),
+            GeneratedFile(path: names.pagePath("new"), text: emitter.newPage()),
+            GeneratedFile(path: names.pagePath("edit"), text: emitter.editPage()),
+            GeneratedFile(path: "app/views/" + names.itemComponentViewPath, text: emitter.itemComponent()),
+            GeneratedFile(
+                path: "app/views/" + names.fieldsComponentViewPath, text: emitter.fieldsComponent()),
+            GeneratedFile(
+                path: SharedTemplateFiles.formErrorsPath, contents: try SharedTemplateFiles.formErrors()),
+            GeneratedFile(path: names.testPath(names.testsType), text: emitter.requestTests()),
+            GeneratedFile(path: names.testPath(names.formTestsType), text: emitter.formTests()),
+        ]
+        return files
+    }
+
+    // MARK: Printed steps
+
+    /// What to list in `Routes.body`, indented for it: the routes inside the
+    /// group that starts the form token.
+    static func routesSnippet(_ names: GeneratorNames) -> String {
+        "        Group(before: StartFormToken()) { \(names.routeStatic) }"
+    }
+
+    /// The secrets call `configure` needs before the routes: a non-GET route
+    /// needs signed cookies (ADR 0029 decision 1).
+    static let secretsSnippet = "    try app.cumulus.secrets.configure()"
+
+    /// The steps printed after the status lines (ADR 0033): the routes
+    /// entry, the model registration, the secrets call only when
+    /// `configure` lacks it outside a `//` comment, `db prepare`, and the
+    /// CumulusTesting product only when `manifest` lacks it.
+    static func steps(_ names: GeneratorNames, configure: String, manifest: String) -> [String] {
+        var steps = [
+            "In app/config/routes.swift, add inside `body` (or put `\(names.routeStatic)` in\n"
+                + "   the group `cumulus g auth` printed, to require sign-in):\n\n" + routesSnippet(names),
+            GenerateModel.modelsStep(names),
+        ]
+        let configured = configure.split(separator: "\n").contains { line in
+            let code = line.trimmingCharacters(in: .whitespaces)
+            return !code.hasPrefix("//") && code.contains("secrets.configure()")
+        }
+        if !configured {
+            steps.append(
+                "In app/config/configure.swift, before `try app.cumulus.routes(Routes.self)`, add:\n\n"
+                    + secretsSnippet)
+        }
+        steps.append(GenerateModel.prepareStep)
+        if !manifest.contains("CumulusTesting") {
+            steps.append(
+                "In Package.swift, add to the AppTests target's dependencies:\n\n"
+                    + AuthGenerator.testingProductLine)
+        }
+        return steps
+    }
+}

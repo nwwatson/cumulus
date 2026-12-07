@@ -40,3 +40,4 @@ sessions append here before implementation begins.
 - [0031 — The HTML sanitizer: our own allowlist, canonical output, in CumulusView](0031-html-sanitizer.md)
 - [0032 — Form tokens: the test browser, the failure page and the opt-out type](0032-form-token-test-browser-and-failure-page.md)
 - [0033 — Generators: `cumulus g model|controller|scaffold`, and form-token opt-outs in `cumulus routes`](0033-generators-model-controller-scaffold.md)
+- [0034 — Generators: controller file names, sparse unique indexes, refused model names](0034-generator-file-names-and-sparse-unique-indexes.md)

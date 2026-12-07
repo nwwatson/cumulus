@@ -446,7 +446,9 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   per route in registration order. A `Resources` row shows its role
   (`PostsController#show`); a `Root`/`Get` row shows the controller and its
   declaration site (`PagesController (App/routes.swift:12)`), because Swift
-  cannot recover a method name (ADR 0010 §6); no helper-name column.
+  cannot recover a method name (ADR 0010 §6); no helper-name column. A
+  non-GET row inside `Group(formToken: .skip)` ends its filters cell with
+  `formToken: .skip` (`RouteEntry.checksFormToken`, ADR 0033 decision 7).
 - `Resources` has no `only:`: the actions are the labelled method
   references you pass, in the order `index:`, `new:`, `create:`, `show:`,
   `edit:`, `update:`, `destroy:` (Rails' verbs and paths; `update` answers
@@ -552,13 +554,14 @@ about a conflicting `#fileID` for every pair of views sharing a file name
 ### `cumulus g auth` (#212, ADR 0029 §5)
 
 - Users and sessions are app code, not framework types. `cumulus g auth
-  [dir] [--force]` (Rails: `bin/rails generate authentication`) copies
+  [dir] [--force | --skip]` (Rails: `bin/rails generate authentication`) copies
   `User`, `Session`, `Current`, `RequireAuthentication`,
   `startSession`/`endSession`, `Admin.{Sessions,Setup,Dashboard}Controller`,
   `auth_routes.swift`, the sign-in, setup and dashboard pages,
   `Layouts.Auth`, `<FormErrors>` and `AuthTests`/`AuthFormTests` into the
-  app. It prints `create` per file; an existing file makes it exit non-zero
-  and write nothing, unless `--force` (printed `force`).
+  app, through the shared write policy below: an unchanged re-run prints
+  `identical`; a file with other bytes refuses the run unless `--skip` or
+  `--force`.
 - It edits no existing file. It prints what to add by hand: the
   `Group(before: StartFormToken()) { adminSetup; adminSession;
   Group(before: RequireAuthentication()) { adminRoot } }` block in
@@ -582,6 +585,62 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   in. `RequireAuthentication` sends a signed-out visitor to sign-in with
   "Please sign in to continue.", or to setup while there are no users.
 - Tests write `App.Session`: Vapor has a `Session` too.
+
+### `cumulus g model|controller|scaffold` (#213, ADR 0033, ADR 0034)
+
+- One write policy for every generator, `g auth` included: a missing file is
+  `create`, the same bytes `identical` (untouched), other bytes refuse the
+  whole run and write nothing — unless `--skip` (`skip`, kept) or `--force`
+  (`force`, overwritten). `--skip --force` is a usage error. Generators edit
+  no existing file; each prints the lines to add by hand. Under every
+  policy, a run is refused, writing nothing, when it would leave two `.swift`
+  files with one basename under `app/` (Swift refuses them in one module),
+  or when a directory sits at a target path.
+- Field specs are `name[:type[?]][:modifier]`: `string` (default), `text`,
+  `int`, `double`, `bool`, `datetime`, `references` (`category` →
+  `categoryID: ObjectID` plus `Index(\.categoryID)`). `?` makes it optional
+  (no `bool?`: a checkbox cannot send nil). Modifiers `unique`, `index`;
+  `unique` on an optional field is `Index(\.code, unique: true, sparse:
+  true)`, so any number of records can leave it nil. In zsh, quote a spec
+  that ends in `?`: `cumulus g model Post title 'published_at:datetime?'`.
+  `published_at` → `publishedAt`. A required `String` gets `.presence`. Any
+  other type (`date`, an enum) is a usage error listing the accepted types;
+  enums are written by hand.
+- `cumulus g model Post title body:text [--directory dir]` writes
+  `app/models/Post.swift` (`@Model`, timestamps, `indexes`/`validations`
+  when any, `init()` with empty values); it prints the models and `db
+  prepare` steps only when the model has an index. No model test.
+- `cumulus g scaffold Post title body:text [--namespace admin]` writes the
+  model, `Post+Draft.swift`, the namespace enum and `<FormErrors>` (shared
+  with `g auth`, byte for byte), `Admin.PostsController` (Rails' seven
+  actions) in `app/controllers/admin/AdminPostsController.swift` (the file
+  carries the namespace, so it can sit beside a public
+  `PostsController.swift`), `admin_posts_routes.swift` (`Routes.adminPosts`, a `Resources`
+  with an `ObjectID` param), four pages, `AdminPostItem` and
+  `AdminPostFields` (the fields new and edit share), `AdminPostsTests`
+  (request tests through `TestBrowser`) and `AdminPostsFormTests`
+  (`RenderedForm` round trips; both write the model `App.Post` and one
+  record `record`, so a model named `Flag` or `Form` never clashes). Apply
+  assigns `self.title = draft.title`. It prints the
+  `Group(before: StartFormToken()) { adminPosts }` line, the models line,
+  the secrets call when `configure` lacks it, and `db prepare`. #218 runs it
+  with `--skip` over the existing `Post`; the compile errors are the edits.
+- `cumulus g controller Admin::Reports index show about` (or
+  `admin/reports`) writes the namespace enum (as the scaffold does), a
+  read-only controller (`admin/AdminReportsController.swift`),
+  `admin_reports_routes.swift`
+  (`index`/`new`/`show`/`edit` as one `Resources` with `id: String`, any
+  other action a `Get`), Rails' placeholder page per action and a test that
+  GETs each; it prints the statics to list in `body`. `create`, `update` and
+  `destroy` are refused: a write action is the scaffold's job.
+- Names: plural by English's regular rules (`Category` → `categories`; an
+  irregular plural is renamed by hand); one namespace segment only. A
+  model whose variable, singular or plural, is a keyword (`Case`, `I`) or a
+  local the controller and pages bind (`Req`, `Errors`, `Error`, `Context`),
+  or one named for a type the generated code spells (`Request`, `Routes`,
+  `Draft`, `Date`, the namespace's own type, and the types the `cumulus new`
+  and `g auth` files spell, such as `Response` and `Abort`;
+  `GeneratorNames.reservedTypes`), is a usage error.
 
 ## App layout (`cumulus new`, #12)
 

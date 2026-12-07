@@ -55,9 +55,10 @@ extension Application.Cumulus {
                 case .POST, .PATCH, .PUT: formBody
                 default: .collect
                 }
-            let handler =
-                route.method != .GET && route.checksFormToken
-                ? FormToken.guarding(route.handler) : route.handler
+            // One expression for the handler wrap and the table entry, so
+            // `cumulus routes` cannot disagree with what runs.
+            let checksFormToken = route.method != .GET && route.checksFormToken
+            let handler = checksFormToken ? FormToken.guarding(route.handler) : route.handler
             application.on(route.method, components, body: body, use: handler)
             guard route.listed else {
                 hidden.append((route.method, route.path))
@@ -69,7 +70,8 @@ extension Application.Cumulus {
                     action: route.action,
                     file: route.file, line: route.line,
                     filters: route.filters.map { String(describing: type(of: $0)) },
-                    parameter: route.parameter, constraint: route.constraint?.description))
+                    parameter: route.parameter, constraint: route.constraint?.description,
+                    checksFormToken: checksFormToken))
         }
         application.storage[RouteTableKey.self] = entries
         application.storage[HiddenRoutesKey.self] = hidden

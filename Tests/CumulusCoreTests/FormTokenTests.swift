@@ -723,6 +723,26 @@ struct FormTokenTests {
         }
     }
 
+    @Test("the route table records which routes are checked")
+    func routeTableRecordsTheCheck() async throws {
+        try await withTokenApp { app, _ in
+            let table = app.cumulus.routeTable
+            func checks(_ method: HTTPMethod, _ path: String) -> Bool? {
+                table.first { $0.method == method && $0.path == path }?.checksFormToken
+            }
+            #expect(table.filter { $0.method == .GET }.allSatisfy { !$0.checksFormToken })
+            #expect(checks(.GET, "/form") == false)
+            #expect(checks(.POST, "/skipped") == false)
+            #expect(checks(.POST, "/skipped-inner") == false)
+            #expect(checks(.POST, "/skipped-filtered") == false)
+            #expect(checks(.PATCH, "/skipped_items/:id") == false)
+            #expect(checks(.DELETE, "/skipped_items/:id") == false)
+            #expect(checks(.POST, "/filtered") == true)
+            #expect(checks(.POST, "/after") == true)
+            #expect(checks(.PATCH, "/tokens/:slug") == true)
+        }
+    }
+
     @Test("a checked group declared after a skipped one is still checked")
     func skipDoesNotLeak() async throws {
         try await withTokenApp { app, log in

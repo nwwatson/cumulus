@@ -1,0 +1,11 @@
+@template(gadget: Gadget)
+@layout(Layouts.Application(title: "Gadget"))
+@if let notice = context.flash.notice { <p>{ notice }</p> }
+<GadgetItem gadget={ gadget } />
+<a href={ Routes.gadgets.editPath(gadget.id) }>Edit this gadget</a>
+<a href={ Routes.gadgets.path() }>Back to gadgets</a>
+<form id="delete_gadget_form" action={ Routes.gadgets.path(gadget.id) } method="post">
+  { context.csrfTokenField }
+  <input type="hidden" name="_method" value="delete">
+  <button>Destroy this gadget</button>
+</form>

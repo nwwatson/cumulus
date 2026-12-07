@@ -1,0 +1,11 @@
+@template(post: Post)
+<label for="title">Title</label>
+<input id="title" type="text" name="title" value={ post.title }>
+
+<label for="body">Body</label>
+<textarea id="body" name="body">
+{ post.body }</textarea>
+
+<label for="publishedAt">Published at</label>
+<input id="publishedAt" type="datetime-local" step="1" name="publishedAt"
+       value={ post.publishedAt?.datetimeLocal }>

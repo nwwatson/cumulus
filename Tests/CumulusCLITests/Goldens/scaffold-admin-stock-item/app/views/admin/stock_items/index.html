@@ -1,0 +1,9 @@
+@template(stockItems: [StockItem])
+@layout(Layouts.Application(title: "Stock items"))
+@if let notice = context.flash.notice { <p>{ notice }</p> }
+<h1>Stock items</h1>
+@for stockItem in stockItems {
+  <AdminStockItemItem stockItem={ stockItem } />
+  <a href={ Routes.adminStockItems.path(stockItem.id) }>Show this stock item</a>
+}
+<a href={ Routes.adminStockItems.newPath() }>New stock item</a>

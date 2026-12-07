@@ -1,0 +1,30 @@
+create  app/models/StockItem.swift
+create  app/models/StockItem+Draft.swift
+create  app/controllers/admin/Admin.swift
+create  app/controllers/admin/AdminStockItemsController.swift
+create  app/config/admin_stock_items_routes.swift
+create  app/views/admin/stock_items/index.html
+create  app/views/admin/stock_items/show.html
+create  app/views/admin/stock_items/new.html
+create  app/views/admin/stock_items/edit.html
+create  app/views/components/admin/stock_item_item.html
+create  app/views/components/admin/stock_item_fields.html
+create  app/views/components/form_errors.html
+create  Tests/AppTests/AdminStockItemsTests.swift
+create  Tests/AppTests/AdminStockItemsFormTests.swift
+
+Next steps:
+
+1. In app/config/routes.swift, add inside `body` (or put `adminStockItems` in
+   the group `cumulus g auth` printed, to require sign-in):
+
+        Group(before: StartFormToken()) { adminStockItems }
+
+2. In app/config/configure.swift, add StockItem.self to `app.cumulus.models`.
+
+3. In app/config/configure.swift, before `try app.cumulus.routes(Routes.self)`, add:
+
+    try app.cumulus.secrets.configure()
+
+4. Create the indexes: swift run App db prepare
+

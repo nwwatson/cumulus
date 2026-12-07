@@ -37,12 +37,13 @@ final class CapturingConsole: Console {
 struct RouteTableCommandTests {
     private static func entry(
         _ path: String, _ controller: String, method: HTTPMethod = .GET, action: String? = nil, line: Int = 0,
-        filters: [String] = ["LoadSiteContext"], parameter: String? = nil, constraint: String? = nil
+        filters: [String] = ["LoadSiteContext"], parameter: String? = nil, constraint: String? = nil,
+        checksFormToken: Bool? = nil
     ) -> RouteEntry {
         RouteEntry(
             method: method, path: path, controller: controller, action: action,
             file: "App/routes.swift", line: line, filters: filters, parameter: parameter,
-            constraint: constraint)
+            constraint: constraint, checksFormToken: checksFormToken ?? (method != .GET))
     }
 
     private static let prose: [RouteEntry] = [
@@ -126,6 +127,31 @@ struct RouteTableCommandTests {
                 "GET     /admin/session/new       SessionsController#new",
                 "POST    /admin/session           SessionsController#create",
                 "DELETE  /admin/session           SessionsController#destroy",
+            ])
+        #expect(lines.allSatisfy { !$0.hasSuffix(" ") })
+    }
+
+    @Test("marks a non-GET route that skips the form-token check")
+    func marksFormTokenOptOuts() {
+        let lines = RouteTableFormat.lines([
+            Self.entry(
+                "/webhooks/stripe", "StripeWebhooksController", method: .POST, action: "create", filters: [],
+                checksFormToken: false),
+            Self.entry(
+                "/sites/hooks", "HooksController", method: .POST, action: "create", filters: ["LoadSite"],
+                checksFormToken: false),
+            Self.entry(
+                "/admin/posts/:id", "PostsController", method: .PATCH, action: "update",
+                filters: ["StartFormToken"], parameter: "ObjectId", checksFormToken: true),
+            Self.entry(
+                "/admin/posts", "PostsController", action: "index", filters: [], checksFormToken: false),
+        ])
+        #expect(
+            lines == [
+                "POST   /webhooks/stripe  StripeWebhooksController#create  formToken: .skip",
+                "POST   /sites/hooks      HooksController#create           LoadSite, formToken: .skip",
+                "PATCH  /admin/posts/:id  PostsController#update           StartFormToken              ObjectId",
+                "GET    /admin/posts      PostsController#index",
             ])
         #expect(lines.allSatisfy { !$0.hasSuffix(" ") })
     }
