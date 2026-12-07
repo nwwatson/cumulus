@@ -1,0 +1,69 @@
+---
+name: cumulus-csrf-and-turbo-facts
+description: Facts read or probed while planning #210 (CSRF form token) — what vendored Turbo 8.0.23 does with a failed form response (JSON shows nothing; an HTML 4xx without the page's tracked elements triggers a full reload, not a render), how Turbo finds the token, swift-crypto's constant-time Digest ==, the Group variadic+optional-parameter probe, CumulusTesting's "free of Testing" constraint, and how to handle an issue whose ADR leaves one API undesigned
+metadata:
+  type: project
+---
+
+Planning #210, 2026-12-05 (master 340ce4d). Turbo facts are **read from the minified vendored file**
+`Sources/cumulus/AppTemplate/vendor/javascript/turbo.min.js`, never run in a browser.
+
+- **Turbo, failed form submission (4xx/5xx).** `formSubmissionFailedWithResponse` awaits
+  `responseHTML`, which is `undefined` unless Content-Type matches
+  `/^(?:text\/([^\s;,]+\b)?html|application\/xhtml\+xml)\b/` — so Vapor's JSON `ErrorMiddleware`
+  body shows nothing. With HTML: 5xx → `view.renderError` (replaces head+body, no checks); 4xx →
+  `view.renderPage`, whose `shouldRender` is `isVisitable && trackedElementsAreIdentical`. A page
+  that lacks the current page's `data-turbo-track="reload"` elements (stylesheet link, the
+  importmap script `ImportmapTags` emits) is NOT rendered: Turbo calls `pageInvalidated` →
+  `reload()` → `window.location.href = current location`, a full GET of the page the form was on.
+  Any framework-owned bare HTML error page therefore reloads rather than shows under Turbo.
+- **Turbo's token lookup:** `getCookieValue(getMetaContent("csrf-param")) || getMetaContent("csrf-token")`,
+  header `X-CSRF-Token`, only when the request is not GET. `getCookieValue` does
+  `document.cookie…find(c => c.startsWith(name))`, so it cannot see `HttpOnly` cookies — every
+  `req.signedCookies` cookie is invisible to it.
+- **Minified JS:** `grep -oE ".{0,200}pat.{0,400}"` fails here (ugrep "exceeds complexity limits");
+  slice with a python `str.find` loop instead.
+- **Constant-time compare:** swift-crypto's `safeCompare` is internal, but `Digest ==`
+  (`Sources/Crypto/Digests/Digest.swift:86`) calls it. Comparing `SHA256.hash` of both sides is a
+  constant-time, length-hiding compare with no hand-rolled loop.
+- **Probed on 6.4.2 macOS and 6.2.4 `swift:6.2-noble`, stand-in types, warnings as errors:**
+  `init(before: any P..., formToken: E? = nil, @Builder body:)` accepts `G { }`, `G(before: A()) { }`,
+  `G(formToken: .skip) { }`, `G(before: A(), formToken: .skip) { }`; `.skip` resolves through the
+  Optional. A one-case enum taken as Optional makes "turn it back on" unwritable.
+- **`CumulusTesting` is deliberately free of `Testing`** (TestDatabase doc comment) because
+  `CumulusFixtures`, a non-test library, links it; `VaporTesting` imports `Testing`. Any helper
+  that drives `app.testing()` from CumulusTesting collides with that. It is in no product until #211.
+- **Blast radius of a default-on write check:** existing suites send write requests through
+  per-file helpers (`send`/`post` in MethodOverrideTests, `postUsers` in FormRequestTests), so the
+  edit count is ~10 sites, not one per test. `FormObjectIDTests` uses plain `app.post` (outside the
+  Cumulus table). `RouteLog`/`withAdminRoutes` (CRUDRoutesTests) and `CookieJar`/`withCookieApp`
+  (SignedCookiesTests) are internal and reusable across CumulusCoreTests.
+- **Wrap point for anything that must run before `_method`, param parsing and filters:** the
+  `application.on(...)` loop in `routes(_:)` (`Cumulus+Routes.swift`); hidden `_method` routes are
+  ordinary `PendingRoute`s with `listed == false`, so a per-route flag there covers them.
+  A `Group` can flag "its" routes by index range over `registrar.routes` — no registrar state.
+- **Prose ships `public/422.html`** and has no `skip_forgery_protection`; `csrf_meta_tags` is in
+  four layouts including the public one.
+
+**Process:** the caller asked that an API the ADR names but does not spell (ADR 0029's CumulusTesting
+helper) be flagged in ADR Coverage and NOT designed in the plan. The shape that worked: step 1 = a
+new extends-record through `/design-api`, the plan lists the facts that design must respect, every
+other step is independent of the spelling, and Risks names the split fallback. A decision the ADR
+explicitly defers to the issue ("#210 must look at this") gets a concrete proposal in the plan plus
+the record it lands in.
+
+**Outcome (2026-12-06):** ADR 0032 accepted the proposal unchanged and settled the helper as
+`TestBrowser` (CumulusTesting, Vapor-only, `absorb(_:body:)` + `headers`, token read from the
+`csrf-token` meta tag, sends no requests), `FormTokenCheck: Sendable, Hashable { case skip }`, and
+`autocomplete="off"` on the hidden field (amends ADR 0028 d4). Consequence worth remembering: a
+page-reading test helper means suites without a form page need one — a plain `app.get` route that
+runs `StartFormToken().before(req)` and encodes a `Rendered` keeps `routeTable` pins unchanged.
+`RenderedForm` (#211) reads fields only; no second token reader.
+
+**Why:** the Turbo reload behaviour inverts the obvious answer ("return HTML and Turbo shows it"),
+and it applies to every future framework error page (404/500 HTML, M3+).
+
+**How to apply:** cite for #212/#216–#218 (forms under the check), any HTML error-page design, M3
+autosave (JSON clients get the HTML 422), M4 Turbo Streams. Related:
+[[cumulus-cookie-and-secrets-facts]], [[cumulus-form-decoding-facts]],
+[[cumulus-swift62-existential-hang]], [[cumulus-hotwire-vendoring-and-docker-facts]].

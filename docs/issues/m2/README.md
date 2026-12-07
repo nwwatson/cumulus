@@ -112,14 +112,18 @@ code. #16, added later, is not in these counts and needs its own ADR.
 - [x] #208 — Controllers: decode forms into Draft structs; render-or-redirect outcomes with 303/422
 - [x] #168 — Gap: Root/Get refuse `any AsyncResponseEncodable` (closed by #208, or restated)
 - [x] #209 — Core: signed cookie sessions, secure tokens and flash through the render context
-- [ ] #210 — Core: CSRF protection — per-session token, `context.csrfTokenField`, verification on non-GET
+- [x] #210 — Core: CSRF protection — `form_token` cookie, `context.csrfTokenField`, verification on non-GET
 - [ ] #211 — View: datetime-local helper and form round-trip tests (ADR 0028)
+  - [ ] ADR 0032 follow-up: round-trip tests use `TestBrowser`; no second token reader
 - [ ] #212 — CLI: `cumulus g auth` — User, Session, sessions controller, auth filters, setup-when-empty
+  - [ ] ADR 0032 follow-up: `cumulus new` layout emits `context.csrfMetaTags`; generated tests use `TestBrowser`
 - [ ] #213 — CLI: `cumulus g model|controller|scaffold`
+  - [ ] ADR 0032 follow-up: `cumulus routes` shows form-token opt-outs
 - [ ] #216 — Port: admin authentication — User, Session, setup, sign in/out (via `cumulus g auth`)
 - [ ] #217 — Port: admin layout, flash and dashboard stub
 - [ ] #214 — Risk: index migrations in anger — new and changed indexes against a deployed M1 database
 - [ ] #218 — Port: admin posts — index, new/create, edit/update, destroy; publishing makes a post live
+  - [ ] ADR 0032 follow-up: tests use `TestBrowser`
 - [ ] #219 — M2 demo: write and publish a post through the Swift admin, production-shaped — run the milestone demo
 - [ ] Tick epic #19 and close it
 - [ ] Expand M3 (`/expand-milestone 3`)

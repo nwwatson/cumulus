@@ -81,6 +81,10 @@ struct PendingRoute: Sendable {
     /// Whether the route is a row in `routeTable`. False only for the POST
     /// handler that exists just for `_method` (ADR 0027 decision 2).
     var listed = true
+    /// Whether a non-GET route checks the form token before anything else
+    /// runs. False only inside `Group(formToken: .skip)`, which sets it
+    /// once collected; nothing sets it back (ADR 0032 decision 3).
+    var checksFormToken = true
     /// Param → constraint → parse → filters → action → encode.
     var handler: @Sendable (Request) async throws -> Response
 

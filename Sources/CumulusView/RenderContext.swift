@@ -9,7 +9,7 @@
 ///
 /// It exists so the render signature (`render(into:context:)`, ADR 0004) is
 /// stable while it fills in. M1 gave it the asset members below (ADR 0011);
-/// M2 gave it `flash` (ADR 0029).
+/// M2 gave it `flash` (ADR 0029) and the CSRF members (ADR 0028, ADR 0032).
 ///
 /// ## Growth policy
 ///
@@ -25,8 +25,9 @@
 /// - It went through `/design-api` and an ADR first. Anything a template can
 ///   name (`{ context.x }`) is app-developer-facing API, so it takes the ADR
 ///   gate like any other. ADR 0028 settled `csrfTokenField` and
-///   `csrfMetaTags`, both `SafeHTML`, which #210 adds (M2).
-///   ADR 0029 settled `flash`, added by #209 (M2).
+///   `csrfMetaTags`, both `SafeHTML`, added by #210 (M2; the field's exact
+///   output is ADR 0032 decision 4). ADR 0029 settled `flash`, added by
+///   #209 (M2).
 /// - It is a plain value. Never a `Vapor.Request`, never anything
 ///   request-typed: `CumulusView` renders with no request in hand (tests,
 ///   mailers, jobs), which is also why this target depends on nothing.
@@ -61,19 +62,54 @@ public struct RenderContext: Sendable {
     /// Rails analogue: `flash` in a view. Pulled by M2, ADR 0029.
     public let flash: FlashMessages
 
+    /// The hidden form field carrying the form token:
+    /// `<input type="hidden" name="authenticity_token" value="…" autocomplete="off">`.
+    /// Put it first in every form that is not a GET. `autocomplete="off"`
+    /// stops a browser restoring a token from before `resetFormToken()` on
+    /// reload. Empty when the page has no token (its route is outside
+    /// `StartFormToken`).
+    ///
+    /// Rails analogue: the hidden field `form_with` writes
+    /// (`token_tag`). Pulled by M2, ADR 0028 decision 4 and ADR 0032
+    /// decision 4.
+    public let csrfTokenField: SafeHTML
+
+    /// `<meta name="csrf-param" content="authenticity_token">` and
+    /// `<meta name="csrf-token" content="…">`, on two lines: the names Turbo
+    /// reads to send `X-CSRF-Token`. Put it in the layout's `<head>`. Empty
+    /// when the page has no token.
+    ///
+    /// Rails analogue: `csrf_meta_tags`. Pulled by M2, ADR 0028 decision 4.
+    public let csrfMetaTags: SafeHTML
+
     /// Creates a render context. The framework's render entry point
     /// (`Rendered.encodeResponse` in CumulusCore) fills it; tests, mailers
     /// and jobs pass what they need, or nothing for the empty context.
     /// `assetPaths` and `importmapTags` were pulled by M1 (ADR 0011);
-    /// `flash`, empty by default, by M2 (ADR 0029).
+    /// `flash`, empty by default, by M2 (ADR 0029); `csrfToken`, which fills
+    /// ``csrfTokenField`` and ``csrfMetaTags`` HTML-escaped and leaves both
+    /// empty when `nil` or empty, by M2 (ADR 0028).
     public init(
         assetPaths: [String: String] = [:],
         importmapTags: SafeHTML = SafeHTML(trusted: ""),
-        flash: FlashMessages = FlashMessages()
+        flash: FlashMessages = FlashMessages(),
+        csrfToken: String? = nil
     ) {
         self.assetPaths = assetPaths
         self.importmapTags = importmapTags
         self.flash = flash
+        if let csrfToken, !csrfToken.isEmpty {
+            let token = HTMLBuffer.escape(csrfToken)
+            self.csrfTokenField = SafeHTML(
+                trusted: #"<input type="hidden" name="authenticity_token" value=""# + token
+                    + #"" autocomplete="off">"#)
+            self.csrfMetaTags = SafeHTML(
+                trusted: #"<meta name="csrf-param" content="authenticity_token">"# + "\n"
+                    + #"<meta name="csrf-token" content=""# + token + #"">"#)
+        } else {
+            self.csrfTokenField = SafeHTML(trusted: "")
+            self.csrfMetaTags = SafeHTML(trusted: "")
+        }
     }
 
     /// The path to serve `logicalPath` at: `/assets/<name>-<digest>.<ext>`

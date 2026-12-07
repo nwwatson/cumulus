@@ -80,17 +80,19 @@ struct FormOutcomeTests {
     @Test("both outcomes reach the client through a route")
     func bothOutcomesReachTheClient() async throws {
         try await withApp(configure: { app in
+            addFormTokenPage(to: app)
             try app.cumulus.secrets.configure()
             try app.cumulus.routes(FormRoutes.self)
         }) { app in
+            let browser = try await formTokenBrowser(app.testing())
             try await app.testing().test(
-                .POST, "/forms",
+                .POST, "/forms", headers: browser.headers,
                 afterResponse: { response in
                     #expect(response.status == .seeOther)
                     #expect(response.headers.first(name: .location) == "/posts/a%20b")
                 })
             try await app.testing().test(
-                .POST, "/forms?invalid=1",
+                .POST, "/forms?invalid=1", headers: browser.headers,
                 afterResponse: { response in
                     #expect(response.status == .unprocessableEntity)
                     #expect(response.headers.first(name: .contentType) == "text/html; charset=utf-8")

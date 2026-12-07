@@ -56,18 +56,20 @@ struct OverrideCase: Sendable, CustomTestStringConvertible {
 }
 
 private func send(_ request: OverrideCase, to app: Application) async throws {
-    var headers = HTTPHeaders()
-    if let contentType = request.contentType { headers.replaceOrAdd(name: .contentType, value: contentType) }
+    let browser = try await formTokenBrowser(app.testing())
+    let headers = formTokenHeaders(browser, contentType: request.contentType)
     try await app.testing().test(
         request.method, request.path, headers: headers, body: request.body.map { ByteBuffer(string: $0) },
         afterResponse: { response in #expect(response.status == request.status) })
 }
 
-/// Posts a URL-encoded `body` and expects `status`.
+/// Posts a URL-encoded `body`, with a form token, and expects `status`.
 private func post(_ path: String, _ body: String, to app: Application, expect status: HTTPStatus) async throws
 {
+    let browser = try await formTokenBrowser(app.testing())
     try await app.testing().test(
-        .POST, path, headers: ["Content-Type": OverrideCase.form], body: ByteBuffer(string: body),
+        .POST, path, headers: formTokenHeaders(browser, contentType: OverrideCase.form),
+        body: ByteBuffer(string: body),
         afterResponse: { response in #expect(response.status == status) })
 }
 
@@ -140,9 +142,12 @@ struct MethodOverrideTests {
     @Test("the X-HTTP-Method-Override header is ignored")
     func theHeaderIsIgnored() async throws {
         try await withAdminRoutes(AdminRoutes.self) { app, log in
+            var headers = formTokenHeaders(
+                try await formTokenBrowser(app.testing()), contentType: OverrideCase.form)
+            headers.add(name: "X-HTTP-Method-Override", value: "DELETE")
             try await app.testing().test(
                 .POST, "/admin/posts/x",
-                headers: ["Content-Type": OverrideCase.form, "X-HTTP-Method-Override": "DELETE"],
+                headers: headers,
                 body: ByteBuffer(string: "title=x"),
                 afterResponse: { response in #expect(response.status == .notFound) })
             #expect(log.all.isEmpty)
@@ -209,7 +214,8 @@ struct MethodOverrideTests {
     func anOverrideRunsWhatTheDirectRequestRuns() async throws {
         var direct: [String] = []
         try await withAdminRoutes(AdminRoutes.self) { app, log in
-            try await app.testing().test(.DELETE, "/admin/posts/x")
+            let browser = try await formTokenBrowser(app.testing())
+            try await app.testing().test(.DELETE, "/admin/posts/x", headers: browser.headers)
             direct = log.all
         }
         try await withAdminRoutes(AdminRoutes.self) { app, log in
@@ -233,8 +239,9 @@ struct MethodOverrideTests {
     @Test("an unreadable body is req.form's typed 400, before any filter")
     func anUnreadableBodyIsTheTypedError() async throws {
         try await withAdminRoutes(AdminRoutes.self) { app, log in
+            let browser = try await formTokenBrowser(app.testing())
             try await app.testing().test(
-                .POST, "/admin/posts/x", headers: ["Content-Type": OverrideCase.form],
+                .POST, "/admin/posts/x", headers: formTokenHeaders(browser, contentType: OverrideCase.form),
                 body: ByteBuffer(string: "%zz="),
                 afterResponse: { response in
                     #expect(response.status == .badRequest)

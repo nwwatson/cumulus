@@ -6,7 +6,9 @@ import VaporTesting
 
 // MARK: Stubs
 
-private struct AdminLogKey: StorageKey {
+/// Where `req.adminLog` writes; set by `withAdminRoutes`, and by any suite
+/// that boots its own app and reuses ``Note``.
+struct AdminLogKey: StorageKey {
     typealias Value = RouteLog
 }
 
@@ -221,13 +223,15 @@ private enum RefusedRoutes: RouteDefinition {
     }
 }
 
-/// Boots an app with `routes` and a fresh ``RouteLog``.
+/// Boots an app with `routes`, a fresh ``RouteLog`` and the form-token page
+/// (``addFormTokenPage(to:)``).
 func withAdminRoutes<R: RouteDefinition>(
     _ routes: R.Type, _ test: (Application, RouteLog) async throws -> Void
 ) async throws {
     let log = RouteLog()
     try await withApp(configure: { app in
         app.storage[AdminLogKey.self] = log
+        addFormTokenPage(to: app)
         try app.cumulus.secrets.configure()
         try app.cumulus.routes(routes)
     }) { app in
@@ -288,8 +292,10 @@ struct CRUDRoutesTests {
         method: HTTPMethod, path: String, action: String, status: HTTPStatus, filters: [String]
     ) async throws {
         try await withAdminRoutes(AdminRoutes.self) { app, log in
+            let browser = try await formTokenBrowser(app.testing())
             try await app.testing().test(
-                method, path, afterResponse: { response in #expect(response.status == status) })
+                method, path, headers: browser.headers,
+                afterResponse: { response in #expect(response.status == status) })
             #expect(log.all == filters + [action])
         }
     }
@@ -307,7 +313,8 @@ struct CRUDRoutesTests {
         ])
     func aSingularResourceServesAllSixActions(method: HTTPMethod, path: String, action: String) async throws {
         try await withAdminRoutes(FullSessionRoutes.self) { app, log in
-            try await app.testing().test(method, path)
+            let browser = try await formTokenBrowser(app.testing())
+            try await app.testing().test(method, path, headers: browser.headers)
             #expect(log.all == [action])
             #expect(
                 app.cumulus.routeTable.map { "\($0.method.rawValue) \($0.path) \($0.action ?? "-")" } == [
@@ -350,7 +357,8 @@ struct CRUDRoutesTests {
                 .GET, "/admin/posts/new/edit",
                 afterResponse: { response in #expect(response.status == .notFound) })
             #expect(log.all.isEmpty)
-            try await app.testing().test(.DELETE, "/admin/posts/new")
+            let browser = try await formTokenBrowser(app.testing())
+            try await app.testing().test(.DELETE, "/admin/posts/new", headers: browser.headers)
             #expect(log.all == ["A", "B", "destroy new"])
         }
     }
@@ -363,8 +371,10 @@ struct CRUDRoutesTests {
         ])
     func anAbsentActionIsA404(method: HTTPMethod, path: String) async throws {
         try await withAdminRoutes(IndexCreateRoutes.self) { app, log in
+            let browser = try await formTokenBrowser(app.testing())
             try await app.testing().test(
-                method, path, afterResponse: { response in #expect(response.status == .notFound) })
+                method, path, headers: browser.headers,
+                afterResponse: { response in #expect(response.status == .notFound) })
             #expect(log.all.isEmpty)
         }
     }
@@ -399,8 +409,10 @@ struct CRUDRoutesTests {
     @Test("a throwing filter stops create")
     func aThrowingFilterStopsCreate() async throws {
         try await withAdminRoutes(RefusedRoutes.self) { app, log in
+            let browser = try await formTokenBrowser(app.testing())
             try await app.testing().test(
-                .POST, "/posts", afterResponse: { response in #expect(response.status == .forbidden) })
+                .POST, "/posts", headers: browser.headers,
+                afterResponse: { response in #expect(response.status == .forbidden) })
             #expect(log.all == ["Refuse"])
         }
     }
@@ -408,10 +420,12 @@ struct CRUDRoutesTests {
     @Test("a write action's param is parsed, and a bad one is a 404 with no filter")
     func aWriteActionsParamIsTyped() async throws {
         try await withAdminRoutes(ThingRoutes.self) { app, log in
+            let browser = try await formTokenBrowser(app.testing())
             try await app.testing().test(
-                .PATCH, "/things/abc", afterResponse: { response in #expect(response.status == .notFound) })
+                .PATCH, "/things/abc", headers: browser.headers,
+                afterResponse: { response in #expect(response.status == .notFound) })
             #expect(log.all.isEmpty)
-            try await app.testing().test(.PATCH, "/things/7")
+            try await app.testing().test(.PATCH, "/things/7", headers: browser.headers)
             #expect(log.all == ["A", "update 7"])
         }
     }

@@ -33,3 +33,5 @@
 - [Type-name pin probes](cumulus-type-name-pin-probes.md) — #192 (#190, ADR 0024) r1 blocking, r2 clean: scoped `@_exported import struct M.X` shadows silently; cannot-find direction is the fix; ZZScratchProbe-with-helpers recipe; stale PR body after fix commit.
 - [Form decoding probes](cumulus-form-decoding-probes.md) — #233 (#208) clean; arrays skip CRLF, Decimal regress, package-in-internal enum; five-mutant recipe (PATCH/PUT limit unpinned); catch-only assertion vacuity; xcbuild log cut trap.
 - [Signed cookie and flash probes](cumulus-signed-cookie-flash-probes.md) — #235 (#209) clean; stale local master trap, --filter needs type names, seven-mutant recipe, base64url malleability, HEAD eats flash.
+- [Design ADR review](cumulus-design-adr-review.md) — #223 (0027), #224 (0028), #226 (0029) clean; compile ADR samples, grep Prose for "only X" claims, fresh-app check for generator ADRs, App-vs-Vapor `Session` ambiguity in tests, trap = process exit.
+- [Form token probes](cumulus-form-token-probes.md) — #240 (#210) clean; five-mutant recipe, duplicate-carrier order, skipped hidden POST unpinned, failed-backup trap, ADR 0032 follow-ups unfiled.

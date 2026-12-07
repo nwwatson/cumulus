@@ -180,8 +180,8 @@ Rules that must hold in every template you write:
   may (below) — and never inside a comment: delete a tag rather than commenting
   it out. `children` is not an attribute (`<Card children={ x } />` is an
   error); put the content between the tags.
-- Forms are plain HTML (ADR 0028): put `{ context.csrfTokenField }` first
-  (lands with #210), and type each `name` to match its `Draft` field. Every form needs a round-trip
+- Forms are plain HTML (ADR 0028): put `{ context.csrfTokenField }` first,
+  and type each `name` to match its `Draft` field. Every form needs a round-trip
   test, because a misspelt optional field erases its stored value. In a
   `<textarea>`, write `{ post.bodyHTML.value }`, never the `SafeHTML` itself, and
   put the value on the line after the tag. A select must offer the stored value.
@@ -506,6 +506,26 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   - this page only: `.invalid(render(page, alert: "Invalid email or password."))`;
   - read it in a layout, never pass it from an action:
     `@if let notice = context.flash.notice { <div class="flash flash--notice">{ notice }</div> }`.
+- Forms are protected against forgery (Rails: `protect_from_forgery`, ADR
+  0029 decision 7, ADR 0032):
+  - wrap the routes that render forms in `Group(before: StartFormToken())`;
+    it sets the signed `form_token` cookie. Public pages outside it get no
+    cookie, and their `context.csrfTokenField` / `context.csrfMetaTags` are
+    empty;
+  - put `{ context.csrfMetaTags }` in the layout's `<head>` (Turbo and
+    `fetch` send `X-CSRF-Token` from it) and `{ context.csrfTokenField }`
+    first in every non-GET form;
+  - every non-GET route in the table is checked before `_method`, the param
+    and the filters; a missing or wrong token is a fixed 422 HTML page and
+    the action does not run. Plain `app.post` routes are not checked;
+  - call `req.resetFormToken()` at sign-in and sign-out;
+  - opt a webhook out with `Group(formToken: .skip) { … }` (combines with
+    `before:`; inner groups are skipped too and cannot turn it back on);
+  - never name a cookie starting `authenticity_token` (Turbo matches by
+    prefix);
+  - checks stay on in tests: load the form page into a `TestBrowser`
+    (CumulusTesting), then send `browser.headers` with the write and
+    `browser.absorb(res.headers, body: res.body)` each response.
 - Passwords: Vapor's `req.password.async` directly — there is no Cumulus
   password wrapper. In `configure.swift`:
   `if app.environment == .testing { app.passwords.use(.bcrypt(cost: 4)) }`.

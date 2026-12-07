@@ -1,6 +1,8 @@
-/// Why `app.cumulus.secrets.configure()` refused to boot (ADR 0029
-/// decision 1). The description names the variable and how to make a value;
-/// it never contains the value.
+/// A problem with the app's secret key (ADR 0029 decision 1): why
+/// `app.cumulus.secrets.configure()` refused to boot, or that a feature
+/// needing it ran when `configure()` was not called. The description names
+/// the variable and how to make a value, or the call to add; it never
+/// contains the value.
 public enum SecretsError: Error, Equatable, CustomStringConvertible {
     /// `variable` is unset or empty in an environment other than development
     /// and testing.
@@ -10,6 +12,10 @@ public enum SecretsError: Error, Equatable, CustomStringConvertible {
     /// has.
     case tooShort(variable: String, bytes: Int)
 
+    /// `feature` needs signed cookies, and `configure()` was not called.
+    /// Thrown per request (`StartFormToken` makes it a 500), not at boot.
+    case notConfigured(feature: String)
+
     public var description: String {
         switch self {
         case .missing(let variable, let environment):
@@ -18,6 +24,9 @@ public enum SecretsError: Error, Equatable, CustomStringConvertible {
         case .tooShort(let variable, let bytes):
             "\(variable) has \(bytes) bytes; it must have at least 32 bytes. "
                 + "Use a random value such as the output of `openssl rand -hex 64`."
+        case .notConfigured(let feature):
+            "\(feature) needs signed cookies: call try app.cumulus.secrets.configure() in configure, "
+                + "before app.cumulus.routes(_:)."
         }
     }
 }

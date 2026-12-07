@@ -54,8 +54,10 @@ struct FilterRedirectTests {
         ])
     func aFilterRedirects(method: HTTPMethod) async throws {
         try await withAdminRoutes(GuardedRoutes.self) { app, log in
+            let browser = try await formTokenBrowser(app.testing())
             try await app.testing().test(
-                method, "/posts", headers: ["Content-Type": "application/x-www-form-urlencoded"],
+                method, "/posts",
+                headers: formTokenHeaders(browser, contentType: "application/x-www-form-urlencoded"),
                 body: ByteBuffer(string: "title=x"),
                 afterResponse: { response in
                     #expect(response.status.code == 303)
