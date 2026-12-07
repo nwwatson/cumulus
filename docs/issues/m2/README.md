@@ -125,7 +125,10 @@ code. #16, added later, is not in these counts and needs its own ADR.
   - [ ] #245 — Gap: `cumulus g auth` refuses in an app that already has app/models/Current.swift (found in #216)
   - [ ] #246 — CLI: `g auth` follow-ups from the #216 port — error order, seed path, SECRET_KEY_BASE, tokenless sign-in test
 - [x] #217 — Port: admin layout, flash and dashboard stub
-- [ ] #214 — Risk: index migrations in anger — new and changed indexes against a deployed M1 database
+- [x] #214 — Risk: index migrations in anger — new and changed indexes against a deployed M1 database (probe and transcript: `docs/demos/m2/index-migrations/`)
+  - Session expiry decided 2026-12-07: lazy deletion only, as Prose does — no TTL index, no `Index` change in M2 (recorded on #212)
+  - [ ] #257 — Gap: a failed db prepare at container start is silent to docker compose up -d, and the generated README says nothing about it (found in #214)
+  - [ ] #258 — Gap: db prepare --force drops before it creates; a refused rebuild leaves the collection with no index (found in #214)
 - [ ] #218 — Port: admin posts — index, new/create, edit/update, destroy; publishing makes a post live
   - [ ] ADR 0032 follow-up: tests use `TestBrowser`
   - [ ] From #217: sidebar "All Posts" link and the dashboard's edit links
