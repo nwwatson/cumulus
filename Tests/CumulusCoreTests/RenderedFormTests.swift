@@ -234,6 +234,22 @@ struct RenderedFormTests {
                     + #"<option value="2" selected>2</option></select></form>"#,
                 .unsupported(#"<select size="3">"#)
             ),
+            (
+                #"<form id="f"><select name="s" size="2"><option value="1">1</option></select></form>"#,
+                .unsupported(#"<select size="2">"#)
+            ),
+            (
+                #"<form id="f"><select name="s" size=" 3"><option value="1">1</option></select></form>"#,
+                .unsupported(#"<select size=" 3">"#)
+            ),
+            (
+                #"<form id="f"><select name="s" size="3px"><option value="1">1</option></select></form>"#,
+                .unsupported(#"<select size="3px">"#)
+            ),
+            (
+                #"<form id="f"><select name="s" size="3.5"><option value="1">1</option></select></form>"#,
+                .unsupported(#"<select size="3.5">"#)
+            ),
         ])
     func refuses(html: String, error: RenderedFormError) {
         #expect(throws: error) { try RenderedForm(html, id: "f") }
@@ -247,12 +263,38 @@ struct RenderedFormTests {
         #expect(try Self.entries(html) == ["b=1"])
     }
 
-    @Test("a select of size 1 keeps the first-option fallback")
-    func sizeOneSelectIsADropDown() throws {
+    @Test(
+        "a list box the form does not submit is not refused",
+        arguments: [
+            #"<form id="f"><select name="s" size="3" disabled><option value="1">1</option></select></form>"#,
+            #"<form id="g"><select name="s" size="3"><option value="1">1</option></select></form><form id="f"></form>"#,
+        ])
+    func ignoresListBoxesItDoesNotSubmit(html: String) throws {
+        #expect(try Self.entries(html) == [])
+    }
+
+    @Test(
+        "a select whose size is 1 or not a number keeps the first-option fallback",
+        arguments: ["1", "-3", "", "abc"])
+    func dropDownSizeKeepsTheFallback(size: String) throws {
         let html =
-            #"<form id="f"><select name="s" size="1"><option value="1">1</option><option value="2">2</option>"#
+            #"<form id="f"><select name="s" size="\#(size)"><option value="1">1</option><option value="2">2</option>"#
             + "</select></form>"
         #expect(try Self.entries(html) == ["s=1"])
+    }
+
+    @Test(
+        "a multiple select with a size submits only its selected options",
+        arguments: [
+            (
+                #"<option value="1" selected>1</option><option value="2">2</option><option value="3" selected>3</option>"#,
+                ["s=1", "s=3"]
+            ),
+            (#"<option value="1">1</option><option value="2">2</option>"#, []),
+        ])
+    func multipleListBoxIsModelled(options: String, expected: [String]) throws {
+        let html = #"<form id="f"><select name="s" multiple size="5">"# + options + "</select></form>"
+        #expect(try Self.entries(html) == expected)
     }
 
     @Test(

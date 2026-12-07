@@ -774,3 +774,24 @@ The review of PR #241 found nothing blocking. Two non-blocking findings are fixe
 2. **A request test stores a changed value.** Add a Mongo-gated test to `Tests/CumulusFixturesTests/ReminderFormRequestTests.swift` that changes values on the rendered page before submitting, using `RenderedForm`'s `package` `entries` and `urlEncodedBody`, with the token still only from `TestBrowser`. Change the title, the enum, a checkbox (to unchecked) and the optional date. Expect a 303. Then reload the record from Mongo and check that each changed value was stored. Also check that re-rendering the edit page and decoding it with `RenderedForm` gives back the changed values. This catches an `update` that redirects without saving.
 
 The combining-mark decoding bug in `TestBrowser.decodeReferences` is not fixed here. It is filed as #242, with a box under #211 in `docs/issues/m2/README.md`.
+
+## Amendment 2 — re-review of PR #241
+
+The re-review found nothing blocking. These non-blocking findings are fixed on the same branch:
+
+1. **Read `size` the way a browser does.** Replace the strict `Int(size)` with the HTML rules for parsing non-negative integers:
+   - skip leading ASCII whitespace;
+   - allow an optional `+`;
+   - read ASCII digits;
+   - ignore whatever follows the digits.
+
+   So `" 3"`, `"3 "`, `"+3"`, `"3px"` and `"3.5"` all give 3. With no digits, a `-` sign or an empty value, the select behaves as if `size` were absent, which means a drop-down. The helper is `private`, or `package` if the tests need it; it is not public.
+2. **List-box refusal skips `multiple`.** A `multiple` select with any `size` is not refused, because the `multiple` path already models it: it submits only the selected options and never guesses. The refusal applies only to a select that is submitted, is not `multiple`, and has a parsed size above 1. Update the doc-comment ledger and the `RenderedFormError.unsupported` doc to match.
+3. **Pin the scope and the boundary.** Add rows to the `RenderedFormTests` tables:
+   - `size="2"` refused;
+   - `size="3"` on a disabled select: not refused, submits nothing;
+   - `size="3"` on a select of another form: not refused;
+   - `" 3"`, `"3px"` and `"3.5"` refused;
+   - `"-3"`, `""` and `"abc"` keep the drop-down first-option fallback;
+   - `<select multiple size="5">` with two selected options submits both, and with none selected submits nothing.
+4. **Where `RenderedFormTests` lives.** Decision: it stays in `CumulusCoreTests`. That follows #240, which put `TestBrowserTests` there, and the repo has no `CumulusTestingTests` target. Adding one belongs to a later chore issue, not this PR. Record this as one line in the PR body; no code changes.

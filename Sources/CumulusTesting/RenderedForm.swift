@@ -51,9 +51,13 @@ import Foundation
 /// disabled>`, an `<optgroup disabled>`, a form `enctype` other than
 /// `application/x-www-form-urlencoded`, a named, enabled
 /// `<input type="file">` in the form, and a list box — a select the form
-/// submits whose `size` is an integer greater than 1, which a browser
-/// submits nothing for when no option is selected. A `size` of 1, 0 or a
-/// value that is not an integer is read as a drop-down.
+/// submits, without `multiple`, whose `size` is greater than 1, which a
+/// browser submits nothing for when no option is selected. `size` is read
+/// as a browser reads it: leading whitespace and a `+` are skipped and
+/// anything after the digits is ignored, so `" 3"` and `"3px"` are 3. A
+/// `size` of 1 or 0, or one with no leading digits (`""`, `"-3"`, `"abc"`),
+/// is read as a drop-down. A `multiple` select is modelled whatever its
+/// `size`.
 ///
 /// What it does not model: `<template>` and `<noscript>` content is read as
 /// ordinary markup; a browser's per-type value sanitization (it strips
@@ -176,7 +180,8 @@ package enum RenderedFormError: Error, Equatable, Sendable, CustomStringConverti
     case unterminated(element: String)
     /// Something a browser handles and the scanner does not, as written:
     /// `<fieldset disabled>`, `<optgroup disabled>`, a form `enctype`,
-    /// `<input type="file">`, or a `<select size>` greater than 1.
+    /// `<input type="file">`, or a `<select size>` greater than 1 without
+    /// `multiple`.
     case unsupported(_ construct: String)
 
     package var description: String {
@@ -227,6 +232,19 @@ private struct Tag {
 /// Bytes as text, with the five references Cumulus writes decoded.
 private func decoded(_ bytes: some Collection<UInt8>) -> String {
     TestBrowser.decodeReferences(Substring(String(decoding: bytes, as: UTF8.self)))
+}
+
+/// `text` read by the HTML standard's rules for parsing non-negative
+/// integers: leading ASCII whitespace is skipped, one `+` is allowed, and
+/// whatever follows the digits is ignored. `nil` when no digit comes first,
+/// as for `""`, `"-3"` or `"abc"`.
+private func nonNegativeInteger(_ text: String) -> Int? {
+    var rest = text.utf8.drop { [0x20, 0x09, 0x0A, 0x0C, 0x0D].contains($0) }
+    if rest.first == UInt8(ascii: "+") { rest = rest.dropFirst() }
+    let digits = rest.prefix { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }
+    guard !digits.isEmpty else { return nil }
+    // A run of digits too long for `Int` is still a size above 1.
+    return Int(String(decoding: digits, as: UTF8.self)) ?? Int.max
 }
 
 /// An open `<select>` and the options seen so far.
@@ -317,10 +335,12 @@ private struct FormScanner {
         case "select":
             let name = tag.value("name") ?? ""
             let submits = !name.isEmpty && !tag.has("disabled") && belongs(tag)
-            if submits, let size = tag.value("size"), let rows = Int(size), rows > 1 {
+            let multiple = tag.has("multiple")
+            if submits, !multiple, let size = tag.value("size"), let rows = nonNegativeInteger(size), rows > 1
+            {
                 throw .unsupported("<select size=\"\(size)\">")
             }
-            select = OpenSelect(name: name, submits: submits, multiple: tag.has("multiple"))
+            select = OpenSelect(name: name, submits: submits, multiple: multiple)
         case "option":
             guard select != nil else { break }
             let value = tag.value("value") ?? optionText()
