@@ -209,6 +209,25 @@ struct NewCommandTests {
         }
     }
 
+    /// ADR 0032's follow-up: the layout gives Turbo and `fetch` the form
+    /// token. Auth stays opt-in: `cumulus new` writes none of the files
+    /// `cumulus g auth` does (#212).
+    @Test("the layout emits the csrf meta tags; no auth file is generated")
+    func layoutEmitsTheCSRFMetaTagsAndNoAuthFile() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            let created = try AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
+            ).generate()
+            let layout = try String(
+                contentsOf: destination.appendingPathComponent("app/views/layouts/application.html"),
+                encoding: .utf8)
+            #expect(layout.contains("    { context.csrfMetaTags }\n"))
+            #expect(Set(generatedTree).isDisjoint(with: generatedAuthFiles))
+            #expect(Set(created).isDisjoint(with: generatedAuthFiles))
+        }
+    }
+
     /// The zero-downtime rule (#106): a generated startup path — `bin/setup`
     /// today, #119's container entrypoint tomorrow — runs plain `db
     /// prepare`, because two app versions share the database during a
