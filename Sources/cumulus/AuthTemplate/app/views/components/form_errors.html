@@ -1,0 +1,4 @@
+@template(messages: [String])
+@if !messages.isEmpty {
+  <ul>@for message in messages { <li>{ message }</li> }</ul>
+}

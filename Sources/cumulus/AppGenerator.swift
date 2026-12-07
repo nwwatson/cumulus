@@ -43,6 +43,9 @@ enum GeneratorError: Error, CustomStringConvertible, Equatable {
     /// so a vanished entry under a symlinked root no longer shares the
     /// root's resolved prefix.
     case templateEntryOutsideRoot(entry: String, root: String)
+    /// `cumulus g auth` without `--force` found these paths, relative to the
+    /// app, already present, and wrote nothing.
+    case filesExist([String])
 
     var description: String {
         switch self {
@@ -58,6 +61,8 @@ enum GeneratorError: Error, CustomStringConvertible, Equatable {
             return "no Cumulus checkout at \(path) (Package.swift not found)"
         case .templateEntryOutsideRoot(let entry, let root):
             return "template entry \(entry) is outside the template root \(root)"
+        case .filesExist(let paths):
+            return "these files already exist (pass --force to overwrite): " + paths.joined(separator: ", ")
         }
     }
 }

@@ -1,0 +1,16 @@
+@template(user: User, errors: [String])
+@layout(Layouts.Auth(title: "Set up"))
+<h1>Create the admin account</h1>
+<form id="setup_form" action={ Routes.adminSetup.path() } method="post">
+  { context.csrfTokenField }
+  <FormErrors messages={ errors } />
+  <label for="displayName">Name</label>
+  <input id="displayName" type="text" name="displayName" value={ user.displayName } required autofocus autocomplete="name">
+  <label for="email">Email</label>
+  <input id="email" type="email" name="email" value={ user.email } required autocomplete="email">
+  <label for="password">Password</label>
+  <input id="password" type="password" name="password" required autocomplete="new-password">
+  <label for="passwordConfirmation">Confirm password</label>
+  <input id="passwordConfirmation" type="password" name="passwordConfirmation" required autocomplete="new-password">
+  <button>Create account</button>
+</form>

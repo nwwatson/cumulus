@@ -548,8 +548,40 @@ about a conflicting `#fileID` for every pair of views sharing a file name
 - Passwords: Vapor's `req.password.async` directly — there is no Cumulus
   password wrapper. In `configure.swift`:
   `if app.environment == .testing { app.passwords.use(.bcrypt(cost: 4)) }`.
-- Users and sessions are app code that `cumulus g auth` generates (#212),
-  not framework types.
+
+### `cumulus g auth` (#212, ADR 0029 §5)
+
+- Users and sessions are app code, not framework types. `cumulus g auth
+  [dir] [--force]` (Rails: `bin/rails generate authentication`) copies
+  `User`, `Session`, `Current`, `RequireAuthentication`,
+  `startSession`/`endSession`, `Admin.{Sessions,Setup,Dashboard}Controller`,
+  `auth_routes.swift`, the sign-in, setup and dashboard pages,
+  `Layouts.Auth`, `<FormErrors>` and `AuthTests`/`AuthFormTests` into the
+  app. It prints `create` per file; an existing file makes it exit non-zero
+  and write nothing, unless `--force` (printed `force`).
+- It edits no existing file. It prints what to add by hand: the
+  `Group(before: StartFormToken()) { adminSetup; adminSession;
+  Group(before: RequireAuthentication()) { adminRoot } }` block in
+  `Routes.body`, `User.self, Session.self` in `app.cumulus.models`, the
+  `secrets.configure()` and test bcrypt lines before `routes(_:)`, the
+  `SECRET_KEY_BASE` hint, `db prepare`, and the `AppTests` CumulusTesting
+  line when `Package.swift` lacks it.
+- A password a form typed lives in the model's own `password` and
+  `passwordConfirmation: String?` fields, for the validations to check. Set
+  them with `user.setPassword(plain, confirmation:, using: req.password.async)`
+  (seeds and tests: `app.password.async`), which also hashes, then `create`.
+  `beforeSave` clears both, and a `nil` optional is not stored, so only the
+  bcrypt digest reaches Mongo. `insert(on:)` runs no hooks: never use it for
+  users. `setPassword` ignores an empty password, as Rails' `password=`
+  ignores `""` (create reports "can't be blank", update keeps the digest),
+  and `User.authenticate` refuses one before any lookup.
+- Email is trimmed and lowercased in `beforeValidation`, so the unique index
+  makes it unique in any letter case.
+- Sign-in and setup redirect when not needed: setup to `/admin` once any user
+  exists; sign-in to setup while there are none and to `/admin` when signed
+  in. `RequireAuthentication` sends a signed-out visitor to sign-in with
+  "Please sign in to continue.", or to setup while there are no users.
+- Tests write `App.Session`: Vapor has a `Session` too.
 
 ## App layout (`cumulus new`, #12)
 

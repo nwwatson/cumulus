@@ -1,0 +1,11 @@
+@template(email: String)
+@layout(Layouts.Auth(title: "Sign in"))
+<h1>Sign in</h1>
+<form id="session_form" action={ Routes.adminSession.path() } method="post">
+  { context.csrfTokenField }
+  <label for="email">Email</label>
+  <input id="email" type="email" name="email" value={ email } required autofocus autocomplete="email">
+  <label for="password">Password</label>
+  <input id="password" type="password" name="password" required autocomplete="current-password">
+  <button>Sign in</button>
+</form>

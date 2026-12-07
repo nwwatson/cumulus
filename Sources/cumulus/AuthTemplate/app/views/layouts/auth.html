@@ -1,0 +1,17 @@
+@template(title: String, children: Slot)
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="robots" content="noindex">
+    <title>{ title }</title>
+    { context.csrfMetaTags }
+    <link rel="stylesheet" href={ context.assetPath("tailwind.css") } data-turbo-track="reload">
+    { context.importmapTags }
+  </head>
+  <body>
+    @if let notice = context.flash.notice { <p>{ notice }</p> }
+    @if let alert = context.flash.alert { <p>{ alert }</p> }
+    <main>@children</main>
+  </body>
+</html>

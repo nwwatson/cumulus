@@ -150,7 +150,7 @@ let package = Package(
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
             path: "Sources/cumulus",
-            resources: [.copy("AppTemplate")],
+            resources: [.copy("AppTemplate"), .copy("AuthTemplate")],
             swiftSettings: strictWarnings
         ),
 
