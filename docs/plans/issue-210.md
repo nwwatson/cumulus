@@ -545,3 +545,24 @@ security-critical ordering inside the router, it changes the default for
 every write route and so touches six existing suites, it adds a public test
 helper those suites must then be moved onto, and it needs a Linux container
 run for a compiler fault that has no error message.
+
+## Amendment (2026-12-06, after review of PR #240)
+
+The review approved with no blocking findings. Three small items go into a
+build re-run on the same branch. Each is test or doc only; no behaviour changes.
+
+1. **Pin which duplicate wins.** In `FormTokenTests`, add one row each
+   that pins today's measured behaviour, so a Vapor upgrade that changes it
+   fails loudly: two `authenticity_token` fields (the last counts), two
+   `X-CSRF-Token` headers (the first counts), two `form_token` cookies (the
+   last counts). Name the test so it reads as a pin of Vapor's behaviour,
+   not a security property.
+2. **Skipped group's hidden `_method` POST.** Extend the skip coverage: in a
+   `Group(formToken: .skip)` holding a `Resources`/`Resource` with update and
+   destroy, a tokenless `POST /…/:id` with `_method=patch` and with
+   `_method=delete` reaches the action (it currently answers 303).
+3. **Doc nit.** `StartFormToken`'s doc comment says it also sets the cookie
+   on HEAD (a HEAD is served by the GET route).
+
+Done when `bin/check` passes and each new test fails when its pinned
+behaviour is reverted or mutated.
