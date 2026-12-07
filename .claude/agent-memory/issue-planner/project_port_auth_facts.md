@@ -68,3 +68,18 @@ against the real app showed the `Current.swift` refusal and that nothing else bl
 pattern), #213's scaffold port, and any later generator run against prose-swift. Related:
 [[cumulus-auth-generator-facts]], [[cumulus-port-repo-facts]], [[cumulus-port-page-facts]],
 [[cumulus-csrf-and-turbo-facts]], [[cumulus-form-test-helper-facts]].
+
+**Added 2026-12-07 after the #216 review (what the plan missed; check these in the next port plan):**
+- **`App import` refuses when any of its six collections is non-empty** (`ProseImporter.swift:37-39`,
+  `site_settings` included). Any filter that sits **outside** `RequireAuthentication` and writes is
+  reachable by a crawler and can block the import. "Rails does the same" is no answer: Rails has no
+  importer. Rule used: a filter on the outer admin group writes only once a user exists, else uses an
+  unsaved default. Assert through `ProseImporter.counts(on:)`.
+- **Seeds run in production for the demo** (`db seed --allow-production`), so anything new in
+  `seeds(_:_:)` lands in a production-environment database. Credentials are seeded only when
+  `app.environment` is development or testing (app code; ADR 0025 hands seeds the `Application`), and
+  the `seeded:` line then differs per environment (`bin/demo-m1` pins the production one).
+- **A compensating delete needs a pin**: plan the seam (the second write as a closure parameter with
+  a real default) with the code, and say what is logged when the compensation itself fails.
+- prose-swift has a pre-existing intermittent failure: `TaxonomyControllerTests.swift:94`
+  (`HTTP.base` is computed twice across a second boundary). Gate statements must name it.

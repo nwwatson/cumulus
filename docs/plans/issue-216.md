@@ -597,3 +597,251 @@ already builds and passes in prose-swift once `Current.swift` is merged, no
 framework change is expected, and what remains is one model relinked to
 `Identity`, five templates restyled, a seeds file and about ten new test
 cases, spread over two repositories with a fixed order.
+
+## Amendment (review fixes, 2026-12-07)
+
+The port is built: prose-swift `issue-216-admin-auth` at 4a8b02d
+(nwwatson/prose-swift#10), cumulus `automated/issue-216-port-auth-5cb249` at
+debdcbe (PR #247). The review found nothing blocking. The user chose to fix
+its non-blocking items 1–3 before merge. This section plans those fixes and
+supersedes the original plan wherever the two disagree (steps 6 and 8, and
+the Risks bullets "`SiteSetting.current` writes on a GET" and "The seeded
+password is public").
+
+All three fixes are **port-only app code in prose-swift**. None reveals a
+framework or generator gap, none edits a file the generator wrote except
+`SetupController.swift` (already under divergence row 2), and no new row is
+needed in the divergence table. No new app-developer API, so no ADR.
+Nothing under cumulus `Sources/` or `Tests/` changes.
+
+### Decisions
+
+**1. An anonymous request no longer creates the `SiteSetting`.**
+Chosen: the reviewer's third option, in this form — `LoadAdminSite` uses
+the stored document; when there is none it creates one **only if a user
+exists**, and otherwise sets `Current.site` to an unsaved default (name
+"Prose", description "A thoughtfully crafted publication", the same values
+`SiteSetting.current(on:)` writes).
+
+- Why not the README note alone: it leaves a deployed site one crawler
+  request away from a refused import. A note does not fix a write that an
+  unauthenticated GET can cause.
+- Why not teaching the importer to ignore a lone default document: the
+  importer's "refuse a populated database" check is its safety rule, and
+  "is this document the default?" is a comparison that goes stale the first
+  time a default changes. It also leaves the write-on-anonymous-GET in
+  place.
+- Why "only if a user exists" rather than a third write inside setup: setup
+  already makes two writes with no transaction. A third would add a new
+  failure state (account made, no settings document, public pages failing
+  with `SiteSettingMissing`, nothing to repair it). With this rule setup
+  writes nothing new, and the redirect to `/admin` that follows a successful
+  setup creates the document on arrival. It also repairs itself: any later
+  admin request recreates a missing document.
+- Setup still works on an empty database, which is why the filter exists:
+  the setup page and the welcome flash read the unsaved default's name.
+- What remains true and goes in the README: the importer still refuses once
+  setup has run (there is an identity and, after the first admin page, a
+  settings document), and `--replace` after setup drops `identities`, so
+  the admin's `identityID` points at nothing. The order is "import first,
+  then set up". That is the reviewer's first option, kept as documentation
+  beside the code fix.
+- Known small window: between a successful setup POST and the next admin
+  request, public pages still fail as they did before setup. The browser's
+  own redirect closes it.
+
+**2. The development users are seeded only in development and testing.**
+Chosen: the code fix. `seeds(_:_:)` calls `DevUsers.seed` only when
+`app.environment` is `.development` or `.testing`; every other environment
+(production, and any custom one such as staging) gets the content and no
+users.
+
+- ADR 0025 does not conflict: §1 hands the seeds function the `Application`
+  so it can decide such things, and §3's guard is about whether seeding runs
+  at all, not what it writes.
+- An allow-list, not "skip production": a staging host is also a real host.
+- Consequences to carry through: `App db seed --allow-production` prints
+  `… site_settings 1, users 0, sessions 0`, so `bin/demo-m1`'s `EXPECTED`
+  changes again; setup stays reachable on the demo container; and #219's
+  production-shaped demo must create its admin through setup rather than
+  sign in as a seeded user (say so in a comment on #219).
+
+**3. The setup rollback gets a test through one small seam, and a failed
+rollback is logged, not swallowed.**
+
+- Seam, app-side and internal: the two-write sequence moves out of the
+  action into one function on `Admin.SetupController` that takes the
+  identity write as a closure parameter whose default is the real
+  `identity.create(on:)`. The action calls it with the default. A test
+  calls it with a closure that throws. Nothing else is injectable. No
+  protocol, no new type.
+- Why test it at all: a no-op in place of the delete survives the suite
+  today, and the state it guards against (setup closed, an admin account
+  with no identity) cannot be undone from the browser.
+- When the rollback itself fails: the function logs at error level, naming
+  the user's id and saying that the account exists without an identity and
+  setup is now closed, then rethrows the **original** identity error (the
+  request is a 500 either way). The resulting state is the one the
+  controller's doc comment already describes for a crash between the two
+  writes: the account can sign in and the dashboard shows the email. The doc
+  comment gains the recovery step: delete the `users` document with the
+  logged id and run setup again.
+- Explicit decision not to test: the rollback-failure branch itself. Forcing
+  it needs a second seam (an injectable delete) for one log line; it is
+  verified by reading. Say so in the PR body.
+
+**Not fixed here, by decision:**
+- Review item 4 (a flaky pre-existing test): the PR body is corrected and an
+  issue filed; no code change in this PR.
+- Review item 5 (sign-in POST's guard is unpinned): generated code, so it
+  goes to cumulus#246 as a comment.
+- The review's nits (the `ImportIntegrationTests` subset assertion, grapheme
+  versus code-point length, the `required` display-name input) stay as they
+  are unless the user asks.
+
+### Files to Touch
+
+prose-swift, branch `issue-216-admin-auth`:
+
+- `app/filters/LoadAdminSite.swift` — the three-way rule from decision 1;
+  the doc comment says when it writes and why an anonymous request on an
+  empty database never does.
+- `app/models/SiteSetting.swift` — an unsaved default value that
+  `current(on:)` and `LoadAdminSite` both build from, so the two cannot
+  drift; `current(on:)`'s doc comment no longer says the admin always
+  creates.
+- `app/config/seeds.swift` — the environment check around `DevUsers.seed`,
+  through a small pure function (below) so it can be tested without a
+  production boot.
+- `app/seeds/DevUsers.swift` — `DevUsers.isSeeded(in: Environment) -> Bool`
+  (development and testing only); the header comment says where the users
+  are and are not written.
+- `app/controllers/admin/SetupController.swift` — the two writes move into
+  the function with the closure parameter; the rollback failure is logged;
+  the doc comment gains the rollback-failure state and the recovery step.
+- `Tests/AppTests/AuthTests.swift` — changed and new cases (Test Strategy).
+- `Tests/AppTests/SeedsTests.swift` — new cases for the environment rule.
+- `bin/demo-m1` — `EXPECTED` ends `users 0, sessions 0`; its header comment
+  if it names the users.
+- `README.md` — Admin section: the users are seeded in development and
+  testing only; "import first, then set up", and what `--replace` after
+  setup does. Deploy section: beside the `db seed --allow-production`
+  recipe, one sentence that it writes content and no users. Seeds section:
+  the count line differs by environment.
+
+cumulus, this branch:
+
+- `docs/plans/issue-216.md` — this amendment.
+- `.claude/agent-memory/issue-planner/project_port_auth_facts.md` and
+  `MEMORY.md` — if changed by the amending session; staged by explicit path.
+
+### Order of Operations
+
+A1. **Site setting** (decision 1). Change `SiteSetting` and `LoadAdminSite`.
+    Update the existing case "setup works on a database with no SiteSetting,
+    and creates one once" first, so it fails for the right reason, then make
+    it pass.
+A2. **Seeds** (decision 2). Add `DevUsers.isSeeded(in:)`, guard the call in
+    `seeds(_:_:)`, update `bin/demo-m1` and the README lines.
+A3. **Rollback** (decision 3). Extract the function, add the log line, add
+    the test, update the doc comment.
+A4. **Mutants, by hand, each reverted:**
+    - make `LoadAdminSite` call `SiteSetting.current(on:)` unconditionally
+      (the anonymous-request cases must fail);
+    - make it never create (the "after setup" case must fail);
+    - make `isSeeded` return true (the production case must fail);
+    - replace the rollback delete with a no-op (the new rollback case must
+      fail).
+A5. **Gates.** prose-swift `bin/check` with MongoDB up; run it three times,
+    because of the flaky test below, and record each result. If Docker is
+    reachable, `bin/demo-m1` to the end (it now also proves the production
+    seed line); if not, an unchecked box in the PR body.
+A6. **Correct the prose-swift PR body** (review item 4). The gate statement
+    must name every failure a reader will see, each marked as present before
+    this PR:
+    - `PagesControllerTests.swift:122-123`, `/assets/tailwind.css`
+      (git-ignored build output absent);
+    - `TaxonomyControllerTests.swift:94`, intermittent: `HTTP.base`
+      (`Tests/AppTests/Support/HTTP.swift:38`) is computed twice and the two
+      reads can straddle a second boundary.
+    Also add to the body: the three fixes, the "rollback-failure branch is
+    verified by reading" statement, and the changed production seed line.
+A7. **File and comment.**
+    - prose-swift issue for the flaky `HTTP.base` test (state the cause;
+      the fix is to read it once per test; not fixed in this PR).
+    - Comment on cumulus#246 with review item 5: removing
+      `redirectUnlessNeeded` from `SessionsController.create` survives the
+      generated suite; only the GET is tested.
+    - Comment on cumulus#219: the production demo has no seeded users;
+      its admin comes from setup.
+A8. **Commits.** prose-swift: one commit, "Keep anonymous admin requests
+    from writing, seed users in development only, and pin the setup
+    rollback", body naming M2 and cumulus#216. cumulus: one commit with this
+    amendment (and memory files by explicit path). Push both. Merge order is
+    unchanged: prose-swift#10 first, then cumulus#247.
+
+### Test Strategy
+
+Swift Testing request tests against the real MongoDB, in the existing
+suites and on their existing databases. No mocked driver.
+
+**Suite "Auth"** (`AuthTests.swift`, database with no `SiteSetting`, via the
+existing `withAuthApp(site: nil)`):
+
+- **changed** "setup works on a database with no SiteSetting": the page is
+  200 and shows "Prose", and `SiteSetting.count` is still **0** afterwards.
+  The old assertion (one document after a GET) is removed on purpose: that
+  write is the defect.
+- **new** "an anonymous visit to an empty database writes nothing the
+  importer counts": `GET /admin` (303 to setup), `GET /admin/setup/new`,
+  `GET /admin/session/new` and one refused setup POST; then every value of
+  `ProseImporter.counts(on:)` is 0. Asserting through the importer's own
+  count is the point: it is the check `App import` makes.
+- **new** "setup on an empty database creates the settings document on the
+  first admin page": a valid setup POST answers 303 with the welcome text
+  naming "Prose"; after following it to `/admin` there is exactly one
+  `SiteSetting`, named "Prose"; a second admin request creates no second
+  one; and `GET /` now answers 200.
+- **new** "a stored SiteSetting is used as it is": with a seeded document of
+  a distinctive name, the setup page shows that name and the count stays 1
+  (keeps the existing interpolation pin honest under the new rule).
+- **new** "setup deletes the user when the identity cannot be written":
+  calls the extracted function with an identity write that throws a marker
+  error; expects that same error, zero users, zero identities, zero
+  sessions.
+
+**Suite "Development seeds"** (`SeedsTests.swift`):
+
+- **new** "the development users are seeded in development and testing
+  only": `DevUsers.isSeeded(in:)` is true for `.development` and `.testing`,
+  false for `.production` and for `Environment(name: "staging")`.
+- **new** "seeding a production environment writes content and no users":
+  on the seeds suite's database, set `app.environment = .production` after
+  `configureServices` (so no `SECRET_KEY_BASE` is needed), run
+  `db seed --allow-production` through the existing `Self.db` helper, and
+  expect the printed line to end `users 0, sessions 0`, `User.count == 0`,
+  the content counts unchanged, and `GET /admin` to redirect to setup.
+  Setting `environment` after boot is unprobed; if the command path objects,
+  call `seeds(app, db)` directly with the environment set and assert the
+  counts.
+- unchanged: the testing-environment cases keep `users 2` and the seeded
+  admin's sign-in.
+
+**Existing pins that change, and why that is not a regression:** the
+"creates one once" assertion above (the behaviour it pinned is the review
+finding), and `bin/demo-m1`'s `EXPECTED` (production no longer gets users).
+
+**Not tested, by decision:** the rollback-failure log branch (decision 3).
+
+### Risks
+
+- **`LoadAdminSite` runs one more query on the empty path** (does a user
+  exist) and none on the normal path. No index is needed; it stops after one
+  document.
+- **A site whose settings document is deleted while users exist** gets a
+  default one back on the next admin request, including an anonymous one.
+  That is Rails' behaviour and is not the importer scenario, which needs an
+  empty database.
+- **`bin/demo-m1` cannot be checked without Docker.** Its `EXPECTED` line is
+  derived from the new production test's output; copy the string from that
+  test, do not retype it.
