@@ -623,3 +623,18 @@ helpers, one filter and two test files on patterns #123 and #216 already
 set, with a prototype that built and passed during planning and no
 framework change; the cost is in the whole-document pin, the moved test
 helpers and the two-repository close-out.
+
+## Amendment (review of prose-swift #12, 2026-12-07)
+
+- **Gap.** Nothing pins that `LoadAdminLayout` sets `Current.pagePath` from
+  the request. The unit test covers the static `pagePath(method:path:)` and
+  the layout tests set the value through `AdminScope`, so the wiring between
+  them is untested: replacing `app/filters/LoadAdminLayout.swift:22` with
+  `Current.pagePath.value = ""` leaves every test green.
+- **Fix.** One assertion in `Tests/AppTests/AdminDashboardTests.swift`'s
+  "the page carries the layout" test (around line 90): on `GET /admin` the
+  Home nav link carries its active classes, spelled as `AdminLayoutTests`
+  spells the active state (the full `<a class="… bg-gray-100 text-gray-900"
+  href="/admin">` opening tag).
+- **Mutant check.** With the mutant applied the new assertion fails; with
+  the line restored it passes.
