@@ -225,6 +225,15 @@ struct RenderedFormTests {
                 #"<form id="f"><input type="file" name="upload"></form>"#,
                 .unsupported(#"<input type="file">"#)
             ),
+            (
+                #"<form id="f"><select name="s" size="3"><option value="1">1</option></select></form>"#,
+                .unsupported(#"<select size="3">"#)
+            ),
+            (
+                #"<form id="f"><select name="s" size="3"><option value="1">1</option>"#
+                    + #"<option value="2" selected>2</option></select></form>"#,
+                .unsupported(#"<select size="3">"#)
+            ),
         ])
     func refuses(html: String, error: RenderedFormError) {
         #expect(throws: error) { try RenderedForm(html, id: "f") }
@@ -236,6 +245,14 @@ struct RenderedFormTests {
             #"<form id="f" enctype="Application/X-WWW-Form-URLEncoded"><input type="file" name="a" disabled>"#
             + #"<input type="file"><input name="b" value="1"></form>"#
         #expect(try Self.entries(html) == ["b=1"])
+    }
+
+    @Test("a select of size 1 keeps the first-option fallback")
+    func sizeOneSelectIsADropDown() throws {
+        let html =
+            #"<form id="f"><select name="s" size="1"><option value="1">1</option><option value="2">2</option>"#
+            + "</select></form>"
+        #expect(try Self.entries(html) == ["s=1"])
     }
 
     @Test(

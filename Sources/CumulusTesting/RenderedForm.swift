@@ -49,8 +49,11 @@ import Foundation
 ///
 /// What it refuses, by throwing, rather than guess: a `<fieldset
 /// disabled>`, an `<optgroup disabled>`, a form `enctype` other than
-/// `application/x-www-form-urlencoded`, and a named, enabled
-/// `<input type="file">` in the form.
+/// `application/x-www-form-urlencoded`, a named, enabled
+/// `<input type="file">` in the form, and a list box — a select the form
+/// submits whose `size` is an integer greater than 1, which a browser
+/// submits nothing for when no option is selected. A `size` of 1, 0 or a
+/// value that is not an integer is read as a drop-down.
 ///
 /// What it does not model: `<template>` and `<noscript>` content is read as
 /// ordinary markup; a browser's per-type value sanitization (it strips
@@ -172,8 +175,8 @@ package enum RenderedFormError: Error, Equatable, Sendable, CustomStringConverti
     /// or a tag; `element` is its name.
     case unterminated(element: String)
     /// Something a browser handles and the scanner does not, as written:
-    /// `<fieldset disabled>`, `<optgroup disabled>`, a form `enctype`, or
-    /// `<input type="file">`.
+    /// `<fieldset disabled>`, `<optgroup disabled>`, a form `enctype`,
+    /// `<input type="file">`, or a `<select size>` greater than 1.
     case unsupported(_ construct: String)
 
     package var description: String {
@@ -313,9 +316,11 @@ private struct FormScanner {
         case "input": try input(tag)
         case "select":
             let name = tag.value("name") ?? ""
-            select = OpenSelect(
-                name: name, submits: !name.isEmpty && !tag.has("disabled") && belongs(tag),
-                multiple: tag.has("multiple"))
+            let submits = !name.isEmpty && !tag.has("disabled") && belongs(tag)
+            if submits, let size = tag.value("size"), let rows = Int(size), rows > 1 {
+                throw .unsupported("<select size=\"\(size)\">")
+            }
+            select = OpenSelect(name: name, submits: submits, multiple: tag.has("multiple"))
         case "option":
             guard select != nil else { break }
             let value = tag.value("value") ?? optionText()

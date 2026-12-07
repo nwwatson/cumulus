@@ -765,3 +765,12 @@ Planning run, 2026-12-06, scratch copy of b1af43b
   decoded bytes, the `unsetFields` list, the date, and every calendar
   row). Not run there: the outside-the-package probe and the generated
   app.
+
+## Amendment 1 — review of PR #241
+
+The review of PR #241 found nothing blocking. Two non-blocking findings are fixed on the same branch, so the change stays traceable to this plan:
+
+1. **List-box selects are refused, not guessed.** `RenderedForm` currently falls back to the first option for any non-`multiple` select with nothing selected, without reading `size`. A browser submits nothing for `<select size="N">` (N > 1) with nothing selected, so the guess can hide a missing `selected`. Change: a `<select>` with a `size` attribute whose value is an integer greater than 1 throws `RenderedFormError.unsupported`, the same way `<fieldset disabled>` and `enctype` do. This applies only to a select the target form submits. A `size` of 1, 0, or a value that isn't an integer keeps today's drop-down behaviour. Add the case to the scanner's model / refuse / not-modelled ledger in the `RenderedForm` doc comment. Tests in `Tests/CumulusCoreTests/RenderedFormTests.swift`: `size="3"` with nothing selected throws; `size="3"` with an option selected also throws; `size="1"` keeps the first-option fallback.
+2. **A request test stores a changed value.** Add a Mongo-gated test to `Tests/CumulusFixturesTests/ReminderFormRequestTests.swift` that changes values on the rendered page before submitting, using `RenderedForm`'s `package` `entries` and `urlEncodedBody`, with the token still only from `TestBrowser`. Change the title, the enum, a checkbox (to unchecked) and the optional date. Expect a 303. Then reload the record from Mongo and check that each changed value was stored. Also check that re-rendering the edit page and decoding it with `RenderedForm` gives back the changed values. This catches an `update` that redirects without saving.
+
+The combining-mark decoding bug in `TestBrowser.decodeReferences` is not fixed here. It is filed as #242, with a box under #211 in `docs/issues/m2/README.md`.

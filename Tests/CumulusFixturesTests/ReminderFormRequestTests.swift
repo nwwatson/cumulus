@@ -95,6 +95,63 @@ struct ReminderFormRequestTests {
         }
     }
 
+    /// Catches an `update` that redirects without saving, which the
+    /// unchanged submit above cannot.
+    @Test("submitting changed values saves them, and the edit page renders them back")
+    func editPageSubmitsChanged() async throws {
+        try await withSeeded { app, db, reminder in
+            var browser = TestBrowser()
+            var form = try await loadForm(app, reminder, into: &browser)
+            func set(_ name: String, _ value: String) {
+                let index = form.entries.lastIndex { $0.name == name }
+                #expect(index != nil, "the form has no \(name)")
+                if let index { form.entries[index].value = value }
+            }
+            let title = "Repot the cactus"
+            let dueAt = Date(timeIntervalSince1970: 1_800_000_000)
+            #expect(reminder.priority != .low)
+            #expect(reminder.done)
+            #expect(reminder.dueAt != dueAt)
+            set("title", title)
+            set("priority", Reminder.Priority.low.rawValue)
+            set("dueAt", dueAt.datetimeLocal)
+            #expect(form.entries.contains { $0.name == "done" })
+            form.entries.removeAll { $0.name == "done" }
+
+            try await app.testing().test(
+                .POST, Routes.reminders.path(reminder.id.hexString).description,
+                headers: submitHeaders(browser), body: ByteBuffer(string: form.urlEncodedBody)
+            ) { response in
+                #expect(response.status == .seeOther)
+                #expect(
+                    response.headers.first(name: .location)
+                        == Routes.reminders.editPath(reminder.id.hexString).description)
+                browser.absorb(response.headers, body: response.body)
+            }
+
+            var expected = reminder
+            expected.title = title
+            expected.priority = .low
+            expected.done = false
+            expected.dueAt = dueAt
+            let stored = try await Reminder.find(\.id, reminder.id, on: db)
+            #expect(stored.title == title)
+            #expect(stored.priority == .low)
+            #expect(stored.done == false)
+            #expect(stored.dueAt == dueAt)
+            #expect(stored == expected)
+
+            let page = try await loadForm(app, reminder, into: &browser)
+            #expect(page["title"] == title)
+            #expect(page["priority"] == "low")
+            #expect(page["done"] == nil)
+            #expect(page["dueAt"] == dueAt.datetimeLocal)
+            var reread = stored
+            reread.apply(try page.decode(Reminder.Draft.self))
+            #expect(reread == expected)
+        }
+    }
+
     @Test("an invalid submit re-renders the submitted values and the errors with a 422")
     func invalidSubmitRerenders() async throws {
         try await withSeeded { app, db, reminder in
