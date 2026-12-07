@@ -231,13 +231,14 @@ struct GeneratorNamesTests {
     }
 
     /// The fence the PR #248 round-2 review walked: each of these was
-    /// generated into a fresh app and built, or (`Note`, `User`) meets the
+    /// generated into a fresh app and built, or (`Note`, `User`, `Author`) meets the
     /// existing file instead.
     @Test(
         "ordinary model names stay accepted",
         arguments: [
             "Item", "Entry", "Event", "Task", "Tag", "Record", "Field", "Order", "Job", "Config", "Category",
             "Child", "Html", "Title", "Result", "Data", "URL", "Note", "User", "Flag", "File", "Session",
+            "Author",
         ])
     func stillAcceptedModelNames(name: String) throws {
         #expect(throws: Never.self) { try GeneratorNames.model(name) }

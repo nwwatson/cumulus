@@ -64,6 +64,15 @@ Planned 2026-12-07 against master 8aed593. Probed on Swift 6.4.2 (macOS) and 6.2
   `db prepare`. zsh globs an unquoted `?`. Plan odd argument sets, not only the ADR's samples.
   ADR 0034 amends 0033 for the file name and the sparse index.
 
+- **Template-declared types are covered by the existing-file rule only when each has its own
+  file** (#249): the writer compares paths and basenames, never declared types, so a second
+  type in a template file (`Author` inside `Note.swift`) let `g scaffold Author` exit 0 into a
+  redeclaration. Keep `cumulus new` / `g auth` templates one type per file named after the
+  type. `everyTemplateTypeIsReserved` subtracts a cross-file union of declarations, so moving
+  a type between template files never trips it. Fresh-app refusal tests need no planting:
+  `GeneratorTestSupport.withApp` + `runCommand` + `snapshot`. `NewCommandTests.generatedTree`
+  is the only hand-kept list of template files (the generator walks the tree).
+
 **Why:** #213 is the first generator whose output depends on its arguments; these decided
 what the plan could promise and where ADR 0033's samples needed correcting.
 

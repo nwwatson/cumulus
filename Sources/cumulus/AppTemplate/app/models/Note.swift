@@ -19,6 +19,9 @@ import CumulusData
 ///   creates it as `title_1`. The model is registered in
 ///   `app/config/configure.swift`.
 ///
+/// `author` is an `@Embedded` value stored inside the note's own document,
+/// declared in `app/models/Author.swift`.
+///
 /// The struct keeps its memberwise initializer:
 /// `Note(id: ObjectID(), title: "Hi", body: "…", author: Author(name: "Ada"))`.
 @Model("notes")
@@ -30,15 +33,4 @@ struct Note: Equatable {
     var author: Author
 
     static var indexes: [Index<Note>] { [Index(\.title)] }
-}
-
-/// Who wrote a `Note`, stored inside the note's own document rather than in
-/// a collection of its own. Rails analogue: Mongoid's `embeds_one`.
-///
-/// Hold an `@Embedded` value non-optionally, as `Note.author` does; its
-/// fields are then queryable through the parent.
-@Embedded
-struct Author: Equatable {
-    var name: String
-    var handle: String?
 }
