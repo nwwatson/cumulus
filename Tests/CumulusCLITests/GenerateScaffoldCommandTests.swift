@@ -49,7 +49,7 @@ struct GenerateScaffoldCommandTests {
                 "app/models/Post.swift",
                 "app/models/Post+Draft.swift",
                 "app/controllers/admin/Admin.swift",
-                "app/controllers/admin/PostsController.swift",
+                "app/controllers/admin/AdminPostsController.swift",
                 "app/config/admin_posts_routes.swift",
                 "app/views/admin/posts/index.html",
                 "app/views/admin/posts/show.html",
@@ -154,7 +154,99 @@ struct GenerateScaffoldCommandTests {
         let staff = try #require(files.first { $0.path == "app/controllers/staff/Staff.swift" })
         let text = String(decoding: staff.contents, as: UTF8.self)
         #expect(text == "/// The staff's controllers. Rails analogue: `module Staff`.\nenum Staff {}\n")
-        #expect(files.contains { $0.path == "app/controllers/staff/ShiftsController.swift" })
+        #expect(files.contains { $0.path == "app/controllers/staff/StaffShiftsController.swift" })
+    }
+
+    @Test(
+        "the namespace enum is substituted in one pass",
+        arguments: [
+            ("superadmin", "superadmin", "Superadmin"), ("sysadmin", "sysadmin", "Sysadmin"),
+            ("super_admin", "super admin", "SuperAdmin"),
+        ])
+    func namespaceEnumInOnePass(namespace: String, words: String, type: String) throws {
+        let files = try Self.files(["Shift", "starts_at:datetime", "--namespace", namespace])
+        let path = "app/controllers/\(namespace)/\(type).swift"
+        let planned = try #require(files.first { $0.path == path })
+        #expect(
+            String(decoding: planned.contents, as: UTF8.self)
+                == "/// The \(words)'s controllers. Rails analogue: `module \(type)`.\nenum \(type) {}\n")
+    }
+
+    @Test("a namespaced scaffold does not reuse a controller file name the app has")
+    func namespacedScaffoldBesideAppController() throws {
+        try GeneratorTestSupport.withApp { app in
+            #expect(
+                FileManager.default.fileExists(
+                    atPath: app.appendingPathComponent("app/controllers/PagesController.swift").path))
+            try GeneratorTestSupport.runCommand(
+                ["g", "scaffold", "Page", "title:string", "--namespace", "admin", "--directory", app.path])
+            #expect(
+                FileManager.default.fileExists(
+                    atPath: app.appendingPathComponent("app/controllers/admin/AdminPagesController.swift")
+                        .path))
+            let enumerator = try #require(
+                FileManager.default.enumerator(atPath: app.appendingPathComponent("app").path))
+            var byBasename: [String: [String]] = [:]
+            for case let path as String in enumerator where path.hasSuffix(".swift") {
+                byBasename[(path as NSString).lastPathComponent, default: []].append(path)
+            }
+            let shared = byBasename.filter { $0.value.count > 1 }
+            #expect(shared.isEmpty, "\(shared)")
+        }
+    }
+
+    @Test("a field named draft assigns through self")
+    func draftFieldAssignsThroughSelf() throws {
+        let files = try Self.files(["Memo", "draft:bool", "body:text"])
+        let draft = try #require(files.first { $0.path == "app/models/Memo+Draft.swift" })
+        let text = String(decoding: draft.contents, as: UTF8.self)
+        #expect(text.contains("        self.draft = draft.draft\n"))
+        #expect(text.contains("        self.body = draft.body\n"))
+        let bare = try Regex(#"(?m)^\s+draft = "#)
+        #expect(text.firstMatch(of: bare) == nil)
+    }
+
+    @Test("generated tests name the model through the module, and one record 'record'")
+    func generatedTestsQualifyTheModel() throws {
+        let files = try Self.files(["Flag", "active:bool"])
+        let strings = try Regex(##"#"(?:[^"]|"(?!#))*"#|"(?:[^"\\]|\\.)*""##)
+        let chains = try Regex(#"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*"#)
+        for path in ["Tests/AppTests/FlagsTests.swift", "Tests/AppTests/FlagsFormTests.swift"] {
+            let file = try #require(files.first { $0.path == path })
+            let text = String(decoding: file.contents, as: UTF8.self)
+            #expect(text.contains("App.Flag"), "\(path)")
+            #expect(text.contains("record"), "\(path)")
+            for line in text.components(separatedBy: "\n") {
+                let code = line.replacing(strings, with: "\"\"")
+                for match in code.matches(of: chains) {
+                    let parts =
+                        match.output[0].substring.map { $0.split(separator: ".").map(String.init) } ?? []
+                    for (index, part) in parts.enumerated() where part == "Flag" {
+                        #expect(index > 0 && parts[index - 1] == "App", "\(path): \(line)")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test("the secrets step is printed when configure only has it commented out")
+    func commentedSecretsStillPrintTheStep() throws {
+        let names = try GeneratorNames.model("Post")
+        let configure = try GeneratorTestSupport.configureSource().replacingOccurrences(
+            of: "    try app.cumulus.routes(Routes.self)",
+            with: "    // try app.cumulus.secrets.configure()\n    try app.cumulus.routes(Routes.self)")
+        #expect(configure.contains("// try app.cumulus.secrets.configure()"))
+        let steps = GenerateScaffold.steps(
+            names, configure: configure, manifest: try GeneratorTestSupport.manifest(withTesting: true))
+        #expect(steps.contains { $0.contains(GenerateScaffold.secretsSnippet) })
+    }
+
+    @Test(
+        "g scaffold and g model say to quote a spec ending in ? in zsh",
+        arguments: [GenerateScaffold.self, GenerateModel.self] as [ParsableCommand.Type])
+    func helpSaysToQuote(command: ParsableCommand.Type) {
+        let help = CumulusCLI.helpMessage(for: command, columns: 1000)
+        #expect(help.contains("In zsh, quote a spec that ends in ?: 'published_at:datetime?'."), "\(help)")
     }
 
     @Test("prints the routes group; the secrets and CumulusTesting steps only when missing")
@@ -270,7 +362,10 @@ struct GenerateScaffoldCommandTests {
                 let controller = ["g", "controller", "Admin::Reports", "index", "show", "edit", "about"]
                 let stockItems = ["g", "scaffold", "StockItem"] + Self.everyType + ["--namespace", "admin"]
                 let gadgets = ["g", "scaffold", "Gadget", "name:string"]
-                for arguments in [model, controller, stockItems, gadgets] {
+                // Beside the app's own `PagesController.swift`, and a model
+                // named like a test local (ADR 0034 decisions 1 and 4).
+                let pages = ["g", "scaffold", "Page", "title:string", "--namespace", "admin"]
+                for arguments in [model, controller, stockItems, gadgets, pages] {
                     try GeneratorTestSupport.runCommand(arguments + ["--directory", app.path])
                 }
                 try Self.applyPrintedLines(to: app)
@@ -291,7 +386,10 @@ struct GenerateScaffoldCommandTests {
                     ["swift", "test", "--skip-build", "--package-path", app.path],
                     environment: ["CUMULUS_TEST_MONGO_URL": generatedDatabase])
                 #expect(test.status == 0, "swift test failed:\n\(test.output)")
-                for suite in ["Admin stock items", "Admin stock item forms", "Gadgets", "Gadget forms"] {
+                for suite in [
+                    "Admin stock items", "Admin stock item forms", "Gadgets", "Gadget forms", "Admin pages",
+                    "Admin page forms",
+                ] {
                     #expect(test.output.contains("Suite \"\(suite)\" passed"), "\(suite) did not pass")
                 }
                 #expect(test.output.contains("Suite \"Admin::Reports controller\" passed"))
@@ -313,6 +411,7 @@ struct GenerateScaffoldCommandTests {
         }
         let stockItems = try GeneratorNames.model("StockItem", namespace: "admin")
         let gadgets = try GeneratorNames.model("Gadget")
+        let pages = try GeneratorNames.model("Page", namespace: "admin")
         let reports = try #require(
             try CumulusCLI.parseAsRoot([
                 "g", "controller", "Admin::Reports", "index", "show", "edit", "about",
@@ -324,7 +423,8 @@ struct GenerateScaffoldCommandTests {
             try #require(source.contains(anchor))
             let routes = [
                 AuthGenerator.routesSnippet, GenerateScaffold.routesSnippet(stockItems),
-                GenerateScaffold.routesSnippet(gadgets), GenerateController.routesSnippet(reports),
+                GenerateScaffold.routesSnippet(gadgets), GenerateScaffold.routesSnippet(pages),
+                GenerateController.routesSnippet(reports),
             ]
             return source.replacingOccurrences(
                 of: anchor, with: anchor + routes.joined(separator: "\n") + "\n")
@@ -334,12 +434,15 @@ struct GenerateScaffoldCommandTests {
             let routes = "    try app.cumulus.routes(Routes.self)\n"
             try #require(source.contains(models))
             try #require(source.contains(routes))
-            let added = ["Tag", "StockItem", "Gadget"].map { "\($0).self" }.joined(separator: ", ")
+            let added = ["Tag", "StockItem", "Gadget", "Page"].map { "\($0).self" }.joined(separator: ", ")
             let edited =
                 source
                 .replacingOccurrences(
                     of: models,
-                    with: "app.cumulus.models = [Note.self, \(AuthGenerator.modelsLine), \(added)]"
+                    // Too long for one line, so laid out as swift-format
+                    // lays out an array.
+                    with:
+                        "app.cumulus.models = [\n        Note.self, \(AuthGenerator.modelsLine), \(added),\n    ]"
                 )
                 .replacingOccurrences(of: routes, with: AuthGenerator.configureSnippet + "\n\n" + routes)
             // `g auth`'s lines include the secrets call, so the scaffold no

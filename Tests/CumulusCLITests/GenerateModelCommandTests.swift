@@ -82,6 +82,19 @@ struct GenerateModelCommandTests {
         #expect(ModelEmitter.indexes([try FieldSpec.parse("rank:int:index")]) == [#"Index(\.rank)"#])
     }
 
+    @Test(
+        "an optional unique field gets a sparse unique index; nothing else is sparse",
+        arguments: [
+            ("code:string?:unique", #"Index(\.code, unique: true, sparse: true)"#),
+            ("slug:string:unique", #"Index(\.slug, unique: true)"#),
+            ("owner:references?:unique", #"Index(\.ownerID, unique: true, sparse: true)"#),
+            ("owner:references?", #"Index(\.ownerID)"#),
+            ("code:string?:index", #"Index(\.code)"#),
+        ])
+    func sparseUniqueIndexes(spec: String, index: String) throws {
+        #expect(ModelEmitter.indexes([try FieldSpec.parse(spec)]) == [index])
+    }
+
     @Test("refuses a directory that is not an application, writing nothing")
     func refusesANonApplication() throws {
         try GeneratorTestSupport.withTemporaryDirectory { directory in

@@ -20,6 +20,13 @@ struct ScaffoldEmitter {
     private var plural: String { GeneratorNames.lowerFirst(names.plural) }
     /// `Routes.adminPosts`.
     private var route: String { "Routes.\(names.routeStatic)" }
+    /// `App.Post`: the model as the generated tests spell it, so a model
+    /// named like a type another imported module exports (`Flag`, `Session`)
+    /// or the suite's own `Answer` is never ambiguous (ADR 0034 decision 4).
+    private var qualified: String { "App.\(type)" }
+    /// `record`: the generated tests' one record, whatever the model's name,
+    /// so it never meets a test's other locals (`form`, `page`, `draft`).
+    private let record = "record"
 
     // MARK: Model+Draft
 
@@ -42,7 +49,7 @@ struct ScaffoldEmitter {
             "(ADR 0027 decision 3). Rails analogue: `assign_attributes(\(names.singularSnake)_params)`.",
             indent: 4)
         lines.append("    mutating func apply(_ draft: Draft) {")
-        lines += fields.map { "        \($0.name) = draft.\($0.name)" }
+        lines += fields.map { "        self.\($0.name) = draft.\($0.name)" }
         lines += ["    }", "}"]
         return Self.file(lines)
     }
@@ -377,20 +384,20 @@ struct ScaffoldEmitter {
             "",
             "@testable import App",
             "",
-            "extension \(type) {",
+            "extension \(qualified) {",
         ]
         lines += SwiftLayout.docComment(
             "\(SwiftLayout.article(one, capitalized: true)) \(one) with every field set: every optional "
                 + "filled, every `Bool` true, dates in whole seconds.",
             indent: 4)
         lines += [
-            "    static var filled: \(type) {",
+            "    static var filled: \(qualified) {",
             "        let date = Date(timeIntervalSince1970: 1_767_323_045)",
         ]
         let filledArguments =
             ["id: ObjectID()"] + fields.map { "\($0.name): \(filledValue($0))" }
             + ["createdAt: date", "updatedAt: date"]
-        lines += SwiftLayout.call("return \(type)(", filledArguments, close: ")", indent: 8)
+        lines += SwiftLayout.call("return \(qualified)(", filledArguments, close: ")", indent: 8)
         lines += ["    }", "}", ""]
         lines += SwiftLayout.docComment(
             "Index, show, new, create, edit, update and destroy for \(names.lowerPlural), through the app's "
@@ -405,10 +412,10 @@ struct ScaffoldEmitter {
             indent: 0)
         lines += ["@Suite(\"\(suite)\", .serialized)", "struct \(names.testsType) {"]
 
-        let stored = "var \(variable) = \(type).filled"
-        let create = "try await \(variable).create(on: db)"
+        let stored = "var \(record) = \(qualified).filled"
+        let create = "try await \(record).create(on: db)"
         let browser = "var browser = TestBrowser()"
-        let id = "\(variable).id"
+        let id = "\(record).id"
 
         lines += test("index lists the \(names.lowerPlural)", "indexListsThem", [stored, create, browser])
         lines += call("let answer = try await get(", "app", "indexPath()", "&browser")
@@ -435,11 +442,11 @@ struct ScaffoldEmitter {
 
         lines += test(
             "create stores a valid \(one) and redirects to it", "createStoresAValidOne",
-            [browser, "_ = try await get(app, newPath(), &browser)", "let filled = \(type).filled"])
+            [browser, "_ = try await get(app, newPath(), &browser)", "let filled = \(qualified).filled"])
         lines += call("let answer = try await submit(", "app", "indexPath()", "fields(filled)", "&browser")
         lines += [
             "            #expect(answer.status == .seeOther)",
-            "            let stored = try #require(try await \(type).first(on: db))",
+            "            let stored = try #require(try await \(qualified).first(on: db))",
             "            #expect(answer.location == showPath(stored.id))",
             "            var expected = filled",
             "            expected.id = stored.id",
@@ -461,7 +468,7 @@ struct ScaffoldEmitter {
             lines += [
                 "            #expect(answer.status == .unprocessableEntity)",
                 "            #expect(answer.body.contains(\"\(label(required)) can&#39;t be blank</li>\"))",
-                "            #expect(try await \(type).count(on: db) == 0)",
+                "            #expect(try await \(qualified).count(on: db) == 0)",
             ]
             lines += endTest()
         }
@@ -475,7 +482,7 @@ struct ScaffoldEmitter {
         lines += endTest()
 
         var update = [stored, create, browser, "_ = try await get(app, editPath(\(id)), &browser)"]
-        update.append("var changed = \(variable)")
+        update.append("var changed = \(record)")
         if let first = fields.first { update.append("changed.\(first.name) = \(changedValue(first))") }
         lines += test("update saves the changes and redirects to the \(one)", "updateSavesTheChanges", update)
         lines += call(
@@ -487,7 +494,8 @@ struct ScaffoldEmitter {
         ]
         lines += SwiftLayout.layout(
             .call(
-                "let stored = try await \(type).find(", [.text("\\.id"), .text(id), .text("on: db")], ")"),
+                "let stored = try await \(qualified).find(", [.text("\\.id"), .text(id), .text("on: db")], ")"
+            ),
             indent: 12)
         lines += [
             "            var expected = changed",
@@ -507,7 +515,7 @@ struct ScaffoldEmitter {
         lines += [
             "            #expect(answer.status == .seeOther)",
             "            #expect(answer.location == indexPath())",
-            "            #expect(try await \(type).count(on: db) == 0)",
+            "            #expect(try await \(qualified).count(on: db) == 0)",
         ]
         lines += followed(notice: "destroyed")
         lines += endTest()
@@ -554,7 +562,7 @@ struct ScaffoldEmitter {
             "    private func withCleanApp(_ test: (Application, Database) async throws -> Void) async throws {",
             "        try await withApp(configure: configure) { app in",
             "            let db = try #require(app.cumulus.database.current)",
-            "            for record in try await \(type).all(on: db) {",
+            "            for record in try await \(qualified).all(on: db) {",
             "                try await record.delete(on: db)",
             "            }",
             "            try await test(app, db)",
@@ -566,7 +574,7 @@ struct ScaffoldEmitter {
             "The fields the \(names.lowerSingular) form sends for `record`, as a browser sends them: "
                 + "a checked box as `1`, an unchecked one not at all.",
             indent: 4)
-        lines.append("    private func fields(_ record: \(type)) -> [(String, String)] {")
+        lines.append("    private func fields(_ record: \(qualified)) -> [(String, String)] {")
         let pairs = fields.filter { $0.type != .bool }.map { ("\"\($0.name)\"", sentValue($0)) }
         let boxes = fields.filter { $0.type == .bool }
         if boxes.isEmpty {
@@ -744,24 +752,24 @@ struct ScaffoldEmitter {
             lines += [
                 "    @Test(\"the \(page) form decodes as Draft and gives the \(names.lowerSingular) back\")",
                 "    func \(page)FormRoundTrips() throws {",
-                "        let \(variable) = \(type).filled",
+                "        let \(record) = \(qualified).filled",
             ]
             lines += SwiftLayout.layout(
                 .call(
                     "let page = \(names.pageType(page))(",
-                    [.text("\(variable): \(variable)"), .text("errors: []")],
+                    [.text("\(variable): \(record)"), .text("errors: []")],
                     ")"),
                 indent: 8)
             lines += [
                 "        let html = page.renderedHTML(context: context)",
                 "        let form = try RenderedForm(html, id: \"\(names.formID)\")",
-                "        let draft = try form.decode(\(type).Draft.self)",
+                "        let draft = try form.decode(\(qualified).Draft.self)",
                 "        #expect(form.unsetFields(of: draft).isEmpty)",
                 "        #expect(form[\"authenticity_token\"] == \"test\")",
                 "        #expect(form[\"_method\"] == \(method))",
-                "        var saved = \(variable)",
+                "        var saved = \(record)",
                 "        saved.apply(draft)",
-                "        #expect(saved == \(variable))",
+                "        #expect(saved == \(record))",
                 "    }",
                 "",
             ]

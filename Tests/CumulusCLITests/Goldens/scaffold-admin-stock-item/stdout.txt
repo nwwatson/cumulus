@@ -1,7 +1,7 @@
 create  app/models/StockItem.swift
 create  app/models/StockItem+Draft.swift
 create  app/controllers/admin/Admin.swift
-create  app/controllers/admin/StockItemsController.swift
+create  app/controllers/admin/AdminStockItemsController.swift
 create  app/config/admin_stock_items_routes.swift
 create  app/views/admin/stock_items/index.html
 create  app/views/admin/stock_items/show.html

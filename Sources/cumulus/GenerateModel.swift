@@ -16,7 +16,8 @@ struct GenerateModel: ParsableCommand {
         discussion: """
             Field specs are name[:type[?]][:modifier]. Types: \
             \(FieldType.accepted.joined(separator: ", ")) (default string); ? makes the field \
-            optional. Modifiers: unique, index.
+            optional. Modifiers: unique, index. In zsh, quote a spec that ends in ?: \
+            'published_at:datetime?'.
             """
     )
 

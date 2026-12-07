@@ -93,6 +93,98 @@ struct GeneratedFileWriterTests {
                 + "(pass --skip to keep them or --force to overwrite): a, b")
     }
 
+    // MARK: Basenames and blocked paths (ADR 0034 decision 1)
+
+    @Test("a planned Swift file whose basename another app file has is refused", arguments: policies)
+    func basenameTakenByAnAppFile(policy: WritePolicy) throws {
+        try Self.withDirectory { app in
+            try Self.plant("app/controllers/PostsController.swift", "struct PostsController {}\n", in: app)
+            let before = try Self.tree(app)
+            let files = [
+                GeneratedFile(path: "app/models/Post.swift", text: "post\n"),
+                GeneratedFile(path: "app/controllers/admin/PostsController.swift", text: "admin\n"),
+            ]
+            #expect(
+                throws: GeneratorError.basenameTaken([
+                    .init(
+                        path: "app/controllers/admin/PostsController.swift",
+                        other: "app/controllers/PostsController.swift")
+                ])
+            ) {
+                try GeneratedFileWriter(app: app).write(files, policy: policy)
+            }
+            #expect(try Self.tree(app) == before)
+        }
+    }
+
+    @Test("two planned files with one basename are refused", arguments: policies)
+    func twoPlannedFilesShareABasename(policy: WritePolicy) throws {
+        try Self.withDirectory { app in
+            let files = [
+                GeneratedFile(path: "app/controllers/PostsController.swift", text: "one\n"),
+                GeneratedFile(path: "app/controllers/admin/PostsController.swift", text: "two\n"),
+            ]
+            #expect(
+                throws: GeneratorError.basenameTaken([
+                    .init(
+                        path: "app/controllers/admin/PostsController.swift",
+                        other: "app/controllers/PostsController.swift")
+                ])
+            ) {
+                try GeneratedFileWriter(app: app).write(files, policy: policy)
+            }
+            let after = try Self.tree(app)
+            #expect(after.isEmpty)
+        }
+    }
+
+    @Test("the same path is not a basename collision: a re-run is identical")
+    func samePathIsNotACollision() throws {
+        try Self.withDirectory { app in
+            let file = GeneratedFile(path: "app/controllers/admin/PostsController.swift", text: "admin\n")
+            _ = try GeneratedFileWriter(app: app).write([file], policy: .refuse)
+            let outcomes = try GeneratedFileWriter(app: app).write([file], policy: .refuse)
+            #expect(outcomes.map(\.action) == [.identical])
+        }
+    }
+
+    @Test("a non-Swift file, and a file outside app/, are not checked")
+    func onlySwiftUnderAppIsChecked() throws {
+        try Self.withDirectory { app in
+            try Self.plant("app/controllers/PostsController.swift", "struct PostsController {}\n", in: app)
+            let files = [
+                GeneratedFile(path: "app/views/posts/index.html", text: "posts\n"),
+                GeneratedFile(path: "app/views/admin/posts/index.html", text: "admin posts\n"),
+                GeneratedFile(path: "Tests/AppTests/PostsController.swift", text: "tests\n"),
+            ]
+            let outcomes = try GeneratedFileWriter(app: app).write(files, policy: .refuse)
+            #expect(outcomes.map(\.action) == [.create, .create, .create])
+        }
+    }
+
+    @Test(
+        "a directory at a target path, or a file where a directory is needed, refuses before anything is written",
+        arguments: policies)
+    func blockedPathsRefuse(policy: WritePolicy) throws {
+        try Self.withDirectory { app in
+            try FileManager.default.createDirectory(
+                at: app.appendingPathComponent("app/models/Post.swift"), withIntermediateDirectories: true)
+            try Self.plant("app/views/posts", "a file, not a directory", in: app)
+            let before = try Self.tree(app)
+            let files = [
+                GeneratedFile(path: "app/config/posts_routes.swift", text: "routes\n"),
+                GeneratedFile(path: "app/models/Post.swift", text: "post\n"),
+                GeneratedFile(path: "app/views/posts/index.html", text: "index\n"),
+            ]
+            #expect(
+                throws: GeneratorError.pathBlocked(["app/models/Post.swift", "app/views/posts/index.html"])
+            ) {
+                try GeneratedFileWriter(app: app).write(files, policy: policy)
+            }
+            #expect(try Self.tree(app) == before)
+        }
+    }
+
     @Test(
         "--skip with --force is a usage error on every generator",
         arguments: [
@@ -118,6 +210,20 @@ struct GeneratedFileWriterTests {
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(text.utf8).write(to: url)
         return url
+    }
+
+    /// Every entry under `app`, files and directories, by relative path,
+    /// with a file's bytes (`nil` for a directory).
+    private static func tree(_ app: URL) throws -> [String: Data?] {
+        var entries: [String: Data?] = [:]
+        let enumerator = try #require(FileManager.default.enumerator(atPath: app.path))
+        for case let path as String in enumerator {
+            let url = app.appendingPathComponent(path)
+            var isDirectory: ObjCBool = false
+            _ = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+            entries.updateValue(isDirectory.boolValue ? nil : try Data(contentsOf: url), forKey: path)
+        }
+        return entries
     }
 
     private static func withDirectory(_ body: (URL) throws -> Void) throws {

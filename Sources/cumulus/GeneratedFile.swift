@@ -79,15 +79,24 @@ struct GeneratedFileWriter {
         }
     }
 
-    /// Writes `files` under `policy`, in two phases: first every file is
-    /// classified (`create` when absent, `identical` when the bytes match,
-    /// otherwise a conflict), and under `.refuse` any conflict throws
-    /// `GeneratorError.filesExist` naming every conflicting path, in input
-    /// order, before anything is written; then the directories are created
-    /// and each `create` or `force` file is written atomically. Returns one
-    /// outcome per file, in input order.
+    /// Writes `files` under `policy`, in two phases. First, before anything
+    /// is written: a directory at a target path, or a file where a target's
+    /// directory must go, throws `GeneratorError.pathBlocked`; a planned
+    /// `.swift` file under `app/` whose basename another `.swift` file under
+    /// `app/` has, planned or present at another path, throws
+    /// `GeneratorError.basenameTaken` (ADR 0034 decision 1) — both under
+    /// every policy; then every file is classified (`create` when absent,
+    /// `identical` when the bytes match, otherwise a conflict), and under
+    /// `.refuse` any conflict throws `GeneratorError.filesExist` naming
+    /// every conflicting path, in input order. Second, the directories are
+    /// created and each `create` or `force` file is written atomically.
+    /// Returns one outcome per file, in input order.
     func write(_ files: [GeneratedFile], policy: WritePolicy) throws -> [Outcome] {
         let fileManager = FileManager.default
+        let blocked = files.map(\.path).filter(isBlocked)
+        if !blocked.isEmpty { throw GeneratorError.pathBlocked(blocked) }
+        let collisions = basenameCollisions(files.map(\.path))
+        if !collisions.isEmpty { throw GeneratorError.basenameTaken(collisions) }
         let outcomes = files.map { file -> Outcome in
             let target = app.appendingPathComponent(file.path)
             guard fileManager.fileExists(atPath: target.path) else {
@@ -110,6 +119,69 @@ struct GeneratedFileWriter {
             try file.contents.write(to: target, options: .atomic)
         }
         return outcomes
+    }
+
+    /// Whether a directory is at `path`, or a file is at one of its parent
+    /// directories.
+    private func isBlocked(_ path: String) -> Bool {
+        let fileManager = FileManager.default
+        var isDirectory: ObjCBool = false
+        if fileManager.fileExists(atPath: app.appendingPathComponent(path).path, isDirectory: &isDirectory),
+            isDirectory.boolValue
+        {
+            return true
+        }
+        var parent = app
+        for component in Self.components(path).dropLast() {
+            parent.appendPathComponent(component)
+            if fileManager.fileExists(atPath: parent.path, isDirectory: &isDirectory), !isDirectory.boolValue
+            {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Each planned `.swift` file under `app/` paired with the first other
+    /// `.swift` file under `app/`, planned earlier or present, that has its
+    /// basename at another path. Paths are compared after the same
+    /// normalization, so a re-run is never its own twin.
+    private func basenameCollisions(_ paths: [String]) -> [GeneratorError.BasenameCollision] {
+        let planned = paths.map(Self.normalized).filter(Self.isAppSwiftFile)
+        guard !planned.isEmpty else { return [] }
+        var others: [String] = []
+        if let enumerator = FileManager.default.enumerator(atPath: app.appendingPathComponent("app").path) {
+            for case let relative as String in enumerator {
+                let path = Self.normalized("app/" + relative)
+                if Self.isAppSwiftFile(path), !planned.contains(path) { others.append(path) }
+            }
+        }
+        others.sort()
+        var collisions: [GeneratorError.BasenameCollision] = []
+        var seen: [String] = []
+        for path in planned where !seen.contains(path) {
+            let basename = Self.components(path).last
+            if let other = (seen + others).first(where: { Self.components($0).last == basename }) {
+                collisions.append(.init(path: path, other: other))
+            }
+            seen.append(path)
+        }
+        return collisions
+    }
+
+    /// `path`'s components, without empty or `.` ones.
+    private static func components(_ path: String) -> [String] {
+        path.split(separator: "/").map(String.init).filter { $0 != "." }
+    }
+
+    /// `path` with its components joined by single slashes.
+    private static func normalized(_ path: String) -> String {
+        components(path).joined(separator: "/")
+    }
+
+    /// A `.swift` file under `app/`.
+    private static func isAppSwiftFile(_ path: String) -> Bool {
+        path.hasPrefix("app/") && path.hasSuffix(".swift")
     }
 }
 

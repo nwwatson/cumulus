@@ -13,6 +13,6 @@ extension Gadget {
     /// (ADR 0027 decision 3). Rails analogue:
     /// `assign_attributes(gadget_params)`.
     mutating func apply(_ draft: Draft) {
-        name = draft.name
+        self.name = draft.name
     }
 }

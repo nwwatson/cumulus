@@ -13,32 +13,32 @@ struct AdminPostsFormTests {
 
     @Test("the new form decodes as Draft and gives the post back")
     func newFormRoundTrips() throws {
-        let post = Post.filled
-        let page = AdminPostsNew(post: post, errors: [])
+        let record = App.Post.filled
+        let page = AdminPostsNew(post: record, errors: [])
         let html = page.renderedHTML(context: context)
         let form = try RenderedForm(html, id: "post_form")
-        let draft = try form.decode(Post.Draft.self)
+        let draft = try form.decode(App.Post.Draft.self)
         #expect(form.unsetFields(of: draft).isEmpty)
         #expect(form["authenticity_token"] == "test")
         #expect(form["_method"] == nil)
-        var saved = post
+        var saved = record
         saved.apply(draft)
-        #expect(saved == post)
+        #expect(saved == record)
     }
 
     @Test("the edit form decodes as Draft and gives the post back")
     func editFormRoundTrips() throws {
-        let post = Post.filled
-        let page = AdminPostsEdit(post: post, errors: [])
+        let record = App.Post.filled
+        let page = AdminPostsEdit(post: record, errors: [])
         let html = page.renderedHTML(context: context)
         let form = try RenderedForm(html, id: "post_form")
-        let draft = try form.decode(Post.Draft.self)
+        let draft = try form.decode(App.Post.Draft.self)
         #expect(form.unsetFields(of: draft).isEmpty)
         #expect(form["authenticity_token"] == "test")
         #expect(form["_method"] == "patch")
-        var saved = post
+        var saved = record
         saved.apply(draft)
-        #expect(saved == post)
+        #expect(saved == record)
     }
 
     @Test("the new form shows its errors in the error box")

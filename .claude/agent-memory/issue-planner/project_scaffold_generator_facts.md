@@ -52,6 +52,17 @@ Planned 2026-12-07 against master 8aed593. Probed on Swift 6.4.2 (macOS) and 6.2
   tests reached the host's Mongo at `mongodb://host.docker.internal:27017/<db>`. Filter
   build output through `grep -E "error|warning: |Build complete"`: a failed frontend command
   line is tens of kilobytes. Drop the probe database afterwards.
+- **Review of PR #248 (same day) found what the plan missed — check these for any generator:**
+  Swift refuses two files with one basename in a module, so a generated path must be unique by
+  *basename* across `app/`, not just by path (`admin/PostsController.swift` vs a top-level one;
+  prose-swift and `cumulus new` both have top-level controllers). A model name is also a
+  variable name, a test local and a type that may shadow or be ambiguous (`Case`, `Form`,
+  `Flag`): enumerate keyword, local and imported-name clashes; tests qualify as `App.<Type>`
+  (the `App.Session` precedent). A field can equal a parameter name (`draft`). Chained
+  `replacingOccurrences` re-matches inserted text (`superadmin`). The generated app's test
+  database has no indexes, so index faults (plain unique on an optional field) only show after
+  `db prepare`. zsh globs an unquoted `?`. Plan odd argument sets, not only the ADR's samples.
+  ADR 0034 amends 0033 for the file name and the sparse index.
 
 **Why:** #213 is the first generator whose output depends on its arguments; these decided
 what the plan could promise and where ADR 0033's samples needed correcting.

@@ -13,32 +13,32 @@ struct AdminStockItemsFormTests {
 
     @Test("the new form decodes as Draft and gives the stock item back")
     func newFormRoundTrips() throws {
-        let stockItem = StockItem.filled
-        let page = AdminStockItemsNew(stockItem: stockItem, errors: [])
+        let record = App.StockItem.filled
+        let page = AdminStockItemsNew(stockItem: record, errors: [])
         let html = page.renderedHTML(context: context)
         let form = try RenderedForm(html, id: "stock_item_form")
-        let draft = try form.decode(StockItem.Draft.self)
+        let draft = try form.decode(App.StockItem.Draft.self)
         #expect(form.unsetFields(of: draft).isEmpty)
         #expect(form["authenticity_token"] == "test")
         #expect(form["_method"] == nil)
-        var saved = stockItem
+        var saved = record
         saved.apply(draft)
-        #expect(saved == stockItem)
+        #expect(saved == record)
     }
 
     @Test("the edit form decodes as Draft and gives the stock item back")
     func editFormRoundTrips() throws {
-        let stockItem = StockItem.filled
-        let page = AdminStockItemsEdit(stockItem: stockItem, errors: [])
+        let record = App.StockItem.filled
+        let page = AdminStockItemsEdit(stockItem: record, errors: [])
         let html = page.renderedHTML(context: context)
         let form = try RenderedForm(html, id: "stock_item_form")
-        let draft = try form.decode(StockItem.Draft.self)
+        let draft = try form.decode(App.StockItem.Draft.self)
         #expect(form.unsetFields(of: draft).isEmpty)
         #expect(form["authenticity_token"] == "test")
         #expect(form["_method"] == "patch")
-        var saved = stockItem
+        var saved = record
         saved.apply(draft)
-        #expect(saved == stockItem)
+        #expect(saved == record)
     }
 
     @Test("the new form shows its errors in the error box")

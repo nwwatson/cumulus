@@ -19,7 +19,8 @@ struct GenerateScaffold: ParsableCommand {
         discussion: """
             Field specs are name[:type[?]][:modifier]. Types: \
             \(FieldType.accepted.joined(separator: ", ")) (default string); ? makes the field \
-            optional. Modifiers: unique, index.
+            optional. Modifiers: unique, index. In zsh, quote a spec that ends in ?: \
+            'published_at:datetime?'.
             """
     )
 
@@ -112,15 +113,19 @@ struct GenerateScaffold: ParsableCommand {
 
     /// The steps printed after the status lines (ADR 0033): the routes
     /// entry, the model registration, the secrets call only when
-    /// `configure` lacks it, `db prepare`, and the CumulusTesting product
-    /// only when `manifest` lacks it.
+    /// `configure` lacks it outside a `//` comment, `db prepare`, and the
+    /// CumulusTesting product only when `manifest` lacks it.
     static func steps(_ names: GeneratorNames, configure: String, manifest: String) -> [String] {
         var steps = [
             "In app/config/routes.swift, add inside `body` (or put `\(names.routeStatic)` in\n"
                 + "   the group `cumulus g auth` printed, to require sign-in):\n\n" + routesSnippet(names),
             GenerateModel.modelsStep(names),
         ]
-        if !configure.contains("secrets.configure()") {
+        let configured = configure.split(separator: "\n").contains { line in
+            let code = line.trimmingCharacters(in: .whitespaces)
+            return !code.hasPrefix("//") && code.contains("secrets.configure()")
+        }
+        if !configured {
             steps.append(
                 "In app/config/configure.swift, before `try app.cumulus.routes(Routes.self)`, add:\n\n"
                     + secretsSnippet)

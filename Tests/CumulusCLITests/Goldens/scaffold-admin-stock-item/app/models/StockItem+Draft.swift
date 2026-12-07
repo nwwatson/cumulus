@@ -28,19 +28,19 @@ extension StockItem {
     /// (ADR 0027 decision 3). Rails analogue:
     /// `assign_attributes(stock_item_params)`.
     mutating func apply(_ draft: Draft) {
-        title = draft.title
-        subtitle = draft.subtitle
-        body = draft.body
-        notes = draft.notes
-        quantity = draft.quantity
-        rank = draft.rank
-        price = draft.price
-        discount = draft.discount
-        featured = draft.featured
-        startsAt = draft.startsAt
-        endsAt = draft.endsAt
-        categoryID = draft.categoryID
-        ownerID = draft.ownerID
-        sku = draft.sku
+        self.title = draft.title
+        self.subtitle = draft.subtitle
+        self.body = draft.body
+        self.notes = draft.notes
+        self.quantity = draft.quantity
+        self.rank = draft.rank
+        self.price = draft.price
+        self.discount = draft.discount
+        self.featured = draft.featured
+        self.startsAt = draft.startsAt
+        self.endsAt = draft.endsAt
+        self.categoryID = draft.categoryID
+        self.ownerID = draft.ownerID
+        self.sku = draft.sku
     }
 }

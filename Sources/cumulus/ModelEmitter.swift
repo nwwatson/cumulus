@@ -51,10 +51,14 @@ enum ModelEmitter {
     }
 
     /// The `Index` values: a reference always gets one (unique with
-    /// `unique`); otherwise `unique` and `index` add one each.
+    /// `unique`); otherwise `unique` and `index` add one each. A `unique`
+    /// optional field's index is also sparse, so any number of records can
+    /// leave it nil, as `.unique` allows (ADR 0034 decision 2).
     static func indexes(_ fields: [FieldSpec]) -> [String] {
         fields.compactMap { field in
-            let unique = field.modifier == .unique ? ", unique: true" : ""
+            let unique =
+                field.modifier == .unique
+                ? (field.isOptional ? ", unique: true, sparse: true" : ", unique: true") : ""
             guard field.type == .references || field.modifier != nil else { return nil }
             return "Index(\\.\(field.name)\(unique))"
         }

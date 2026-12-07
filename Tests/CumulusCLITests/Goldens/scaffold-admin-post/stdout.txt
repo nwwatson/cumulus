@@ -1,7 +1,7 @@
 create  app/models/Post.swift
 create  app/models/Post+Draft.swift
 create  app/controllers/admin/Admin.swift
-create  app/controllers/admin/PostsController.swift
+create  app/controllers/admin/AdminPostsController.swift
 create  app/config/admin_posts_routes.swift
 create  app/views/admin/posts/index.html
 create  app/views/admin/posts/show.html

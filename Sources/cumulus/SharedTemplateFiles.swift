@@ -15,21 +15,21 @@ enum SharedTemplateFiles {
 
     /// The namespace enum for `names.namespace`: AuthTemplate's
     /// `app/controllers/admin/Admin.swift` with `Admin` replaced by the
-    /// namespace's type name and `admin` by its snake-case name. For
-    /// `admin` that changes nothing, so the bytes are AuthTemplate's.
-    /// `nil` without a namespace.
+    /// namespace's type name and `admin` by the namespace in words, in one
+    /// pass so inserted text is never scanned again (`Superadmin` keeps its
+    /// `admin`). For `admin` that changes nothing, so the bytes are
+    /// AuthTemplate's. `nil` without a namespace.
     static func namespaceEnum(_ names: GeneratorNames) throws -> GeneratedFile? {
         guard let path = names.namespaceEnumPath, let type = names.namespace,
-            let snake = names.namespaceSnake
+            let words = names.namespaceWords
         else { return nil }
         let source = try String(
             contentsOf: AuthGenerator.templateRoot().appendingPathComponent(
                 "app/controllers/admin/Admin.swift"),
             encoding: .utf8)
-        let text =
-            source
-            .replacingOccurrences(of: "Admin", with: type)
-            .replacingOccurrences(of: "admin", with: snake)
+        let text = source.components(separatedBy: "Admin")
+            .map { $0.replacingOccurrences(of: "admin", with: words) }
+            .joined(separator: type)
         return GeneratedFile(path: path, text: text)
     }
 }

@@ -8,12 +8,15 @@
 /// Rails analogue: `Rails::Generators::NamedBase` (`plural_name`,
 /// `class_path`, `controller_class_name`, …). The divergences: the plural
 /// is English's regular rules only, with no inflection table; and only a
-/// single-segment namespace is accepted.
+/// single-segment namespace is accepted; and a name the generated code
+/// cannot carry is refused (ADR 0034 decision 4).
 ///
 /// The CLI links neither CumulusCore nor CumulusTemplates, so the plural,
 /// underscore and humanize rules here are copies of `Inflector.pluralize`,
-/// `String.underscored` and `ValidationErrors.humanized`;
-/// `GeneratorNamesTests` pins that they agree.
+/// `String.underscored` and `ValidationErrors.humanized`.
+/// `GeneratorNamesTests` checks the plural and underscore copies against the
+/// framework; the humanize copy is pinned only by string literals there and
+/// by the nested build's 422 test, which reads the framework's message.
 struct GeneratorNames: Equatable {
     /// The singular type, `Post`; for a controller with no model, the
     /// controller's own name, `Reports`.
@@ -25,10 +28,19 @@ struct GeneratorNames: Equatable {
 
     /// The names for a model `name` (`Post`, `post`, `blog_post`), under
     /// `namespace` (`admin`) when given.
+    /// Refuses a name whose variable form is a Swift keyword or one of
+    /// `reservedVariables`, and a name in `reservedTypes` or equal to the
+    /// namespace's type.
     static func model(_ name: String, namespace: String? = nil) throws(GeneratorNameError) -> GeneratorNames {
         let singular = try typeName(name)
         var space: String?
         if let namespace { space = try namespaceName(namespace) }
+        let variable = lowerFirst(singular)
+        if FieldSpec.keywords.contains(variable) { throw .keyword(name: singular, variable: variable) }
+        if reservedVariables.contains(variable) {
+            throw .reservedVariable(name: singular, variable: variable)
+        }
+        try checkType(singular, namespace: space)
         return GeneratorNames(singular: singular, plural: pluralize(singular), namespace: space)
     }
 
@@ -40,7 +52,44 @@ struct GeneratorNames: Equatable {
         guard parts.count <= 2 else { throw .nestedNamespace(name) }
         let plural = try typeName(parts[parts.count - 1])
         let space = parts.count == 2 ? try namespaceName(parts[0]) : nil
+        try checkType(plural, namespace: space)
         return GeneratorNames(singular: plural, plural: plural, namespace: space)
+    }
+
+    /// The locals the generated controller and the compiled pages already
+    /// bind, which a model's variable (`post`) cannot also be: the
+    /// controller's `req`, `id` and `failed`; the pages' `errors`, `notice`
+    /// and the template compiler's `context`, `buffer`, `children` and
+    /// `layout`.
+    static let reservedVariables: Set<String> = [
+        "req", "id", "failed", "errors", "notice", "context", "buffer", "children", "layout",
+    ]
+
+    /// The types the generated code spells unqualified, which a model or
+    /// controller of the same name would shadow inside the app module, or
+    /// make ambiguous in the generated tests: what the emitters write in app
+    /// code (`@Model`, `Request`, `Routes`, `Draft`, …), what the compiled
+    /// templates write (`Template`, `HTMLBuffer`, …), what the printed
+    /// routes line writes (`Group`, `StartFormToken`), and the framework
+    /// types the generated tests write (`TestBrowser`, `HTTPStatus`, …).
+    /// `GeneratorNamesTests` checks the emitters' app files against it.
+    static let reservedTypes: Set<String> = [
+        // The model, Draft and the controller.
+        "Model", "Equatable", "Decodable", "Sendable", "ObjectID", "Date", "String", "Int", "Double", "Bool",
+        "Index", "ValidationRule", "Draft", "Controller", "Request", "AsyncResponseEncodable", "FormOutcome",
+        "ValidationFailed",
+        // The routes file and the printed routes line.
+        "Routes", "Resources", "Namespace", "Get", "Group", "StartFormToken",
+        // The pages, the components and the compiled templates.
+        "Layouts", "Layout", "FormErrors", "Template", "HTMLBuffer", "RenderContext", "Slot",
+        // The app and the generated tests.
+        "App", "Application", "Database", "TestBrowser", "RenderedForm", "HTTPStatus", "HTTPHeaders",
+        "HTTPMethod", "ByteBuffer", "CharacterSet", "Type",
+    ]
+
+    /// Refuses `type` when it is reserved or is the namespace's own type.
+    private static func checkType(_ type: String, namespace: String?) throws(GeneratorNameError) {
+        if reservedTypes.contains(type) || type == namespace { throw .reservedType(type) }
     }
 
     // MARK: Snake-case names
@@ -51,6 +100,8 @@ struct GeneratorNames: Equatable {
     var pluralSnake: String { Self.underscore(plural) }
     /// `admin`, or `nil`.
     var namespaceSnake: String? { namespace.map(Self.underscore) }
+    /// `admin`, `super admin`: the namespace inside a sentence, or `nil`.
+    var namespaceWords: String? { namespace.map { Self.humanize($0).lowercased() } }
     /// The collection name `@Model` takes.
     var collection: String { pluralSnake }
 
@@ -64,8 +115,11 @@ struct GeneratorNames: Equatable {
     var controllerDirectory: String {
         "app/controllers" + (namespaceSnake.map { "/\($0)" } ?? "")
     }
-    /// `app/controllers/admin/PostsController.swift`.
-    var controllerPath: String { "\(controllerDirectory)/\(controllerType).swift" }
+    /// `app/controllers/admin/AdminPostsController.swift`, or
+    /// `app/controllers/PostsController.swift`: a namespaced controller's
+    /// file carries the namespace, since Swift refuses two files with one
+    /// basename in a module (ADR 0034 decision 1).
+    var controllerPath: String { "\(controllerDirectory)/\(namespace ?? "")\(controllerType).swift" }
     /// `app/controllers/admin/Admin.swift`, the namespace enum, or `nil`.
     var namespaceEnumPath: String? { namespace.map { "\(controllerDirectory)/\($0).swift" } }
     /// `adminPosts`, `posts`.
@@ -245,6 +299,14 @@ enum GeneratorNameError: Error, Equatable, CustomStringConvertible {
     case invalidNamespace(String)
     /// `admin/blog`, `Admin::Blog::Posts`: only one namespace segment.
     case nestedNamespace(String)
+    /// A model whose variable form (`case`) is a Swift keyword.
+    case keyword(name: String, variable: String)
+    /// A model whose variable form (`req`) the generated controller or
+    /// pages already bind.
+    case reservedVariable(name: String, variable: String)
+    /// A model or controller named for a type the generated code spells,
+    /// which it would shadow.
+    case reservedType(String)
 
     var description: String {
         switch self {
@@ -254,6 +316,15 @@ enum GeneratorNameError: Error, Equatable, CustomStringConvertible {
             return "'\(name)' is not a valid namespace: use letters, digits and '_', starting with a letter"
         case .nestedNamespace(let name):
             return "'\(name)' is a nested namespace; only one segment, such as admin, is accepted"
+        case .keyword(let name, let variable):
+            return "'\(name)' cannot name a model: the generated code calls one record '\(variable)', "
+                + "which is a Swift keyword"
+        case .reservedVariable(let name, let variable):
+            return "'\(name)' cannot name a model: the generated code calls one record '\(variable)', "
+                + "a name the generated controller and pages already use"
+        case .reservedType(let name):
+            return "'\(name)' cannot be used: the generated code spells the type \(name), which this "
+                + "name would shadow"
         }
     }
 }

@@ -15,12 +15,20 @@ struct GenerateControllerCommandTests {
         #expect(
             colons.map(\.path) == [
                 "app/controllers/admin/Admin.swift",
-                "app/controllers/admin/PostsController.swift",
+                "app/controllers/admin/AdminPostsController.swift",
                 "app/config/admin_posts_routes.swift",
                 "app/views/admin/posts/index.html",
                 "app/views/admin/posts/about.html",
                 "Tests/AppTests/AdminPostsControllerTests.swift",
             ])
+    }
+
+    @Test("a namespaced controller's file carries the namespace; one without keeps its name")
+    func controllerFileNames() throws {
+        let admin = try GenerateController.files(try Self.emitter(["Admin::Pages", "index"]))
+        #expect(admin.contains { $0.path == "app/controllers/admin/AdminPagesController.swift" })
+        let plain = try GenerateController.files(try Self.emitter(["Reports", "show"]))
+        #expect(plain.contains { $0.path == "app/controllers/ReportsController.swift" })
     }
 
     @Test("REST read roles become one Resources in initializer order; any other name a Get")

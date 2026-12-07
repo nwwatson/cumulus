@@ -711,3 +711,497 @@ naming layer, a shared writer that changes `g auth`'s tested behaviour, and
 emitters for about twenty files whose output only compiles inside a nested
 consumer build and must pass its own Mongo-backed tests and a strict lint
 for any argument set, on two toolchains.
+
+## Amendment (PR #248 review, 2026-12-07)
+
+The review (`/private/tmp/claude-502/s/011353705137/scratchpad/review-248.md`,
+of commit faf4894) found one blocker, five should-fix items and four nits,
+all from argument sets the goldens and the gated build do not cover. The
+user approved fixing all of them on this branch
+(`automated/issue-213-generators`). This amendment covers only those, plus
+the record and docs they make necessary. It adds no framework API.
+Milestone and Non-Goals above are unchanged except where this section says
+so. "Read" and "probed" mean what they mean at the top of this plan.
+
+### What each fix means
+
+1. **Controller file basenames (blocking).**
+   - Swift refuses two source files with one basename in a module
+     (`error: filename "PagesController.swift" used twice`, observed by the
+     review). A namespaced controller is written to
+     `app/controllers/<ns>/<Plural>Controller.swift`, so it collides with a
+     top-level controller of the same plural. A `cumulus new` app has
+     `PagesController.swift` and `HealthController.swift`; prose-swift has
+     `app/controllers/PostsController.swift` (read), which is the name #218's
+     scaffold writes.
+   - **The rule:** a namespaced controller's file is
+     `app/controllers/<ns>/<Namespace><Plural>Controller.swift`
+     (`admin/AdminPostsController.swift`). The type stays
+     `Admin.PostsController`; nothing else about the file changes. A
+     controller without a namespace keeps `<Plural>Controller.swift`. Both
+     `g scaffold` and `g controller` get it from
+     `GeneratorNames.controllerPath`.
+   - **The other generated Swift files, checked one by one:**
+
+     | File | Can it collide by basename alone? |
+     |---|---|
+     | `app/models/Post.swift`, `Post+Draft.swift` | Only with a hand-written file of that name elsewhere under `app/`. No generator writes one. |
+     | `app/controllers/admin/Admin.swift` | Only with a file named for a type `Admin`, which is a type clash as well; the compiler reports both. |
+     | `app/config/admin_posts_routes.swift` | Already unique: the namespace is in the name. An un-namespaced `AdminPost` scaffold writes the same path, and the writer refuses it. |
+     | `Tests/AppTests/*.swift` | One flat directory in another module: the same basename is the same path, so the writer sees it. |
+     | compiled template outputs | Named by type (`AdminPostsIndex.swift`); the new controller basename `AdminPostsController` cannot equal a page or component type the same run writes. |
+
+     So the rename is the only change to a generated name. The new name
+     opens no new clash: `AdminPostsController.swift` at the top level means
+     an un-namespaced `AdminPost` scaffold, which already cannot coexist
+     with `Post --namespace admin` (same routes file, same `Routes.adminPosts`,
+     same `AdminPostsIndex`).
+   - **A second line of defence in the writer**, for the cases a name cannot
+     fix (a hand-written `app/lib/Post.swift`): before anything is written,
+     for every planned `.swift` file under `app/`, look for another `.swift`
+     file under `app/` with the same basename at a different path, and for
+     two planned files that share one. Any hit refuses the run under every
+     policy (`--skip` and `--force` cannot resolve it), with
+     `GeneratorError.basenameTaken` naming both paths of each pair. This is
+     the review's "smallest" option, kept beside the rename. It is in the
+     shared writer, so `g auth` gets it too.
+   - **AuthTemplate's own admin controllers** (`admin/SessionsController.swift`,
+     `SetupController.swift`, `DashboardController.swift`) are **not
+     renamed**. They do not break in either known app: a `cumulus new` app
+     has no top-level controller of those names, and prose-swift already
+     holds all three under `app/controllers/admin/` with no top-level twin
+     (read). An app that does have a top-level `SessionsController.swift`
+     now gets the writer's refusal instead of a build error. Renaming them
+     would change `generatedAuthFiles` and the files #216 already ported;
+     if that is wanted, it is a follow-up issue.
+
+2. **`--namespace superadmin`.** `SharedTemplateFiles.namespaceEnum` chains
+   two replacements, so the `admin` inside the freshly inserted `Superadmin`
+   is replaced again. Replace in one pass, so inserted text is never
+   scanned: split the template on `Admin`, replace `admin` inside each
+   piece, and join the pieces with the type name. Nit 1 is fixed in the
+   same line: the lower-case replacement is the namespace as words
+   (`super admin`), not its snake-case name. For `admin` both replacements
+   are still the identity, so the bytes are still AuthTemplate's.
+
+3. **A field named `draft`.** `apply(_ draft: Draft)` emits
+   `draft = draft.draft`, where the left side is the parameter. Emit
+   `self.<name> = draft.<name>` on every line of every `apply`, one code
+   path, not a special case. ADR 0033's sample shows the bare form; ADR 0034
+   records the change. No other generated scope has this fault (read: the
+   controller reaches fields through the model variable, the model's
+   `init()` passes them as labels, the tests through `fields(_:)`; a field
+   named `filled` beside `static var filled` compiles, probed).
+
+4. **Model names.** Three separate faults, three answers:
+   - **The variable form is unusable.** Controllers and templates name one
+     record `lowerFirst(Type)`. Refuse, as a usage error, a model whose
+     variable is a Swift keyword (`FieldSpec.keywords`: `Case`, `Class`,
+     `Import`, `Return`, `Default`, `Protocol`, `Extension`, `Self`, `Any`,
+     …) or a name the generated controller and pages already bind: `req`,
+     `id`, `failed`, `errors`, `notice`, `context`, `buffer`, `children`,
+     `layout`. The message names the model and says why.
+   - **The generated tests' own locals and types** (`form`, `page`, `html`,
+     `draft`, `browser`, `answer`, `stored`, `struct Answer`, …). Cheaper to
+     make collision-proof than to refuse: in the two generated test files
+     the record is never named after the model. The local is `record`
+     everywhere `names.singularVariable` is used today, and the helper
+     parameter in `fields(_:)` likewise. With the next point, no model name
+     can meet a test local or the nested `Answer`.
+   - **Names another imported module also exports** (`Flag`, `File`,
+     `Client`, `Option`, `Content`, `Session`, `Tag` from Testing, …).
+     **Qualify, do not refuse:** the generated tests spell the model
+     `App.<Type>` in every position (`extension App.Flag`, `App.Flag.filled`,
+     `App.Flag.Draft.self`, `App.Flag.find(…)`). This is what the generated
+     `AuthTests` already do for `App.Session`. It also resolves a model
+     named `Answer` against the suite's private `Answer`. A list of other
+     modules' exports would never be complete; qualifying needs none.
+     **Unprobed** beyond the `App.Session` precedent: step A4 builds `Flag`,
+     `Answer`, `Form` and `Page` in a scratch app before the goldens are
+     regenerated.
+   - **Type names the generated app code itself spells** cannot be
+     qualified away, because a model of that name shadows the framework
+     type inside the app module (`func index(_ req: Request)` would mean
+     the model). Refuse, as a usage error, a model named for a type the
+     emitters write unqualified: `Request`, `Controller`, `Routes`,
+     `Resources`, `Namespace`, `Get`, `Index`, `ValidationRule`,
+     `ValidationFailed`, `FormOutcome`, `ObjectID`, `Date`, `String`, `Int`,
+     `Double`, `Bool`, `Draft`, `Layouts`, `FormErrors`, `Application`,
+     `Database`, `App`, and the namespace's own type (`Admin` with
+     `--namespace admin`). The implementer completes the list by reading
+     the emitters; a test (below) keeps it honest.
+   - `g controller` names get the reserved-type check only (a controller
+     has no record variable).
+
+5. **Optional `unique` fields get a sparse unique index.**
+   `Index.init(_:unique:sparse:)` exists (read,
+   `Sources/CumulusData/Index.swift`; `sparse: Bool = false`), and
+   `ValidationIntegrationTests` already runs a
+   `Index(\.handle, unique: true, sparse: true)` model against Mongo. Emit
+   `Index(\.code, unique: true, sparse: true)` when the field is optional
+   and `unique`, `references?` included. A required unique field stays
+   `Index(\.slug, unique: true)`. An optional field with `index`, and a
+   plain reference, stay non-sparse: the review's fault is about
+   uniqueness only. This reverses point 7 of this plan's Understanding and
+   one line of ADR 0033; ADR 0034 records it.
+
+6. **zsh and `?`.** `cumulus g model Post published_at:datetime?` dies in
+   zsh with `no matches found` before the CLI runs. Add one sentence to the
+   `discussion` of `GenerateModel` and `GenerateScaffold`: "In zsh, quote a
+   spec that ends in ?: 'published_at:datetime?'." Quote the examples in
+   SKILL.md. ADR 0033's unquoted samples stay (accepted ADRs are not
+   edited); ADR 0034 says to quote.
+
+**The four nits: all taken.**
+- Nit 1 (`The super_admin's controllers.`): fixed with item 2.
+- Nit 2 (`GeneratorNames`' comment claims the humanize copy is pinned
+  against the framework): correct the comment. It is pinned by string
+  literals in `GeneratorNamesTests` and by the nested build's 422 test.
+  A real agreement test would need `@testable import CumulusData` and a
+  model in `CumulusCLITests`; not worth it for one rule.
+- Nit 3 (a directory at a target path, or a file where a parent directory
+  is needed, fails part-way): classify both in the writer's first phase and
+  refuse under every policy with `GeneratorError.pathBlocked`, beside the
+  basename check.
+- Nit 4 (a commented-out `secrets.configure()` suppresses the step): look
+  for the call only on lines whose trimmed text does not start with `//`.
+
+### ADR Coverage (amendment)
+
+Items 1 and 5 change what ADR 0033 decided (its file tables; "`unique` adds
+`Index(\.x, unique: true)`"). Items 3 and 4 change generated text and add
+refusals the ADR does not list. Accepted ADRs are never edited
+(`docs/adr/README.md`), so this amendment adds **ADR 0034**, accepted
+2026-12-07, amending 0033. 0034 is the next free number (read: `ls
+docs/adr`). Text to write, as
+`docs/adr/0034-generator-file-names-and-sparse-unique-indexes.md`:
+
+```markdown
+# 0034 — Generators: controller file names, sparse unique indexes, refused model names
+
+**Status:** accepted · 2026-12-07 · amends 0033 (the scaffold and controller
+file tables; the `unique` modifier; the `apply` sample; the refused names)
+
+Issue #213. The review of PR #248 built ADR 0033's generators with argument
+sets its samples did not cover. Four of its findings change what 0033
+decided or showed.
+
+## Decisions
+
+### 1. A namespaced controller's file carries the namespace in its name
+
+| | ADR 0033 | Now |
+|---|---|---|
+| `g scaffold Post --namespace admin` | `app/controllers/admin/PostsController.swift` | `app/controllers/admin/AdminPostsController.swift` |
+| `g controller Admin::Posts` | the same | the same |
+| without a namespace | `app/controllers/PostsController.swift` | unchanged |
+
+The type is still `Admin.PostsController`, and every other name in 0033
+decision 6 stands.
+
+Swift refuses two source files with the same basename in one module
+(`filename "PostsController.swift" used twice`). A public site and its admin
+both having a `PostsController` is the ordinary case, not an edge: a
+`cumulus new` app has `PagesController.swift`, and prose-swift already has
+`app/controllers/PostsController.swift`, the very name #218's scaffold
+would write. Rails has no such rule, because Ruby files are not compiled
+into one module.
+
+No other generated file needs this. Models and tests are flat directories,
+the routes file already carries the namespace, and the namespace enum can
+only meet a file named for a type that would clash anyway.
+
+For what a name cannot prevent, every generator refuses a run that would
+leave two `.swift` files with one basename under `app/`, naming both paths,
+whatever `--skip` or `--force` says.
+
+`cumulus g auth`'s own controllers (`admin/SessionsController.swift`, …)
+keep their names; they are caught by the refusal if an app has a top-level
+twin.
+
+*Rejected:* only refusing. #218 would then start with a rename by hand, and
+so would every app with a public and an admin controller for one resource.
+
+### 2. `unique` on an optional field is a sparse unique index
+
+`code:string?:unique` generates `Index(\.code, unique: true, sparse: true)`.
+A required field keeps `Index(\.slug, unique: true)`.
+
+`@Model` leaves a nil optional out of the document, and a plain unique
+index treats every document without the field as the same key, so the
+second record with no value was refused with "has already been taken" once
+`db prepare` had run. Rails' unique index on a nullable column admits any
+number of NULLs; a sparse index is the same promise. `.unique` already
+skips nil (ADR 0030 §4), so the rule and the index now agree.
+
+An optional field with `index`, and a `references` field, stay non-sparse.
+
+### 3. `apply` assigns through `self`
+
+`self.title = draft.title`, on every line. A field named `draft` is
+ordinary, and without `self` it assigns to the parameter.
+
+### 4. Model names the generated code cannot carry are usage errors
+
+Refused, with the reason in the message:
+
+- a name whose variable form is a Swift keyword (`Case`, `Class`) or a name
+  the generated controller and pages already bind (`Req`, `Id`, `Errors`,
+  `Context`, …);
+- a name the generated app code spells as a type (`Request`, `Controller`,
+  `Routes`, `Draft`, `Date`, …, and the namespace's own type), which the
+  model would shadow.
+
+Not refused: a name another module also exports (`Flag`, `File`, `Session`,
+`Tag`). The generated tests write the model as `App.<Type>`, as the
+generated `AuthTests` write `App.Session`, and name their record `record`,
+so no model name meets a test local.
+
+### 5. Quote a spec that ends in `?`
+
+zsh expands `?` and stops with `no matches found` before `cumulus` runs.
+The commands' help says so. ADR 0033's samples are unquoted; write
+`'published_at:datetime?'`.
+
+## Consequences
+
+- The goldens and `GeneratorNames.controllerPath` change; an app scaffolded
+  before this keeps building, with the old file name.
+- #218's command is unchanged and no longer collides with
+  `app/controllers/PostsController.swift`.
+- No framework change, no new dependency.
+```
+
+Add to `docs/adr/README.md`'s index, after the 0033 line:
+
+```markdown
+- [0034 — Generators: controller file names, sparse unique indexes, refused model names](0034-generator-file-names-and-sparse-unique-indexes.md)
+```
+
+Before committing the ADR, check its two citations: `ADR 0030 §4` (the
+`allow_nil` form of `.unique`; `ValidationRule.swift`'s doc comment cites
+it) and the prose-swift path.
+
+### Files to Touch (amendment)
+
+- `docs/adr/0034-generator-file-names-and-sparse-unique-indexes.md` (new) —
+  the text above.
+- `docs/adr/README.md` — the index line.
+- `Sources/cumulus/GeneratorNames.swift` — `controllerPath` gains the
+  namespace prefix; `model(_:namespace:)` and `controller(_:)` refuse the
+  names in item 4 through new `GeneratorNameError` cases (`keyword`,
+  `reservedVariable`, `reservedType`), each with a message that names the
+  input and the reason; the reserved sets as documented statics; a
+  `namespaceWords` name (`super admin`) for item 2; the doc comment about
+  the humanize pin corrected (nit 2).
+- `Sources/cumulus/SharedTemplateFiles.swift` — the one-pass substitution
+  (item 2, nit 1); update the doc comment.
+- `Sources/cumulus/ScaffoldEmitter.swift` — `self.` in `apply` (item 3); in
+  the two test emitters, `record` for the model variable and `App.<Type>`
+  for the model type (item 4).
+- `Sources/cumulus/ModelEmitter.swift` — `sparse: true` for an optional
+  unique field (item 5); update `indexes`' doc comment.
+- `Sources/cumulus/GeneratedFile.swift` — phase one also finds basename
+  collisions (item 1) and blocked paths (nit 3), and throws before any
+  write under every policy.
+- `Sources/cumulus/AppGenerator.swift` — `GeneratorError.basenameTaken` (a
+  list of path pairs) and `.pathBlocked` (a list of paths), with
+  descriptions.
+- `Sources/cumulus/GenerateModel.swift`, `GenerateScaffold.swift` — the zsh
+  sentence in `discussion` (item 6); in `GenerateScaffold.steps`, the
+  comment-aware `secrets.configure()` check (nit 4).
+- `Sources/cumulus/ControllerEmitter.swift`, `GenerateController.swift` —
+  only if either builds the controller path itself rather than through
+  `GeneratorNames.controllerPath`; the review says both use it.
+- `Tests/CumulusCLITests/Goldens/**` — regenerated with
+  `CUMULUS_UPDATE_GOLDENS=1`: the three namespaced sets move their
+  controller file and its `create` line in `stdout.txt`; every scaffold
+  set's `+Draft.swift` gains `self.`; every scaffold set's two test files
+  gain `record` and `App.`; a set with an optional unique field gains
+  `sparse: true`. Review the diff by eye: no other line may change.
+- `Tests/CumulusCLITests/GeneratorNamesTests.swift`,
+  `GenerateScaffoldCommandTests.swift`, `GenerateModelCommandTests.swift`,
+  `GenerateControllerCommandTests.swift`, `GeneratedFileWriterTests.swift` —
+  the cases below.
+- `.claude/skills/cumulus-conventions/SKILL.md` — the controller file name,
+  the sparse index, the refused model names, quoted `?` examples.
+- `docs/issues/m2/README.md` — no change: the boxes are already ticked and
+  no follow-up issue is filed.
+
+### Order of Operations (amendment)
+
+A1. **ADR 0034 and the index line.** Check the two citations first.
+
+A2. **Writer** (item 1's check, nit 3): `GeneratedFile.swift`,
+    `GeneratorError`, `GeneratedFileWriterTests`.
+    Check: `swift test --filter "GeneratedFileWriterTests|GenerateAuthCommandTests"`.
+
+A3. **Names** (item 1's path, item 4's refusals, nit 2):
+    `GeneratorNames.swift` and its tests.
+    Check: `swift test --filter GeneratorNamesTests`.
+
+A4. **Emitters** (items 2, 3, 4, 5; nits 1 and 4). Before regenerating the
+    goldens, prove item 4's qualification in a scratch app (Risks in the
+    plan above has the recipe): scaffold `Flag active:bool`, `Answer
+    text:text`, `Form name:string` and `Page title:string --namespace admin`
+    into one `cumulus new` app, apply the printed lines, then
+    `swift build --build-tests` and run the tests against a database of
+    their own. If `App.<Type>` fails for any of them, stop and report: the
+    fallback is refusing those names, which ADR 0034 decision 4 would have
+    to say instead.
+
+A5. **Goldens.** `CUMULUS_UPDATE_GOLDENS=1 swift test --filter
+    CumulusCLITests`, then read the whole golden diff.
+
+A6. **Help text and SKILL.md** (item 6).
+
+A7. **Gated build.** Add the `Page` scaffold (below).
+    `CUMULUS_GENERATOR_BUILD=1 swift test --filter CumulusCLITests` with
+    Mongo running.
+
+A8. **Gate.** `bin/check`; the Linux container run from step 9 of the plan
+    above, for `GenerateScaffoldCommandTests`. State both, and the gated
+    result, in the PR body, with one line per review item saying what was
+    done. Commit the agent memory in the same commit, staging explicit
+    paths.
+
+### Test Strategy (amendment)
+
+`GeneratedFileWriterTests`:
+- **"a planned Swift file whose basename another app file has is refused"**
+  — plant `app/controllers/PostsController.swift`, plan
+  `app/controllers/admin/PostsController.swift`: `basenameTaken` naming both
+  paths under `.refuse`, `.skip` and `.force`; nothing written.
+- **"two planned files with one basename are refused."**
+- **"the same path is not a basename collision"** — a re-run is still
+  `identical`.
+- **"a non-Swift file, and a file outside app/, are not checked"** — two
+  `index.html` pages in different view directories still write.
+- **"a directory at a target path, or a file where a directory is needed,
+  refuses before anything is written"** (nit 3).
+
+`GeneratorNamesTests`:
+- the controller path, with and without a namespace
+  (`app/controllers/admin/AdminPostsController.swift`,
+  `app/controllers/PostsController.swift`), and
+  `back_office` → `app/controllers/back_office/BackOfficePostsController.swift`;
+- parameterized refusals: `Case`, `Class`, `Import`, `Return`, `Default`,
+  `Protocol`, `Extension` (keyword); `Req`, `Id`, `Errors`, `Context`
+  (reserved variable); `Request`, `Draft`, `Date`, `Routes`, and `Admin`
+  under `--namespace admin` (reserved type); each through
+  `CumulusCLI.parseAsRoot(["g", "scaffold", name, "title"])` with exit code
+  `.validationFailure` and the name in the message;
+- accepted: `Flag`, `File`, `Session`, `Tag`, `Form`, `Page`, `Answer`,
+  `Browser`;
+- **"every type the emitters spell is reserved"**: emit the
+  `scaffold-admin-stock-item` set, take each capitalized identifier that
+  follows `: `, `-> `, `as `, `<` or starts a call in the app files (not
+  the tests), drop the set's own generated names, and expect the rest to be
+  in the reserved set. It is a tripwire for a type added to an emitter
+  later, not a parser; keep it to one regex and say so in its comment.
+
+`GenerateScaffoldCommandTests`:
+- **"a namespaced scaffold does not reuse a controller file name the app
+  has"** — `Page title:string --namespace admin` into a `cumulus new` app
+  (which has `app/controllers/PagesController.swift`): exits 0, writes
+  `app/controllers/admin/AdminPagesController.swift`, and no two `.swift`
+  files under `app/` share a basename afterwards. This is the test that
+  would have caught the blocker without a build.
+- the existing `staff` case expects
+  `app/controllers/staff/StaffShiftsController.swift`;
+- **namespace enum, one pass**: `superadmin` →
+  `/// The superadmin's controllers. Rails analogue: `module Superadmin`.`
+  and `enum Superadmin {}`; `sysadmin` likewise; `super_admin` →
+  `enum SuperAdmin {}` and "The super admin's controllers."; `admin` still
+  equals AuthTemplate's bytes (the existing byte-for-byte test);
+- **"a field named draft assigns through self"** — `Memo draft:bool
+  body:text`: `Memo+Draft.swift` contains `self.draft = draft.draft` and
+  `self.body = draft.body`, and no line matching `^\s+draft = `;
+- **"generated tests name the model through the module"** — for `Flag
+  active:bool`: both test files contain `App.Flag` and `record`, and no
+  `Flag` that is not preceded by `App.`, part of a longer identifier, or
+  inside a string literal;
+- the secrets step is still printed when `configure.swift` holds only
+  `// try app.cumulus.secrets.configure()` (nit 4);
+- `--help` for `g scaffold` and `g model` contains the zsh sentence.
+
+`GenerateModelCommandTests`, one parameterized case over the index line:
+
+| Spec | Expected |
+|---|---|
+| `code:string?:unique` | `Index(\.code, unique: true, sparse: true)` |
+| `slug:string:unique` | `Index(\.slug, unique: true)` |
+| `owner:references?:unique` | `Index(\.ownerID, unique: true, sparse: true)` |
+| `owner:references?` | `Index(\.ownerID)` |
+| `code:string?:index` | `Index(\.code)` |
+
+No new Mongo test for the sparse index: the ODM's own
+`ValidationIntegrationTests` already proves that a sparse unique index
+admits several documents without the field, and the generated app's test
+database has no indexes (the review's point), so a generated test could
+not show it.
+
+`GenerateControllerCommandTests`: `Admin::Pages index` plans
+`app/controllers/admin/AdminPagesController.swift`; `Reports show` (no
+namespace) still plans `app/controllers/ReportsController.swift`.
+
+**Gated nested build** (`generatedScaffoldBuildsAndItsTestsPass`): add
+`g scaffold Page title:string --namespace admin` to the generators it runs,
+with its printed lines applied. The fresh app already has
+`PagesController.swift`, so before this amendment the nested build fails at
+`filename "PagesController.swift" used twice`; and `Page` is one of the
+names whose test local collided, so its suites compiling and passing
+(`Admin pages`, `Admin pages forms`, asserted by name beside the existing
+ones) proves items 1 and 4 in a real build on both toolchains.
+
+**Existing tests that change, and why that is not a regression:** the
+goldens and the `staff` controller path, for the reasons above; nothing in
+`GenerateAuthCommandTests` (AuthTemplate is untouched and has no basename
+collision in a `cumulus new` app — if the new writer check trips there, it
+has found a real fault: stop and report).
+
+### Non-Goals (amendment)
+
+- Renaming AuthTemplate's controllers, or anything else `g auth` writes.
+- Renaming files in an app scaffolded before this change, or detecting the
+  old name.
+- A list of names exported by Vapor, VaporTesting, Testing or CumulusCore.
+  Qualifying the tests replaces it.
+- Qualifying the model in generated app code (controllers, routes,
+  templates): a template cannot write `App.Post`, and the app module's own
+  type already wins there.
+- Validating field names against anything new, or `g controller` action
+  names; the review found no fault in either.
+- Sparse for non-unique indexes.
+- Editing ADR 0033, including its unquoted samples.
+- A shell-specific check or a custom error for an unquoted `?`; the shell
+  fails before the CLI runs.
+- A real agreement test for the humanize rule (nit 2).
+
+### Risks (amendment)
+
+- **`App.<Type>` is unprobed for these names.** It rests on `App.Session`
+  in the generated `AuthTests`. Step A4's scratch build is the proof and
+  has a named fallback. It assumes the app module is `App`, as every
+  generated test file's `@testable import App` already does.
+- **The reserved-type list is written by inspection.** The tripwire test
+  catches a type added later, not one missed now; a missed one fails as a
+  compile error in the generated app, which is where it failed before.
+- **The basename check is new behaviour for `g auth`.** It scans every
+  `.swift` file under `app/`. It must compare relative paths after the same
+  normalization the writer uses, or a re-run would report a file as its own
+  twin.
+- **Golden churn hides mistakes.** Nearly every scaffold golden changes.
+  Read the diff file by file; the only expected kinds of change are the
+  four listed under Files to Touch.
+- **Apps scaffolded from faf4894** (none known outside review scratch
+  directories) keep the old controller file name; a re-run writes a second
+  controller file beside it, and the new basename check does not see it
+  (different basenames, same type), so the compiler reports the duplicate
+  type. Acceptable: the branch is unmerged.
+
+### Complexity Assessment (amendment)
+
+**Medium.** Each fix is a few lines, but they touch names, the writer and
+both test emitters at once, regenerate most goldens, need a scratch build
+to confirm the qualification, and add a short ADR.

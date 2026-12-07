@@ -47,6 +47,23 @@ enum GeneratorError: Error, CustomStringConvertible, Equatable {
     /// paths, relative to the app, already present with different contents,
     /// and wrote nothing (ADR 0033 decision 2).
     case filesExist([String])
+    /// A `cumulus g` generator would leave two `.swift` files with one
+    /// basename under `app/`, which Swift refuses in one module; it wrote
+    /// nothing, whatever `--skip` or `--force` said (ADR 0034 decision 1).
+    case basenameTaken([BasenameCollision])
+    /// A `cumulus g` generator found a directory at one of these target
+    /// paths, or a file where one of their parent directories must go, and
+    /// wrote nothing, whatever `--skip` or `--force` said.
+    case pathBlocked([String])
+
+    /// A planned file, and the other `.swift` file under `app/`, planned or
+    /// present, that has its basename.
+    struct BasenameCollision: Equatable {
+        /// The planned path, relative to the app.
+        let path: String
+        /// The other file's path, relative to the app.
+        let other: String
+    }
 
     var description: String {
         switch self {
@@ -65,6 +82,14 @@ enum GeneratorError: Error, CustomStringConvertible, Equatable {
         case .filesExist(let paths):
             return "these files already exist with different contents "
                 + "(pass --skip to keep them or --force to overwrite): " + paths.joined(separator: ", ")
+        case .basenameTaken(let collisions):
+            return
+                "Swift refuses two source files with one name in a module; rename or move one of each pair "
+                + "(--skip and --force do not apply): "
+                + collisions.map { "\($0.path) and \($0.other)" }.joined(separator: "; ")
+        case .pathBlocked(let paths):
+            return "a directory is at these target paths, or a file is where their directory must go "
+                + "(--skip and --force do not apply): " + paths.joined(separator: ", ")
         }
     }
 }

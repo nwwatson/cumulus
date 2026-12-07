@@ -1,5 +1,5 @@
 create  app/controllers/admin/Admin.swift
-create  app/controllers/admin/ReportsController.swift
+create  app/controllers/admin/AdminReportsController.swift
 create  app/config/admin_reports_routes.swift
 create  app/views/admin/reports/index.html
 create  app/views/admin/reports/show.html

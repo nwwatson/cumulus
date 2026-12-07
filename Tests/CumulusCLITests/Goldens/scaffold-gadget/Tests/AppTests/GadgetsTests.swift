@@ -8,12 +8,12 @@ import VaporTesting
 
 @testable import App
 
-extension Gadget {
+extension App.Gadget {
     /// A gadget with every field set: every optional filled, every `Bool` true,
     /// dates in whole seconds.
-    static var filled: Gadget {
+    static var filled: App.Gadget {
         let date = Date(timeIntervalSince1970: 1_767_323_045)
-        return Gadget(id: ObjectID(), name: "Name", createdAt: date, updatedAt: date)
+        return App.Gadget(id: ObjectID(), name: "Name", createdAt: date, updatedAt: date)
     }
 }
 
@@ -29,22 +29,22 @@ struct GadgetsTests {
     @Test("index lists the gadgets")
     func indexListsThem() async throws {
         try await withCleanApp { app, db in
-            var gadget = Gadget.filled
-            try await gadget.create(on: db)
+            var record = App.Gadget.filled
+            try await record.create(on: db)
             var browser = TestBrowser()
             let answer = try await get(app, indexPath(), &browser)
             #expect(answer.status == .ok)
-            #expect(answer.body.contains(showPath(gadget.id)))
+            #expect(answer.body.contains(showPath(record.id)))
         }
     }
 
     @Test("show shows a gadget")
     func showShowsOne() async throws {
         try await withCleanApp { app, db in
-            var gadget = Gadget.filled
-            try await gadget.create(on: db)
+            var record = App.Gadget.filled
+            try await record.create(on: db)
             var browser = TestBrowser()
-            let answer = try await get(app, showPath(gadget.id), &browser)
+            let answer = try await get(app, showPath(record.id), &browser)
             #expect(answer.status == .ok)
             #expect(answer.body.contains(#"id="delete_gadget_form""#))
         }
@@ -65,10 +65,10 @@ struct GadgetsTests {
         try await withCleanApp { app, db in
             var browser = TestBrowser()
             _ = try await get(app, newPath(), &browser)
-            let filled = Gadget.filled
+            let filled = App.Gadget.filled
             let answer = try await submit(app, indexPath(), fields(filled), &browser)
             #expect(answer.status == .seeOther)
-            let stored = try #require(try await Gadget.first(on: db))
+            let stored = try #require(try await App.Gadget.first(on: db))
             #expect(answer.location == showPath(stored.id))
             var expected = filled
             expected.id = stored.id
@@ -89,17 +89,17 @@ struct GadgetsTests {
             let answer = try await submit(app, indexPath(), blank, &browser)
             #expect(answer.status == .unprocessableEntity)
             #expect(answer.body.contains("Name can&#39;t be blank</li>"))
-            #expect(try await Gadget.count(on: db) == 0)
+            #expect(try await App.Gadget.count(on: db) == 0)
         }
     }
 
     @Test("edit renders the form")
     func editRendersTheForm() async throws {
         try await withCleanApp { app, db in
-            var gadget = Gadget.filled
-            try await gadget.create(on: db)
+            var record = App.Gadget.filled
+            try await record.create(on: db)
             var browser = TestBrowser()
-            let answer = try await get(app, editPath(gadget.id), &browser)
+            let answer = try await get(app, editPath(record.id), &browser)
             #expect(answer.status == .ok)
             #expect(answer.body.contains(#"<input type="hidden" name="_method" value="patch">"#))
         }
@@ -108,17 +108,17 @@ struct GadgetsTests {
     @Test("update saves the changes and redirects to the gadget")
     func updateSavesTheChanges() async throws {
         try await withCleanApp { app, db in
-            var gadget = Gadget.filled
-            try await gadget.create(on: db)
+            var record = App.Gadget.filled
+            try await record.create(on: db)
             var browser = TestBrowser()
-            _ = try await get(app, editPath(gadget.id), &browser)
-            var changed = gadget
+            _ = try await get(app, editPath(record.id), &browser)
+            var changed = record
             changed.name = "Changed"
             let answer = try await submit(
-                app, showPath(gadget.id), [("_method", "patch")] + fields(changed), &browser)
+                app, showPath(record.id), [("_method", "patch")] + fields(changed), &browser)
             #expect(answer.status == .seeOther)
-            #expect(answer.location == showPath(gadget.id))
-            let stored = try await Gadget.find(\.id, gadget.id, on: db)
+            #expect(answer.location == showPath(record.id))
+            let stored = try await App.Gadget.find(\.id, record.id, on: db)
             var expected = changed
             expected.createdAt = stored.createdAt
             expected.updatedAt = stored.updatedAt
@@ -131,14 +131,14 @@ struct GadgetsTests {
     @Test("destroy deletes the gadget and redirects to the index")
     func destroyDeletesIt() async throws {
         try await withCleanApp { app, db in
-            var gadget = Gadget.filled
-            try await gadget.create(on: db)
+            var record = App.Gadget.filled
+            try await record.create(on: db)
             var browser = TestBrowser()
-            _ = try await get(app, showPath(gadget.id), &browser)
-            let answer = try await submit(app, showPath(gadget.id), [("_method", "delete")], &browser)
+            _ = try await get(app, showPath(record.id), &browser)
+            let answer = try await submit(app, showPath(record.id), [("_method", "delete")], &browser)
             #expect(answer.status == .seeOther)
             #expect(answer.location == indexPath())
-            #expect(try await Gadget.count(on: db) == 0)
+            #expect(try await App.Gadget.count(on: db) == 0)
             let shown = try await get(app, try #require(answer.location), &browser)
             #expect(shown.body.contains("Gadget was successfully destroyed."))
         }
@@ -177,7 +177,7 @@ struct GadgetsTests {
     private func withCleanApp(_ test: (Application, Database) async throws -> Void) async throws {
         try await withApp(configure: configure) { app in
             let db = try #require(app.cumulus.database.current)
-            for record in try await Gadget.all(on: db) {
+            for record in try await App.Gadget.all(on: db) {
                 try await record.delete(on: db)
             }
             try await test(app, db)
@@ -186,7 +186,7 @@ struct GadgetsTests {
 
     /// The fields the gadget form sends for `record`, as a browser sends them:
     /// a checked box as `1`, an unchecked one not at all.
-    private func fields(_ record: Gadget) -> [(String, String)] {
+    private func fields(_ record: App.Gadget) -> [(String, String)] {
         return [("name", record.name)]
     }
 

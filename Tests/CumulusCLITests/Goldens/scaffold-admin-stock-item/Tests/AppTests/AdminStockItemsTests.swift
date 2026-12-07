@@ -8,12 +8,12 @@ import VaporTesting
 
 @testable import App
 
-extension StockItem {
+extension App.StockItem {
     /// A stock item with every field set: every optional filled, every `Bool`
     /// true, dates in whole seconds.
-    static var filled: StockItem {
+    static var filled: App.StockItem {
         let date = Date(timeIntervalSince1970: 1_767_323_045)
-        return StockItem(
+        return App.StockItem(
             id: ObjectID(), title: "Title", subtitle: "Subtitle", body: "Body", notes: "Notes", quantity: 42,
             rank: 42, price: 1.5, discount: 1.5, featured: true, startsAt: date, endsAt: date,
             categoryID: ObjectID(), ownerID: ObjectID(), sku: "Sku", createdAt: date, updatedAt: date)
@@ -32,22 +32,22 @@ struct AdminStockItemsTests {
     @Test("index lists the stock items")
     func indexListsThem() async throws {
         try await withCleanApp { app, db in
-            var stockItem = StockItem.filled
-            try await stockItem.create(on: db)
+            var record = App.StockItem.filled
+            try await record.create(on: db)
             var browser = TestBrowser()
             let answer = try await get(app, indexPath(), &browser)
             #expect(answer.status == .ok)
-            #expect(answer.body.contains(showPath(stockItem.id)))
+            #expect(answer.body.contains(showPath(record.id)))
         }
     }
 
     @Test("show shows a stock item")
     func showShowsOne() async throws {
         try await withCleanApp { app, db in
-            var stockItem = StockItem.filled
-            try await stockItem.create(on: db)
+            var record = App.StockItem.filled
+            try await record.create(on: db)
             var browser = TestBrowser()
-            let answer = try await get(app, showPath(stockItem.id), &browser)
+            let answer = try await get(app, showPath(record.id), &browser)
             #expect(answer.status == .ok)
             #expect(answer.body.contains(#"id="delete_stock_item_form""#))
         }
@@ -68,10 +68,10 @@ struct AdminStockItemsTests {
         try await withCleanApp { app, db in
             var browser = TestBrowser()
             _ = try await get(app, newPath(), &browser)
-            let filled = StockItem.filled
+            let filled = App.StockItem.filled
             let answer = try await submit(app, indexPath(), fields(filled), &browser)
             #expect(answer.status == .seeOther)
-            let stored = try #require(try await StockItem.first(on: db))
+            let stored = try #require(try await App.StockItem.first(on: db))
             #expect(answer.location == showPath(stored.id))
             var expected = filled
             expected.id = stored.id
@@ -92,17 +92,17 @@ struct AdminStockItemsTests {
             let answer = try await submit(app, indexPath(), blank, &browser)
             #expect(answer.status == .unprocessableEntity)
             #expect(answer.body.contains("Title can&#39;t be blank</li>"))
-            #expect(try await StockItem.count(on: db) == 0)
+            #expect(try await App.StockItem.count(on: db) == 0)
         }
     }
 
     @Test("edit renders the form")
     func editRendersTheForm() async throws {
         try await withCleanApp { app, db in
-            var stockItem = StockItem.filled
-            try await stockItem.create(on: db)
+            var record = App.StockItem.filled
+            try await record.create(on: db)
             var browser = TestBrowser()
-            let answer = try await get(app, editPath(stockItem.id), &browser)
+            let answer = try await get(app, editPath(record.id), &browser)
             #expect(answer.status == .ok)
             #expect(answer.body.contains(#"<input type="hidden" name="_method" value="patch">"#))
         }
@@ -111,17 +111,17 @@ struct AdminStockItemsTests {
     @Test("update saves the changes and redirects to the stock item")
     func updateSavesTheChanges() async throws {
         try await withCleanApp { app, db in
-            var stockItem = StockItem.filled
-            try await stockItem.create(on: db)
+            var record = App.StockItem.filled
+            try await record.create(on: db)
             var browser = TestBrowser()
-            _ = try await get(app, editPath(stockItem.id), &browser)
-            var changed = stockItem
+            _ = try await get(app, editPath(record.id), &browser)
+            var changed = record
             changed.title = "Changed"
             let answer = try await submit(
-                app, showPath(stockItem.id), [("_method", "patch")] + fields(changed), &browser)
+                app, showPath(record.id), [("_method", "patch")] + fields(changed), &browser)
             #expect(answer.status == .seeOther)
-            #expect(answer.location == showPath(stockItem.id))
-            let stored = try await StockItem.find(\.id, stockItem.id, on: db)
+            #expect(answer.location == showPath(record.id))
+            let stored = try await App.StockItem.find(\.id, record.id, on: db)
             var expected = changed
             expected.createdAt = stored.createdAt
             expected.updatedAt = stored.updatedAt
@@ -134,14 +134,14 @@ struct AdminStockItemsTests {
     @Test("destroy deletes the stock item and redirects to the index")
     func destroyDeletesIt() async throws {
         try await withCleanApp { app, db in
-            var stockItem = StockItem.filled
-            try await stockItem.create(on: db)
+            var record = App.StockItem.filled
+            try await record.create(on: db)
             var browser = TestBrowser()
-            _ = try await get(app, showPath(stockItem.id), &browser)
-            let answer = try await submit(app, showPath(stockItem.id), [("_method", "delete")], &browser)
+            _ = try await get(app, showPath(record.id), &browser)
+            let answer = try await submit(app, showPath(record.id), [("_method", "delete")], &browser)
             #expect(answer.status == .seeOther)
             #expect(answer.location == indexPath())
-            #expect(try await StockItem.count(on: db) == 0)
+            #expect(try await App.StockItem.count(on: db) == 0)
             let shown = try await get(app, try #require(answer.location), &browser)
             #expect(shown.body.contains("Stock item was successfully destroyed."))
         }
@@ -180,7 +180,7 @@ struct AdminStockItemsTests {
     private func withCleanApp(_ test: (Application, Database) async throws -> Void) async throws {
         try await withApp(configure: configure) { app in
             let db = try #require(app.cumulus.database.current)
-            for record in try await StockItem.all(on: db) {
+            for record in try await App.StockItem.all(on: db) {
                 try await record.delete(on: db)
             }
             try await test(app, db)
@@ -189,7 +189,7 @@ struct AdminStockItemsTests {
 
     /// The fields the stock item form sends for `record`, as a browser sends
     /// them: a checked box as `1`, an unchecked one not at all.
-    private func fields(_ record: StockItem) -> [(String, String)] {
+    private func fields(_ record: App.StockItem) -> [(String, String)] {
         var pairs: [(String, String)] = [
             ("title", record.title),
             ("subtitle", record.subtitle ?? ""),

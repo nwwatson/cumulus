@@ -586,17 +586,23 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   "Please sign in to continue.", or to setup while there are no users.
 - Tests write `App.Session`: Vapor has a `Session` too.
 
-### `cumulus g model|controller|scaffold` (#213, ADR 0033)
+### `cumulus g model|controller|scaffold` (#213, ADR 0033, ADR 0034)
 
 - One write policy for every generator, `g auth` included: a missing file is
   `create`, the same bytes `identical` (untouched), other bytes refuse the
   whole run and write nothing — unless `--skip` (`skip`, kept) or `--force`
   (`force`, overwritten). `--skip --force` is a usage error. Generators edit
-  no existing file; each prints the lines to add by hand.
+  no existing file; each prints the lines to add by hand. Under every
+  policy, a run is refused, writing nothing, when it would leave two `.swift`
+  files with one basename under `app/` (Swift refuses them in one module),
+  or when a directory sits at a target path.
 - Field specs are `name[:type[?]][:modifier]`: `string` (default), `text`,
   `int`, `double`, `bool`, `datetime`, `references` (`category` →
   `categoryID: ObjectID` plus `Index(\.categoryID)`). `?` makes it optional
-  (no `bool?`: a checkbox cannot send nil). Modifiers `unique`, `index`.
+  (no `bool?`: a checkbox cannot send nil). Modifiers `unique`, `index`;
+  `unique` on an optional field is `Index(\.code, unique: true, sparse:
+  true)`, so any number of records can leave it nil. In zsh, quote a spec
+  that ends in `?`: `cumulus g model Post title 'published_at:datetime?'`.
   `published_at` → `publishedAt`. A required `String` gets `.presence`. Any
   other type (`date`, an enum) is a usage error listing the accepted types;
   enums are written by hand.
@@ -607,23 +613,32 @@ about a conflicting `#fileID` for every pair of views sharing a file name
 - `cumulus g scaffold Post title body:text [--namespace admin]` writes the
   model, `Post+Draft.swift`, the namespace enum and `<FormErrors>` (shared
   with `g auth`, byte for byte), `Admin.PostsController` (Rails' seven
-  actions), `admin_posts_routes.swift` (`Routes.adminPosts`, a `Resources`
+  actions) in `app/controllers/admin/AdminPostsController.swift` (the file
+  carries the namespace, so it can sit beside a public
+  `PostsController.swift`), `admin_posts_routes.swift` (`Routes.adminPosts`, a `Resources`
   with an `ObjectID` param), four pages, `AdminPostItem` and
   `AdminPostFields` (the fields new and edit share), `AdminPostsTests`
   (request tests through `TestBrowser`) and `AdminPostsFormTests`
-  (`RenderedForm` round trips). It prints the
+  (`RenderedForm` round trips; both write the model `App.Post` and one
+  record `record`, so a model named `Flag` or `Form` never clashes). Apply
+  assigns `self.title = draft.title`. It prints the
   `Group(before: StartFormToken()) { adminPosts }` line, the models line,
   the secrets call when `configure` lacks it, and `db prepare`. #218 runs it
   with `--skip` over the existing `Post`; the compile errors are the edits.
 - `cumulus g controller Admin::Reports index show about` (or
   `admin/reports`) writes the namespace enum (as the scaffold does), a
-  read-only controller, `admin_reports_routes.swift`
+  read-only controller (`admin/AdminReportsController.swift`),
+  `admin_reports_routes.swift`
   (`index`/`new`/`show`/`edit` as one `Resources` with `id: String`, any
   other action a `Get`), Rails' placeholder page per action and a test that
   GETs each; it prints the statics to list in `body`. `create`, `update` and
   `destroy` are refused: a write action is the scaffold's job.
 - Names: plural by English's regular rules (`Category` → `categories`; an
-  irregular plural is renamed by hand); one namespace segment only.
+  irregular plural is renamed by hand); one namespace segment only. A
+  model whose variable is a keyword (`Case`) or a local the controller and
+  pages bind (`Req`, `Errors`, `Context`), or one named for a type the
+  generated code spells (`Request`, `Routes`, `Draft`, `Date`, the
+  namespace's own type; `GeneratorNames.reservedTypes`), is a usage error.
 
 ## App layout (`cumulus new`, #12)
 
