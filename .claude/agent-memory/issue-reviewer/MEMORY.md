@@ -37,5 +37,5 @@
 - [Form token probes](cumulus-form-token-probes.md) — #240 (#210) clean; five-mutant recipe, duplicate-carrier order, skipped hidden POST unpinned, failed-backup trap, ADR 0032 follow-ups unfiled.
 - [RenderedForm probes](cumulus-rendered-form-probes.md) — #241 (#211) r1/r2 clean; grade scanner gaps by direction; r2: Int(size) stricter than HTML, scope/size=2 mutants survive, multiple+size falsely refused; date +%Z before UTC tests.
 - [Auth generator probes](cumulus-auth-generator-probes.md) — #243 (#212) r1 no Blocking, r2 clean; scratch generated-app mutant loop + comment-out script; empty-password fix; pipestatus trap.
-- [Scaffold generator probes](cumulus-scaffold-generator-probes.md) — #248 (#213) r1 one Blocking: duplicate-basename controller files, two-pass namespace replace, `draft` field, unchecked model names, optional-unique index; odd-argument scratch loop; quote `?` in zsh.
+- [Scaffold generator probes](cumulus-scaffold-generator-probes.md) — #248 (#213) r1 one Blocking, r2 no Blocking: basename twins, odd-argument batch loop, reserved list misses AppTemplate types (`Response`, `Environment`); quote `?` in zsh.
 - [Auth port probes](cumulus-auth-port-probes.md) — #216 (prose-swift #10) no Blocking; baseline-regeneration diff, scratch mutant loop, write-on-GET breaks `App import`, seeded admin under --allow-production, Taxonomy flake.

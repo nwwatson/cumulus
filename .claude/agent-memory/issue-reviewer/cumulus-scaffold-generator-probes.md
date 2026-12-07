@@ -1,6 +1,6 @@
 ---
 name: cumulus-scaffold-generator-probes
-description: How PR #248 (issue #213, `cumulus g model|controller|scaffold`, ADR 0033) was reviewed — the odd-argument scratch-app loop, the five defects it found that the goldens and gated build cannot see, and the zsh `?` trap
+description: How PR #248 (issue #213, `cumulus g model|controller|scaffold`, ADR 0033/0034) was reviewed — the odd-argument scratch-app loop, the five r1 defects the goldens and gated build cannot see, the r2 batch recipe and the reserved-name gap it found, and the zsh `?` trap
 metadata:
   type: project
 ---
@@ -56,6 +56,33 @@ Sets that passed and need no re-probe: `--namespace super_admin`,
 acronym model `APIKey`, `g controller Reports show` (member-only
 `Resources`), first field `bool`, `references?:index`,
 `references:unique`, a model with no fields.
+
+**r2 (1ed2ff0, no Blocking, one Should Fix):** all r1 items fixed (ADR
+0034: `admin/AdminPostsController.swift`, writer basename refusal, sparse
+unique index, `self.` in `apply`, refused names, `App.<Type>` + `record`
+in generated tests).
+
+- **Batch the names.** 34 scaffolds in one fresh app, one build (~3 min),
+  390 tests in under a second. A model that shadows a framework type fails
+  first in the app's *own* files, so remove that scaffold and rebuild.
+- **The gap found:** `reservedTypes` covers what the emitters spell, not
+  what `cumulus new` / `g auth` files spell. `Response` breaks
+  `HealthController.swift`, `Environment` breaks `Entrypoint.swift`
+  (both observed); `Root`, `Resource`, `Abort` by reading. Re-check on any
+  later emitter: grep capitalized identifiers in `AppTemplate` and
+  `AuthTemplate` against the list.
+- A model named `Error` builds but shadows `Swift.Error` in tests too:
+  write `any Swift.Error` in a probe test.
+- Sparse proof: `MONGO_URL=<db> swift run --skip-build App db prepare`
+  prints `unique sparse`; then two nil records, two blank form posts (blank
+  decodes to nil), and a duplicate non-nil value that must still fail.
+- #218 dry run: `cp -R app Tests Package.swift` from prose-swift into the
+  scratchpad, run the ADR's command with `--skip`, then
+  `find app -name '*.swift' | awk -F/ '{print $NF}' | sort | uniq -d`.
+- Filter build logs with `grep -E '^[^ ].*\.swift:[0-9]+:[0-9]+: error'`;
+  a bare `grep error` prints the whole swift-frontend command line.
+- The built `cumulus` keeps an old mtime after a relink; check behaviour,
+  not the timestamp.
 
 Related: [[cumulus-auth-generator-probes]], [[cumulus-generator-probes]],
 [[cumulus-review-workflow]].
