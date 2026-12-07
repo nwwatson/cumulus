@@ -35,3 +35,4 @@
 - [Signed cookie and flash probes](cumulus-signed-cookie-flash-probes.md) — #235 (#209) clean; stale local master trap, --filter needs type names, seven-mutant recipe, base64url malleability, HEAD eats flash.
 - [Design ADR review](cumulus-design-adr-review.md) — #223 (0027), #224 (0028), #226 (0029) clean; compile ADR samples, grep Prose for "only X" claims, fresh-app check for generator ADRs, App-vs-Vapor `Session` ambiguity in tests, trap = process exit.
 - [Form token probes](cumulus-form-token-probes.md) — #240 (#210) clean; five-mutant recipe, duplicate-carrier order, skipped hidden POST unpinned, failed-backup trap, ADR 0032 follow-ups unfiled.
+- [RenderedForm probes](cumulus-rendered-form-probes.md) — #241 (#211) clean; grade scanner gaps by direction, list-box select is the silent one; seven-mutant recipe; date +%Z before trusting UTC tests.
