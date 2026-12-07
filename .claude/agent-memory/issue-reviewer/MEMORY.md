@@ -39,3 +39,4 @@
 - [Auth generator probes](cumulus-auth-generator-probes.md) — #243 (#212) r1 no Blocking, r2 clean; scratch generated-app mutant loop + comment-out script; empty-password fix; pipestatus trap.
 - [Scaffold generator probes](cumulus-scaffold-generator-probes.md) — #248 (#213) r1 one Blocking, r2 no Blocking: basename twins, odd-argument batch loop, reserved list misses AppTemplate types (`Response`, `Environment`); quote `?` in zsh.
 - [Auth port probes](cumulus-auth-port-probes.md) — #216 (prose-swift #10) no Blocking; baseline-regeneration diff, scratch mutant loop, write-on-GET breaks `App import`, seeded admin under --allow-production, Taxonomy flake.
+- [Admin layout port probes](cumulus-admin-layout-port-probes.md) — #217 (prose-swift #12) no Blocking; read-only scratch copy, filter-wiring mutant survives, `current_page?` slash and query facts for #218.

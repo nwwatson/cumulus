@@ -124,10 +124,11 @@ code. #16, added later, is not in these counts and needs its own ADR.
 - [x] #216 — Port: admin authentication — User, Session, setup, sign in/out (via `cumulus g auth`)
   - [ ] #245 — Gap: `cumulus g auth` refuses in an app that already has app/models/Current.swift (found in #216)
   - [ ] #246 — CLI: `g auth` follow-ups from the #216 port — error order, seed path, SECRET_KEY_BASE, tokenless sign-in test
-- [ ] #217 — Port: admin layout, flash and dashboard stub
+- [x] #217 — Port: admin layout, flash and dashboard stub
 - [ ] #214 — Risk: index migrations in anger — new and changed indexes against a deployed M1 database
 - [ ] #218 — Port: admin posts — index, new/create, edit/update, destroy; publishing makes a post live
   - [ ] ADR 0032 follow-up: tests use `TestBrowser`
+  - [ ] From #217: sidebar "All Posts" link and the dashboard's edit links
 - [ ] #219 — M2 demo: write and publish a post through the Swift admin, production-shaped — run the milestone demo
 - [ ] Tick epic #19 and close it
 - [ ] Expand M3 (`/expand-milestone 3`)
