@@ -259,8 +259,7 @@ planned). The test is kept and still runs when given an export.
 record in `posts.jsonl` and `pages.jsonl`, naming the slug of any that is
 not. When the variable is unset it skips.
 
-No real Prose export exists, and none will: Prose never ran in
-production, so its database has no content to export
+No real Prose export exists: its database has no content to export yet
 (`docs/demos/m1/README.md`). The only export-shaped data is
 prose-swift's `Tests/AppTests/Fixtures/prose-export/`, which was
 **hand-written** for the importer's tests and is not a real export.
@@ -271,9 +270,11 @@ Fixture run, 2026-12-04: prose-swift `6945fce` (fixture last changed at
 it says nothing about real Prose content.
 
 With no existing content to carry over, the loss this criterion guarded
-against cannot happen at migration. The same concern now applies to posts
+against cannot happen in M2. If M5's import of real Prose content (#122,
+PRD §5) goes ahead, run this test against that export before cutover. The same concern now applies to posts
 written through the Swift admin: Lexxy output the allowlist drops (tables,
 above) would be stripped on save. That check belongs to the admin posts
-port (#218), which saves a post using each editor feature and expects
-`removals(in:) == []`. A non-empty list there is either a planned loss
-listed above or a gap to raise against ADR 0031.
+port (#218), which saves a post using each editor feature. It expects
+either `removals(in:) == []` or only removals listed above as planned
+losses (tables, for one). Any other removal is a gap to raise against
+ADR 0031.
