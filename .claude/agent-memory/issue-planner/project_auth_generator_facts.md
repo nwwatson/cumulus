@@ -43,6 +43,26 @@ Planning #212, 2026-12-06 (master b1af43b). Re-check before citing.
   `…signed_out`, `flash.authentication.sign_in_required`, `flash.admin.setup.welcome`, which needs
   `site_name`).
 
+- **ArgumentParser 1.8.2, hidden default subcommand (probed 2026-12-07):** a bare parent (`cumulus g`)
+  with a required argument on the hidden default child prints `Usage: cumulus generate pending …` and
+  `See 'cumulus generate pending --help'` and exits 64. A `usage:` override fixes the Usage line but NOT
+  the See line. What works: make the argument optional and throw
+  `CleanExit.helpRequest(Parent.self)` from `validate()`, which prints the parent's help and exits 0.
+  In-process pins: `parseAsRoot` runs `validate()`; `fullMessage(for:)` / `exitCode(for:)` /
+  `message(for:)` give the text and status `main()` would use, so you can test a refusal's exit code
+  without spawning the binary.
+- **Rails blank-password semantics:** `password=` ignores `""` (it sets neither the attribute nor
+  the digest), and "can't be blank" on create comes from the empty digest. `authenticate_by` returns nil
+  before any lookup when a password is blank. The generated `User` was first shipped without this; the
+  review of PR #243 caught it.
+- **`StartFormToken` sets `form_token` only when the request has none,** so a `form_token=`
+  Set-Cookie on a POST response can only come from `req.resetFormToken()`. That makes it a robust
+  assertion for a token reset. A second check: the stale `browser.formToken` plus the new cookie gives a
+  422 (`FormToken.swift`).
+- **Mutant testing of generated-app code:** iterate in a scratch consumer app (`cumulus new --path`
+  + `g auth` + printed lines), not through the ~4 min gated test. Copy back byte for byte;
+  `writesEveryFileIntoAnApp` checks that the copies match the template.
+
 **Why:** each of these decided a line in the #212 plan; the bcrypt and #211-dependency facts were
 explicit caller questions.
 

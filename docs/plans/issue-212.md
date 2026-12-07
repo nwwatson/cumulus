@@ -771,3 +771,357 @@ There is no mocked driver anywhere.
 - the design point ADR 0026 left open is settled here;
 - #211 is a hard prerequisite, and its file overlap makes the rebase part
   of the work.
+
+## Amendment 1 — review fixes (PR #243)
+
+The review (`docs/reviews/issue-212-pr-243.md`) found no blockers. It found
+three should-fix items and two nits, and the user approved fixing all five
+on this branch (`automated/issue-212-g-auth-f95e9e`). This amendment covers
+only those five, plus the doc and PR-body text they make wrong. It adds no
+framework API and no generated file, so `generatedAuthFiles` and the gated
+test's file-list check stay as they are. Milestone, ADR coverage and
+Non-Goals above are unchanged.
+
+### What each fix means
+
+1. **Blank password, Rails semantics.**
+   - In Rails, `has_secure_password`'s `password=` ignores `""` and sets
+     neither `@password` nor the digest. The create-time "can't be blank"
+     comes from the empty digest. `authenticate_by` returns nil before any
+     lookup when a password is blank.
+   - Here:
+     - `User.setPassword(_:confirmation:using:)` returns at once when
+       `plain.isEmpty`, before touching `password`, `passwordConfirmation`
+       or `passwordDigest`.
+     - On create, `password` stays nil, so `checkPassword` still adds
+       "can't be blank". This is unchanged code; the test pins it.
+     - On update, the digest is kept.
+     - `User.authenticate` starts with
+       `guard !login.password.isEmpty else { return nil }`, before the
+       lookup and without hashing. Both paths are then equally fast for an
+       empty password, so no email is revealed. This matches
+       `authenticate_by`.
+   - The two guards are independent defences, and each gets its own test
+     and its own killed mutant.
+2. **The setup POST guard.** Add a test that POSTs a *valid* new admin
+   (a different email, a valid password) to `/admin/setup` while one user
+   exists.
+   - Without the guard, that request succeeds and also answers 303 to
+     `/admin`. So status and location alone cannot kill the mutant.
+   - The killing assertions are: `User.count == 1`, no `session_token=`
+     Set-Cookie, and `App.Session.count == 0`.
+3. **The form token is reset at sign-in.**
+   - `StartFormToken` sets `form_token` only when the request has none
+     (`Sources/CumulusCore/Security/StartFormToken.swift:40`). So on the
+     sign-in POST, the only possible source of a `form_token=` Set-Cookie
+     is `req.resetFormToken()`.
+   - The test uses two assertions, both robust with `TestBrowser`'s public
+     API (`cookies`, `formToken`, `headers`, `absorb`):
+     - The sign-in 303 carries
+       `setCookies.contains { $0.hasPrefix("form_token=") && !$0.contains("Max-Age=0") }`,
+       and `browser.cookies["form_token"]` differs from its value before
+       sign-in.
+     - Right after sign-in, with no page fetched in between,
+       `browser.formToken` is still the pre-sign-in token, while the
+       browser has absorbed the new cookie. A
+       `POST /admin/session` with `_method=delete` is then refused with
+       **422** (`FormToken.swift:88`), and `App.Session.count` stays 1.
+   - Under the mutant, the old cookie and the old token still match: the
+     POST answers 303 and deletes the session.
+4. **Bare `cumulus g` must not say `pending`.**
+   - Probed on this branch's binary (ArgumentParser 1.8.2):
+     - `cumulus g` prints `Usage: cumulus generate pending <generator> …`
+       and `See 'cumulus generate pending --help'`, and exits 64.
+     - `cumulus g --help` and `cumulus help g` print `Generate`'s help
+       and exit 0.
+   - Probed in a scratch package against the same checkout:
+     - A `usage:` override on `GeneratePending` fixes the Usage line, but
+       the `See 'cumulus generate pending --help'` line still leaks the
+       name. **Rejected.**
+     - Making `generator` optional (`String?`) and throwing
+       `CleanExit.helpRequest(Generate.self)` from `validate()` when it is
+       nil does work:
+       - bare `g` prints exactly `Generate`'s help (`USAGE: cumulus
+         generate <subcommand>`, listing `auth`, no `pending`), exit 0;
+       - `g model Post` and `g model` still reach `GeneratePending`;
+       - `g auth` is unaffected.
+     - In-process, `CumulusCLI.parseAsRoot(["g"])` throws that CleanExit.
+       `CumulusCLI.fullMessage(for:)` is the help text and
+       `CumulusCLI.exitCode(for:)` is `.success`.
+   - **Planned fix: the CleanExit.** The exit status moves from 64 to 0,
+     the same as `cumulus g --help`. That matches Rails, where
+     `bin/rails generate` with no name prints the generator list.
+   - `run()` unwraps with the same
+     `guard let generator else { throw CleanExit.helpRequest(Generate.self) }`.
+     `run()` can be called without `validate()`, and the guard avoids a
+     force unwrap.
+5. **Refusal exit code without the gated build.**
+   - Test it in-process. Parse `["g", "auth", app.path]` and `run()` it
+     once, which succeeds. Then parse and `run()` it again and catch the
+     error.
+   - Assert:
+     - `CumulusCLI.exitCode(for: error) != .success`, and in fact
+       `== .failure`;
+     - `CumulusCLI.message(for: error)` contains the
+       `GeneratorError.filesExist` description;
+     - a snapshot of the app is unchanged.
+   - A third run with `--force` succeeds.
+   - Why this is enough: `exitCode(for:)` is the mapping
+     `ParsableCommand.main()` uses for its process exit status, and the
+     review observed the binary exit 1.
+   - Do **not** spawn `.build/debug/cumulus` here. `swift test` does not
+     promise that the executable product is current, and the
+     `NewCommandTests` precedent at :973 runs only under the gated flag.
+
+### Files to Touch
+
+- `Sources/cumulus/AuthTemplate/app/models/User.swift`:
+  - the empty-`plain` early return in `setPassword`;
+  - the empty-password guard at the top of `authenticate`;
+  - `///` on both, and on the type header ("The password." paragraph) and
+    `checkPassword`, saying that an empty password is ignored: "can't be
+    blank" on create, kept on update, and never signs in (Rails:
+    `password=` ignores `""`, and `authenticate_by` returns nil).
+- `Sources/cumulus/AuthTemplate/Tests/AppTests/AuthTests.swift`: four new
+  tests (item 1 ×3, item 2) and stronger "login succeeds" assertions
+  (item 3). The details are in Test Strategy.
+- `Sources/cumulus/CLI.swift`:
+  - `GeneratePending.generator` becomes `String?`;
+  - add `validate()` throwing `CleanExit.helpRequest(Generate.self)` when
+    it is nil;
+  - add the `run()` guard;
+  - update the `///` on `GeneratePending` and `Generate` to say that a bare
+    `cumulus g` prints the generator help.
+- `Tests/CumulusCLITests/GenerateAuthCommandTests.swift`:
+  - a bare-`g` case (new test, or added to `parsesTheCommand`);
+  - a new "a refused re-run exits non-zero and writes nothing" test;
+  - `pending.generator == "model"` still compiles against `String?`, and
+    nothing else changes.
+- `.claude/skills/cumulus-conventions/SKILL.md` (the `g auth` bullets near
+  :569): add one clause saying that `setPassword` ignores an empty password
+  (create reports "can't be blank", update keeps the digest) and that
+  `authenticate` refuses one.
+- `docs/plans/issue-212.md`: this section only.
+- **PR #243 body:** the orchestrator edits it, not the implementer. Replace
+  line 24 ("**Empty password.** It is treated as nil: …") with:
+
+  > **Empty password.** Ignored, as Rails' `has_secure_password` ignores
+  > `password = ""`. `setPassword("")` changes nothing, so create reports
+  > "Password can't be blank" and an update keeps the stored digest.
+  > `User.authenticate` returns nil for an empty password before any
+  > lookup, like `authenticate_by`. (Before review fix 1, an empty
+  > password on update replaced the digest and then signed in.)
+
+  The body should also list the five review fixes and the new
+  `bin/check` and gated results.
+- `docs/issues/m2/README.md`: no change. #212's box is already ticked, and
+  no follow-up is filed.
+
+### Order of Operations
+
+Each fix is test-first: write the test, prove it fails on the current code
+(or kills the named mutant), then fix.
+
+**Generated-app tests** (items 1–3) only run inside a consumer app. Do not
+iterate through the gated test, which is a cold build of about 4 minutes
+each time. Instead:
+
+0. **Build a scratch consumer app once**, outside the repo, under the
+   session scratchpad:
+   - `.build/debug/cumulus new <scratch>/hello --path <this worktree>`.
+     `--path` is resolved against the current directory; use an absolute
+     path.
+   - `cumulus g auth <scratch>/hello`.
+   - Apply the printed lines by hand: the routes group, the models, the
+     secrets and bcrypt lines, and the CumulusTesting line if it is
+     printed. `applyPrintedLines` in `GenerateAuthCommandTests.swift:238`
+     is the reference.
+   - `swift build --build-tests`.
+   - Run with
+     `CUMULUS_TEST_MONGO_URL=mongodb://localhost:27017/cumulus_amend_212`.
+     Drop that database at the end.
+   - Edit the scratch copies first. **Copy each final file back into
+     `Sources/cumulus/AuthTemplate/**` byte for byte.**
+     `writesEveryFileIntoAnApp` checks that the generated copy matches the
+     template.
+1. **Item 1a, update keeps the digest.**
+   - Add the test "an empty password keeps the old one" in the scratch app.
+   - Run it: it fails, because the digest changes and the old password no
+     longer verifies.
+   - Add the `setPassword` guard. The test passes.
+2. **Item 1b, create still says blank.**
+   - Add "an empty password on create is blank". It passes on the current
+     code as well; it is a pin that the guard did not break create.
+   - Mutant to kill: delete the `if write.operation == .create { errors.add… }`
+     line. The test must fail.
+3. **Item 1c, sign-in with an empty password.**
+   - Add "sign-in with an empty password fails 422". It plants a
+     `hash("")` digest directly, so it does not depend on 1a's guard.
+   - Run it: it fails with 303.
+   - Add the `authenticate` guard. The test passes.
+4. **Item 2.** Add "setup POST redirects once a user exists".
+   - Mutant: delete `try await redirectIfSetUp(req)` from
+     `SetupController.create`. The test must fail, with `User.count == 2`.
+   - Restore the line.
+5. **Item 3.** Extend "login succeeds" (or add "sign-in resets the form
+   token").
+   - Mutant: delete `req.resetFormToken()` from `startSession`. Both
+     assertions must fail.
+   - Restore the line.
+6. **Docs.** Update the `///` in `User.swift` and the SKILL.md clause.
+   Copy the scratch `User.swift` and `AuthTests.swift` into the template,
+   then `diff -r` the scratch `app`/`Tests` against the template for the 16
+   files.
+7. **Item 4.**
+   - Add the CLI test (see Test Strategy) and run
+     `swift test --filter "cumulus g auth"`. It fails: the parse error's
+     message contains `pending`.
+   - Apply the `CLI.swift` change. The test passes.
+   - `.build/debug/cumulus g` prints `Generate`'s help with no `pending`,
+     and `g model Post` still prints the milestone line.
+8. **Item 5.**
+   - Add the exit-code test. It passes on the current code.
+   - Prove it with a mutant: in `GenerateAuth.run`, wrap the
+     `generate(force:)` call in `do { … } catch { print(error) }` so the
+     error is swallowed. The test must fail. Revert.
+9. **Gate.**
+   - `swift format` the changed files.
+   - `bin/check`.
+   - `CUMULUS_GENERATOR_BUILD=1 swift test --filter CumulusCLITests`,
+     with Mongo up so the generated suite runs.
+   - Record both results for the PR body. Drop `cumulus_amend_212`.
+10. **Commit.** One commit per item group is fine: generated auth fixes;
+    CLI usage and exit test; docs. Use an imperative subject; the body
+    says M2 and "review fixes for #212 / PR #243". Stage explicit paths.
+    If this run learned anything durable, commit the planner and
+    implementer memory files too.
+
+### Test Strategy
+
+**Generated `AuthTests`** (`Sources/cumulus/AuthTemplate/Tests/AppTests/AuthTests.swift`,
+suite "Auth"). They use the existing helpers (`withAuthApp`, `makeUser`,
+`get`, `post`, `Answer`).
+
+- **"an empty password keeps the old one"**
+  - `makeUser`; read the user back; save its digest as `old`.
+  - `setPassword("", confirmation: "", using: app.password.async)`.
+  - Expect `password == nil`, `passwordConfirmation == nil` and
+    `passwordDigest == old`.
+  - `save(on: db)`; read it back with `User.find`.
+  - Expect the digest to equal `old` and
+    `app.password.verify(Self.password, created:)` to be true.
+  - Kills: the `setPassword` guard removed.
+- **"an empty password on create is blank"**
+  - `User(…)` followed by `setPassword("", confirmation: "")`.
+  - `create` throws `ValidationFailed<User>` with
+    `errors[\.password] == ["can't be blank"]`, and `User.count == 0`.
+  - Kills: the create-blank line removed. It also guards the new early
+    return against setting `password = ""` and so producing the
+    complexity messages instead.
+- **"sign-in with an empty password fails 422"**
+  - `makeUser`; set `user.passwordDigest = try await app.password.async.hash("").get()`
+    and `save`. The update path skips `checkPassword` while `password` is
+    nil.
+  - `GET /admin/session/new`, then `POST /admin/session` with
+    `[("email", "ada@example.com"), ("password", "")]`.
+  - Expect 422, the body to contain "Invalid email or password.", no
+    `session_token=` Set-Cookie, and `App.Session.count == 0`.
+  - Kills: the `authenticate` guard removed. Without the guard bcrypt
+    verifies `""` against `hash("")`, and the answer is 303.
+- **"setup POST redirects once a user exists"**
+  - `makeUser`.
+  - `GET /admin/session/new` for a page with the csrf meta. The setup GET
+    is a body-less 303.
+  - `POST /admin/setup` with a valid, different admin (`eve@example.com`
+    and `Self.password` twice).
+  - Expect 303 to `/admin`, `User.count == 1`, `App.Session.count == 0`,
+    and no `session_token=` Set-Cookie.
+  - Kills: `redirectIfSetUp` removed from `create`.
+- **"login succeeds"** (extended in place; a separate test is also fine):
+  - before the POST, `let before = browser.cookies["form_token"]`,
+    and `#require` that it is non-nil;
+  - after the POST:
+    - a `form_token=` Set-Cookie without `Max-Age=0`;
+    - `browser.cookies["form_token"] != before`;
+  - with no GET in between, `post(app, "/admin/session", [("_method", "delete")], &browser)`
+    answers **422**, and `App.Session.count == 1` still.
+  - Then `GET /admin` (200, "Signed in successfully."). The flash is not
+    consumed by the refused POST, because a 422 from the token check
+    happens before the action. If this turns out to be wrong in the
+    scratch run, move the `/admin` GET before the refused POST and say so
+    in the PR body.
+  - Kills: `req.resetFormToken()` removed from `startSession`.
+- **Existing generated tests are unchanged.**
+
+**CLI tests** (`Tests/CumulusCLITests/GenerateAuthCommandTests.swift`,
+suite "cumulus g auth"). They are ungated and run in `bin/check`.
+
+- **"a bare `cumulus g` prints the generator help without `pending`"**
+  - `do { _ = try CumulusCLI.parseAsRoot(["g"]); Issue.record(…) } catch { … }`.
+  - Expect `CumulusCLI.exitCode(for: error) == .success`.
+  - Expect `CumulusCLI.fullMessage(for: error)` to contain
+    `"USAGE: cumulus generate <subcommand>"` and `"auth"`, and not to
+    contain `"pending"`.
+  - Keep the existing `g model Post` assertion in `parsesTheCommand`
+    (`pending.generator == "model"` compiles against `String?`).
+  - Before the fix it fails: the message is the
+    `Missing expected argument` error naming
+    `cumulus generate pending`, with exit code 64.
+- **"a refused re-run exits non-zero and writes nothing"**
+  - Use `Self.withApp`.
+  - The first parsed `run()` succeeds. `Self.snapshot(app)`.
+  - The second parsed `run()` throws. Expect
+    `CumulusCLI.exitCode(for: error) == .failure` and
+    `CumulusCLI.message(for: error)` to contain
+    `"these files already exist (pass --force to overwrite): "`, which is
+    `GeneratorError.filesExist`'s description (`AppGenerator.swift:65`).
+  - The snapshot is unchanged.
+  - A third run with `--force` succeeds.
+  - Kills: an error swallowed in `GenerateAuth.run`.
+  - It writes into the real template via `templateRoot()`, as
+    `writesEveryFileIntoAnApp` does. It needs no Mongo.
+
+**Gated:** `generatedAuthBuildsAndItsTestsPass` is unchanged. It now runs
+the 5 new and extended generated tests, alongside the existing ones, and
+lints them with `swift format lint --strict`.
+
+No golden files are involved. No existing assertion is weakened.
+`parsesTheCommand` keeps its `g model Post` assertion; only its type
+becomes `String?`.
+
+### Non-Goals (amendment)
+
+- No password-edit form or "leave blank to keep" UI. The fix makes that
+  form safe later; it does not build it.
+- No change to `checkPassword`'s rules or messages, and none to the
+  `Login`/`Setup` decoding (an absent `password` field stays a 400).
+- Do not make `generator` validation produce an error exit for bare
+  `cumulus g`, and do not hide `pending` some other way, such as renaming
+  it or using ArgumentParser private API.
+- No binary-spawning exit-code test, and no change to the gated test.
+- No framework change (`StartFormToken`, `TestBrowser`, `FormToken`).
+- Do not touch the accepted ADR 0029 to describe empty passwords. The
+  `///` docs and SKILL.md carry it.
+
+### Risks (amendment)
+
+- **`password=` decoding.** Vapor's URL-encoded decoder should decode
+  `password=` to `""` for a non-optional `String`. It was not probed in
+  isolation. If it answers 400, the 1c test fails loudly and does not pass
+  silently. Check it in the scratch run (step 3) before adding the guard.
+- **The flash on the refused POST** (item 3). This is unprobed; the
+  fallback is in Test Strategy.
+- **The exit-code change.** Bare `cumulus g` moves from 64 to 0. Nothing
+  in the repo or the docs pins 64: grep `docs/` and `Tests/` for
+  `generate pending` and `Missing expected argument` to confirm. Mention
+  the change in the PR body.
+- **Byte-for-byte template sync.** An edit made only in the scratch app,
+  or only in the template, is caught by `writesEveryFileIntoAnApp` and by
+  the gated run, but only if both are run. Step 9 runs both.
+
+### Complexity Assessment (amendment)
+
+The issue's assessment is unchanged (**High**). The amendment alone is
+**low**: two one-line guards, one CLI argument made optional with a
+`validate()`, and six tests, each with a named mutant. The only cost is
+the scratch consumer app needed to iterate the generated tests.
