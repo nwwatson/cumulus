@@ -28,20 +28,23 @@ struct GeneratorNames: Equatable {
 
     /// The names for a model `name` (`Post`, `post`, `blog_post`), under
     /// `namespace` (`admin`) when given.
-    /// Refuses a name whose variable form is a Swift keyword or one of
+    /// Refuses a name whose variable form, singular (`post`) or plural
+    /// (`posts`, which the index page binds), is a Swift keyword or one of
     /// `reservedVariables`, and a name in `reservedTypes` or equal to the
     /// namespace's type.
     static func model(_ name: String, namespace: String? = nil) throws(GeneratorNameError) -> GeneratorNames {
         let singular = try typeName(name)
         var space: String?
         if let namespace { space = try namespaceName(namespace) }
-        let variable = lowerFirst(singular)
-        if FieldSpec.keywords.contains(variable) { throw .keyword(name: singular, variable: variable) }
-        if reservedVariables.contains(variable) {
-            throw .reservedVariable(name: singular, variable: variable)
+        let plural = pluralize(singular)
+        for variable in [lowerFirst(singular), lowerFirst(plural)] {
+            if FieldSpec.keywords.contains(variable) { throw .keyword(name: singular, variable: variable) }
+            if reservedVariables.contains(variable) {
+                throw .reservedVariable(name: singular, variable: variable)
+            }
         }
         try checkType(singular, namespace: space)
-        return GeneratorNames(singular: singular, plural: pluralize(singular), namespace: space)
+        return GeneratorNames(singular: singular, plural: plural, namespace: space)
     }
 
     /// The names for a controller `name`, which is already plural and may
@@ -71,8 +74,14 @@ struct GeneratorNames: Equatable {
     /// code (`@Model`, `Request`, `Routes`, `Draft`, …), what the compiled
     /// templates write (`Template`, `HTMLBuffer`, …), what the printed
     /// routes line writes (`Group`, `StartFormToken`), and the framework
-    /// types the generated tests write (`TestBrowser`, `HTTPStatus`, …).
-    /// `GeneratorNamesTests` checks the emitters' app files against it.
+    /// types the generated tests write (`TestBrowser`, `HTTPStatus`, …);
+    /// and what the files `cumulus new` and `g auth` write in `app/` spell
+    /// (`Response`, `Environment`, `Abort`, …), since a model shadows a
+    /// type for every file in the app module. The templates' own types
+    /// (`Note`, `User`, `Session`, …) are not listed: a model of the same
+    /// name meets the existing file. `GeneratorNamesTests` checks the
+    /// emitters' app files (`everyEmittedTypeIsReserved`) and the two
+    /// templates' `app/` trees (`everyTemplateTypeIsReserved`) against it.
     static let reservedTypes: Set<String> = [
         // The model, Draft and the controller.
         "Model", "Equatable", "Decodable", "Sendable", "ObjectID", "Date", "String", "Int", "Double", "Bool",
@@ -85,6 +94,13 @@ struct GeneratorNames: Equatable {
         // The app and the generated tests.
         "App", "Application", "Database", "TestBrowser", "RenderedForm", "HTTPStatus", "HTTPHeaders",
         "HTTPMethod", "ByteBuffer", "CharacterSet", "Type",
+        // What `cumulus new` and `g auth` write.
+        "Response", "Environment", "Root", "FileMiddleware", "RouteDefinition", "RouteContent", "Importmap",
+        "LoggingSystem", "Embedded", "Resource", "Abort", "BeforeFilter", "SecureToken", "WriteContext",
+        "AsyncPasswordHasher", "Regex", "Substring", "ClosedRange", "TimeInterval", "Unicode",
+        // The same, in places the test's regex does not look: `= RequestLocal<…>()`,
+        // `inout ValidationErrors<…>` and `: String, Codable, Sendable`.
+        "RequestLocal", "ValidationErrors", "Codable",
     ]
 
     /// Refuses `type` when it is reserved or is the namespace's own type.
@@ -299,10 +315,11 @@ enum GeneratorNameError: Error, Equatable, CustomStringConvertible {
     case invalidNamespace(String)
     /// `admin/blog`, `Admin::Blog::Posts`: only one namespace segment.
     case nestedNamespace(String)
-    /// A model whose variable form (`case`) is a Swift keyword.
+    /// A model whose variable form (`case`, or the plural `is`) is a Swift
+    /// keyword.
     case keyword(name: String, variable: String)
-    /// A model whose variable form (`req`) the generated controller or
-    /// pages already bind.
+    /// A model whose variable form (`req`, or the plural `errors`) the
+    /// generated controller or pages already bind.
     case reservedVariable(name: String, variable: String)
     /// A model or controller named for a type the generated code spells,
     /// which it would shadow.
@@ -317,10 +334,10 @@ enum GeneratorNameError: Error, Equatable, CustomStringConvertible {
         case .nestedNamespace(let name):
             return "'\(name)' is a nested namespace; only one segment, such as admin, is accepted"
         case .keyword(let name, let variable):
-            return "'\(name)' cannot name a model: the generated code calls one record '\(variable)', "
+            return "'\(name)' cannot name a model: the generated code would name a variable '\(variable)', "
                 + "which is a Swift keyword"
         case .reservedVariable(let name, let variable):
-            return "'\(name)' cannot name a model: the generated code calls one record '\(variable)', "
+            return "'\(name)' cannot name a model: the generated code would name a variable '\(variable)', "
                 + "a name the generated controller and pages already use"
         case .reservedType(let name):
             return "'\(name)' cannot be used: the generated code spells the type \(name), which this "

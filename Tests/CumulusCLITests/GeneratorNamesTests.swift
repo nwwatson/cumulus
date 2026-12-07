@@ -150,6 +150,11 @@ struct GeneratorNamesTests {
         ("Case", nil), ("Class", nil), ("Import", nil), ("Return", nil), ("Default", nil), ("Protocol", nil),
         ("Extension", nil), ("Req", nil), ("Id", nil), ("Errors", nil), ("Context", nil), ("Request", nil),
         ("Draft", nil), ("Date", nil), ("Routes", nil), ("Admin", "admin"),
+        // Spelled by the files `cumulus new` and `g auth` write.
+        ("Response", nil), ("Environment", nil), ("Root", nil), ("FileMiddleware", nil), ("Resource", nil),
+        ("Abort", nil),
+        // Refused for the plural variable: `is`, `as`, `errors`.
+        ("I", nil), ("A", nil), ("Error", nil),
     ]
 
     @Test("a model name the generated code cannot carry is a usage error naming it", arguments: refusedModels)
@@ -187,6 +192,58 @@ struct GeneratorNamesTests {
         #expect(GeneratorNameError.reservedType("Request").description.contains("shadow"))
     }
 
+    @Test("a controller named for a type the app template spells is a usage error naming it")
+    func refusedControllerName() {
+        do {
+            _ = try CumulusCLI.parseAsRoot(["g", "controller", "Response", "index"])
+            Issue.record("Response was accepted")
+        } catch {
+            #expect(CumulusCLI.exitCode(for: error) == .validationFailure)
+            #expect(
+                CumulusCLI.message(for: error).contains("'Response'"), "\(CumulusCLI.message(for: error))")
+        }
+    }
+
+    @Test("a model whose plural variable cannot be carried is refused, naming the variable")
+    func refusedPluralVariables() {
+        #expect(throws: GeneratorNameError.keyword(name: "I", variable: "is")) {
+            try GeneratorNames.model("I")
+        }
+        #expect(throws: GeneratorNameError.keyword(name: "A", variable: "as")) {
+            try GeneratorNames.model("A")
+        }
+        #expect(throws: GeneratorNameError.reservedVariable(name: "Error", variable: "errors")) {
+            try GeneratorNames.model("Error")
+        }
+        for (name, variable, reason) in [
+            ("I", "is", "keyword"), ("A", "as", "keyword"), ("Error", "errors", "already"),
+        ] {
+            do {
+                _ = try CumulusCLI.parseAsRoot(["g", "scaffold", name, "title"])
+                Issue.record("\(name) was accepted")
+            } catch {
+                let message = CumulusCLI.message(for: error)
+                #expect(message.contains("'\(variable)'"), "\(message)")
+                #expect(message.contains(reason), "\(message)")
+                #expect(!message.contains("one record"), "\(message)")
+            }
+        }
+    }
+
+    /// The fence the PR #248 round-2 review walked: each of these was
+    /// generated into a fresh app and built, or (`Note`, `User`) meets the
+    /// existing file instead.
+    @Test(
+        "ordinary model names stay accepted",
+        arguments: [
+            "Item", "Entry", "Event", "Task", "Tag", "Record", "Field", "Order", "Job", "Config", "Category",
+            "Child", "Html", "Title", "Result", "Data", "URL", "Note", "User", "Flag", "File", "Session",
+        ])
+    func stillAcceptedModelNames(name: String) throws {
+        #expect(throws: Never.self) { try GeneratorNames.model(name) }
+        #expect(try CumulusCLI.parseAsRoot(["g", "scaffold", name, "title"]) is GenerateScaffold)
+    }
+
     @Test(
         "a name another module also exports is accepted",
         arguments: ["Flag", "File", "Session", "Tag", "Form", "Page", "Answer", "Browser"])
@@ -216,19 +273,86 @@ struct GeneratorNamesTests {
         let regex = try Regex(#"(?:(?:: |-> |as )|<)([A-Z][A-Za-z0-9_]*)|\b([A-Z][A-Za-z0-9_]*)\("#)
         var spelled: Set<String> = []
         for file in try GenerateScaffold.files(names, fields: fields) where file.path.hasPrefix("app/") {
-            let text = String(decoding: file.contents, as: UTF8.self)
-            for line in text.components(separatedBy: "\n")
-            where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
-                for match in line.matches(of: regex) {
-                    for index in [1, 2] {
-                        if let name = match.output[index].substring { spelled.insert(String(name)) }
-                    }
-                }
-            }
+            spelled.formUnion(Self.captures(of: regex, in: String(decoding: file.contents, as: UTF8.self)))
         }
         let missing = spelled.subtracting(own).subtracting(GeneratorNames.reservedTypes)
         #expect(missing.isEmpty, "types the emitters spell that are not reserved: \(missing.sorted())")
         #expect(spelled.contains("Request"))
+    }
+
+    /// Every capture `regex` makes in `text`, comment lines dropped: the
+    /// scan the two tripwires share.
+    private static func captures(of regex: Regex<AnyRegexOutput>, in text: String) -> Set<String> {
+        var found: Set<String> = []
+        for line in text.components(separatedBy: "\n")
+        where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
+            for match in line.matches(of: regex) {
+                for index in 1..<match.output.count {
+                    if let name = match.output[index].substring { found.insert(String(name)) }
+                }
+            }
+        }
+        return found
+    }
+
+    /// Capitalized words the template scan reports that are not types a
+    /// model could shadow. Keep it short: if it grows past a handful,
+    /// narrow the regex instead.
+    private static let templateScanExclusions: Set<String> = [
+        // `"GET /up: MongoDB did not answer ping: …"`, a string literal in
+        // HealthController.swift.
+        "MongoDB",
+        // `Self.lifetime` and `Self.truncated` in Session.swift: a keyword,
+        // and a model named `Self` is refused for its variable `self`.
+        "Self",
+    ]
+
+    /// A tripwire for a type added to `cumulus new`'s or `g auth`'s files
+    /// later: a model shadows a type for every file in the app module, not
+    /// only the ones the scaffold writes. One regex over every `.swift`
+    /// file under each template's `app/` (not `Tests/`: a type a test file
+    /// spells is an ambiguity there, not a shadowed type in the app),
+    /// comment lines dropped, takes each capitalized identifier after
+    /// `: `, `-> `, `as `, `some `, `any `, `<`, `[` or `@`, or before `(`
+    /// or `.`. The trees' own declarations and compiled pages are not
+    /// reserved: a model of the same name meets the existing file, or is a
+    /// redeclaration the compiler names.
+    @Test("every type the app and auth templates spell is reserved")
+    func everyTemplateTypeIsReserved() throws {
+        let spelling = try Regex(
+            #"(?:: |-> |\bas |\bsome |\bany |<|\[|@)([A-Z][A-Za-z0-9_]*)|\b([A-Z][A-Za-z0-9_]*)[(.]"#)
+        let declaring = try Regex(#"\b(?:struct|enum|class|actor|protocol|typealias)\s+([A-Z][A-Za-z0-9_]*)"#)
+        var spelled: Set<String> = []
+        var declared: Set<String> = []
+        for root in [try AppGenerator.templateRoot(), try AuthGenerator.templateRoot()] {
+            let app = root.appendingPathComponent("app")
+            let views = app.appendingPathComponent("views").standardizedFileURL.path + "/"
+            let enumerator = try #require(
+                FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
+            for case let url as URL in enumerator {
+                let path = url.standardizedFileURL.path
+                if url.pathExtension == "swift" {
+                    let text = try String(contentsOf: url, encoding: .utf8)
+                    spelled.formUnion(Self.captures(of: spelling, in: text))
+                    declared.formUnion(Self.captures(of: declaring, in: text))
+                } else if path.hasPrefix(views), url.pathExtension == "html" {
+                    let type = try TemplateTypeName.derive(fromViewPath: String(path.dropFirst(views.count)))
+                    declared.insert(type.name)
+                    if let namespace = type.namespace { declared.insert(namespace) }
+                }
+            }
+        }
+        #expect(spelled.contains("Response"))
+        #expect(spelled.contains("Abort"))
+        let missing = spelled.subtracting(declared).subtracting(Self.templateScanExclusions)
+            .subtracting(GeneratorNames.reservedTypes)
+        #expect(
+            missing.isEmpty,
+            """
+            types the app and auth templates spell that are not reserved: \(missing.sorted()). \
+            Add each type to GeneratorNames.reservedTypes, or a word that is not a type to \
+            templateScanExclusions with the reason.
+            """)
     }
 
     @Test("humanize matches the framework's labels")

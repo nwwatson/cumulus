@@ -1205,3 +1205,176 @@ has found a real fault: stop and report).
 **Medium.** Each fix is a few lines, but they touch names, the writer and
 both test emitters at once, regenerate most goldens, need a scratch build
 to confirm the qualification, and add a short ADR.
+
+## Amendment 2 (PR #248 round-2 review, 2026-12-07)
+
+The round-2 review
+(`/private/tmp/claude-502/s/011353705137/scratchpad/review-248-r2.md`, of the
+branch at d79dc7c) found no blocker, one should-fix item and two nits. The
+user approved fixing the should-fix item and the first nit before the PR is
+marked ready. Nothing here was built or run; the lists below come from
+reading the two template trees with a regex and are for the implementer to
+confirm.
+
+### What each fix means
+
+1. **The reserved-type list covers the files `cumulus new` and `g auth`
+   write.** A model shadows a framework type for every file in the app
+   module, not only the files the scaffold emits. `g scaffold Response title`
+   exits 0 and then `HealthController.swift` stops compiling (observed by
+   the review); `Environment` breaks `Entrypoint.swift`.
+   - **The rule:** reserve every type name that a `.swift` file under
+     `Sources/cumulus/AppTemplate/app/` or `Sources/cumulus/AuthTemplate/app/`
+     spells unqualified and that the template trees do not themselves
+     declare.
+   - **Found by reading, to add** (none is reserved today):
+     `Response`, `Environment`, `Root`, `FileMiddleware`, `RouteDefinition`,
+     `RouteContent`, `Importmap`, `LoggingSystem`, `Embedded` (AppTemplate);
+     `Resource`, `Abort`, `BeforeFilter`, `SecureToken`, `WriteContext`,
+     `AsyncPasswordHasher`, `Regex`, `Substring`, `ClosedRange`,
+     `TimeInterval`, `Unicode` (AuthTemplate). The implementer completes the
+     list from the widened tripwire's first run and from reading both
+     trees; anything the regex reports that is not a type (a capitalized
+     word inside a string literal) goes in a small, commented exclusion set
+     in the test, not in the reserved list.
+   - **The templates' own declarations are not reserved**: `Note`, `Author`,
+     `HealthController`, `PagesController`, `Entrypoint`, `User`, `Session`,
+     `Current`, `RequireAuthentication`, the admin controllers. Whether one
+     of them clashes depends on whether the app still has the file (the
+     sample `Note` says "rename it, change it, or delete it"). A model named
+     `Note`, `User` or `Session` plans the same path as the existing file,
+     so the writer's ordinary refusal reports it; that is already tested
+     and the review confirmed it. `Routes` and `Admin` stay refused as they
+     are today.
+   - **Only `app/` is scanned, not the templates' `Tests/`.** A type a test
+     file spells (`Issue`, `Data`, `Set`, `Suite`) is a different fault: an
+     ambiguity in a test file, not a shadowed type in the app module.
+     Reserving those would refuse ordinary names (`Issue`), and `Data`,
+     `Result`, `Task` and `URL` built and passed in the review. They stay
+     accepted.
+   - **Must stay accepted** (the review built each): `Item`, `Entry`,
+     `Event`, `Task`, `Tag`, `Record`, `Field`, `Order`, `Job`, `Config`,
+     `Category`, `Child`, `Html`, `Title`, `Result`, `Data`, `URL`, and by
+     name `Note` and `User`. None is in the additions above.
+
+2. **The plural variable is checked too.** The index page binds
+   `lowerFirst(plural)` (`@for i in is`). `GeneratorNames.model` refuses a
+   name whose plural variable is a Swift keyword or one of
+   `reservedVariables`, as it does for the singular: `I` (`is`), `A`
+   (`as`). One side effect, wanted: `Error` is now refused, because its
+   plural variable is `errors`; the review listed it as shadowing
+   `Swift.Error`. `g controller` has no variable and is unchanged.
+   - The two messages say "calls one record '…'", which is false for a
+     plural. Reword both to cover either form: "'I' cannot name a model:
+     the generated code would name a variable 'is', which is a Swift
+     keyword" and "…a variable 'errors', a name the generated controller
+     and pages already use".
+
+### ADR Coverage (amendment 2)
+
+**No new ADR, and no line of ADR 0034 is now wrong.** Decision 4 refuses "a
+name whose variable form is a Swift keyword … or a name the generated
+controller and pages already bind" and "a name the generated app code
+spells as a type". The plural is a variable form; the files `cumulus new`
+and `g auth` write are generated app code. The list growing is
+implementation. Its "Not refused" examples (`Flag`, `File`, `Session`,
+`Tag`) still hold.
+
+### Files to Touch (amendment 2)
+
+- `Sources/cumulus/GeneratorNames.swift` — `reservedTypes` gains the names
+  above under a new comment group ("what `cumulus new` and `g auth` write");
+  its doc comment says so and names the widened test; `model(_:namespace:)`
+  checks `lowerFirst(pluralize(singular))` after the singular; the two
+  `GeneratorNameError` descriptions reworded.
+- `Tests/CumulusCLITests/GeneratorNamesTests.swift` — the cases below.
+- `.claude/skills/cumulus-conventions/SKILL.md` — one clause: the refused
+  type names include those the `cumulus new` and `g auth` files spell.
+- `docs/issues/m2/README.md` — a box for the follow-up issue (Non-Goals).
+
+No golden changes: no accepted name's output changes.
+
+### Order of Operations (amendment 2)
+
+B1. Widen the tripwire test first and run it: it must fail, listing at
+    least `Response`, `Environment`, `Root`, `FileMiddleware`, `Resource`
+    and `Abort`. Sort what it lists into types (reserve) and non-types
+    (exclude in the test, each with a comment).
+B2. Add the names; add the plural check and reword the messages.
+    Check: `swift test --filter "GeneratorNamesTests|GenerateScaffoldCommandTests|GenerateModelCommandTests|GenerateControllerCommandTests"`.
+B3. In a scratch `cumulus new` app, confirm by hand that
+    `cumulus g scaffold Response title` and `… Environment title` now exit
+    64 and write nothing, and that `… Item title` still writes.
+B4. SKILL.md; file the follow-up issue and add its box.
+B5. `bin/check`. The gated nested build is not needed again: no emitter
+    and no template changes. Say so in the PR body, with one line per
+    round-2 item.
+
+### Test Strategy (amendment 2)
+
+`GeneratorNamesTests`:
+- **"every type the app and auth templates spell is reserved"** — beside
+  `everyEmittedTypeIsReserved`, sharing its scan as a helper. For every
+  `.swift` file under `AppGenerator.templateRoot()/app` and
+  `AuthGenerator.templateRoot()/app`, with comment lines dropped: take each
+  capitalized identifier after `: `, `-> `, `as `, `some `, `any `, `<`,
+  `[` or `@`, or before `(` or `.`. Subtract the trees' own declarations
+  (every name after `struct`, `enum`, `class`, `actor`, `protocol` or
+  `typealias` in the same files, nested ones included), the compiled page
+  and layout types (`TemplateTypeName.derive` over each tree's
+  `app/views/**`), and the commented exclusion set. Expect the rest to be
+  in `reservedTypes`. Also expect the scan to contain `Response` and
+  `Abort`, so an empty scan cannot pass. The existing emitter test keeps
+  its narrower regex; its expectations do not change.
+- **refused**, parameterized through `CumulusCLI.parseAsRoot(["g",
+  "scaffold", name, "title"])`, exit code `.validationFailure`, the name in
+  the message: `Response`, `Environment`, `Root`, `FileMiddleware`,
+  `Resource`, `Abort`; and `g controller Response index` likewise.
+- **plural variable**: `I` and `A` are refused with the plural variable
+  (`is`, `as`) and "keyword" in the message; `Error` is refused with
+  `errors` in the message; the message does not contain "one record".
+- **still accepted**, one parameterized case over the review's list:
+  `Item`, `Entry`, `Event`, `Task`, `Tag`, `Record`, `Field`, `Order`,
+  `Job`, `Config`, `Category`, `Child`, `Html`, `Title`, `Result`, `Data`,
+  `URL`, `Note`, `User`, `Flag`, `File`, `Session`. This pins the fence the
+  round-2 review walked.
+
+Existing tests that change: none in behaviour. A test that asserts the old
+"calls one record" wording, if any, takes the new wording.
+
+### Non-Goals (amendment 2)
+
+- **The `Author` clash.** A fresh app's sample `Note.swift` also declares
+  `struct Author`, so `g scaffold Author name` writes a second `Author` and
+  the writer cannot see it (different basename). The compiler reports it
+  as a redeclaration naming both files. It is AppTemplate's sample, not
+  this PR. A follow-up is warranted but small: file a `kind:gap`,
+  `area:cli`, low-complexity issue to move `Author` into
+  `app/models/Author.swift` in AppTemplate, so the ordinary existing-file
+  refusal covers it, and add its box under #213 in
+  `docs/issues/m2/README.md`. Do not reserve `Author` here.
+- Reserving types that only the templates' test files spell (`Issue`,
+  `Data`, `Set`); see item 1.
+- Reserving `Error` by name. It is refused through its plural variable; a
+  list of standard-library names is not added.
+- Scanning the developer's own app for types at run time. The lists are
+  static.
+- Checking `g controller` names for variables, or action names.
+- Basenames that differ only by case, which the review left unchecked.
+- A new ADR, or any edit to ADR 0033 or 0034.
+- Re-running the gated nested build or the Linux container run.
+
+### Risks (amendment 2)
+
+- **The additions were found with a regex, not a build.** Only `Response`
+  and `Environment` were observed failing. A name reserved needlessly
+  costs a usage error on an unlikely model name; none of the additions is
+  an ordinary one.
+- **The widened scan will report non-types** (capitalized words in string
+  literals, enum cases written with a leading type). Keep the exclusion
+  set short and commented; if it grows past a handful, narrow the regex
+  instead.
+- **A later edit to either template** that spells a new framework type now
+  fails this test until the name is reserved. That is the point of the
+  tripwire, but the failure message must say what to do: reserve the name,
+  or exclude it with a reason.

@@ -635,10 +635,12 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   `destroy` are refused: a write action is the scaffold's job.
 - Names: plural by English's regular rules (`Category` → `categories`; an
   irregular plural is renamed by hand); one namespace segment only. A
-  model whose variable is a keyword (`Case`) or a local the controller and
-  pages bind (`Req`, `Errors`, `Context`), or one named for a type the
-  generated code spells (`Request`, `Routes`, `Draft`, `Date`, the
-  namespace's own type; `GeneratorNames.reservedTypes`), is a usage error.
+  model whose variable, singular or plural, is a keyword (`Case`, `I`) or a
+  local the controller and pages bind (`Req`, `Errors`, `Error`, `Context`),
+  or one named for a type the generated code spells (`Request`, `Routes`,
+  `Draft`, `Date`, the namespace's own type, and the types the `cumulus new`
+  and `g auth` files spell, such as `Response` and `Abort`;
+  `GeneratorNames.reservedTypes`), is a usage error.
 
 ## App layout (`cumulus new`, #12)
 
