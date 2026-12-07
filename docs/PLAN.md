@@ -78,8 +78,11 @@ Tracked as issues rather than prose, so they cannot be forgotten:
   before the admin can save post HTML
   ([#218](https://github.com/nwwatson/cumulus/issues/218)). Its adversarial
   corpus (`Tests/CumulusViewTests/Sanitizer/Fixtures/corpus/`) is the
-  standing regression suite: every new report becomes a corpus line. Still
-  open: the round-trip against a real Prose export
+  standing regression suite: every new report becomes a corpus line. The
+  round-trip against a real Prose export is not applicable today: no real
+  export exists ([#236](https://github.com/nwwatson/cumulus/issues/236),
+  closed as not planned). The editor-output check moved to #218, and the
+  test re-runs if M5's import brings real Prose content
   (`docs/security/html-sanitizer-audit.md`).
 - Remaining PRD §6 risks (MongoKitten bus factor, image processing, macro build
   cost, WebSocket Turbo streams) get issues when their milestone is expanded.

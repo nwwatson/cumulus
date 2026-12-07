@@ -10,9 +10,10 @@ If the allowlist changes and these tables do not, that suite fails. The
 fixtures' README gives each gem's sha256 and the exact lines each list was
 copied from.
 
-**Status of acceptance criterion 5 (export round-trip): NOT MET.** The test
-exists and passes against prose-swift's hand-written fixture, but no real
-Prose export exists yet. See [Export round-trip](#export-round-trip).
+**Status of acceptance criterion 5 (export round-trip): NOT APPLICABLE.**
+Prose never ran in production, so no real export can exist. The test exists
+and passes against prose-swift's hand-written fixture. See
+[Export round-trip](#export-round-trip).
 
 ## Sources
 
@@ -250,15 +251,16 @@ Each needs an ADR that extends 0031 before it can come back:
 
 ## Export round-trip
 
-**Criterion 5 is NOT met.** It is prepared only.
+**Criterion 5 is not applicable** (decided 2026-12-04, #236 closed as not
+planned). The test is kept and still runs when given an export.
 
 `ProseExportRoundTripTests` reads `CUMULUS_PROSE_EXPORT_DIR` and expects
 `removals(in: content_html)` to be empty, with the YouTube embed, for every
 record in `posts.jsonl` and `pages.jsonl`, naming the slug of any that is
 not. When the variable is unset it skips.
 
-No real Prose export exists: the Rails Prose database has no content to
-export yet (`docs/demos/m1/README.md`). The only export-shaped data is
+No real Prose export exists: its database has no content to export yet
+(`docs/demos/m1/README.md`). The only export-shaped data is
 prose-swift's `Tests/AppTests/Fixtures/prose-export/`, which was
 **hand-written** for the importer's tests and is not a real export.
 
@@ -267,7 +269,12 @@ Fixture run, 2026-12-04: prose-swift `6945fce` (fixture last changed at
 `1a5173e9…`). 3 posts and 1 page, **0 removals**. This shows the test runs;
 it says nothing about real Prose content.
 
-To close criterion 5, run the test against a `prose:export` directory from
-production Prose before the M5 cutover, never committing the export, and
-record the result here. A non-empty removal list is either a planned loss
-listed above or a gap to raise against ADR 0031.
+With no existing content to carry over, the loss this criterion guarded
+against cannot happen in M2. If M5's import of real Prose content (#122,
+PRD §5) goes ahead, run this test against that export before cutover. The same concern now applies to posts
+written through the Swift admin: Lexxy output the allowlist drops (tables,
+above) would be stripped on save. That check belongs to the admin posts
+port (#218), which saves a post using each editor feature. It expects
+either `removals(in:) == []` or only removals listed above as planned
+losses (tables, for one). Any other removal is a gap to raise against
+ADR 0031.

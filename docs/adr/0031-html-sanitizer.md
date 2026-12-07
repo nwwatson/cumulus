@@ -256,6 +256,13 @@ must:
   Prose export gives `removals(in:) == []`. Anything that fails is either
   added here with a reason or recorded as a planned loss.
 
+  *Amended 2026-12-04:* no real Prose export exists today, so this check is
+  not applicable for M2 (#236, closed as not planned). Its purpose moves to
+  #218: a post saved through the Swift admin using each editor feature gives
+  `removals(in:) == []`, or each removal is a planned loss. The test stays
+  and must be re-run if real Prose content is imported in M5 (#122).
+  Details in `docs/security/html-sanitizer-audit.md`.
+
 ### 3. Heading `id`s survive every save
 
 `id` is kept on `h2`, `h3`, `h4` only, and only when it matches
@@ -339,7 +346,9 @@ milestone first needs it.
   - New payloads join the corpus as the standing regression suite.
 - **Fixed-point and grammar properties** over the corpus and generated
   input (decision 4).
-- **Export round-trip**: no removals on a real Prose export (decision 2).
+- **Export round-trip**: no removals on a real Prose export (decision 2;
+  not applicable until a real export exists, see its amendment). Until
+  then, #218's editor-feature post covers the same loss.
 - **Fidelity goldens** for Lexxy output (headings, lists, code blocks,
   figures, links, the YouTube partial), in → out.
 
