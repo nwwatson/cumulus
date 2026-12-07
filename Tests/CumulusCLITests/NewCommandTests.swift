@@ -40,6 +40,7 @@ private let generatedTree: [String] = [
     "app/controllers/PagesController.swift",
     "app/controllers/HealthController.swift",
     "app/models/Note.swift",
+    "app/models/Author.swift",
     "app/views/layouts/application.html",
     "app/views/components/greeting.html",
     "app/views/pages/home.html",

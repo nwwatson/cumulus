@@ -148,6 +148,23 @@ struct GenerateScaffoldCommandTests {
         }
     }
 
+    @Test("refuses a model the fresh app already declares (Author), writing nothing")
+    func refusesTheTemplatesAuthor() throws {
+        try GeneratorTestSupport.withApp { app in
+            let before = try GeneratorTestSupport.snapshot(app)
+            do {
+                try GeneratorTestSupport.runCommand([
+                    "g", "scaffold", "Author", "name", "--directory", app.path,
+                ])
+                Issue.record("the scaffold wrote a second Author into a fresh app")
+            } catch {
+                #expect(CumulusCLI.exitCode(for: error) == .failure)
+                #expect(CumulusCLI.message(for: error).hasSuffix(": app/models/Author.swift"))
+            }
+            #expect(try GeneratorTestSupport.snapshot(app) == before)
+        }
+    }
+
     @Test("a namespace other than admin derives its enum from g auth's")
     func otherNamespace() throws {
         let files = try Self.files(["Shift", "starts_at:datetime", "--namespace", "staff"])

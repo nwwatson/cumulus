@@ -95,6 +95,21 @@ struct GenerateModelCommandTests {
         #expect(ModelEmitter.indexes([try FieldSpec.parse(spec)]) == [index])
     }
 
+    @Test("refuses a model the fresh app already declares (Author), writing nothing")
+    func refusesTheTemplatesAuthor() throws {
+        try GeneratorTestSupport.withApp { app in
+            let before = try GeneratorTestSupport.snapshot(app)
+            do {
+                try GeneratorTestSupport.runCommand(["g", "model", "Author", "name", "--directory", app.path])
+                Issue.record("the generator wrote a second Author into a fresh app")
+            } catch {
+                #expect(CumulusCLI.exitCode(for: error) == .failure)
+                #expect(CumulusCLI.message(for: error).hasSuffix(": app/models/Author.swift"))
+            }
+            #expect(try GeneratorTestSupport.snapshot(app) == before)
+        }
+    }
+
     @Test("refuses a directory that is not an application, writing nothing")
     func refusesANonApplication() throws {
         try GeneratorTestSupport.withTemporaryDirectory { directory in
