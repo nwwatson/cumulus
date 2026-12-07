@@ -191,6 +191,24 @@ struct NewCommandTests {
         }
     }
 
+    /// ADR 0028 decision 2: the app's tests link CumulusTesting for
+    /// `RenderedForm`; the `App` target does not.
+    @Test("AppTests links the CumulusTesting product")
+    func appTestsLinksCumulusTesting() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            let generator = AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus"))
+            _ = try generator.generate()
+            let package = try String(
+                contentsOf: destination.appendingPathComponent("Package.swift"), encoding: .utf8)
+            let testTarget = try #require(package.range(of: #"name: "AppTests""#))
+            let product = #".product(name: "CumulusTesting", package: "cumulus")"#
+            #expect(package[testTarget.upperBound...].contains(product))
+            #expect(!package[..<testTarget.lowerBound].contains(product))
+        }
+    }
+
     /// The zero-downtime rule (#106): a generated startup path — `bin/setup`
     /// today, #119's container entrypoint tomorrow — runs plain `db
     /// prepare`, because two app versions share the database during a
@@ -724,6 +742,7 @@ struct NewCommandTests {
                 let generator = AppGenerator(
                     destination: destination, appName: "hello", cumulusDependency: dependency)
                 _ = try generator.generate()
+                try Self.plantRenderedFormProbe(in: destination)
 
                 let build = try Self.run(
                     ["swift", "build", "--build-tests", "--package-path", destination.path])
@@ -745,6 +764,39 @@ struct NewCommandTests {
             throw error
         }
         if databaseReachable { await Self.dropDatabase(generatedDatabase) }
+    }
+
+    /// Writes a test into the generated app that uses CumulusTesting's
+    /// public names (#211, ADR 0028 decision 2), so the build proves an app
+    /// can link the product and `swift test` runs it. No Mongo, no app.
+    private static func plantRenderedFormProbe(in app: URL) throws {
+        try """
+        import CumulusTesting
+        import Testing
+
+        private struct ProbeDraft: Decodable {
+            var title: String
+            var subtitle: String?
+            var featured: Bool
+        }
+
+        @Test func renderedFormIsUsableFromAnApp() throws {
+            let html = \"\"\"
+                <form id="probe_form"><input type="hidden" name="authenticity_token" value="test">
+                <input name="title" value="Hello"><input name="subtitle" value="">
+                <input type="checkbox" name="featured" value="1" checked></form>
+                \"\"\"
+            let form = try RenderedForm(html, id: "probe_form")
+            let draft = try form.decode(ProbeDraft.self)
+            #expect(draft.title == "Hello")
+            #expect(form.unsetFields(of: draft) == ["subtitle"])
+            #expect(form["authenticity_token"] == "test")
+            #expect(TestBrowser().formToken == nil)
+        }
+
+        """.write(
+            to: app.appendingPathComponent("Tests/AppTests/RenderedFormProbeTests.swift"), atomically: true,
+            encoding: .utf8)
     }
 
     /// A production-environment boot without `MONGO_URL` (#119): exit status

@@ -113,8 +113,8 @@ code. #16, added later, is not in these counts and needs its own ADR.
 - [x] #168 — Gap: Root/Get refuse `any AsyncResponseEncodable` (closed by #208, or restated)
 - [x] #209 — Core: signed cookie sessions, secure tokens and flash through the render context
 - [x] #210 — Core: CSRF protection — `form_token` cookie, `context.csrfTokenField`, verification on non-GET
-- [ ] #211 — View: datetime-local helper and form round-trip tests (ADR 0028)
-  - [ ] ADR 0032 follow-up: round-trip tests use `TestBrowser`; no second token reader
+- [x] #211 — View: datetime-local helper and form round-trip tests (ADR 0028)
+  - [x] ADR 0032 follow-up: round-trip tests use `TestBrowser`; no second token reader
 - [ ] #212 — CLI: `cumulus g auth` — User, Session, sessions controller, auth filters, setup-when-empty
   - [ ] ADR 0032 follow-up: `cumulus new` layout emits `context.csrfMetaTags`; generated tests use `TestBrowser`
 - [ ] #213 — CLI: `cumulus g model|controller|scaffold`

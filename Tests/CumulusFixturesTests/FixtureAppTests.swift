@@ -78,20 +78,32 @@ struct FixtureAppTests {
     // `CumulusFixtures` enum, not the module's type. Member lookups
     // (`Routes.notes`) resolve, because `Vapor.Routes` has no such member.
 
-    @Test("the route table is the fixture's two routes")
-    func theRouteTableIsTheFixturesTwoRoutes() async throws {
+    /// Five rows since #211 added the reminder form's `edit` and `update`
+    /// (`update` answers PATCH and PUT), in their own group behind
+    /// `StartFormToken`.
+    @Test("the route table is the fixture's five routes")
+    func theRouteTableIsTheFixturesFiveRoutes() async throws {
         try await withApp(configure: CumulusFixtures.configure) { app in
             let table = app.cumulus.routeTable
-            #expect(table.map(\.method) == [.GET, .GET])
-            #expect(table.map(\.path) == ["/", "/notes/:title"])
-            #expect(table.map(\.controller) == ["PagesController", "NotesController"])
-            #expect(table.map(\.action) == [nil, "show"])
-            #expect(table.map(\.parameter) == [nil, "String"])
-            #expect(table.map(\.constraint) == [nil, nil])
+            #expect(table.map(\.method) == [.GET, .GET, .GET, .PATCH, .PUT])
             #expect(
-                table.allSatisfy {
-                    $0.filters == ["LoadSiteContext"] && $0.file == "CumulusFixtures/Routes.swift"
-                })
+                table.map(\.path) == [
+                    "/", "/notes/:title", "/reminders/:id/edit", "/reminders/:id", "/reminders/:id",
+                ])
+            #expect(
+                table.map(\.controller) == [
+                    "PagesController", "NotesController", "RemindersController", "RemindersController",
+                    "RemindersController",
+                ])
+            #expect(table.map(\.action) == [nil, "show", "edit", "update", "update"])
+            #expect(table.map(\.parameter) == [nil, "String", "String", "String", "String"])
+            #expect(table.map(\.constraint) == [nil, nil, nil, nil, nil])
+            #expect(
+                table.map(\.filters) == [
+                    ["LoadSiteContext"], ["LoadSiteContext"], ["StartFormToken"], ["StartFormToken"],
+                    ["StartFormToken"],
+                ])
+            #expect(table.allSatisfy { $0.file == "CumulusFixtures/Routes.swift" })
         }
     }
 
@@ -99,6 +111,8 @@ struct FixtureAppTests {
     func pathHelpersBuildTheFixturesPaths() {
         #expect(Routes.root.path().description == "/")
         #expect(Routes.notes.path("Ada Lovelace").description == "/notes/Ada%20Lovelace")
+        #expect(Routes.reminders.path("abc").description == "/reminders/abc")
+        #expect(Routes.reminders.editPath("abc").description == "/reminders/abc/edit")
     }
 
     @Test(

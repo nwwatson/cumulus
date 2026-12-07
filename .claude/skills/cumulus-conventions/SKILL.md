@@ -185,6 +185,25 @@ Rules that must hold in every template you write:
   test, because a misspelt optional field erases its stored value. In a
   `<textarea>`, write `{ post.bodyHTML.value }`, never the `SafeHTML` itself, and
   put the value on the line after the tag. A select must offer the stored value.
+  A date is `<input type="datetime-local" step="1" name="publishedAt"
+  value={ post.publishedAt?.datetimeLocal }>` — UTC, with seconds, which
+  `req.form` reads back. The round-trip test (CumulusTesting's
+  `RenderedForm`, in `AppTests`) renders the page with every field set, every
+  box checked and no select on its first option:
+
+  ```swift
+  let html = AdminPostsEdit(post: .filled, savedSlug: "s", categories: [.filled], errors: [])
+      .renderedHTML(context: RenderContext(csrfToken: "test"))
+  let form = try RenderedForm(html, id: "post_form")
+  let draft = try form.decode(Post.Draft.self)          // req.form's decoder
+  #expect(form.unsetFields(of: draft).isEmpty)          // nil optionals, false Bools
+  #expect(form["authenticity_token"] == "test")
+  var saved = Post.filled; saved.apply(draft); #expect(saved == .filled)
+  ```
+
+  Add a fixture with one box checked and one not, so swapped checkbox names
+  show. `RenderedForm` reads fields only; a request test's token comes from
+  `TestBrowser`.
 - A template that wraps content declares `children: Slot` in its header and
   renders it with `@children` — same rule in layouts and components. Reserved
   prop names (no `@template(…)` prop may take one, whatever its type):
@@ -624,6 +643,9 @@ release build. Mount it with `try app.assets.configure(importmap: importmap)`
 ## Testing rules
 
 - Swift Testing only (`@Test`, `#expect`, `@Suite`).
+- Apps link the `CumulusTesting` product (`RenderedForm`, `TestBrowser`) in
+  `AppTests` only, never in `App`. `TestDatabase` is `package`: it is
+  Cumulus's own `cumulus_test` database, not an app's.
 - Template compiler changes = golden files (see /golden), reviewed by hand.
 - ODM/queue = real MongoDB (env CUMULUS_TEST_MONGO_URL), skip cleanly when
   absent, never mock MongoKitten.

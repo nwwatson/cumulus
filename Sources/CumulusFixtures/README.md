@@ -6,11 +6,18 @@ engine ships so its own test suite has something real to boot.
 
 ## Inventory
 
-- **One model** — `Note` (`Sources/CumulusFixtures/Models/Note.swift`), a
-  `@Model("notes")` with a defaulted field and an `@Embedded` `Author` (#102,
-  ADR 0013) — the only place the macro is integration-tested against Mongo.
-  It declares one index, `title_1` (#106).
-- **Two controllers**, registered through `Routes`
+- **Two models**:
+  - `Note` (`Sources/CumulusFixtures/Models/Note.swift`), a
+    `@Model("notes")` with a defaulted field and an `@Embedded` `Author`
+    (#102, ADR 0013) — the only place the macro is integration-tested
+    against Mongo. It declares one index, `title_1` (#106).
+  - `Reminder` (`Sources/CumulusFixtures/Models/Reminder.swift`), a
+    `@Model("reminders")` with a `Draft`, `apply(_:)` and two validations
+    (ADR 0027, ADR 0030): the form round trip (#211, ADR 0028 decision 2).
+    One field of each kind a form carries: text, two textareas, an enum,
+    an optional date, an optional note id and two `Bool`s. No indexes, so
+    it is not in `app.cumulus.models`.
+- **Three controllers**, registered through `Routes`
   (`Sources/CumulusFixtures/Routes.swift`, ADR 0010):
   - `PagesController`
     (`Sources/CumulusFixtures/Controllers/PagesController.swift`), a
@@ -21,11 +28,20 @@ engine ships so its own test suite has something real to boot.
     `show(_:title:)` action takes the title as a typed param, loads a stored
     `Note` with `Note.find(\.title, title, on: req.db)` and renders it with the same page (#104, ADR 0013) — the route
     that proves a `ModelNotFound` reaches Vapor's error middleware as a 404.
+  - `RemindersController`
+    (`Sources/CumulusFixtures/Controllers/RemindersController.swift`), whose
+    `edit(_:id:)` renders the reminder form and `update(_:id:)` decodes it
+    with `req.form`, saves, and answers a `FormOutcome` — 303, or 422 with
+    the submitted values (#211, ADR 0027). `edit` returns the concrete
+    `Rendered<RemindersEdit>` because of #194.
 - **One route table** — `Routes` (`Sources/CumulusFixtures/Routes.swift`),
   an `enum Routes: RouteDefinition` (ADR 0010) with `Root(PagesController.home)`
   and `Resources(param: "title", show: NotesController.show)` — `GET /` and
-  `GET /notes/:title` — whose values are also the path helpers. Both routes
-  sit in one `Group(before: LoadSiteContext())`.
+  `GET /notes/:title` — in one `Group(before: LoadSiteContext())`, and
+  `Resources(edit: RemindersController.edit, update: RemindersController.update)`
+  — `GET /reminders/:id/edit`, `PATCH` and `PUT /reminders/:id` — in a
+  `Group(before: StartFormToken())` (#211, ADR 0029 decision 7). The values
+  are also the path helpers.
 - **One request local and one filter** — `Current.site`
   (`Sources/CumulusFixtures/Current.swift`) and `LoadSiteContext`
   (`Sources/CumulusFixtures/Filters/LoadSiteContext.swift`), read by the
@@ -35,10 +51,19 @@ engine ships so its own test suite has something real to boot.
   its `<link rel="stylesheet" href={ context.assetPath("fixture.css") }>` is
   the integration test of `RenderContext.assetPath` (#116, ADR 0011), and
   `configure` mounts `app.assets` the way the generated app does.
-- **One component** — `views/components/greeting.html`, compiled to
-  `Greeting`.
-- **One page** — `views/pages/home.html`, compiled to `PagesHome`, which uses
-  both the layout and the component.
+- **Three components** — `views/components/greeting.html`, compiled to
+  `Greeting`; and the reminder form's `views/components/reminder_fields.html`
+  and `views/components/form_errors.html` (ADR 0028's error box), compiled
+  to `ReminderFields` and `FormErrors` (#211).
+- **Two pages** — `views/pages/home.html`, compiled to `PagesHome`, which
+  uses both the layout and the `Greeting` component; and
+  `views/reminders/edit.html`, compiled to `RemindersEdit`, a whole document
+  with no `@layout` whose `<head>` writes `{ context.csrfMetaTags }` and
+  whose `<form id="reminder_form">` writes `{ context.csrfTokenField }` and
+  `_method` (#211). Only the real plugin proves what the compiler emits for
+  a textarea's leading newline, escaped values and `selected`/`checked`, so
+  the round-trip tests need it here. `layouts/public.html` is unchanged:
+  `FixtureTemplateTests` pins its bytes.
 - **Two same-basename pairs** — `views/notes/show.html` / `views/authors/show.html`
   and `views/notes/index.html` / `views/authors/index.html`, compiled to
   `NotesShow`, `AuthorsShow`, `NotesIndex`, `AuthorsIndex`. They exist only to
@@ -57,7 +82,13 @@ with `app.cumulus.routes(Routes.self)`, the way a dummy app's
 connects `app.cumulus.database` to `CUMULUS_TEST_MONGO_URL` when that server
 is reachable and boots without a database otherwise (#103), so the page
 tests keep running on machines without MongoDB, and registers `Note` in
-`app.cumulus.models` so `db prepare` knows its index (#106).
+`app.cumulus.models` so `db prepare` knows its index (#106). It calls
+`app.cumulus.secrets.configure()` before the routes (#211): `routes(_:)`
+refuses the reminder form's non-GET route without it, and in testing it
+uses a fixed key and reads no environment variable.
+
+The fixture is ahead of the `cumulus new` template here: the template has
+no form yet. #213 (scaffold) generates the first one.
 
 ## Growth rule
 
@@ -69,8 +100,10 @@ load-bearing for a real integration test is noise in both places.
 It grows only when a subsystem has nowhere else to be integration-tested —
 no unit-level test elsewhere in the repo can prove it end to end (booting an
 app, running a template through the real plugin, round-tripping a model
-against a real Mongo). The non-HTML templates (#173) are the latest case:
-only the real plugin proves that `.rss`, `.xml` and `.txt` under `views/` are
+against a real Mongo). The reminder form (#211) is the latest case: only the
+real plugin proves that a form rendered from `.html` reads back through
+`RenderedForm` unchanged. Before it, the non-HTML templates (#173): only the
+real plugin proves that `.rss`, `.xml` and `.txt` under `views/` are
 discovered and compiled. When you add to it:
 
 - Name the subsystem and the issue in the addition's doc comment or commit

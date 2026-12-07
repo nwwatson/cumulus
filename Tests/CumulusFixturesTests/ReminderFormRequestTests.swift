@@ -1,0 +1,153 @@
+import CumulusCore
+import CumulusData
+import CumulusTesting
+import Foundation
+import Testing
+import Vapor
+import VaporTesting
+
+@testable import CumulusFixtures
+
+/// The reminder form through the fixture app and a real Mongo: load the
+/// edit page, submit what it renders, and read the stored document (#211,
+/// ADR 0027 and ADR 0028). The token and cookie come from a `TestBrowser`
+/// and from nowhere else (ADR 0032).
+///
+/// Each test seeds its own note and reminder and deletes them by `_id`;
+/// `notes` is shared with other suites, so nothing here empties it.
+@Suite(
+    "Reminder form requests",
+    .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() })
+struct ReminderFormRequestTests {
+    /// Seeds a note and a reminder pointing at it, runs `test`, and deletes
+    /// both.
+    private func withSeeded(_ test: (Application, Database, Reminder) async throws -> Void) async throws {
+        try await withApp(configure: CumulusFixtures.configure) { app in
+            let db = try #require(app.cumulus.database.current)
+            let marker = UUID().uuidString
+            var note = Note(
+                id: ObjectID(), title: "note-\(marker)", body: "Seeded.", author: Author(name: "Ada Lovelace")
+            )
+            try await note.create(on: db)
+            var reminder = ReminderFixture.filled
+            reminder.id = ObjectID()
+            reminder.title = "reminder-\(marker)"
+            reminder.noteID = note.id
+            try await reminder.create(on: db)
+            do {
+                try await test(app, db, reminder)
+            } catch {
+                try? await reminder.delete(on: db)
+                try? await note.delete(on: db)
+                throw error
+            }
+            try await reminder.delete(on: db)
+            try await note.delete(on: db)
+        }
+    }
+
+    /// Loads the edit page into `browser` and reads its form.
+    private func loadForm(
+        _ app: Application, _ reminder: Reminder, into browser: inout TestBrowser
+    ) async throws -> RenderedForm {
+        var body = ""
+        try await app.testing().test(
+            .GET, Routes.reminders.editPath(reminder.id.hexString).description, headers: browser.headers
+        ) { response in
+            #expect(response.status == .ok)
+            browser.absorb(response.headers, body: response.body)
+            body = response.body.string
+        }
+        return try RenderedForm(body, id: "reminder_form")
+    }
+
+    /// What a browser with JavaScript off sends: its cookies and the form,
+    /// and no `X-CSRF-Token`, so only the form's field can pass the check
+    /// (ADR 0028 decision 4).
+    private func submitHeaders(_ browser: TestBrowser) -> HTTPHeaders {
+        var headers = browser.headers
+        headers.remove(name: "X-CSRF-Token")
+        headers.replaceOrAdd(name: .contentType, value: "application/x-www-form-urlencoded")
+        return headers
+    }
+
+    @Test("submitting the edit page unchanged saves the same reminder")
+    func editPageSubmitsUnchanged() async throws {
+        try await withSeeded { app, db, reminder in
+            var browser = TestBrowser()
+            let form = try await loadForm(app, reminder, into: &browser)
+            #expect(browser.formToken != nil)
+            #expect(form["authenticity_token"] == browser.formToken)
+            #expect(form["_method"] == "patch")
+            #expect(form["noteID"] == reminder.noteID?.hexString)
+
+            try await app.testing().test(
+                .POST, Routes.reminders.path(reminder.id.hexString).description,
+                headers: submitHeaders(browser), body: ByteBuffer(string: form.urlEncodedBody)
+            ) { response in
+                #expect(response.status == .seeOther)
+                #expect(
+                    response.headers.first(name: .location)
+                        == Routes.reminders.editPath(reminder.id.hexString).description)
+                browser.absorb(response.headers, body: response.body)
+            }
+            #expect(try await Reminder.find(\.id, reminder.id, on: db) == reminder)
+        }
+    }
+
+    @Test("an invalid submit re-renders the submitted values and the errors with a 422")
+    func invalidSubmitRerenders() async throws {
+        try await withSeeded { app, db, reminder in
+            var browser = TestBrowser()
+            var form = try await loadForm(app, reminder, into: &browser)
+            func set(_ name: String, _ value: String) {
+                let index = form.entries.lastIndex { $0.name == name }
+                #expect(index != nil, "the form has no \(name)")
+                if let index { form.entries[index].value = value }
+            }
+            let longSummary = String(repeating: "s", count: 30)
+            set("title", "")
+            set("summary", longSummary)
+            set("priority", "low")
+            form.entries.removeAll { $0.name == "done" }
+
+            var rerendered: RenderedForm?
+            try await app.testing().test(
+                .POST, Routes.reminders.path(reminder.id.hexString).description,
+                headers: submitHeaders(browser), body: ByteBuffer(string: form.urlEncodedBody)
+            ) { response in
+                #expect(response.status == .unprocessableEntity)
+                #expect(response.headers.first(name: .contentType) == "text/html; charset=utf-8")
+                let body = response.body.string
+                #expect(body.contains("<li>Title can&#39;t be blank</li>"))
+                #expect(body.contains("<li>Summary is too long (maximum is 20 characters)</li>"))
+                rerendered = try RenderedForm(body, id: "reminder_form")
+                browser.absorb(response.headers, body: response.body)
+            }
+            let page = try #require(rerendered)
+            #expect(page["title"] == "")
+            #expect(page["summary"] == longSummary)
+            #expect(page["priority"] == "low")
+            #expect(page["done"] == nil)
+            #expect(page["starred"] == "1")
+            #expect(page["noteID"] == reminder.noteID?.hexString)
+            #expect(page["dueAt"] == reminder.dueAt?.datetimeLocal)
+            #expect(page["details"] == form["details"])
+            #expect(page["authenticity_token"] == browser.formToken)
+            #expect(page["_method"] == "patch")
+
+            #expect(try await Reminder.find(\.id, reminder.id, on: db) == reminder)
+        }
+    }
+
+    @Test(
+        "an id that is not stored, or not an id, is a 404",
+        arguments: [ObjectID().hexString, "not-an-id"])
+    func unknownIdIs404(id: String) async throws {
+        try await withApp(configure: CumulusFixtures.configure) { app in
+            try await app.testing().test(.GET, Routes.reminders.editPath(id).description) { response in
+                #expect(response.status == .notFound)
+            }
+        }
+    }
+}
