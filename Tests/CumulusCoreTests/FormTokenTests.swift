@@ -161,6 +161,20 @@ private struct TokensController: Controller {
     struct Empty: Decodable {}
 }
 
+/// `/skipped_items`: member writes inside `Group(formToken: .skip)`, so the
+/// hidden `_method` POST is skipped too.
+private struct SkippedItemsController: Controller {
+    func update(_ req: Request, id: String) async throws -> FormOutcome {
+        req.adminLog("update \(id)")
+        return .redirect(to: RoutePath("/form"))
+    }
+
+    func destroy(_ req: Request, id: String) async throws -> FormOutcome {
+        req.adminLog("destroy \(id)")
+        return .redirect(to: RoutePath("/form"))
+    }
+}
+
 private enum TokenRoutes: RouteDefinition {
     static var body: some RouteContent {
         CumulusCore.Group(before: StartFormToken()) {
@@ -180,6 +194,7 @@ private enum TokenRoutes: RouteDefinition {
             CumulusCore.Group(before: Note("inner")) {
                 Resource("skipped-inner", create: TokenController.create)
             }
+            Resources(update: SkippedItemsController.update, destroy: SkippedItemsController.destroy)
         }
         CumulusCore.Group(before: Note("B"), formToken: .skip) {
             Resource("skipped-filtered", create: TokenController.create)
@@ -309,6 +324,18 @@ enum Forgery: String, CaseIterable, Sendable, CustomStringConvertible {
         case .valueFinalCharacter: return (finalCharacterVariants(of: value)[0] + "." + mac, token)
         }
     }
+}
+
+/// A carrier sent twice in one request, with the copy Vapor reads.
+enum Duplicate: String, CaseIterable, Sendable, CustomStringConvertible {
+    /// Two `authenticity_token` fields: the last counts.
+    case field
+    /// Two `X-CSRF-Token` headers: the first counts.
+    case header
+    /// Two `form_token` cookies in one `Cookie` header: the last counts.
+    case cookie
+
+    var description: String { rawValue }
 }
 
 /// The 422 page, pinned (ADR 0032 decision 2).
@@ -465,6 +492,58 @@ struct FormTokenTests {
             try await app.testing().test(.POST, "/tokens", headers: browser.headers) { response in
                 #expect(response.status == .seeOther)
             }
+            #expect(log.all == ["create"])
+        }
+    }
+
+    // MARK: Duplicates
+
+    /// Which of two copies of a carrier counts is Vapor's choice, not a
+    /// security property: either way the request passes only with the
+    /// cookie's token. Pinned so a Vapor upgrade that changes it fails here.
+    @Test(
+        "Vapor's duplicate handling, pinned: the last field, the first header and the last cookie count",
+        arguments: Duplicate.allCases)
+    func duplicatesArePinned(duplicate: Duplicate) async throws {
+        try await withTokenApp { app, log in
+            let browser = try await loadForm(app)
+            let other = try await loadForm(app)
+            let (mine, theirs) = (try formCookie(browser), try formCookie(other))
+            let token = browser.formToken!
+            let wrong = SecureToken.urlSafe(bytes: 32)
+            /// Sends the two copies in `order`.
+            func send(_ order: [String], expecting status: HTTPStatus) async throws {
+                var headers: HTTPHeaders = ["Content-Type": "application/x-www-form-urlencoded"]
+                var body = "title=x"
+                switch duplicate {
+                case .field:
+                    headers.add(name: .cookie, value: "form_token=\(mine)")
+                    body += order.map { "&authenticity_token=" + queryValue($0) }.joined()
+                case .header:
+                    headers.add(name: .cookie, value: "form_token=\(mine)")
+                    for value in order { headers.add(name: "X-CSRF-Token", value: value) }
+                case .cookie:
+                    headers.add(
+                        name: .cookie, value: order.map { "form_token=\($0)" }.joined(separator: "; "))
+                    headers.add(name: "X-CSRF-Token", value: token)
+                }
+                try await app.testing().test(
+                    .POST, "/tokens", headers: headers, body: ByteBuffer(string: body)
+                ) {
+                    #expect(
+                        $0.status == status,
+                        "the copies in \(status == .seeOther ? "passing" : "reversed") order")
+                }
+            }
+            // The cookie's token is `token`; `theirs` is another browser's cookie.
+            let passing: [String] =
+                switch duplicate {
+                case .field: [wrong, token]
+                case .header: [token, wrong]
+                case .cookie: [theirs, mine]
+                }
+            try await send(passing, expecting: .seeOther)
+            try await send(passing.reversed(), expecting: .unprocessableEntity)
             #expect(log.all == ["create"])
         }
     }
@@ -629,6 +708,18 @@ struct FormTokenTests {
                 log.all == [
                     "create /skipped", "inner", "create /skipped-inner", "B", "create /skipped-filtered",
                 ])
+        }
+    }
+
+    @Test(
+        "a skipped group's hidden _method POST reaches the action without a token",
+        arguments: [("patch", "update x"), ("delete", "destroy x")])
+    func skipCoversMethodOverride(override: String, runs: String) async throws {
+        try await withTokenApp { app, log in
+            try await sendWrite(.POST, "/skipped_items/x", to: app, body: "_method=\(override)") {
+                #expect($0.status == .seeOther)
+            }
+            #expect(log.all == [runs])
         }
     }
 

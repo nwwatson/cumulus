@@ -21,7 +21,8 @@ import Vapor
 /// A page rendered behind it fills `context.csrfTokenField` and
 /// `context.csrfMetaTags` with the token. The cookie has no expiry date, so
 /// it ends with the browser session; `req.resetFormToken()`
-/// replaces it at sign-in and sign-out.
+/// replaces it at sign-in and sign-out. A HEAD request sets the cookie too:
+/// Vapor serves HEAD from the GET route, filters and all.
 ///
 /// Every non-GET route in the Cumulus table checks the token, whether or not
 /// it is inside this filter; `Group(formToken: .skip)` opts routes out.
