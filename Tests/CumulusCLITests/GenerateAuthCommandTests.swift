@@ -55,6 +55,42 @@ struct GenerateAuthCommandTests {
         #expect(pending.arguments == ["Post"])
     }
 
+    @Test("a bare `cumulus g` prints the generator help without `pending`")
+    func bareGeneratePrintsTheGeneratorHelp() {
+        do {
+            _ = try CumulusCLI.parseAsRoot(["g"])
+            Issue.record("a bare `cumulus g` parsed")
+        } catch {
+            #expect(CumulusCLI.exitCode(for: error) == .success)
+            let message = CumulusCLI.fullMessage(for: error)
+            #expect(message.contains("USAGE: cumulus generate <subcommand>"), "\(message)")
+            #expect(message.contains("auth"), "\(message)")
+            #expect(!message.contains("pending"), "\(message)")
+        }
+    }
+
+    @Test("a refused re-run exits non-zero and writes nothing")
+    func refusedRerunExitsNonZero() throws {
+        try Self.withApp { app in
+            var first = try CumulusCLI.parseAsRoot(["g", "auth", app.path])
+            try first.run()
+            let before = try Self.snapshot(app)
+            do {
+                var second = try CumulusCLI.parseAsRoot(["g", "auth", app.path])
+                try second.run()
+                Issue.record("a re-run without --force succeeded")
+            } catch {
+                #expect(CumulusCLI.exitCode(for: error) == .failure)
+                #expect(
+                    CumulusCLI.message(for: error).contains(
+                        "these files already exist (pass --force to overwrite): "))
+            }
+            #expect(try Self.snapshot(app) == before, "a refused re-run changed a file")
+            var forced = try CumulusCLI.parseAsRoot(["g", "auth", app.path, "--force"])
+            try forced.run()
+        }
+    }
+
     @Test("writes every file into an app")
     func writesEveryFileIntoAnApp() throws {
         try Self.withApp { app in
