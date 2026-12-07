@@ -572,7 +572,9 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   (seeds and tests: `app.password.async`), which also hashes, then `create`.
   `beforeSave` clears both, and a `nil` optional is not stored, so only the
   bcrypt digest reaches Mongo. `insert(on:)` runs no hooks: never use it for
-  users.
+  users. `setPassword` ignores an empty password, as Rails' `password=`
+  ignores `""` (create reports "can't be blank", update keeps the digest),
+  and `User.authenticate` refuses one before any lookup.
 - Email is trimmed and lowercased in `beforeValidation`, so the unique index
   makes it unique in any letter case.
 - Sign-in and setup redirect when not needed: setup to `/admin` once any user

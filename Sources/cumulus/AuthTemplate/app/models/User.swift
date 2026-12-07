@@ -16,6 +16,10 @@ import Vapor
 /// is `async` and needs the request's hasher, so it is a method you call
 /// before the write.
 ///
+/// An empty password is ignored, as Rails' `password=` ignores `""`: on
+/// create it is "can't be blank", on update the stored digest is kept, and
+/// it never signs in.
+///
 /// `insert(on:)` runs no hooks, so it would store a `password` that is
 /// set. Use `create(on:)` for users.
 ///
@@ -81,9 +85,14 @@ extension User {
     /// the digest from `hasher`: `req.password.async` in a controller,
     /// `app.password.async` in seeds and tests. Rails analogue:
     /// `user.password = …` with `has_secure_password`.
+    ///
+    /// An empty `plain` changes nothing, as Rails' `password=` ignores
+    /// `""`: `create` then reports "can't be blank", and a `save` keeps the
+    /// stored digest.
     mutating func setPassword(
         _ plain: String, confirmation: String?, using hasher: AsyncPasswordHasher
     ) async throws {
+        guard !plain.isEmpty else { return }
         password = plain
         passwordConfirmation = confirmation
         passwordDigest = try await hasher.hash(plain).get()
@@ -96,9 +105,13 @@ extension User {
 
     /// The user with `login`'s email and password, or `nil`. An unknown
     /// email still hashes the password once, at the same cost, so the time
-    /// taken does not reveal which emails exist (ADR 0029 §4). Rails
-    /// analogue: `User.authenticate_by(email_address:, password:)`.
+    /// taken does not reveal which emails exist (ADR 0029 §4). An empty
+    /// password is `nil` at once, before any lookup or hashing, for every
+    /// email alike. Rails analogue:
+    /// `User.authenticate_by(email_address:, password:)`, which also
+    /// returns `nil` for a blank password.
     static func authenticate(_ login: Login, on req: Request) async throws -> User? {
+        guard !login.password.isEmpty else { return nil }
         let hasher = req.password.async
         guard let user = try await User.where(\.email == normalize(login.email)).first(on: req.db) else {
             _ = try await hasher.hash(login.password).get()
@@ -111,6 +124,8 @@ extension User {
     /// required on create, at most 72 bytes (bcrypt ignores the rest), and
     /// matching its confirmation. The complexity rules apply only when a
     /// password is given, so a `save` without one keeps the digest.
+    /// `setPassword` ignores an empty password, so one is "can't be blank"
+    /// on create and keeps the digest on update.
     static func checkPassword(_ user: User, _ errors: inout ValidationErrors<User>, _ write: WriteContext) {
         guard let password = user.password, !password.isEmpty else {
             if write.operation == .create { errors.add(\.password, "can't be blank") }

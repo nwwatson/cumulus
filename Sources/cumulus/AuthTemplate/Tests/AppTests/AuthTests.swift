@@ -85,12 +85,35 @@ struct AuthTests {
         }
     }
 
+    @Test("setup POST redirects once a user exists")
+    func setupPostRedirectsOnceAUserExists() async throws {
+        try await withAuthApp { app, db in
+            try await makeUser(app, db)
+            var browser = TestBrowser()
+            // The setup page is now a redirect with no body, so take the token from sign-in.
+            _ = try await get(app, "/admin/session/new", &browser)
+
+            let answer = try await post(
+                app, "/admin/setup",
+                [
+                    ("displayName", "Eve"), ("email", "eve@example.com"), ("password", Self.password),
+                    ("passwordConfirmation", Self.password),
+                ], &browser)
+            #expect(answer.status == .seeOther)
+            #expect(answer.location == "/admin")
+            #expect(!answer.setCookies.contains { $0.hasPrefix("session_token=") })
+            #expect(try await User.count(on: db) == 1)
+            #expect(try await App.Session.count(on: db) == 0)
+        }
+    }
+
     @Test("login succeeds")
     func loginSucceeds() async throws {
         try await withAuthApp { app, db in
             try await makeUser(app, db, email: "ada@example.com")
             var browser = TestBrowser()
             #expect(try await get(app, "/admin/session/new", &browser).status == .ok)
+            let before = try #require(browser.cookies["form_token"])
 
             let answer = try await post(
                 app, "/admin/session", [("email", " ADA@Example.com "), ("password", Self.password)], &browser
@@ -99,6 +122,14 @@ struct AuthTests {
             #expect(answer.location == "/admin")
             #expect(
                 answer.setCookies.contains { $0.hasPrefix("session_token=") && !$0.contains("Max-Age=0") })
+            #expect(try await App.Session.count(on: db) == 1)
+
+            // Sign-in resets the form token: the cookie is new, and the token
+            // the sign-in page gave no longer works.
+            #expect(answer.setCookies.contains { $0.hasPrefix("form_token=") && !$0.contains("Max-Age=0") })
+            #expect(browser.cookies["form_token"] != before)
+            let stale = try await post(app, "/admin/session", [("_method", "delete")], &browser)
+            #expect(stale.status == .unprocessableEntity)
             #expect(try await App.Session.count(on: db) == 1)
 
             let admin = try await get(app, "/admin", &browser)
@@ -232,6 +263,59 @@ struct AuthTests {
 
             let bo = try await makeUser(app, db, email: " Bo@X.io ")
             #expect(try await User.find(\.id, bo.id, on: db).email == "bo@x.io")
+        }
+    }
+
+    @Test("an empty password keeps the old one")
+    func emptyPasswordKeepsTheOldOne() async throws {
+        try await withAuthApp { app, db in
+            let made = try await makeUser(app, db)
+            var user = try await User.find(\.id, made.id, on: db)
+            let old = user.passwordDigest
+
+            try await user.setPassword("", confirmation: "", using: app.password.async)
+            #expect(user.password == nil)
+            #expect(user.passwordConfirmation == nil)
+            #expect(user.passwordDigest == old)
+
+            try await user.save(on: db)
+            let saved = try await User.find(\.id, made.id, on: db)
+            #expect(saved.passwordDigest == old)
+            #expect(try app.password.verify(Self.password, created: saved.passwordDigest))
+        }
+    }
+
+    @Test("an empty password on create is blank")
+    func emptyPasswordOnCreateIsBlank() async throws {
+        try await withAuthApp { app, db in
+            var user = User(displayName: "Ada Lovelace", email: "ada@example.com", role: .admin)
+            try await user.setPassword("", confirmation: "", using: app.password.async)
+            do {
+                try await user.create(on: db)
+                Issue.record("created a user with an empty password")
+            } catch let failed as ValidationFailed<User> {
+                #expect(failed.errors[\.password] == ["can't be blank"])
+            }
+            #expect(try await User.count(on: db) == 0)
+        }
+    }
+
+    @Test("sign-in with an empty password fails 422")
+    func signInWithAnEmptyPasswordFails() async throws {
+        try await withAuthApp { app, db in
+            var user = try await makeUser(app, db, email: "ada@example.com")
+            // An update with no typed password skips the password checks.
+            user.passwordDigest = try await app.password.async.hash("").get()
+            try await user.save(on: db)
+
+            var browser = TestBrowser()
+            _ = try await get(app, "/admin/session/new", &browser)
+            let answer = try await post(
+                app, "/admin/session", [("email", "ada@example.com"), ("password", "")], &browser)
+            #expect(answer.status == .unprocessableEntity)
+            #expect(answer.body.contains("Invalid email or password."))
+            #expect(!answer.setCookies.contains { $0.hasPrefix("session_token=") })
+            #expect(try await App.Session.count(on: db) == 0)
         }
     }
 
