@@ -43,8 +43,9 @@ enum GeneratorError: Error, CustomStringConvertible, Equatable {
     /// so a vanished entry under a symlinked root no longer shares the
     /// root's resolved prefix.
     case templateEntryOutsideRoot(entry: String, root: String)
-    /// `cumulus g auth` without `--force` found these paths, relative to the
-    /// app, already present, and wrote nothing.
+    /// A `cumulus g` generator, without `--skip` or `--force`, found these
+    /// paths, relative to the app, already present with different contents,
+    /// and wrote nothing (ADR 0033 decision 2).
     case filesExist([String])
 
     var description: String {
@@ -62,7 +63,8 @@ enum GeneratorError: Error, CustomStringConvertible, Equatable {
         case .templateEntryOutsideRoot(let entry, let root):
             return "template entry \(entry) is outside the template root \(root)"
         case .filesExist(let paths):
-            return "these files already exist (pass --force to overwrite): " + paths.joined(separator: ", ")
+            return "these files already exist with different contents "
+                + "(pass --skip to keep them or --force to overwrite): " + paths.joined(separator: ", ")
         }
     }
 }

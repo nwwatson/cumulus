@@ -1,0 +1,12 @@
+@template(post: Post, errors: [String])
+@layout(Layouts.Application(title: "Editing post"))
+<h1>Editing post</h1>
+<form id="post_form" action={ Routes.adminPosts.path(post.id) } method="post">
+  { context.csrfTokenField }
+  <input type="hidden" name="_method" value="patch">
+  <FormErrors messages={ errors } />
+  <AdminPostFields post={ post } />
+  <button>Update post</button>
+</form>
+<a href={ Routes.adminPosts.path(post.id) }>Show this post</a>
+<a href={ Routes.adminPosts.path() }>Back to posts</a>

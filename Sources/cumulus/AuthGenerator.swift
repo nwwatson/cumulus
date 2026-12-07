@@ -9,24 +9,13 @@ import Foundation
 /// checked-in tree copied byte for byte, with no placeholders; it never
 /// edits a file the app already has (routes, `configure`, `Package.swift`) —
 /// Swift source has no safe place to insert lines, so it prints them
-/// instead; and it refuses to overwrite anything unless `--force` is given.
+/// instead; and it writes through ``GeneratedFileWriter`` (ADR 0033
+/// decision 2): a file with the same bytes is `identical`, and one with
+/// other bytes refuses the run unless `--skip` keeps it or `--force`
+/// overwrites it.
 struct AuthGenerator {
     /// The app's root directory, already checked by `Dev.applicationDirectory`.
     let app: URL
-
-    /// One file `generate` wrote.
-    struct Written: Equatable {
-        /// The path relative to the app.
-        let path: String
-        /// Whether a file was already there and `--force` overwrote it.
-        let replaced: Bool
-
-        /// The Rails-style line the command prints: `create  <path>`, or
-        /// `force   <path>` for an overwritten file.
-        var line: String {
-            (replaced ? "force   " : "create  ") + path
-        }
-    }
 
     /// Locates the `AuthTemplate` resource bundled with the CLI executable.
     static func templateRoot() throws -> URL {
@@ -60,31 +49,21 @@ struct AuthGenerator {
         return files.sorted()
     }
 
-    /// Copies the bundled template into `app`. See ``generate(force:from:)``.
-    func generate(force: Bool) throws -> [Written] {
-        try generate(force: force, from: Self.templateRoot())
+    /// Copies the bundled template into `app`. See ``generate(policy:from:)``.
+    func generate(policy: WritePolicy) throws -> [GeneratedFileWriter.Outcome] {
+        try generate(policy: policy, from: Self.templateRoot())
     }
 
-    /// Copies every file under `root` into `app`, in two phases: first it
-    /// refuses with `GeneratorError.filesExist` when any target path exists
-    /// and `force` is false, so a refusal writes nothing; then it creates
-    /// the directories and writes each file's bytes verbatim. Taking `root`
+    /// Writes every file under `root` into `app` through
+    /// ``GeneratedFileWriter``, bytes verbatim, sorted by path. Under
+    /// `.refuse` a file that exists with other bytes throws
+    /// `GeneratorError.filesExist` before anything is written. Taking `root`
     /// is a test seam, as in `AppGenerator.generate(from:)`.
-    func generate(force: Bool, from root: URL) throws -> [Written] {
-        let fileManager = FileManager.default
-        let paths = try Self.files(from: root)
-        let existing = paths.filter { fileManager.fileExists(atPath: app.appendingPathComponent($0).path) }
-        if !force, !existing.isEmpty {
-            throw GeneratorError.filesExist(existing)
+    func generate(policy: WritePolicy, from root: URL) throws -> [GeneratedFileWriter.Outcome] {
+        let files = try Self.files(from: root).map { path in
+            GeneratedFile(path: path, contents: try Data(contentsOf: root.appendingPathComponent(path)))
         }
-        let replaced = Set(existing)
-        return try paths.map { path in
-            let target = app.appendingPathComponent(path)
-            try fileManager.createDirectory(
-                at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data(contentsOf: root.appendingPathComponent(path)).write(to: target, options: .atomic)
-            return Written(path: path, replaced: replaced.contains(path))
-        }
+        return try GeneratedFileWriter(app: app).write(files, policy: policy)
     }
 
     // MARK: Printed steps

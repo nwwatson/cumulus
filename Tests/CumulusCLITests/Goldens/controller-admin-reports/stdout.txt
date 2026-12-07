@@ -1,0 +1,16 @@
+create  app/controllers/admin/Admin.swift
+create  app/controllers/admin/ReportsController.swift
+create  app/config/admin_reports_routes.swift
+create  app/views/admin/reports/index.html
+create  app/views/admin/reports/show.html
+create  app/views/admin/reports/edit.html
+create  app/views/admin/reports/about.html
+create  Tests/AppTests/AdminReportsControllerTests.swift
+
+Next steps:
+
+1. In app/config/routes.swift, add inside `body`:
+
+        adminReports
+        adminReportsAbout
+

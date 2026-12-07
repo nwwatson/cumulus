@@ -212,10 +212,16 @@ let package = Package(
             name: "CumulusCLITests",
             // `Logging` is reached through `CumulusTesting` on purpose:
             // swift-log is not a declared package of this manifest.
+            // CumulusCore and CumulusTemplates (targets of this package)
+            // pin the CLI's copies of the plural, underscore and view-type
+            // naming rules against the framework's (ADR 0033).
             dependencies: [
-                "cumulus-cli", "CumulusData", "CumulusTesting",
+                "cumulus-cli", "CumulusCore", "CumulusData", "CumulusTemplates", "CumulusTesting",
                 .product(name: "MongoKitten", package: "MongoKitten"),
             ],
+            // Generator goldens are read from the source tree via #filePath;
+            // their `.swift` files must not compile into the test target.
+            exclude: ["Goldens"],
             swiftSettings: strictWarnings
         ),
     ]

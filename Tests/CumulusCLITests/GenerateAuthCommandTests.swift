@@ -39,20 +39,26 @@ struct GenerateAuthCommandTests {
         #expect(files.count == generatedAuthFiles.count)
     }
 
-    @Test("parses `g auth`, its directory and `--force`; other generators keep the milestone message")
+    @Test(
+        "parses `g auth`, its directory, `--force` and `--skip`; other generators keep the milestone message")
     func parsesTheCommand() throws {
         let plain = try #require(CumulusCLI.parseAsRoot(["g", "auth"]) as? GenerateAuth)
         #expect(plain.directory == ".")
-        #expect(plain.force == false)
+        #expect(plain.write.force == false)
+        #expect(try plain.write.policy() == .refuse)
 
         let forced = try #require(
             CumulusCLI.parseAsRoot(["generate", "auth", "app", "--force"]) as? GenerateAuth)
         #expect(forced.directory == "app")
-        #expect(forced.force == true)
+        #expect(forced.write.force == true)
+        #expect(try forced.write.policy() == .force)
 
-        let pending = try #require(CumulusCLI.parseAsRoot(["g", "model", "Post"]) as? GeneratePending)
-        #expect(pending.generator == "model")
-        #expect(pending.arguments == ["Post"])
+        let skipped = try #require(CumulusCLI.parseAsRoot(["g", "auth", "--skip"]) as? GenerateAuth)
+        #expect(try skipped.write.policy() == .skip)
+
+        let pending = try #require(CumulusCLI.parseAsRoot(["g", "job", "Welcome"]) as? GeneratePending)
+        #expect(pending.generator == "job")
+        #expect(pending.arguments == ["Welcome"])
     }
 
     @Test("a bare `cumulus g` prints the generator help without `pending`")
@@ -64,42 +70,57 @@ struct GenerateAuthCommandTests {
             #expect(CumulusCLI.exitCode(for: error) == .success)
             let message = CumulusCLI.fullMessage(for: error)
             #expect(message.contains("USAGE: cumulus generate <subcommand>"), "\(message)")
-            #expect(message.contains("auth"), "\(message)")
+            for generator in ["auth", "model", "controller", "scaffold"] {
+                #expect(message.contains(generator), "\(message)")
+            }
             #expect(!message.contains("pending"), "\(message)")
         }
     }
 
-    @Test("a refused re-run exits non-zero and writes nothing")
-    func refusedRerunExitsNonZero() throws {
-        try Self.withApp { app in
-            var first = try CumulusCLI.parseAsRoot(["g", "auth", app.path])
-            try first.run()
-            let before = try Self.snapshot(app)
+    // ADR 0033 decision 2: a file with the same bytes is `identical`, so an
+    // unchanged re-run succeeds; only a file with other bytes refuses.
+    @Test("a re-run over unchanged files is identical; an edited file is refused")
+    func rerunIsIdenticalAndAnEditIsRefused() throws {
+        try GeneratorTestSupport.withApp { app in
+            try GeneratorTestSupport.runCommand(["g", "auth", app.path])
+            let again = try AuthGenerator(app: app).generate(policy: .refuse)
+            #expect(again.map(\.action) == Array(repeating: .identical, count: generatedAuthFiles.count))
+            #expect(again.allSatisfy { $0.line == "identical  \($0.path)" })
+
+            let edited = app.appendingPathComponent("app/models/User.swift")
+            try Data("// mine\n".utf8).write(to: edited)
+            let before = try GeneratorTestSupport.snapshot(app)
             do {
-                var second = try CumulusCLI.parseAsRoot(["g", "auth", app.path])
-                try second.run()
-                Issue.record("a re-run without --force succeeded")
+                try GeneratorTestSupport.runCommand(["g", "auth", app.path])
+                Issue.record("a re-run over an edited file succeeded")
             } catch {
                 #expect(CumulusCLI.exitCode(for: error) == .failure)
                 #expect(
-                    CumulusCLI.message(for: error).contains(
-                        "these files already exist (pass --force to overwrite): "))
+                    CumulusCLI.message(for: error)
+                        == "these files already exist with different contents "
+                        + "(pass --skip to keep them or --force to overwrite): app/models/User.swift")
             }
-            #expect(try Self.snapshot(app) == before, "a refused re-run changed a file")
-            var forced = try CumulusCLI.parseAsRoot(["g", "auth", app.path, "--force"])
-            try forced.run()
+            #expect(try GeneratorTestSupport.snapshot(app) == before, "a refused re-run changed a file")
+
+            let skipped = try AuthGenerator(app: app).generate(policy: .skip)
+            #expect(skipped.filter { $0.action == .skip }.map(\.path) == ["app/models/User.swift"])
+            #expect(try Data(contentsOf: edited) == Data("// mine\n".utf8))
+
+            try GeneratorTestSupport.runCommand(["g", "auth", app.path, "--force"])
+            let template = try AuthGenerator.templateRoot().appendingPathComponent("app/models/User.swift")
+            #expect(try Data(contentsOf: edited) == Data(contentsOf: template))
         }
     }
 
     @Test("writes every file into an app")
     func writesEveryFileIntoAnApp() throws {
-        try Self.withApp { app in
+        try GeneratorTestSupport.withApp { app in
             let root = try AuthGenerator.templateRoot()
-            let written = try AuthGenerator(app: app).generate(force: false)
+            let written = try AuthGenerator(app: app).generate(policy: .refuse)
             let expected = try AuthGenerator.files(from: root)
             #expect(!expected.isEmpty)
             #expect(written.map(\.path) == expected)
-            #expect(written.allSatisfy { !$0.replaced })
+            #expect(written.allSatisfy { $0.action == .create })
             for path in expected {
                 let copied = try Data(contentsOf: app.appendingPathComponent(path))
                 let source = try Data(contentsOf: root.appendingPathComponent(path))
@@ -110,7 +131,7 @@ struct GenerateAuthCommandTests {
 
     @Test("refuses a directory that is not an application")
     func refusesADirectoryThatIsNotAnApplication() throws {
-        try Self.withTemporaryDirectory { directory in
+        try GeneratorTestSupport.withTemporaryDirectory { directory in
             let command = try #require(
                 CumulusCLI.parseAsRoot(["g", "auth", directory.path]) as? GenerateAuth)
             #expect(throws: DevError.notAnApplication(directory.standardizedFileURL.path)) {
@@ -122,14 +143,14 @@ struct GenerateAuthCommandTests {
 
     @Test("refuses existing files and writes nothing")
     func refusesExistingFilesAndWritesNothing() throws {
-        try Self.withTemporaryDirectory { directory in
+        try GeneratorTestSupport.withTemporaryDirectory { directory in
             let template = try Self.copiedTemplate(in: directory, adding: ["app/models/Planted.swift"])
-            let app = try Self.makeApp(in: directory)
+            let app = try GeneratorTestSupport.makeApp(in: directory)
             let planted = app.appendingPathComponent("app/models/Planted.swift")
             try Data("mine".utf8).write(to: planted)
 
             #expect(throws: GeneratorError.filesExist(["app/models/Planted.swift"])) {
-                try AuthGenerator(app: app).generate(force: false, from: template)
+                try AuthGenerator(app: app).generate(policy: .refuse, from: template)
             }
             #expect(try Data(contentsOf: planted) == Data("mine".utf8))
             for path in try AuthGenerator.files(from: template) where path != "app/models/Planted.swift" {
@@ -142,32 +163,32 @@ struct GenerateAuthCommandTests {
 
     @Test("`--force` overwrites and prints `force`")
     func forceOverwritesAndPrintsForce() throws {
-        try Self.withTemporaryDirectory { directory in
+        try GeneratorTestSupport.withTemporaryDirectory { directory in
             let template = try Self.copiedTemplate(in: directory, adding: ["app/models/Planted.swift"])
-            let app = try Self.makeApp(in: directory)
+            let app = try GeneratorTestSupport.makeApp(in: directory)
             let planted = app.appendingPathComponent("app/models/Planted.swift")
             try Data("mine".utf8).write(to: planted)
 
-            let written = try AuthGenerator(app: app).generate(force: true, from: template)
-            #expect(written.filter(\.replaced).map(\.path) == ["app/models/Planted.swift"])
+            let written = try AuthGenerator(app: app).generate(policy: .force, from: template)
+            #expect(written.filter { $0.action == .force }.map(\.path) == ["app/models/Planted.swift"])
             #expect(
                 try Data(contentsOf: planted)
                     == Data(contentsOf: template.appendingPathComponent("app/models/Planted.swift")))
             let line = try #require(written.first { $0.path == "app/models/Planted.swift" }).line
             #expect(line == "force   app/models/Planted.swift")
-            let created = try #require(written.first { !$0.replaced })
+            let created = try #require(written.first { $0.action == .create })
             #expect(created.line == "create  \(created.path)")
         }
     }
 
     @Test("skips artifacts planted in the template")
     func skipsArtifactsPlantedInTheTemplate() throws {
-        try Self.withTemporaryDirectory { directory in
+        try GeneratorTestSupport.withTemporaryDirectory { directory in
             let planted = [".build/index-build/x", ".swiftpm/y", ".DS_Store", "app/.DS_Store"]
             let template = try Self.copiedTemplate(in: directory, adding: planted)
-            let app = try Self.makeApp(in: directory)
+            let app = try GeneratorTestSupport.makeApp(in: directory)
 
-            let written = try AuthGenerator(app: app).generate(force: false, from: template)
+            let written = try AuthGenerator(app: app).generate(policy: .refuse, from: template)
             #expect(written.map(\.path) == (try AuthGenerator.files(from: AuthGenerator.templateRoot())))
             #expect(!written.contains { AppGenerator.isExcludedTemplateEntry($0.path) })
             for absent in [".build", ".swiftpm", "app/.DS_Store"] {
@@ -178,7 +199,7 @@ struct GenerateAuthCommandTests {
 
     @Test("prints the routes group, the models, the secrets and bcrypt lines, and the SECRET_KEY_BASE hint")
     func printsTheLinesToAdd() throws {
-        let text = AuthGenerator.instructions(manifest: try Self.manifest(withTesting: true))
+        let text = AuthGenerator.instructions(manifest: try GeneratorTestSupport.manifest(withTesting: true))
         for snippet in [
             AuthGenerator.routesSnippet, AuthGenerator.modelsLine, AuthGenerator.configureSnippet,
             AuthGenerator.secretHint,
@@ -199,20 +220,16 @@ struct GenerateAuthCommandTests {
 
     @Test("prints the CumulusTesting line only when the manifest lacks it")
     func printsTheTestingLineOnlyWhenNeeded() throws {
-        let current = AuthGenerator.instructions(manifest: try Self.manifest(withTesting: true))
+        let current = AuthGenerator.instructions(
+            manifest: try GeneratorTestSupport.manifest(withTesting: true))
         #expect(!current.contains(AuthGenerator.testingProductLine))
-        let older = AuthGenerator.instructions(manifest: try Self.manifest(withTesting: false))
+        let older = AuthGenerator.instructions(
+            manifest: try GeneratorTestSupport.manifest(withTesting: false))
         #expect(older.contains(AuthGenerator.testingProductLine))
         #expect(
             AuthGenerator.testingProductLine.contains(
                 #".product(name: "CumulusTesting", package: "cumulus")"#))
     }
-
-    /// The repo root, used as the generated app's `--path` dependency.
-    private static let repoRoot = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()  // GenerateAuthCommandTests.swift -> CumulusCLITests
-        .deletingLastPathComponent()  // CumulusCLITests -> Tests
-        .deletingLastPathComponent()  // Tests -> repo root
 
     @Test(
         "generated auth builds and its tests pass",
@@ -226,47 +243,50 @@ struct GenerateAuthCommandTests {
         // The generated tests boot `configure`, which connects, so they need
         // the test server; the build, the lint and the refusal always run.
         let databaseReachable = await TestDatabase.isReachable()
-        let generatedDatabase = try Self.generatedDatabaseURL()
+        let generatedDatabase = try GeneratorTestSupport.generatedDatabaseURL(named: "cumulus_generated_212")
         do {
-            try Self.withTemporaryDirectory { directory in
+            try GeneratorTestSupport.withTemporaryDirectory { directory in
                 let app = directory.appendingPathComponent("hello")
                 let dependency = CumulusDependency.path(
-                    AppGenerator.relativePath(from: app, to: Self.repoRoot))
+                    AppGenerator.relativePath(from: app, to: GeneratorTestSupport.repoRoot))
                 _ = try AppGenerator(destination: app, appName: "hello", cumulusDependency: dependency)
                     .generate()
 
-                let written = try AuthGenerator(app: app).generate(force: false)
+                let written = try AuthGenerator(app: app).generate(policy: .refuse)
                 #expect(written.map(\.path) == generatedAuthFiles.sorted())
-                #expect(written.allSatisfy { !$0.replaced })
+                #expect(written.allSatisfy { $0.action == .create })
                 try Self.applyPrintedLines(to: app)
 
-                let lint = try Self.run(
+                let lint = try GeneratorTestSupport.run(
                     [
                         "swift", "format", "lint", "--strict", "--configuration",
                         app.appendingPathComponent(".swift-format").path, "--recursive", "app", "Tests",
                     ], in: app)
                 #expect(lint.status == 0, "swift format lint failed:\n\(lint.output)")
 
-                let build = try Self.run(["swift", "build", "--build-tests", "--package-path", app.path])
+                let build = try GeneratorTestSupport.run([
+                    "swift", "build", "--build-tests", "--package-path", app.path,
+                ])
                 #expect(build.status == 0, "swift build failed:\n\(build.output)")
 
-                let before = try Self.snapshot(app)
-                #expect(throws: GeneratorError.filesExist(generatedAuthFiles.sorted())) {
-                    try AuthGenerator(app: app).generate(force: false)
-                }
-                #expect(try Self.snapshot(app) == before, "a refused re-run changed a file")
+                // ADR 0033 decision 2: an unchanged re-run is `identical`.
+                let before = try GeneratorTestSupport.snapshot(app)
+                let again = try AuthGenerator(app: app).generate(policy: .refuse)
+                #expect(again.allSatisfy { $0.action == .identical })
+                #expect(
+                    try GeneratorTestSupport.snapshot(app) == before, "an identical re-run changed a file")
 
                 guard databaseReachable else { return }
-                let test = try Self.run(
+                let test = try GeneratorTestSupport.run(
                     ["swift", "test", "--skip-build", "--package-path", app.path],
                     environment: ["CUMULUS_TEST_MONGO_URL": generatedDatabase])
                 #expect(test.status == 0, "swift test failed:\n\(test.output)")
             }
         } catch {
-            if databaseReachable { await Self.dropDatabase(generatedDatabase) }
+            if databaseReachable { await GeneratorTestSupport.dropDatabase(generatedDatabase) }
             throw error
         }
-        if databaseReachable { await Self.dropDatabase(generatedDatabase) }
+        if databaseReachable { await GeneratorTestSupport.dropDatabase(generatedDatabase) }
     }
 
     /// Adds what `instructions(manifest:)` prints to the app, from the same
@@ -296,84 +316,7 @@ struct GenerateAuthCommandTests {
         }
     }
 
-    /// Every file's bytes under the app's `app/` and `Tests/`, by path.
-    private static func snapshot(_ app: URL) throws -> [String: Data] {
-        var files: [String: Data] = [:]
-        for directory in ["app", "Tests"] {
-            let root = app.appendingPathComponent(directory)
-            let enumerator = try #require(
-                FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
-            for case let url as URL in enumerator where !url.hasDirectoryPath {
-                files[url.path] = try Data(contentsOf: url)
-            }
-        }
-        return files
-    }
-
-    /// The test server's URL with its database replaced by
-    /// `cumulus_generated_212`, so the generated tests' deletes never reach
-    /// a shared database.
-    private static func generatedDatabaseURL() throws -> String {
-        var components = try #require(
-            URLComponents(string: TestDatabase.url),
-            "CUMULUS_TEST_MONGO_URL is not a single-host URL; cannot derive the generated app's database")
-        components.path = "/cumulus_generated_212"
-        return try #require(components.string)
-    }
-
-    /// Drops the database at `url` through the framework's own connect.
-    private static func dropDatabase(_ url: String) async {
-        guard let database = try? await TestDatabase.connect(to: url) else { return }
-        try? await database.mongo.drop()
-        await database.close()
-    }
-
-    /// Runs `arguments` via `/usr/bin/env`, inheriting the environment plus
-    /// `environment`, and captures combined stdout and stderr.
-    private static func run(
-        _ arguments: [String], in directory: URL? = nil, environment: [String: String] = [:]
-    ) throws -> (status: Int32, output: String) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = arguments
-        if let directory { process.currentDirectoryURL = directory }
-        if !environment.isEmpty {
-            process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
-        }
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        var data = Data()
-        let status = try runToCompletion(process) {
-            data = pipe.fileHandleForReading.readDataToEndOfFile()
-        }
-        return (status, String(decoding: data, as: UTF8.self))
-    }
-
     // MARK: Helpers
-
-    /// The generated app's `Package.swift`, with or without the
-    /// CumulusTesting line apps made before #211 lack.
-    private static func manifest(withTesting: Bool) throws -> String {
-        let text = try String(
-            contentsOf: AppGenerator.templateRoot().appendingPathComponent("Package.swift"), encoding: .utf8)
-        let line = #".product(name: "CumulusTesting", package: "cumulus"),"#
-        try #require(text.contains(line))
-        return withTesting ? text : text.replacingOccurrences(of: line, with: "")
-    }
-
-    /// A fresh `cumulus new` app named `hello` under `directory`.
-    private static func makeApp(in directory: URL) throws -> URL {
-        let app = directory.appendingPathComponent("hello")
-        _ = try AppGenerator(destination: app, appName: "hello", cumulusDependency: .path("../cumulus"))
-            .generate()
-        return app
-    }
-
-    /// Runs `body` with a fresh `cumulus new` app.
-    private static func withApp(_ body: (URL) throws -> Void) throws {
-        try withTemporaryDirectory { directory in try body(try makeApp(in: directory)) }
-    }
 
     /// A copy of the bundled auth template under `directory`, with a file
     /// holding `junk` at each of `extra`.
@@ -390,11 +333,4 @@ struct GenerateAuthCommandTests {
         return template
     }
 
-    private static func withTemporaryDirectory(_ body: (URL) throws -> Void) throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("cumulus-auth-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        try body(directory)
-    }
 }

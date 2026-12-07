@@ -1,0 +1,10 @@
+@template(post: Post, errors: [String])
+@layout(Layouts.Application(title: "New post"))
+<h1>New post</h1>
+<form id="post_form" action={ Routes.adminPosts.path() } method="post">
+  { context.csrfTokenField }
+  <FormErrors messages={ errors } />
+  <AdminPostFields post={ post } />
+  <button>Create post</button>
+</form>
+<a href={ Routes.adminPosts.path() }>Back to posts</a>

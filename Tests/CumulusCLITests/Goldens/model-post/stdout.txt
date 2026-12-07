@@ -1,0 +1,8 @@
+create  app/models/Post.swift
+
+Next steps:
+
+1. In app/config/configure.swift, add Post.self to `app.cumulus.models`.
+
+2. Create the indexes: swift run App db prepare
+

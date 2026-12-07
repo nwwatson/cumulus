@@ -1,0 +1,11 @@
+@template(stockItem: StockItem)
+@layout(Layouts.Application(title: "Stock item"))
+@if let notice = context.flash.notice { <p>{ notice }</p> }
+<AdminStockItemItem stockItem={ stockItem } />
+<a href={ Routes.adminStockItems.editPath(stockItem.id) }>Edit this stock item</a>
+<a href={ Routes.adminStockItems.path() }>Back to stock items</a>
+<form id="delete_stock_item_form" action={ Routes.adminStockItems.path(stockItem.id) } method="post">
+  { context.csrfTokenField }
+  <input type="hidden" name="_method" value="delete">
+  <button>Destroy this stock item</button>
+</form>

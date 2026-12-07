@@ -1,0 +1,9 @@
+@template(posts: [Post])
+@layout(Layouts.Application(title: "Posts"))
+@if let notice = context.flash.notice { <p>{ notice }</p> }
+<h1>Posts</h1>
+@for post in posts {
+  <AdminPostItem post={ post } />
+  <a href={ Routes.adminPosts.path(post.id) }>Show this post</a>
+}
+<a href={ Routes.adminPosts.newPath() }>New post</a>

@@ -1,0 +1,30 @@
+create  app/models/Post.swift
+create  app/models/Post+Draft.swift
+create  app/controllers/admin/Admin.swift
+create  app/controllers/admin/PostsController.swift
+create  app/config/admin_posts_routes.swift
+create  app/views/admin/posts/index.html
+create  app/views/admin/posts/show.html
+create  app/views/admin/posts/new.html
+create  app/views/admin/posts/edit.html
+create  app/views/components/admin/post_item.html
+create  app/views/components/admin/post_fields.html
+create  app/views/components/form_errors.html
+create  Tests/AppTests/AdminPostsTests.swift
+create  Tests/AppTests/AdminPostsFormTests.swift
+
+Next steps:
+
+1. In app/config/routes.swift, add inside `body` (or put `adminPosts` in
+   the group `cumulus g auth` printed, to require sign-in):
+
+        Group(before: StartFormToken()) { adminPosts }
+
+2. In app/config/configure.swift, add Post.self to `app.cumulus.models`.
+
+3. In app/config/configure.swift, before `try app.cumulus.routes(Routes.self)`, add:
+
+    try app.cumulus.secrets.configure()
+
+4. Create the indexes: swift run App db prepare
+

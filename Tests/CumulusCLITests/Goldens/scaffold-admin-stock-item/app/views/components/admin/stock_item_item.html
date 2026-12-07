@@ -1,0 +1,15 @@
+@template(stockItem: StockItem)
+<p><strong>Title:</strong> { stockItem.title }</p>
+<p><strong>Subtitle:</strong> { stockItem.subtitle }</p>
+<p><strong>Body:</strong> { stockItem.body }</p>
+<p><strong>Notes:</strong> { stockItem.notes }</p>
+<p><strong>Quantity:</strong> { stockItem.quantity }</p>
+<p><strong>Rank:</strong> { stockItem.rank }</p>
+<p><strong>Price:</strong> { stockItem.price }</p>
+<p><strong>Discount:</strong> { stockItem.discount }</p>
+<p><strong>Featured:</strong> @if stockItem.featured { Yes } @else { No }</p>
+<p><strong>Starts at:</strong> { stockItem.startsAt.datetimeLocal }</p>
+<p><strong>Ends at:</strong> { stockItem.endsAt?.datetimeLocal }</p>
+<p><strong>Category:</strong> { stockItem.categoryID.hexString }</p>
+<p><strong>Owner:</strong> { stockItem.ownerID?.hexString }</p>
+<p><strong>Sku:</strong> { stockItem.sku }</p>

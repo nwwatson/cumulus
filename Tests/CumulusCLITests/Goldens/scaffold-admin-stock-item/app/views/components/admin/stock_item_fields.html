@@ -1,0 +1,45 @@
+@template(stockItem: StockItem)
+<label for="title">Title</label>
+<input id="title" type="text" name="title" value={ stockItem.title }>
+
+<label for="subtitle">Subtitle</label>
+<input id="subtitle" type="text" name="subtitle" value={ stockItem.subtitle }>
+
+<label for="body">Body</label>
+<textarea id="body" name="body">
+{ stockItem.body }</textarea>
+
+<label for="notes">Notes</label>
+<textarea id="notes" name="notes">
+{ stockItem.notes }</textarea>
+
+<label for="quantity">Quantity</label>
+<input id="quantity" type="number" step="1" name="quantity" value={ stockItem.quantity }>
+
+<label for="rank">Rank</label>
+<input id="rank" type="number" step="1" name="rank" value={ stockItem.rank }>
+
+<label for="price">Price</label>
+<input id="price" type="number" step="any" name="price" value={ stockItem.price }>
+
+<label for="discount">Discount</label>
+<input id="discount" type="number" step="any" name="discount" value={ stockItem.discount }>
+
+<label><input type="checkbox" name="featured" value="1" @if stockItem.featured { checked }> Featured</label>
+
+<label for="startsAt">Starts at</label>
+<input id="startsAt" type="datetime-local" step="1" name="startsAt"
+       value={ stockItem.startsAt.datetimeLocal }>
+
+<label for="endsAt">Ends at</label>
+<input id="endsAt" type="datetime-local" step="1" name="endsAt"
+       value={ stockItem.endsAt?.datetimeLocal }>
+
+<label for="categoryID">Category</label>
+<input id="categoryID" type="text" name="categoryID" value={ stockItem.categoryID.hexString }>
+
+<label for="ownerID">Owner</label>
+<input id="ownerID" type="text" name="ownerID" value={ stockItem.ownerID?.hexString }>
+
+<label for="sku">Sku</label>
+<input id="sku" type="text" name="sku" value={ stockItem.sku }>

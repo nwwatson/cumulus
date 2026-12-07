@@ -118,8 +118,8 @@ code. #16, added later, is not in these counts and needs its own ADR.
   - [ ] #242 — Testing: `TestBrowser.decodeReferences` misses a reference followed by a combining mark (found in #211 review)
 - [x] #212 — CLI: `cumulus g auth` — User, Session, sessions controller, auth filters, setup-when-empty
   - [x] ADR 0032 follow-up: `cumulus new` layout emits `context.csrfMetaTags`; generated tests use `TestBrowser`
-- [ ] #213 — CLI: `cumulus g model|controller|scaffold`
-  - [ ] ADR 0032 follow-up: `cumulus routes` shows form-token opt-outs
+- [x] #213 — CLI: `cumulus g model|controller|scaffold`
+  - [x] ADR 0032 follow-up: `cumulus routes` shows form-token opt-outs
 - [ ] #216 — Port: admin authentication — User, Session, setup, sign in/out (via `cumulus g auth`)
 - [ ] #217 — Port: admin layout, flash and dashboard stub
 - [ ] #214 — Risk: index migrations in anger — new and changed indexes against a deployed M1 database

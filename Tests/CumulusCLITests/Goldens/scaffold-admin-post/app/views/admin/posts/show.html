@@ -1,0 +1,11 @@
+@template(post: Post)
+@layout(Layouts.Application(title: "Post"))
+@if let notice = context.flash.notice { <p>{ notice }</p> }
+<AdminPostItem post={ post } />
+<a href={ Routes.adminPosts.editPath(post.id) }>Edit this post</a>
+<a href={ Routes.adminPosts.path() }>Back to posts</a>
+<form id="delete_post_form" action={ Routes.adminPosts.path(post.id) } method="post">
+  { context.csrfTokenField }
+  <input type="hidden" name="_method" value="delete">
+  <button>Destroy this post</button>
+</form>

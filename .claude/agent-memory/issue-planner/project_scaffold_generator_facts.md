@@ -1,0 +1,62 @@
+---
+name: cumulus-scaffold-generator-facts
+description: Facts probed while planning #213 (`cumulus g model|controller|scaffold`, ADR 0033) — ADR sample code is not compiled (a Resources argument-order error was found by building it), what a full CRUD scaffold needs from the framework and that it all exists, the CLI target's no-Vapor constraint on sharing inflection rules, lint behaviour on string literals and golden files under Tests, and the scratch-app plus container probe recipe with timings
+metadata:
+  type: project
+---
+
+Planned 2026-12-07 against master 8aed593. Probed on Swift 6.4.2 (macOS) and 6.2.4
+(`swift:6.2-noble`, native filesystem). Re-check before citing.
+
+- **An accepted ADR's Swift samples are not compiled.** ADR 0033's routes sample wrote
+  `Resources(in:, index:, show:, new:, create:, …)`; swiftc answers
+  `argument 'new' must precede argument 'show'`. `Resources.init` order is
+  `in, param, index, new, create, show, edit, update, destroy`. Build the ADR's sample output
+  in a scratch app before planning around it, and report mismatches as plan notes (the fix to
+  an accepted ADR is an `extends` record, see [[adr-nits-declined]]).
+- **A CRUD scaffold needs no new framework API** (all probed in a generated app):
+  `Resources` with an `ObjectID` param (`P` inferred from the actions; a non-hex id is a 404;
+  the route table prints the param as `ObjectId`), `Routes.x.path(model.id)` /
+  `editPath` / `newPath` inside templates, `.hexString` in templates without importing BSON,
+  `{ value }` for `Int`/`Double`/optionals (nil → `value=""`, Double 0 → `0.0`),
+  `@if let notice = context.flash.notice { … }`, `@template()` with no props (macOS only),
+  `req.form` decoding `Int`/`Double`/`Bool`/`Date`/`ObjectID` and optionals, and the
+  round trip `apply(decode(render(filled))) == filled` for all of them.
+- **`-> some AsyncResponseEncodable` actions passed to `Resources` build on 6.2.4 in debug**
+  when the routes are in their own file (the `g auth` shape). See
+  [[cumulus-swift62-existential-hang]] for when it hangs.
+- **`cumulus-cli` links no Vapor on purpose** (`Package.swift` comment: CumulusAssets +
+  ArgumentParser only). So the CLI cannot import `Inflector.pluralize` / `String.underscored`
+  (CumulusCore) or `ValidationErrors.humanized` (CumulusData, internal). A generator that
+  needs those rules keeps its own copy; a test target may depend on CumulusCore and
+  CumulusTemplates (`TemplateTypeName.derive(fromViewPath:)`) to pin agreement.
+- **A checkbox cannot carry `Bool?`**: unchecked is absent, which decodes as `nil`, so a
+  stored `false` becomes `nil` on save. Refuse or avoid optional booleans in generated forms.
+- **`swift format lint` does not flag long lines inside a multi-line string literal**
+  (probed with the repo's `.swift-format`, 110 columns), so emitter source may hold long
+  literal lines. Generated `.swift` output is still linted in the nested app.
+- **Files under `Tests/**` are linted by `bin/check`** (`--recursive Sources Tests Plugins`),
+  so golden `.swift` files there get a format check for free, but need an `exclude:` on the
+  test target or they compile into it.
+- **`RouteEntry` has only the internal memberwise init**; `RouteTableCommandTests.entry` and
+  `Cumulus+Routes.swift` are its two callers. `FixtureAppTests` pins the fixture table field
+  by field.
+- **Shared-writer semantics change `g auth`:** under create/identical/skip/force a re-run over
+  unchanged files is all `identical` and exits 0, so tests that pinned "a re-run refuses"
+  must edit a file first.
+- **Probe recipe and timings:** `.build/debug/cumulus new <scratch>/probe --path <worktree>`,
+  `g auth`, hand-write the planned output, apply the printed lines; cold `swift build`
+  1m50s on macOS, `swift test` seconds after. For Linux: `git archive HEAD` of the worktree
+  to `cumulus/`, the app beside it with its dependency path rewritten to `../cumulus`, piped
+  by `tar` into a named container; `swift build --build-tests` took 191 s, and the app's
+  tests reached the host's Mongo at `mongodb://host.docker.internal:27017/<db>`. Filter
+  build output through `grep -E "error|warning: |Build complete"`: a failed frontend command
+  line is tens of kilobytes. Drop the probe database afterwards.
+
+**Why:** #213 is the first generator whose output depends on its arguments; these decided
+what the plan could promise and where ADR 0033's samples needed correcting.
+
+**How to apply:** cite for #218 (port runs the scaffold), M3's `g job`/`g mailer`, any later
+generator or emitter work, and any plan that leans on an ADR's sample code. Related:
+[[cumulus-auth-generator-facts]], [[cumulus-form-test-helper-facts]],
+[[cumulus-routes-dsl-facts]], [[cumulus-swiftpm-consumer-facts]].

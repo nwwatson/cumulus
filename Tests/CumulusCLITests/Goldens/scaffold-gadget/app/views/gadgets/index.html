@@ -1,0 +1,9 @@
+@template(gadgets: [Gadget])
+@layout(Layouts.Application(title: "Gadgets"))
+@if let notice = context.flash.notice { <p>{ notice }</p> }
+<h1>Gadgets</h1>
+@for gadget in gadgets {
+  <GadgetItem gadget={ gadget } />
+  <a href={ Routes.gadgets.path(gadget.id) }>Show this gadget</a>
+}
+<a href={ Routes.gadgets.newPath() }>New gadget</a>

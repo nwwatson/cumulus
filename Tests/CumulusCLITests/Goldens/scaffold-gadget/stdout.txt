@@ -1,0 +1,29 @@
+create  app/models/Gadget.swift
+create  app/models/Gadget+Draft.swift
+create  app/controllers/GadgetsController.swift
+create  app/config/gadgets_routes.swift
+create  app/views/gadgets/index.html
+create  app/views/gadgets/show.html
+create  app/views/gadgets/new.html
+create  app/views/gadgets/edit.html
+create  app/views/components/gadget_item.html
+create  app/views/components/gadget_fields.html
+create  app/views/components/form_errors.html
+create  Tests/AppTests/GadgetsTests.swift
+create  Tests/AppTests/GadgetsFormTests.swift
+
+Next steps:
+
+1. In app/config/routes.swift, add inside `body` (or put `gadgets` in
+   the group `cumulus g auth` printed, to require sign-in):
+
+        Group(before: StartFormToken()) { gadgets }
+
+2. In app/config/configure.swift, add Gadget.self to `app.cumulus.models`.
+
+3. In app/config/configure.swift, before `try app.cumulus.routes(Routes.self)`, add:
+
+    try app.cumulus.secrets.configure()
+
+4. Create the indexes: swift run App db prepare
+

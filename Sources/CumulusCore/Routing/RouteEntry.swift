@@ -38,6 +38,14 @@ public struct RouteEntry: Sendable, Hashable {
     /// The param's constraint (`slug`), or `nil`.
     public let constraint: String?
 
+    /// Whether a request to this route has its form token checked: `false`
+    /// for every GET row and for a row declared inside
+    /// `Group(formToken: .skip)` (ADR 0032 decision 2, ADR 0033).
+    /// `cumulus routes` marks a non-GET row whose check is off with
+    /// `formToken: .skip`. No Rails analogue: `rails routes` does not show
+    /// `skip_forgery_protection`.
+    public let checksFormToken: Bool
+
     // `HTTPMethod` is `Equatable` but not `Hashable`; it hashes by its raw
     // value.
     public func hash(into hasher: inout Hasher) {
@@ -50,5 +58,6 @@ public struct RouteEntry: Sendable, Hashable {
         hasher.combine(filters)
         hasher.combine(parameter)
         hasher.combine(constraint)
+        hasher.combine(checksFormToken)
     }
 }

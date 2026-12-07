@@ -103,6 +103,7 @@ struct FixtureAppTests {
                     ["LoadSiteContext"], ["LoadSiteContext"], ["StartFormToken"], ["StartFormToken"],
                     ["StartFormToken"],
                 ])
+            #expect(table.map(\.checksFormToken) == [false, false, false, true, true])
             #expect(table.allSatisfy { $0.file == "CumulusFixtures/Routes.swift" })
         }
     }
