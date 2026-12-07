@@ -94,6 +94,13 @@ struct SecretsTests {
         #expect(!short.contains("hunter2"))
     }
 
+    @Test("notConfigured names the feature and the call that turns it on")
+    func notConfiguredText() {
+        let text = SecretsError.notConfigured(feature: "StartFormToken").description
+        #expect(text.contains("StartFormToken"))
+        #expect(text.contains("try app.cumulus.secrets.configure()"))
+    }
+
     @Test("the key matters: another key reads nil, the same key reads back")
     func theKeyMatters() async throws {
         let other = String(repeating: "fedcba9876543210", count: 4)

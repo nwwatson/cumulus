@@ -126,7 +126,13 @@ let package = Package(
         // MARK: Test support
         // A library only test targets (and the fixture's `configure`) link —
         // Vapor's `VaporTesting` is the precedent. Not in any product.
-        .target(name: "CumulusTesting", dependencies: ["CumulusData"], swiftSettings: strictWarnings),
+        // `Vapor` for `TestBrowser`'s `HTTPHeaders` and `ByteBuffer` (ADR
+        // 0032 decision 1); the package already depends on it.
+        .target(
+            name: "CumulusTesting",
+            dependencies: ["CumulusData", .product(name: "Vapor", package: "vapor")],
+            swiftSettings: strictWarnings
+        ),
 
         // MARK: CLI
         .executableTarget(
@@ -146,7 +152,7 @@ let package = Package(
         .testTarget(
             name: "CumulusCoreTests",
             dependencies: [
-                "CumulusCore", "CumulusView", "CumulusAssets",
+                "CumulusCore", "CumulusView", "CumulusAssets", "CumulusTesting",
                 .product(name: "VaporTesting", package: "vapor"),
             ],
             swiftSettings: strictWarnings

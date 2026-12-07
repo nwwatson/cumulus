@@ -18,6 +18,15 @@ extension Application.Cumulus {
     /// Vapor's default (16 KB). Raise `defaultMaxBodySize` before this call
     /// for it to count.
     ///
+    /// Every route that is not GET checks the form token first — before
+    /// `_method` is read, before the param is parsed and before any filter —
+    /// unless it is inside `Group(formToken: .skip)`. A request whose
+    /// `authenticity_token` field or `X-CSRF-Token` header does not equal its
+    /// signed `form_token` cookie gets a fixed 422 page and the action does
+    /// not run (Rails' `protect_from_forgery`; ADR 0029 decision 7, ADR 0032
+    /// decision 2). `StartFormToken` gives the browser the cookie. Routes
+    /// added with plain `app.post` are not checked.
+    ///
     /// A route that is not GET needs signed cookies, so this throws
     /// ``RouteError/secretsNotConfigured(method:path:)`` unless
     /// `app.cumulus.secrets.configure()` was called first (ADR 0029
@@ -46,7 +55,10 @@ extension Application.Cumulus {
                 case .POST, .PATCH, .PUT: formBody
                 default: .collect
                 }
-            application.on(route.method, components, body: body, use: route.handler)
+            let handler =
+                route.method != .GET && route.checksFormToken
+                ? FormToken.guarding(route.handler) : route.handler
+            application.on(route.method, components, body: body, use: handler)
             guard route.listed else {
                 hidden.append((route.method, route.path))
                 continue

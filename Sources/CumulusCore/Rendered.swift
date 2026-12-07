@@ -7,7 +7,8 @@ import Vapor
 /// is deferred to `encodeResponse(for:)` rather than done inside `render(_:)`
 /// itself: the framework holds the request exactly where it builds the
 /// `RenderContext` (M1 fills the asset paths and the importmap from `app.assets` here, ADR 0011;
-/// M2 fills `flash` here, ADR 0029, without any action signature changing) —
+/// M2 fills `flash` and the form token here, ADRs 0029 and 0028, without any
+/// action signature changing) —
 /// the request itself never reaches a template. Branching between rendering
 /// and, say, a redirect is an M2 concern; a `Rendered` is always exactly one
 /// outcome.
@@ -32,13 +33,20 @@ public struct Rendered<Page: Template>: AsyncResponseEncodable, Sendable {
     /// deletes, merged per field with this render's `notice` and `alert`
     /// (this render's win). A message set with `req.flash` in this request is
     /// for the next page and is not shown (ADR 0029 decision 2).
+    ///
+    /// The page's form token is the `form_token` cookie's: the one this
+    /// request set (`StartFormToken`, `req.resetFormToken()`) if any, else
+    /// the one the browser sent. With neither, `context.csrfTokenField` and
+    /// `context.csrfMetaTags` are empty (ADR 0029 decision 7).
     public func encodeResponse(for request: Request) async throws -> Response {
         let incoming = request.incomingFlash
         request.consumeFlash()
         let flash = FlashMessages(notice: notice ?? incoming.notice, alert: alert ?? incoming.alert)
         var buffer = HTMLBuffer()
         page.render(
-            into: &buffer, context: try request.application.assets.renderContext(for: request, flash: flash))
+            into: &buffer,
+            context: try request.application.assets.renderContext(
+                for: request, flash: flash, csrfToken: request.signedCookies[FormToken.cookieName]))
         let body = buffer.withUnsafeBytes { request.byteBufferAllocator.buffer(bytes: $0) }
         let response = Response(status: status, body: .init(buffer: body))
         response.headers.contentType = .html

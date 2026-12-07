@@ -92,16 +92,18 @@ extension Application {
         /// appears without a restart; each unresolved pin is logged as a
         /// warning on `request`. A duplicate logical path throws.
         ///
-        /// `flash` is what the page shows (ADR 0029); only `Rendered` passes
-        /// one, so XML and text documents get none.
-        func renderContext(for request: Request, flash: FlashMessages = FlashMessages()) throws
-            -> RenderContext
-        {
+        /// `flash` is what the page shows (ADR 0029) and `csrfToken` the
+        /// form token it writes (ADR 0028 decision 4); only `Rendered` passes
+        /// them, so XML and text documents get neither.
+        func renderContext(
+            for request: Request, flash: FlashMessages = FlashMessages(), csrfToken: String? = nil
+        ) throws -> RenderContext {
             if let state {
                 return RenderContext(
-                    assetPaths: state.paths, importmapTags: state.importmapTags, flash: flash)
+                    assetPaths: state.paths, importmapTags: state.importmapTags, flash: flash,
+                    csrfToken: csrfToken)
             }
-            guard let importmap else { return RenderContext(flash: flash) }
+            guard let importmap else { return RenderContext(flash: flash, csrfToken: csrfToken) }
             let root = URL(fileURLWithPath: application.directory.workingDirectory)
             let files = try AssetScan.scan(root)
             let resolution = importmap.resolve(
@@ -109,7 +111,8 @@ extension Application {
             for problem in resolution.problems {
                 request.logger.warning("\(problem.description)")
             }
-            return RenderContext(importmapTags: ImportmapTags.render(resolution), flash: flash)
+            return RenderContext(
+                importmapTags: ImportmapTags.render(resolution), flash: flash, csrfToken: csrfToken)
         }
     }
 }

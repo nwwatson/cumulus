@@ -112,7 +112,7 @@ code. #16, added later, is not in these counts and needs its own ADR.
 - [x] #208 — Controllers: decode forms into Draft structs; render-or-redirect outcomes with 303/422
 - [x] #168 — Gap: Root/Get refuse `any AsyncResponseEncodable` (closed by #208, or restated)
 - [x] #209 — Core: signed cookie sessions, secure tokens and flash through the render context
-- [ ] #210 — Core: CSRF protection — per-session token, `context.csrfTokenField`, verification on non-GET
+- [x] #210 — Core: CSRF protection — `form_token` cookie, `context.csrfTokenField`, verification on non-GET
 - [ ] #211 — View: datetime-local helper and form round-trip tests (ADR 0028)
 - [ ] #212 — CLI: `cumulus g auth` — User, Session, sessions controller, auth filters, setup-when-empty
 - [ ] #213 — CLI: `cumulus g model|controller|scaffold`

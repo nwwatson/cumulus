@@ -5,6 +5,9 @@ import Vapor
 ///
 /// Rails analogue: `Rack::MethodOverride`. Vapor picks a route before it
 /// runs middleware, so the choice is made inside the POST handler instead.
+/// The form-token check wraps that handler, so it runs before `_method` is
+/// read: a POST with no valid token is a 422 whatever `_method` says (ADR
+/// 0029 decision 7).
 enum MethodOverride {
     /// What a POST's `_method` field asks for.
     enum Choice: Equatable {

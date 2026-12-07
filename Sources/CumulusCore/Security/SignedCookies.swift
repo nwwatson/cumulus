@@ -30,7 +30,10 @@ extension Request {
 /// name gains the `__Host-` prefix on the wire; code always uses the short
 /// name, and there is no fallback to it when reading.
 ///
-/// The name `flash` is taken: `req.flash` stores its messages there.
+/// The names `flash` and `form_token` are taken: `req.flash` stores its
+/// messages in one, and `StartFormToken` the form token in the other. No
+/// cookie's name may begin with `authenticity_token`, because Turbo finds
+/// its token cookie by that prefix (ADR 0028 decision 4).
 ///
 /// When `configure()` was not called, reads are `nil`, and `set` and
 /// `delete` log an error and send nothing.

@@ -84,13 +84,12 @@ private func reason(of response: TestingHTTPResponse) throws -> String {
     return try response.content.decode(ErrorBody.self).reason
 }
 
-/// Posts `body` to `/users` with `contentType`.
+/// Posts `body` to `/users` with `contentType` and a form token.
 private func postUsers(
     _ body: String, contentType: String? = form, to tester: any TestingApplicationTester,
     _ check: (TestingHTTPResponse) async throws -> Void
 ) async throws {
-    var headers = HTTPHeaders()
-    if let contentType { headers.replaceOrAdd(name: .contentType, value: contentType) }
+    let headers = formTokenHeaders(try await formTokenBrowser(tester), contentType: contentType)
     try await tester.test(
         .POST, "/users", headers: headers, body: ByteBuffer(string: body), afterResponse: check)
 }
@@ -192,7 +191,7 @@ struct FormRequestTests {
     func aLongUpdate(method: HTTPMethod) async throws {
         try await withAdminRoutes(FormProfileRoutes.self) { app, log in
             let tester = try app.testing(method: .running(port: 0))
-            let headers: HTTPHeaders = ["Content-Type": form]
+            let headers = formTokenHeaders(try await formTokenBrowser(tester), contentType: form)
             try await tester.test(
                 method, "/profiles/7", headers: headers,
                 body: ByteBuffer(string: "name=" + String(repeating: "a", count: 200_000))

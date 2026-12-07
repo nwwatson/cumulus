@@ -100,9 +100,15 @@ private enum FlashRoutes: RouteDefinition {
 }
 
 /// Runs `test` against an app serving ``FlashRoutes`` with signed cookies
-/// on and the asset middleware mounted.
+/// on, the asset middleware mounted and the form-token page
+/// (``addFormTokenPage(to:)``).
 private func withFlashApp(_ test: (Application) async throws -> Void) async throws {
-    try await withCookieApp(routes: FlashRoutes.self, setup: { app in app.assets.configure() }, test)
+    try await withCookieApp(
+        routes: FlashRoutes.self,
+        setup: { app in
+            app.assets.configure()
+            addFormTokenPage(to: app)
+        }, test)
 }
 
 /// The `flash` cookie a redirect with `notice` leaves.
@@ -255,7 +261,8 @@ struct FlashTests {
     @Test(".invalid(render(page, alert:)) is a 422 showing the alert, with no flash cookie")
     func invalidShowsTheAlert() async throws {
         try await withFlashApp { app in
-            try await app.testing().test(.POST, "/entries") { response in
+            let browser = try await formTokenBrowser(app.testing())
+            try await app.testing().test(.POST, "/entries", headers: browser.headers) { response in
                 #expect(response.status == .unprocessableEntity)
                 #expect(response.body.string == "notice=- alert=Invalid.")
                 #expect(response.headers[.setCookie].isEmpty)

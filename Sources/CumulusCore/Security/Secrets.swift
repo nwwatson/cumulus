@@ -15,7 +15,8 @@ extension Application.Cumulus {
         public let application: Application
 
         /// Reads `SECRET_KEY_BASE` and turns on signed cookies
-        /// (`req.signedCookies`) and flash (`req.flash`, `context.flash`).
+        /// (`req.signedCookies`), flash (`req.flash`, `context.flash`) and
+        /// form tokens (`StartFormToken`, `context.csrfTokenField`).
         ///
         /// Rails analogue: `secret_key_base`, with `cookies.signed` and
         /// `flash` switched on. Call it in `configure`, before
@@ -41,8 +42,9 @@ extension Application.Cumulus {
         ///
         /// `routes(_:)` throws when a route is not GET and this was not
         /// called. An app with only GET routes boots without it; signed
-        /// cookies and flash then read as empty, and writing one logs an
-        /// error and sends nothing.
+        /// cookies and flash then read as empty, writing one logs an error
+        /// and sends nothing, and `StartFormToken` throws
+        /// ``SecretsError/notConfigured(feature:)`` (a 500).
         ///
         /// It installs the middleware that writes the cookies at
         /// `.beginning`, outside Vapor's `ErrorMiddleware`, so a thrown
