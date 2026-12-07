@@ -23,6 +23,7 @@ let package = Package(
             ]
         ),
         .library(name: "CumulusTemplates", targets: ["CumulusTemplates"]),
+        .library(name: "CumulusTesting", targets: ["CumulusTesting"]),
         .executable(name: "cumulus", targets: ["cumulus-cli"]),
         .plugin(name: "CumulusTemplatePlugin", targets: ["CumulusTemplatePlugin"]),
     ],
@@ -124,13 +125,18 @@ let package = Package(
         ),
 
         // MARK: Test support
-        // A library only test targets (and the fixture's `configure`) link —
-        // Vapor's `VaporTesting` is the precedent. Not in any product.
+        // A library for test targets — the repo's own, the fixture's
+        // `configure`, and an app's `AppTests` through the `CumulusTesting`
+        // product (ADR 0028 decision 2); an app links it in tests only.
+        // Vapor's `VaporTesting` is the precedent. It stays free of
+        // `Testing` and `VaporTesting` so it is a plain library any target
+        // can link: it sends no requests and asserts nothing. `CumulusCore`
+        // directly, for `RenderedForm`'s use of the `req.form` decoder;
         // `Vapor` for `TestBrowser`'s `HTTPHeaders` and `ByteBuffer` (ADR
-        // 0032 decision 1); the package already depends on it.
+        // 0032 decision 1); the package already depends on both.
         .target(
             name: "CumulusTesting",
-            dependencies: ["CumulusData", .product(name: "Vapor", package: "vapor")],
+            dependencies: ["CumulusCore", "CumulusData", .product(name: "Vapor", package: "vapor")],
             swiftSettings: strictWarnings
         ),
 

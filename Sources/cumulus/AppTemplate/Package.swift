@@ -29,6 +29,7 @@ let package = Package(
             name: "AppTests",
             dependencies: [
                 "App",
+                .product(name: "CumulusTesting", package: "cumulus"),
                 .product(name: "VaporTesting", package: "vapor"),
             ]
         ),

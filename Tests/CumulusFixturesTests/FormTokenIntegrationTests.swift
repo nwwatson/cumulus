@@ -48,8 +48,8 @@ private enum NoteFormRoutes: RouteDefinition {
     }
 }
 
-/// Boots an app on the test database with only ``NoteFormRoutes``: the
-/// fixture app itself does not grow a form.
+/// Boots an app on the test database with only ``NoteFormRoutes``: this
+/// suite keeps its own routes.
 private func withNoteFormApp(_ test: (Application) async throws -> Void) async throws {
     try await withApp(configure: { app in
         try await app.cumulus.database.connect(to: TestDatabase.url)

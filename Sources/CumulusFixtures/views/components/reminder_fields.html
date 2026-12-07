@@ -1,0 +1,33 @@
+@template(reminder: Reminder, notes: [Note])
+<label for="title">Title</label>
+<input id="title" name="title" value={ reminder.title }>
+
+<label for="details">Details</label>
+<textarea id="details" name="details">
+{ reminder.details }</textarea>
+
+<label for="summary">Summary</label>
+<textarea id="summary" name="summary" rows="1">
+{ reminder.summary }</textarea>
+
+<label for="priority">Priority</label>
+<select id="priority" name="priority">
+  @for priority in Reminder.Priority.allCases {
+    <option value={ priority.rawValue } @if priority == reminder.priority { selected }>{ priority.rawValue }</option>
+  }
+</select>
+
+<label for="dueAt">Due at</label>
+<input id="dueAt" type="datetime-local" step="1" name="dueAt"
+       value={ reminder.dueAt?.datetimeLocal }>
+
+<label for="noteID">Note</label>
+<select id="noteID" name="noteID">
+  <option value="">No note</option>
+  @for note in notes {
+    <option value={ note.id.hexString } @if note.id == reminder.noteID { selected }>{ note.title }</option>
+  }
+</select>
+
+<label><input type="checkbox" name="done" value="1" @if reminder.done { checked }> Done</label>
+<label><input type="checkbox" name="starred" value="1" @if reminder.starred { checked }> Starred</label>

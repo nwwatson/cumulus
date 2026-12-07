@@ -32,6 +32,9 @@ public enum CumulusFixtures {
         // the generated app mounts it; the layout links through
         // `context.assetPath`.
         app.assets.configure()
+        // Signed cookies and the form token (ADR 0029): `routes(_:)` refuses a
+        // non-GET route without them. In testing it uses a fixed key.
+        try app.cumulus.secrets.configure()
         try app.cumulus.routes(Routes.self)
     }
 }

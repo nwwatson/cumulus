@@ -19,12 +19,15 @@ import Vapor
 /// - Any other type (an enum, an `ObjectID`, a single-value wrapper, an
 ///   array) is decoded from Vapor's `superDecoder`, rewrapped, so a string
 ///   inside it is normalized too.
-enum FormDecoder {
+///
+/// `package` so CumulusTesting's `RenderedForm.decode` calls this same
+/// function (ADR 0028 decision 2).
+package enum FormDecoder {
     /// Decodes `body` — the URL-encoded form, as sent — as a `T`.
     ///
     /// Every failure is a ``FormError``; no underlying error, whose text can
     /// echo the submitted input, escapes.
-    static func decode<T: Decodable>(_: T.Type, fromURLEncoded body: String) throws(FormError) -> T {
+    package static func decode<T: Decodable>(_: T.Type, fromURLEncoded body: String) throws(FormError) -> T {
         let decoder = URLEncodedFormDecoder(
             configuration: .init(dateDecodingStrategy: .custom(Self.datetimeLocal)))
         do {
@@ -118,7 +121,9 @@ enum FormDecoder {
         return date
     }
 
-    private static let utc: Calendar = {
+    /// The UTC Gregorian calendar `datetime-local` values are read with;
+    /// `Date.datetimeLocal` writes with it too, so the two cannot disagree.
+    static let utc: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         return calendar

@@ -7,6 +7,12 @@ import Testing
 /// generates probe files from the names it finds. There is no list to keep in
 /// sync: a new public type is probed the next time this runs.
 ///
+/// CumulusTesting is checked the same way since it became a product apps
+/// link in tests (ADR 0028 decision 2): its public names, beside Foundation
+/// and Vapor and beside the three modules; and `TestDatabase`, which is
+/// `package`, is out of an app's reach. The MongoKitten tests keep to the
+/// three modules ADR 0024 names.
+///
 /// Two directions, because they catch different things. The "cannot find
 /// type" probe (Foundation and Vapor only) enforces Decision 4: it fails for
 /// a name Foundation, Vapor or anything Vapor re-exports declares, including
@@ -23,6 +29,9 @@ struct PublicTypeNameTests {
         "Sources/CumulusCore", "Sources/CumulusData", "Sources/CumulusView",
     ]
 
+    /// The test-support library apps link (ADR 0028 decision 2).
+    static let testingDirectories = ["Sources/CumulusTesting"]
+
     /// A `public`/`open` type declaration at column 0 (optionally behind
     /// attributes on the same line); capture 1 is the name.
     static let declarationPattern =
@@ -37,12 +46,13 @@ struct PublicTypeNameTests {
         return String(line[range])
     }
 
-    /// Sorted, unique public top-level type names in the three modules.
+    /// Sorted, unique public top-level type names in `directories`, the
+    /// three modules by default.
     /// Uses `strippedSource`, not `strippedLines`: column 0 is the
     /// top-level test, and trimming would promote nested types.
-    static func publicTopLevelTypeNames() throws -> [String] {
+    static func publicTopLevelTypeNames(in directories: [String] = sourceDirectories) throws -> [String] {
         var names = Set<String>()
-        for directory in sourceDirectories {
+        for directory in directories {
             for path in DriverBoundaryTests.swiftFiles(under: directory) {
                 let source = try DriverBoundaryTests.strippedSource(path)
                 for line in source.split(separator: "\n", omittingEmptySubsequences: true) {
@@ -211,5 +221,65 @@ struct PublicTypeNameTests {
             as missing (has the .build layout moved?): \(found.intersection(Self.controls).sorted()).
             \(result.stderr)
             """)
+    }
+
+    // MARK: CumulusTesting (ADR 0028 decision 2)
+
+    @Test("the scanner finds exactly CumulusTesting's two public types")
+    func scannerFindsCumulusTestingsSurface() throws {
+        // `TestDatabase` is `package`: making it public again fails here.
+        #expect(
+            try Self.publicTopLevelTypeNames(in: Self.testingDirectories) == ["RenderedForm", "TestBrowser"])
+    }
+
+    @Test(
+        "no CumulusTesting type name is declared by Foundation or Vapor",
+        .enabled(if: CompileFailTests.swiftcRuns, "swiftc is not available"))
+    func noTestingTypeNameResolvesInFoundationOrVapor() throws {
+        let scanned = Set(try Self.publicTopLevelTypeNames(in: Self.testingDirectories))
+        let result = try Self.typecheckProbe(
+            imports: ["Foundation", "Vapor"], names: scanned.sorted() + Self.controls)
+        let found = Self.names(in: result.stderr, matching: Self.cannotFindPattern)
+        #expect(
+            found == scanned,
+            """
+            Declared or re-exported by Foundation or Vapor: \
+            \(scanned.subtracting(found).sorted()). Rename before merging (ADR 0023 Decision 4). \
+            Controls reported as missing (has the .build layout moved?): \
+            \(found.intersection(Self.controls).sorted()).
+            \(result.stderr)
+            """)
+    }
+
+    @Test(
+        "every CumulusTesting type name is spellable beside the three modules, Foundation and Vapor",
+        .enabled(if: CompileFailTests.swiftcRuns, "swiftc is not available"))
+    func everyTestingTypeNameIsSpellable() throws {
+        let names =
+            try Self.publicTopLevelTypeNames() + Self.publicTopLevelTypeNames(in: Self.testingDirectories)
+        let result = try Self.typecheckProbe(
+            imports: Self.cumulusImports + ["CumulusTesting"], names: names,
+            extraArguments: ["-warnings-as-errors"])
+        #expect(
+            result.status == 0,
+            """
+            A public type in CumulusTesting clashes with Foundation, Vapor or another Cumulus module \
+            (ADR 0023 Decision 4, ADR 0028 decision 2) — or has the .build layout moved?
+            \(result.stderr)
+            """)
+    }
+
+    /// The probe has no `-package-name`, so it is where an app's test target
+    /// is: outside the package.
+    @Test(
+        "TestDatabase is out of reach outside the package",
+        .enabled(if: CompileFailTests.swiftcRuns, "swiftc is not available"))
+    func testDatabaseIsOutOfReach() throws {
+        let reachable = try Self.typecheckProbe(
+            imports: ["CumulusTesting"], names: ["RenderedForm", "TestBrowser"])
+        #expect(reachable.status == 0, "has the .build layout moved?\n\(reachable.stderr)")
+        let result = try Self.typecheckProbe(imports: ["CumulusTesting"], names: ["TestDatabase"])
+        #expect(result.status != 0, "TestDatabase is visible to an app (ADR 0028 decision 2)")
+        #expect(result.stderr.contains("'TestDatabase'"), "\(result.stderr)")
     }
 }

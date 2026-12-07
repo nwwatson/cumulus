@@ -12,9 +12,13 @@ import Logging
 /// Rails analogue: the `test:` entry of `config/database.yml`. Kept free of
 /// `Testing` so it stays a plain library any test target (and the fixture
 /// app's `configure`) can link.
-public enum TestDatabase {
+///
+/// `package`, not `public` (ADR 0028 decision 2): CumulusTesting is a
+/// product apps link, and this defaults to Cumulus's own `cumulus_test`
+/// database, which an app must not use by mistake.
+package enum TestDatabase {
     /// `CUMULUS_TEST_MONGO_URL`, or CLAUDE.md's documented default.
-    public static var url: String {
+    package static var url: String {
         ProcessInfo.processInfo.environment["CUMULUS_TEST_MONGO_URL"]
             ?? "mongodb://localhost:27017/cumulus_test"
     }
@@ -28,7 +32,7 @@ public enum TestDatabase {
     /// one waits out NIO's 10-second connect timeout before reporting
     /// unreachable — point `CUMULUS_TEST_MONGO_URL` at a refusing host (or
     /// leave it unset) to keep the skip instant.
-    public static func isReachable() async -> Bool {
+    package static func isReachable() async -> Bool {
         do {
             let database = try await connect(to: url)
             await database.close()
@@ -41,7 +45,7 @@ public enum TestDatabase {
     /// The framework's connect path with a quiet logger, for tests that
     /// need a `Database` outside `withApp` — such as dropping a database a
     /// generated app wrote. The caller closes it.
-    public static func connect(to url: String) async throws -> Database {
+    package static func connect(to url: String) async throws -> Database {
         // `.warning` silences `Database.connect`'s `.info` "Connecting to
         // MongoDB" line, which would otherwise print on every trait check.
         var logger = Logger(label: "cumulus.test-database")
