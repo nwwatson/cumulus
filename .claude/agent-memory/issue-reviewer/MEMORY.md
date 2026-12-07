@@ -36,4 +36,4 @@
 - [Design ADR review](cumulus-design-adr-review.md) — #223 (0027), #224 (0028), #226 (0029) clean; compile ADR samples, grep Prose for "only X" claims, fresh-app check for generator ADRs, App-vs-Vapor `Session` ambiguity in tests, trap = process exit.
 - [Form token probes](cumulus-form-token-probes.md) — #240 (#210) clean; five-mutant recipe, duplicate-carrier order, skipped hidden POST unpinned, failed-backup trap, ADR 0032 follow-ups unfiled.
 - [RenderedForm probes](cumulus-rendered-form-probes.md) — #241 (#211) r1/r2 clean; grade scanner gaps by direction; r2: Int(size) stricter than HTML, scope/size=2 mutants survive, multiple+size falsely refused; date +%Z before UTC tests.
-- [Auth generator probes](cumulus-auth-generator-probes.md) — #243 (#212) no Blocking; scratch generated-app mutant loop; setPassword("") empty-password bypass; resetFormToken/setup-POST mutants survive.
+- [Auth generator probes](cumulus-auth-generator-probes.md) — #243 (#212) r1 no Blocking, r2 clean; scratch generated-app mutant loop + comment-out script; empty-password fix; pipestatus trap.

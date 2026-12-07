@@ -1,6 +1,6 @@
 ---
 name: cumulus-auth-generator-probes
-description: How PR #243 (issue #212, `cumulus g auth`) was reviewed — scratch generated-app mutant loop (~5 s per mutant once built), the empty-password digest footgun, and the two surviving mutants (no form-token reset at sign-in, no setup guard on POST)
+description: How PR #243 (issue #212, `cumulus g auth`) was reviewed (r1 no Blocking, r2 clean) — scratch generated-app mutant loop (~5 s per mutant), the empty-password footgun and its fix, the comment-out-a-line mutant script
 metadata:
   type: project
 ---
@@ -49,6 +49,16 @@ Findings worth re-checking on #216 and any user-edit work:
 The generated app's test database defaults to `<app>_test`. `MONGO_URL` is
 never consulted in testing, so the generated suite's delete-all-users
 cannot reach development data.
+
+**r2 (3ee5ab9, clean):** all five r1 items resolved. Four comment-out
+mutants (setPassword empty guard, authenticate empty guard, setup POST
+`redirectIfSetUp`, `resetFormToken` in `startSession`) each killed by a
+named test; 26/26 otherwise. Mutant script: back up, `sed -i ''
+"${l}s/^/\/\/ MUT /"`, `swift build --build-tests`, `swift test
+--skip-build | grep ✘`, restore. Trap: `cmd | head; echo $?` reports
+head's exit — use `${pipestatus[1]}` or redirect to /dev/null.
+Rails reference: both `password=` and `authenticate_by` test `empty?`,
+not `blank?`, so a whitespace-only password is not a finding.
 
 Related: [[cumulus-form-token-probes]], [[cumulus-generator-probes]],
 [[cumulus-review-workflow]].
