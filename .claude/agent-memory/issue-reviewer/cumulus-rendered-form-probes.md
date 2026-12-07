@@ -5,7 +5,25 @@ metadata:
   type: project
 ---
 
-PR #241 (issue #211, 2026-12-06) was clean: no Blocking, four non-blocking.
+PR #241 (issue #211, 2026-12-06) was clean in both rounds: r1 no Blocking,
+four non-blocking; r2 (71aadfc, plan Amendment 1) no Blocking, three smaller.
+
+**Round 2 state (supersedes the r1 bullets below where they differ):** a
+submitted `<select>` whose `size` is `Int` > 1 now throws `.unsupported`;
+a changed-values request test exists and is killed by a "valid submit not
+saved" controller mutant (10 issues); the combining-mark bug is #242.
+Still open after r2:
+- `Int(size)` is stricter than HTML integer parsing: `size=" 3"`, `"3 "`,
+  `"3px"`, `"3.5"` read as a drop-down (browser: list box) — the remaining
+  silent-direction gap, invalid markup only.
+- Unpinned: mutants "drop `submits,`" and "`rows > 2`" both survive (tests
+  use only `size="3"` on a submitted select).
+- `<select multiple size=N>` is refused though `multiple` was modelled
+  correctly — a false refusal #213/#218 may meet.
+- A fix commit that follows a plan amendment tests exactly the amendment's
+  list; mutate the new condition's every clause, not just the whole line.
+- PR body went stale after the fix commit (recurs, see
+  [[cumulus-type-name-pin-probes]]).
 
 **Why:** #212, #213 and #218 write their form tests on `RenderedForm`, so
 its gaps decide what those tests can and cannot see.
