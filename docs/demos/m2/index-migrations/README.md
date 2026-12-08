@@ -7,9 +7,21 @@ in anger" item. The answer below comes from one real run of
 [`probe`](probe). Its output, unedited, is [`transcript.txt`](transcript.txt).
 Where this file and the transcript disagree, the transcript is right.
 
-Re-run it with `docs/demos/m2/index-migrations/probe`. It needs Docker and
-about twenty minutes cold, and it never builds inside a checkout (see the
-script's header).
+The transcript is the probe's standard output from one run, saved to the
+file and not edited since. The probe folds each command's error output
+into it, and Docker build logs are not part of it. The exact command
+line of the recorded run was not kept; `probe > transcript.txt 2>&1`
+captures the same thing.
+
+Re-run it with `docs/demos/m2/index-migrations/probe`. It needs:
+
+- Docker, and about twenty minutes cold.
+- Read access to the prose-swift GitHub repository, which is private.
+  The probe clones `git@github.com:nwwatson/prose-swift.git` over SSH by
+  default. `PROSE_REPO` can name another URL or a local clone that holds
+  both commits.
+
+It never builds inside a checkout (see the script's header).
 
 ## Baseline and versions
 
@@ -47,9 +59,10 @@ of the transcript):
 
 ## Scenarios
 
-The scenarios ran in the order S0, S1, S4, S2a, S2b, S2c, S3, S5. S4 runs
-on S1's end state, as the plan allows. Every scenario except S1 and S4
-starts from a fresh M1 database (`reset`).
+The scenarios ran in the order S0, S1, S4, S2a, S2b, S2c, S3, S5.
+S0, S2a, S2b, S2c and S3 each start from a fresh M1 database (`reset`).
+The other three run on earlier state: S1 on the database S0 has just
+built, S4 on S1's end state, and S5 on S3's state after its recovery.
 
 ### S0 — the M1 baseline
 
@@ -120,10 +133,19 @@ created 2 indexes
 - **The deploy command:** `docker compose up -d` exits **0**.
   `docker compose ps` lists only `mongo`; only `ps -a` shows `app  exited
   Exited (1)`. `/up` has no answer.
-- **With `--wait`:** `docker compose up -d --wait` does notice. It prints
-  `container …-app-1 exited (1)` and exits 1. The restarted container's log
-  holds just the conflict line and its summary, because the creates were
-  already done.
+- **With `--wait`:** in this case `docker compose up -d --wait` does
+  notice. It prints `container …-app-1 exited (1)` and exits 1. The
+  restarted container's log holds just the conflict line and its summary,
+  because the creates were already done.
+  - **This was shown for the instant failure only.** The conflict ends
+    the container in under a second. `--wait` was not run in S3, nor
+    against a prepare that fails slowly.
+  - **It is not a reliable check as the app is deployed today.** The
+    `app` service has no healthcheck, so `--wait` (as we understand
+    compose; not probed) accepts a container that is running when it
+    looks. A unique index build that takes seconds to fail on a large
+    collection may pass `--wait` and exit afterwards. Making `--wait`
+    reliable needs a healthcheck on `/up` for `app` (#257).
 - **Recovery** goes through `docker compose run --rm app`. The entrypoint
   prepares only for `./App serve`, so the one-off runs once:
   - `--check` prints the same conflict and exits 1.
@@ -156,8 +178,21 @@ dropped 1 index
   index is gone and the new one was refused, so `handle` uniqueness is not
   enforced at all.
 - **The next deploy:** the container exits 1 again, now on an `error` line
-  rather than a conflict. It stays that way until the data is fixed by
-  hand.
+  rather than a conflict.
+- **No recovery was recorded for S2c.** The probe stops at that second
+  failed deploy. Two ways out follow from reading the code; neither was
+  run:
+  - **Fix the data by hand**, then deploy again. Here that means giving
+    the two identities a `handle`, or removing them. Plain `db prepare`
+    should then create the index.
+  - **Roll back: redeploy the previous image.** It declares
+    `handle_1` as unique sparse. No live index of that name is left, so
+    `IndexPlan.diff` plans a create, not a conflict, and plain `db
+    prepare` should recreate the old index with no flag. This is likely
+    the operator's fastest way out. It restores enforcement only if no
+    duplicate `handle` was written while the collection had no index. The
+    previous image would also report `users.email_1` and
+    `sessions.token_1` as `undeclared` and keep them.
 
 **As predicted, and a surprise:** filed as #258.
 
@@ -204,6 +239,25 @@ On the last healthy deployment (S3 after recovery), `db prepare --check`
 prints `nothing to do` and exits 0. The live set is the M1 set plus
 `users.email_1` and `sessions.token_1`.
 
+### Reading the transcript: blank lines
+
+Most blank lines separate sections; the script prints them. Five do not
+come from the script. Their causes below are inferred from where they
+appear, not probed.
+
+- **Lines 169, 193 and 355**, the first line of the log after each
+  `compose restart app`. The log window (`--since`) opens before the
+  restart, so it also holds the last output of the server being stopped,
+  which is an empty line. A deploy that recreates the container, or that
+  restarts one that had already exited, shows no such line.
+- **Lines 535 and 703**, after each `compose run` that exits 1. The same
+  failing `db prepare` at container start leaves no blank line in
+  `compose logs` (S2b), and a `compose run` that exits 0 prints none. So
+  the line most likely comes from `docker compose run` reporting the
+  non-zero exit, not from `App`.
+
+None of them is part of `db prepare`'s output.
+
 ## The issue's questions
 
 - **Does a conflict fail the container start?** Yes. The entrypoint is
@@ -220,14 +274,18 @@ prints `nothing to do` and exits 0. The live set is the M1 set plus
 
 ## Surprises
 
-Each is an outcome an operator following the generated README could not
-have predicted, or one that contradicts `docs/cli/db-prepare-output.md`.
+Each is an outcome the generated README and `docs/cli/db-prepare-output.md`
+do not prepare an operator for, or one that contradicts them.
 
 - **#257:** a failed prepare at container start is silent to `docker
   compose up -d`, which exits 0. `ps` hides the exited app, and the
   generated README's Deploy section says nothing about a failed prepare,
   how to see it, or how to run `--check`/`--force` through `compose run`.
   `db-prepare-output.md`'s "Container start (#119)" section is also stale.
+  The silent command is the detached `docker compose up -d`, which is
+  what the probe ran. The generated README documents the attached
+  `docker compose up`. That form was not recorded; attached, the
+  `conflict` and `error` lines would print in the operator's terminal.
   (S2b, S2c, S3)
 - **#258:** `db prepare --force` drops before it creates. When the server
   refuses the rebuild, the collection is left with no index, and nothing

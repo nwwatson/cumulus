@@ -479,3 +479,359 @@ stay out of two checkouts other sessions are using, has an unverified M1
 build pairing with a fallback, and ends in judgment calls (which outcomes
 are gaps, and the session-expiry decision). It would become high only if a
 gap fix or TTL support were pulled into this issue, which Non-Goals forbid.
+
+## Amendment (review of PR #259)
+
+Written 2026-12-07 after the probe was built (712054c) and reviewed
+(`docs/reviews/issue-214-pr-259.md`, verdict: nothing blocks merge). The
+sections above are left as planned. Where they disagree with this
+amendment, the amendment is right.
+
+Scope of the amendment's fixes: **documentation and issue comments only.**
+No Swift change, no change to `docs/demos/m2/index-migrations/probe`, no
+re-run of the probe, and no edit to
+`docs/demos/m2/index-migrations/transcript.txt`, which is the unedited
+artifact of the recorded run.
+
+### (a) Departures the build already made
+
+These are records, not work. Nothing here needs doing.
+
+1. **prose-swift was cloned from GitHub, not from the local checkout.**
+   - Planned (Hard rules): `git clone --no-hardlinks
+     ~/Projects/full-stack-vapor/prose-swift`, with the GitHub URL as the
+     fallback "if master has moved on GitHub".
+   - Built: the probe clones `PROSE_REPO`, default
+     `git@github.com:nwwatson/prose-swift.git`. The transcript header
+     records it (`prose-swift cloned from: …`).
+   - Why: the builder's reason is not written down in the commit or the PR
+     body. The reasons that can be read from the result are these. The
+     script is committed, and a default that names a path on one machine
+     cannot be re-run anywhere else. The local checkout was on another
+     session's branch (`issue-218-admin-posts`), so cloning the remote
+     also keeps the probe wholly out of it. The plan allowed this route.
+   - Cost: a re-run needs read access to the prose-swift GitHub
+     repository, which is private. Fix (b)4 puts that in the README.
+2. **`deploy` does not run `compose rm -sf app`.**
+   - Planned (step 2, `deploy`): remove the app container first, so that
+     `logs app` holds one start only.
+   - Built: `deploy` runs `docker compose up -d --no-build` and lets
+     compose recreate the container. It takes a timestamp first and prints
+     `logs --no-log-prefix --since <timestamp> app`.
+   - Why: `up -d` alone is what an operator runs. Removing the container
+     first would have hidden two things the transcript now shows: compose
+     prints `Recreate`, `Recreated`, `Started` for a new image (the old
+     version stops before the new one prepares, noted on epic #22), and
+     the same image again restarts an exited container (S2b's `--wait`
+     step and the recoveries). `--since` gives the one-start log without
+     changing the deploy.
+   - Side effect: after `compose restart app`, the log window also holds
+     the stopped server's last output. See the blank lines in (b)4.
+3. **The TTL note went on epic #21, not epic #20.**
+   - Planned (Understanding, Files to Touch, step 7): "epic #20" as the
+     home of "Cache store: TTL-indexed collection", called M3.
+   - The plan was wrong. Epic #20 is M3 (jobs, mail, subscribers). The
+     item is on epic #21, M4.
+   - Built: the note is comment 7497341046 on #21. The #212 decision
+     comment and the README name #21. The user approved posting it there.
+   - Every "epic #20" and "M3" beside the cache store in the sections
+     above should be read as "epic #21" and "M4".
+4. **The scenarios ran in the order S0, S1, S4, S2a, S2b, S2c, S3, S5.**
+   - Planned: S4 listed after S3, with "or order S4 straight after S1"
+     allowed.
+   - Built: S4 runs straight after S1, on S1's end state. That saves one
+     reset and one M1 deploy. S5 runs last, on S3's recovered state.
+   - So three scenarios do not start from a fresh M1 database: S4, S5,
+     and S1, which runs on the database S0 has just built (that is its
+     point). Fix (b)4 corrects the README sentence that names only two.
+
+### (b) Fixes for the review's findings
+
+Files and issues to touch, all of them:
+
+- `docs/demos/m2/index-migrations/README.md` — fixes 1, 2, 3 and 4.
+- Issue #257 — one comment (fixes 1 and 2).
+- Issue #258 — one comment (fix 3).
+- `.claude/agent-memory/issue-planner/project_index_deploy_facts.md` and
+  the matching line of `.claude/agent-memory/issue-planner/MEMORY.md` —
+  fix 4.
+
+Not touched: `transcript.txt`, `probe`, `docs/issues/m2/README.md` (no
+new issue is filed, so no new box), anything under `Sources/`, `Tests/`
+or `Plugins/`, and the bodies of #257 and #258 (comment, do not edit).
+
+What was and was not run, so the wording below stays honest:
+
+- **Run** (in the transcript): `up -d --wait` once, in S2b, where the
+  container exits within a second of starting.
+- **Not run:** `--wait` in S3, `--wait` against a prepare that fails
+  slowly, attached `docker compose up`, and any recovery for S2c.
+- **Read, not run:** the `app` service has no healthcheck in the template
+  or in prose-swift's `compose.yaml` (only `mongo` has one).
+  `IndexPlan.diff` plans a create, not a conflict, for a declared index
+  whose name is not live.
+- **The reviewer's understanding, not probed by anyone:** without a
+  healthcheck, `--wait` accepts a container that is merely running when
+  compose polls.
+
+Keep those four labels in what you write. Do not turn an inference into a
+finding.
+
+#### 1. `--wait` was shown for the instant-conflict case only
+
+**README, S2b.** Replace the "With `--wait`" bullet with:
+
+```
+- **With `--wait`:** in this case `docker compose up -d --wait` does
+  notice. It prints `container …-app-1 exited (1)` and exits 1. The
+  restarted container's log holds just the conflict line and its summary,
+  because the creates were already done.
+  - **This was shown for the instant failure only.** The conflict ends
+    the container in under a second. `--wait` was not run in S3, nor
+    against a prepare that fails slowly.
+  - **It is not a reliable check as the app is deployed today.** The
+    `app` service has no healthcheck, so `--wait` (as we understand
+    compose; not probed) accepts a container that is running when it
+    looks. A unique index build that takes seconds to fail on a large
+    collection may pass `--wait` and exit afterwards. Making `--wait`
+    reliable needs a healthcheck on `/up` for `app` (#257).
+```
+
+**README, "The issue's questions".** Leave as is; it does not mention
+`--wait`.
+
+**Issue #257.** Point 1 of the comment below.
+
+#### 2. The silent case is detached `up -d`
+
+**README, "Surprises", the #257 bullet.** Add after its last sentence
+(before "(S2b, S2c, S3)"):
+
+```
+  The silent command is the detached `docker compose up -d`, which is
+  what the probe ran. The generated README documents the attached
+  `docker compose up`. That form was not recorded; attached, the
+  `conflict` and `error` lines would print in the operator's terminal.
+```
+
+Also change the sentence that opens "Surprises" so that it does not claim
+more than was run. Replace "Each is an outcome an operator following the
+generated README could not have predicted, or one that contradicts
+`docs/cli/db-prepare-output.md`." with "Each is an outcome the generated
+README and `docs/cli/db-prepare-output.md` do not prepare an operator
+for, or one that contradicts them."
+
+**Issue #257.** Post one comment with `gh issue comment 257 --body-file
+<file>`:
+
+```
+Two corrections from the review of PR #259 (`docs/reviews/issue-214-pr-259.md`). Whoever picks this up should read them before choosing a fix.
+
+**1. `up -d --wait` was shown for one case only. Do not document `--wait` alone.**
+- The probe ran `--wait` once, in S2b, where the option conflict ends the container in under a second. It was not run for S3, or for any prepare that fails slowly.
+- The `app` service has no healthcheck (template and prose-swift `compose.yaml`; only `mongo` has one). As we understand compose (not probed), `--wait` then accepts a container that is merely running when it polls. A unique index build that fails after some seconds on a large collection may pass `--wait` and then exit.
+- So "perhaps `docker compose up -d --wait` as the documented deploy command" in the body is incomplete. Making `--wait` reliable needs a healthcheck on `/up` for `app`, and a fix should probe the slow-failure case before relying on it.
+
+**2. The silent case is the detached form, `docker compose up -d`.**
+- That is the command the probe ran, and the one any real deploy uses.
+- The generated README's Deploy section documents the attached `docker compose up`. The probe did not record that form. Attached, the `conflict` / `error` lines would print in the operator's terminal.
+- The body's "An operator following the generated README cannot predict any of this" should be read with that in mind. The gap stands: the README says nothing about a failed prepare stopping the container, how to see it after a detached deploy, or how to recover through `compose run`. A fix should address the detached command by name.
+```
+
+#### 3. S2c: "fixed by hand" is an inference, and rollback is an unprobed way out
+
+**README, S2c.** Replace the "The next deploy" bullet with:
+
+```
+- **The next deploy:** the container exits 1 again, now on an `error` line
+  rather than a conflict.
+- **No recovery was recorded for S2c.** The probe stops at that second
+  failed deploy. Two ways out follow from reading the code; neither was
+  run:
+  - **Fix the data by hand**, then deploy again. Here that means giving
+    the two identities a `handle`, or removing them. Plain `db prepare`
+    should then create the index.
+  - **Roll back: redeploy the previous image.** It declares
+    `handle_1` as unique sparse. No live index of that name is left, so
+    `IndexPlan.diff` plans a create, not a conflict, and plain `db
+    prepare` should recreate the old index with no flag. This is likely
+    the operator's fastest way out. It restores enforcement only if no
+    duplicate `handle` was written while the collection had no index. The
+    previous image would also report `users.email_1` and
+    `sessions.token_1` as `undeclared` and keep them.
+```
+
+Leave the closing line ("**As predicted, and a surprise:** filed as
+#258.") as it is.
+
+**README, "Surprises", the #258 bullet.** No change. It makes no claim
+about recovery.
+
+**Issue #258.** Post one comment with `gh issue comment 258 --body-file
+<file>`:
+
+```
+A correction from the review of PR #259 (`docs/reviews/issue-214-pr-259.md`).
+
+The body says every later start fails "until the data is fixed by hand. Nothing restores the old index." Both sentences are inferences. The probe recorded no recovery for S2c; it stops at the second failed deploy.
+
+There is a second way out, **not probed**: roll back.
+- Redeploy the previous image, the one that declares `handle_1` as unique sparse.
+- No live index named `handle_1` remains, so `IndexPlan.diff` plans a create rather than a conflict. Plain `db prepare`, with no flag, should recreate the old index at container start.
+- This is probably the operator's fastest recovery. It restores enforcement only if no duplicate was written while the collection had no index.
+
+For whoever picks this up:
+- Probe the rollback path (a real-Mongo case, or a re-run of the #214 probe with one more step) before documenting it.
+- If it holds, the documentation fix in "Possible directions" should name it beside the manual data fix.
+- "Nothing restores the old index" should read "nothing restores it automatically".
+```
+
+#### 4. Nits
+
+**Planner memory.** In
+`.claude/agent-memory/issue-planner/project_index_deploy_facts.md`:
+
+- Frontmatter `description`: "M3 cache store is the named need" becomes
+  "the M4 cache store, epic #21, is the named need".
+- Body, the `Index` bullet: "the named need is M3's cache store (epic #20,
+  PRD §4.5, ADR 0003)" becomes "the named need is the cache store's
+  'TTL-indexed collection' item on epic #21 (M4; PRD §4.5, ADR 0003).
+  #214's plan said epic #20 and M3; that was wrong."
+- Body, "Cross-repo": "Pairing not build-verified." becomes "The pairing
+  `6945fce` + `d3bd1d0` builds unchanged (#214's probe, PR #259). The
+  cold build was an earlier, unrecorded run; the recorded transcript
+  shows layer-cache hits only."
+- Body, the first "Probed" bullet: replace "So a failed entrypoint `db
+  prepare` is invisible to the deploy command the generated README gives."
+  with "So a failed entrypoint `db prepare` is invisible to a detached
+  `up -d`. The generated README documents attached `docker compose up`,
+  which #214 did not record. `--wait` was shown only for an instant exit;
+  with no `app` healthcheck a slow failure may pass it (understood, not
+  probed)."
+- "How to apply": "the M3 TTL/cache design" becomes "the M4 TTL/cache
+  design (epic #21)".
+- First line: "Planned #214 on 2026-12-07" gains "; corrected after the
+  PR #259 review".
+
+In `.claude/agent-memory/issue-planner/MEMORY.md`, the "Index deploy
+facts" line: "no TTL in Index (M3 need)" becomes "no TTL in Index (M4
+need, epic #21)". The memory directory is versioned on purpose; stage
+both files by explicit path.
+
+**README, the scenario-order sentence.** Replace "S4 runs on S1's end
+state, as the plan allows. Every scenario except S1 and S4 starts from a
+fresh M1 database (`reset`)." with:
+
+```
+S0, S2a, S2b, S2c and S3 each start from a fresh M1 database (`reset`).
+The other three run on earlier state: S1 on the database S0 has just
+built, S4 on S1's end state, and S5 on S3's state after its recovery.
+```
+
+**README, how the transcript was captured and what a re-run needs.**
+Replace the second paragraph of the introduction ("Re-run it with …
+script's header).") with:
+
+```
+The transcript is the probe's standard output from one run, saved to the
+file and not edited since. The probe folds each command's error output
+into it, and Docker build logs are not part of it. The exact command
+line of the recorded run was not kept; `probe > transcript.txt 2>&1`
+captures the same thing.
+
+Re-run it with `docs/demos/m2/index-migrations/probe`. It needs:
+
+- Docker, and about twenty minutes cold.
+- Read access to the prose-swift GitHub repository, which is private.
+  The probe clones `git@github.com:nwwatson/prose-swift.git` over SSH by
+  default. `PROSE_REPO` can name another URL or a local clone that holds
+  both commits.
+
+It never builds inside a checkout (see the script's header).
+```
+
+The statements about the script (stderr folded in by `step`, build logs
+written to scratch files, the `PROSE_REPO` knob, the SSH default) were
+read in `probe`. If the builder knows the exact capture command, write
+it in place of "was not kept"; otherwise leave the sentence as given. Do
+not guess one.
+
+**README, the blank lines.** Add a short section after "Scenarios"'s
+last scenario (after S5, before "The issue's questions"):
+
+```
+### Reading the transcript: blank lines
+
+Most blank lines separate sections; the script prints them. Five do not
+come from the script. Their causes below are inferred from where they
+appear, not probed.
+
+- **Lines 169, 193 and 355**, the first line of the log after each
+  `compose restart app`. The log window (`--since`) opens before the
+  restart, so it also holds the last output of the server being stopped,
+  which is an empty line. A deploy that recreates the container, or that
+  restarts one that had already exited, shows no such line.
+- **Lines 535 and 703**, after each `compose run` that exits 1. The same
+  failing `db prepare` at container start leaves no blank line in
+  `compose logs` (S2b), and a `compose run` that exits 0 prints none. So
+  the line most likely comes from `docker compose run` reporting the
+  non-zero exit, not from `App`.
+
+None of them is part of `db prepare`'s output.
+```
+
+Check the five line numbers against `transcript.txt` before committing
+(`grep -n '^$' docs/demos/m2/index-migrations/transcript.txt`); planning
+found blank lines at 41, 110, 169, 176, 193, 224, 355, 392, 535, 588,
+703, 744, 892 and 918, of which all but those five are the script's own
+`echo`.
+
+**`transcript.txt` is not edited.** Not for the blank lines, and not for
+anything else in this amendment.
+
+### Order of operations for the amendment
+
+1. Confirm the artifacts are untouched as a starting point: `git diff
+   --quiet 712054c -- docs/demos/m2/index-migrations/transcript.txt
+   docs/demos/m2/index-migrations/probe` exits 0.
+2. Edit `docs/demos/m2/index-migrations/README.md`: the introduction
+   (4), the scenario-order sentence (4), S2b (1), S2c (3), the blank-line
+   section (4), and the two "Surprises" changes (2).
+3. Check each new README sentence against the transcript by line. The
+   README's own rule holds: where the two disagree, the transcript is
+   right.
+4. Edit the two memory files (4).
+5. Post the #257 comment and the #258 comment. Read each back with `gh
+   issue view <n> --comments`.
+6. Run step 1's command again; it must still exit 0. `git status --short`
+   must list only the README, the two memory files and this plan.
+7. Run `bin/check` and state the result in the PR body, with a line that
+   the review fixes are documentation and issue comments only and name
+   the two comments by URL.
+
+### Test strategy for the amendment
+
+No test changes. Nothing executable changes, so there is nothing new to
+pin; `bin/check` is the gate and proves only that the tree still passes.
+The proof for each fix is a reading: the README against the transcript,
+and each comment against the review.
+
+### Non-goals for the amendment
+
+- No `app` healthcheck in the template or in prose-swift. That is #257's
+  fix.
+- No probe of slow-failure `--wait`, attached `docker compose up`, or
+  the S2c rollback. Each is named as unprobed and left to #257 or #258.
+- No change to `--force`, the report lines, or `db-prepare-output.md`.
+  That is #258 and #257.
+- No new issue. The stop-then-start outage stays recorded on epic #22,
+  as the review accepted.
+- No edit to the earlier sections of this plan, to the #212 comment, or
+  to the epic #21 and #22 notes.
+
+### Risk
+
+- **Overclaiming in the other direction.** The rollback path and the
+  causes of the blank lines are inferences. If the implementer cannot
+  confirm a sentence from the transcript or the code, it keeps its "not
+  probed" or "inferred" label.
