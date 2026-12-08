@@ -130,6 +130,7 @@ code. #16, added later, is not in these counts and needs its own ADR.
 - [x] #218 — Port: admin posts — index, new/create, edit/update, destroy; publishing makes a post live
   - [x] ADR 0032 follow-up: tests use `TestBrowser`
   - [x] From #217: sidebar "All Posts" link and the dashboard's edit links
+  - [ ] #260 — Gap: a Resources member whose param value is "new" is unreachable (found in #218 review)
 - [ ] #219 — M2 demo: write and publish a post through the Swift admin, production-shaped — run the milestone demo
 - [ ] Tick epic #19 and close it
 - [ ] Expand M3 (`/expand-milestone 3`)

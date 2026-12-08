@@ -90,3 +90,32 @@ Lexxy/autosave/versions, M5 attachments, and any plan with a "matches Rails' X" 
 [[cumulus-port-auth-facts]], [[cumulus-scaffold-generator-facts]],
 [[cumulus-sanitizer-and-rails-gem-facts]], [[cumulus-port-repo-facts]],
 [[re-probe-issue-claims]].
+
+## Review-amendment facts (#218, 2026-12-07)
+
+- **A `Resources` member whose param value is `new` is unreachable for
+  GET `<base>/new/edit`.** routing-kit's trie takes the constant `new`
+  first and never backtracks (ADR 0010 decision 3, settled). PATCH/DELETE
+  `<base>/new` still work: Vapor's trie is per method. Any slug-keyed
+  admin `Resources` needs an app-side reserved-slug rule until the
+  framework gap is settled; a Cumulus-side alias route would want an
+  `extends 0010` record. Check the M2 ledger for the gap issue's number.
+- `while try await set.contains(x) || query.exists(on:)` does not
+  compile ("'async' call in an autoclosure that does not support
+  concurrency"). Plan a small async helper with an early return.
+- **Kill analysis is per mutant, not per pair.** Two redundant calls
+  (sanitize in `apply`, sanitize again in the derive hook) each survive
+  a request test that only fails when both are gone. Plan one pin per
+  call: a 422 re-render for the first, a direct unit call on
+  `SafeHTML(trusted:)` for the second. Probe each mutant alone.
+- A body that makes cleaned and uncleaned derivations differ needs an
+  entity or a comment (`<p>caf&eacute;</p><!--<h2>Ghost</h2>--><h2>A</h2>`
+  differs in plain text). The TOC scanner is not fooled by a commented
+  heading, so assert plain text, not a ghost entry. `onclick`/`<script>`
+  bodies do not tell the two apart.
+- The sanitizer keeps a block nested inside `<p>`; Rails' HTML5 parser
+  re-parents it, so plain text differs (`"ab\nc"` vs `"a\n\nb\nc"`).
+  Documented, not fixed.
+- Review amendments: a dated section appended to the plan with its own
+  Files/Order/Tests; original sections change only for names the build
+  changed; reviewer memory files are staged by explicit path.

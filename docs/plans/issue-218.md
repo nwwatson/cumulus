@@ -450,7 +450,7 @@ Nothing under `Sources/` or `Tests/`. If that stops being true, see step
   for the sanitizer's output. UTF-8 bytes, never `Character`.
 - `app/helpers/PlainText.swift` — Action Text's `to_plain_text` rules and
   the word count.
-- `app/helpers/TableOfContents.swift` — `TocExtractor`: entries, ids, and
+- `app/helpers/TocExtractor.swift` — `TocExtractor`: entries, ids, and
   the id rewrite.
 - `app/helpers/AdminPostRow.swift` — one listing row: the post, its
   author's name, its date text.
@@ -475,7 +475,7 @@ Nothing under `Sources/` or `Tests/`. If that stops being true, see step
 
 - `app/models/Post.swift` — the doc comment only: the derived fields are
   computed on save now.
-- `app/models/Post+View.swift` — `Post.Status.formOptions(stored:)`.
+- `app/models/Post+View.swift` — `Post.Status.formOptions` (a property).
 - `app/config/routes.swift` — `adminPosts` in the signed-in group.
 - `app/views/components/admin_sidebar.html` — the "Content" heading and the
   "All Posts" link.
@@ -487,6 +487,8 @@ Nothing under `Sources/` or `Tests/`. If that stops being true, see step
 - `Tests/AppTests/AdminLayoutTests.swift` — the whole-document pin and the
   nav expectation.
 - `Tests/AppTests/AdminDashboardTests.swift` — the edit links.
+- `Tests/AppTests/AppTests.swift` — the importmap pin gains
+  `controllers/autogrow_controller`.
 - `Tests/AppTests/AuthFormTests.swift` or wherever the setup page's error
   box is pinned — only if the new prop changes its whitespace.
 - `README.md` — the Admin section.
@@ -623,15 +625,15 @@ Nothing under `Sources/` or `Tests/`. If that stops being true, see step
      colour pairs.
    - `autogrow_controller.js`: copied unchanged; `pinAll` already covers
      the directory.
-6. **The derivations** (`CanonicalHTML`, `PlainText`, `TableOfContents`,
+6. **The derivations** (`CanonicalHTML`, `PlainText`, `TocExtractor`,
    called from `beforeSave`):
    1. `let clean = HTMLSanitizer.post.sanitize(bodyHTML.value).value`.
       `apply` already did this for a form; doing it here too means the
       scanner's input is canonical whoever called `save`.
-   2. `tableOfContents = TableOfContents.entries(in: clean)`.
+   2. `tableOfContents = TocExtractor.entries(in: clean)`.
    3. `bodyPlain = PlainText.from(clean)`;
       `readingTimeMinutes = max(Int((Double(words) / 238).rounded(.up)), 1)`.
-   4. `let anchored = TableOfContents.rewriteIDs(in: clean, entries, write:
+   4. `let anchored = TocExtractor.rewriteIDs(in: clean, entries, write:
       showTOC && entries.count >= 3)`;
       `bodyHTML = HTMLSanitizer.post.sanitize(anchored)`. No
       `SafeHTML(trusted:)` over request data anywhere.
@@ -659,7 +661,8 @@ Nothing under `Sources/` or `Tests/`. If that stops being true, see step
    - the whole result trimmed.
    - Words: split on space, tab, LF, VT, FF, CR and NUL only.
 
-   *`TableOfContents`* (`toc_extractor.rb`):
+   *`TocExtractor`* (`toc_extractor.rb`; named for Rails' class, and so it
+   cannot collide with the `TableOfContents` component):
    - every `h2`, `h3`, `h4` in document order, nested ones included;
    - `text`: the element's whole text, with leading and trailing ASCII
      whitespace and NUL removed (a non-breaking space stays);
@@ -919,3 +922,236 @@ a security boundary (the sanitizer's two call sites and a textarea escape),
 an HTML scanner that must match two pieces of Rails behaviour on an oracle
 fixture, three whole-document pins and some twenty request tests; the
 prototype removes the framework risk, not the volume.
+
+## Amendment (2026-12-07): review fixes
+
+The build landed as planned: prose-swift branch `issue-218-admin-posts`
+(e1203ba, ca9e2a5, cf22c60; draft PR nwwatson/prose-swift#13) and cumulus
+branch `issue-218-admin-posts` (c094d2e; draft PR nwwatson/cumulus#256).
+The review found nothing blocking, two things to fix and three nits. This
+section plans them. Everything marked "probed" was run in a `git archive`
+copy of cf22c60 built against this worktree; neither branch was touched.
+
+**How the work lands.** The prose-swift changes are new commits on the
+existing branch `issue-218-admin-posts` (no force-push, no new PR). The
+cumulus changes are left uncommitted in this worktree for the coordinator
+to commit. No file under cumulus `Sources/` or `Tests/` changes.
+
+File names corrected in the sections above, to match what was built:
+`app/helpers/TocExtractor.swift` (was `TableOfContents.swift`; the type is
+`TocExtractor`), `Post.Status.formOptions` is a property, and
+`Tests/AppTests/AppTests.swift` changed (the importmap pin gained
+`controllers/autogrow_controller`). `Tests/AppTests/AuthFormTests.swift`
+did not need to change.
+
+### Decisions
+
+**A1. A post's slug may not be `new`; the app refuses it. The router is
+not changed in M2.**
+
+The fault (probed): a post titled "New!" is stored with slug `new` and
+redirected to `/admin/posts/new/edit`, which is 404. The GET rows of the
+table are `/admin/posts`, `/admin/posts/new` and
+`/admin/posts/:slug/edit`.
+
+Why the router does that (read):
+
+- routing-kit's `TrieRouter.route` (`Sources/RoutingKit/TrieRouter.swift:
+  105-136`) tries `constants[segment]` before the wildcard at every
+  segment and `continue`s; it never returns to try the wildcard. `new`
+  matches the constant, the `new` node has no `edit` child, and the lookup
+  ends.
+- This is ADR 0010 decision 3, in its own words: "literal beats parameter
+  at every segment", "it never backtracks", with the consequence already
+  recorded for pages ("A `Page` whose slug is `categories` or `tags` is
+  therefore unreachable"). The `new` collision is the same consequence,
+  one ADR 0010 did not list. ADR 0027, which adds the `new` and `edit`
+  roles, does record it (`docs/adr/0027-form-requests-and-responses.md:148-149`:
+  "A post whose slug is `new` has no reachable member page"). Corrected
+  after the build; the approach is unchanged.
+- PATCH and DELETE to `/admin/posts/new` do work: Vapor's trie is keyed by
+  method first, and only GET has the `new` constant.
+
+Why not fix the framework now:
+
+- Backtracking would be a change inside routing-kit, a dependency.
+- The fix inside Cumulus is an alias: `Resources.register`
+  (`Sources/CumulusCore/Routing/Resources.swift:146-150`) would add an
+  unlisted `GET <base>/new/edit` that calls `edit` with the value `"new"`.
+  It needs a second `RouteHandler.member` shape (today's reads the value
+  from `req.parameters.get(placeholder)`,
+  `Cumulus+Routes.swift:151-165`), a `PendingRoute` with no placeholder,
+  and tests: about thirty lines, no new app-facing API. But it changes
+  which URLs every `Resources` serves and adds a route the table does not
+  show, against a consequence ADR 0010 states. That wants an `extends
+  0010` record and its own review, not a ride on a port's review fix.
+- Even with it, `GET /admin/posts/new` stays the new-post form. Rails is
+  the same there.
+
+So the gap is filed for the framework to decide (step A6), and the port
+closes the hole in app code now. **No new framework API: this is not an
+ADR stop.**
+
+What the app does (prototyped; the whole suite still passed, 283 tests
+bar the two known `PagesControllerTests` failures):
+
+- `Slug.reserved: Set<String> = ["new"]` in `app/models/Post+Write.swift`,
+  with a `///` comment naming the cause and the cumulus issue.
+- **An automatic slug steps past it.** In `beforeValidation` a reserved
+  candidate counts as taken, so the title "New!" gets `new-1` (probed:
+  303 to `/admin/posts/new-1/edit`, which is 200). This is the uniquifier's
+  own suffix rule, and the admin never sees an error for a title.
+- **A typed slug is refused.** A `.custom` rule, last in `validations`,
+  adds `errors.add(\.slug, "is reserved")`. The admin sees "Slug is
+  reserved" in the error box with a 422 (probed). "is reserved" is Rails'
+  own default message for `validates … exclusion:`.
+- Prose itself has no such rule, because Rails serves the URL. This is a
+  deliberate divergence, recorded in the PR body, the README and the gap
+  issue. It goes away if the framework serves `new/edit`.
+- Swift note (probed): `while try await Slug.reserved.contains(slug) ||
+  Post.where(…).exists(on:)` does not compile ("'async' call in an
+  autoclosure that does not support concurrency"). Put the check in a
+  small `private func slugIsTaken(on:) async throws -> Bool`.
+- `new` is the only reserved word: it is the only literal the admin table
+  has at the member segment. A test derives that from the route table
+  (below), so a new literal route fails it.
+- Not covered: a post already stored with slug `new` (an import could
+  bring one). It stays live at `/posts/new` and cannot be edited through
+  the admin until the framework issue is settled; saving it would be
+  refused. No such post exists. The gap issue says so.
+
+**A2. Three tests pin "cleaned before derived", because no single test can
+kill both sanitize calls.** The reviewer's body
+`<p>caf&eacute;</p><!--<h2>Ghost</h2>--><h2>A</h2>` was run against the
+code. Clean, it stores `<p>café</p><h2>A</h2>`, `bodyPlain` `"café\n\nA"`
+and one TOC entry, "A". With both sanitize calls removed the request test
+fails on `bodyPlain`. The TOC assertion did **not** fail under that mutant,
+so the tests assert `bodyPlain` first and do not rely on a ghost heading.
+Each call alone is invisible to that request test, so each gets its own
+pin (mutant table below).
+
+**A3. Nit 1 is documented and pinned, not fixed.** `<p>a<div>b</div>c</p>`
+gives `"ab\nc"` here (probed) and `"a\n\nb\nc"` in Rails, because
+Nokogiri's HTML5 parser moves the `div` out of the `p`, and the sanitizer
+keeps it nested (probed: the body is stored unchanged). Matching Rails
+would mean copying HTML5's tree-construction rule for `p` into the app's
+scanner: more code, for hand-typed invalid nesting and a word count off by
+one or two. It is the same family as the nested-heading risk above. The
+`///` comment on `PlainText` and `script/rails-oracle/README.md` say so,
+and one test pins today's output so the difference is deliberate.
+
+### Files to Touch
+
+**prose-swift** (new commits on `issue-218-admin-posts`):
+
+- `app/models/Post+Write.swift` — `Slug.reserved`; the `.custom` rule;
+  `slugIsTaken(on:)` used by `beforeValidation`; doc comments.
+- `app/helpers/PlainText.swift` — the `///` comment gains the
+  block-inside-`<p>` difference.
+- `script/rails-oracle/README.md` — the same difference, with both
+  outputs.
+- `Tests/AppTests/AdminPostsTests.swift` — five request tests (below).
+- `Tests/AppTests/PostDerivationsTests.swift` — "deriving cleans the body
+  first, whoever set it" gets the body that tells the two apart; one new
+  test for the nested block.
+- `README.md` — one line in the Admin section: a slug cannot be `new`.
+
+**cumulus** (uncommitted in this worktree, for the coordinator):
+
+- `docs/plans/issue-218.md` — this amendment and the name corrections.
+- `docs/issues/m2/README.md` — under `#218`, an unticked box for the gap
+  issue filed in step A6, with its number and title.
+- `.claude/agent-memory/issue-reviewer/MEMORY.md` and
+  `.claude/agent-memory/issue-reviewer/cumulus-admin-posts-port-probes.md`
+  — the reviewer's memory, staged by explicit path (nit 3).
+- `.claude/agent-memory/issue-planner/*.md` — the planner's memory files
+  this amendment changed, by explicit path.
+
+### Order of Operations
+
+- **A1.** prose-swift: `git checkout issue-218-admin-posts && git pull
+  --ff-only` (expect cf22c60). The main cumulus checkout stays on `master`.
+- **A2.** Write the five request tests and the two derivation tests
+  first. Run them: the two `new` tests fail, the rest pass.
+- **A3.** `Post+Write.swift`: `Slug.reserved`, `slugIsTaken(on:)`, the
+  `.custom` rule after the blank-slug rule. The two `new` tests pass.
+- **A4.** Run the mutant table by hand, reverting each. A mutant that
+  survives stops the work.
+- **A5.** The `PlainText` comment, the oracle README, the app README.
+  `bin/check` with MongoDB up; state the two known failures by name.
+  Commit ("Refuse the slug `new` and pin the body's cleaning order
+  (cumulus#218 review)"), push, and add the review fixes to PR #13's body.
+- **A6.** File the gap in `nwwatson/cumulus`, after searching open and
+  closed issues for `new edit slug Resources` (none was found on
+  2026-12-07): `kind:gap`, `area:core`, title "Gap: a `Resources` member
+  whose param value is `new` is unreachable — `/posts/new/edit` is 404".
+  Body: the reproduction, the `TrieRouter` lines, ADR 0010 decision 3's
+  wording, the alias fix and its cost as in A1, that it needs an
+  `extends 0010` record, the stored-`new` case, and that prose-swift
+  refuses the slug meanwhile (`Slug.reserved`). Not `needs-adr` by label
+  unless the triager wants the ADR first; say that an ADR record is
+  expected. Then add its box under `#218` in `docs/issues/m2/README.md`:
+  `- [ ] #<n> — Gap: a Resources member whose param value is "new" is
+  unreachable (found in #218 review)`.
+- **A7.** Leave the cumulus changes uncommitted and report. In the
+  closing comment on #218, ask for the Destroy criterion's wording to be
+  amended (a `button_to` form with a confirm, not `data-turbo-method`),
+  as the review asks.
+
+### Test Strategy
+
+All in prose-swift. The request tests go in the "Admin posts" suite and
+use its `withSignedIn`, `create` and `update` helpers.
+
+| Test | Asserts |
+|---|---|
+| "a title that would make the slug `new` gets a suffix" | create with title "New!" and no slug: 303 to `/admin/posts/new-1/edit`; that page is 200; stored slug `new-1` |
+| "the slug `new` is refused" | create with slug `new`: 422, `<li>Slug is reserved</li>`, nothing stored. Update an existing post to slug `new`: 422, the same message, the form still posts to the stored slug, the stored slug unchanged |
+| "every literal beside the slug is reserved" | from `app.cumulus.routeTable`: for each GET row under `/admin/posts/`, the first segment after it, when it is not `:slug`, is in `Slug.reserved`; and the set of such literals is not empty |
+| "the derived fields come from the cleaned body" | create with the body of A2, then update with it again: `bodyPlain == "caf\u{E9}\n\nA"` and `tableOfContents.map(\.text) == ["A"]` after each |
+| "a refused form shows the cleaned body" | create with a blank title and body `<p>kept</p><!--gone--><script>evil()</script>`: 422, and `RenderedForm(…)["bodyHTML"] == "<p>kept</p>"` |
+| "clearing the slug gives the same slug back" | create "Hello World"; update with `slug` set to `""`: 303 to `/admin/posts/hello-world/edit`, stored slug `hello-world` |
+| "deriving cleans the body first, whoever set it" (changed) | `SafeHTML(trusted:)` over the body of A2, then `deriveBodyFields()`: `bodyPlain == "caf\u{E9}\n\nA"`, one entry, body `<p>café</p><h2>A</h2>`. Its old body (`onclick`, `<script>`) passed with the first sanitize removed |
+| "a block inside a paragraph joins, unlike Rails" | `PlainText.from` of the sanitized `<p>a<div>b</div>c</p>` is `"ab\nc"`, with a comment giving Rails' `"a\n\nb\nc"` |
+
+**Mutants each test must kill** (the first four probed against the tests
+as written above; run all of them in A4):
+
+| Mutant | Killed by |
+|---|---|
+| `Post+Draft.swift:35` → `SafeHTML(trusted: draft.bodyHTML)` | "a refused form shows the cleaned body" |
+| `Post+Write.swift:92` → `let clean = bodyHTML.value` | "deriving cleans the body first, whoever set it" |
+| both of the above (the reviewer's mutant) | those two, and "the derived fields come from the cleaned body" |
+| `Post+Write.swift:57` without `\.id != id` | "clearing the slug gives the same slug back" (it redirects to `hello-world-1`) |
+| the reserved check removed from `slugIsTaken` | "a title that would make the slug `new` gets a suffix" |
+| the "is reserved" rule removed | "the slug `new` is refused" |
+| `Slug.reserved` emptied | all three `new` tests |
+
+**Existing tests that change:** only "deriving cleans the body first,
+whoever set it", whose body is replaced by one that can fail. Not a
+regression: the old body could not tell cleaned from uncleaned input.
+
+### Non-Goals
+
+- No change to `Resources`, `RouteHandler` or any cumulus source, and no
+  `extends 0010` record here. The gap issue carries that.
+- No rule for the public `Routes.posts` or for pages: `/posts/new` is
+  served as a post there (no `new` role), and pages' collisions are ADR
+  0010's recorded consequence.
+- No migration or rename of a stored `new` slug.
+- No HTML5 re-parenting in `PlainText` or `CanonicalHTML` (A3).
+- No change to the sanitizer.
+
+### Risks
+
+- The reserved list is hand-kept. The route-table test is the guard: a
+  new literal under `/admin/posts/` fails it until the list grows.
+- "Slug is reserved" is not a Prose message. It appears only for a typed
+  `new`.
+- If the framework later serves `new/edit`, `Slug.reserved` and its three
+  tests should be removed in that change; the gap issue says so.
+
+### Complexity of the amendment
+
+**low** — one model file, about eight tests and three documents, all
+prototyped or probed; no framework change.
