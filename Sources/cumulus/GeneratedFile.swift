@@ -203,17 +203,17 @@ struct GeneratedFileWriter {
     }
 
     /// `path`'s components, without empty or `.` ones.
-    private static func components(_ path: String) -> [String] {
+    static func components(_ path: String) -> [String] {
         path.split(separator: "/").map(String.init).filter { $0 != "." }
     }
 
     /// `path` with its components joined by single slashes.
-    private static func normalized(_ path: String) -> String {
+    static func normalized(_ path: String) -> String {
         components(path).joined(separator: "/")
     }
 
     /// A `.swift` file under `app/`.
-    private static func isAppSwiftFile(_ path: String) -> Bool {
+    static func isAppSwiftFile(_ path: String) -> Bool {
         path.hasPrefix("app/") && path.hasSuffix(".swift")
     }
 }

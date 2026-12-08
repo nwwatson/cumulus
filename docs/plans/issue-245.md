@@ -337,3 +337,31 @@ and it is shared by every generator.
 ADR 0035 has been revised in response to the flaws listed above, and is still awaiting the user's acceptance:
 - Flaw 1: new decision 3. When `app/models/Current.swift` comes out `skip`, `AuthGenerator`'s printed steps add one telling the user to delete any `session`/`user` their `Current` already declares. This is in scope for #245. It edits `instructions(...)`, so whichever of #245 and #246 lands second rebases that hunk. Add a command test: the step is printed on `skip` and absent on `create`.
 - Flaws 2–4: the transcript order is fixed, "target checked first" is stated, and the status is now "proposed" (it becomes "accepted" when the user accepts it at this gate).
+
+## Amendment 2 (review of PR #264, approved by the user 2026-12-08)
+
+The review (posted on #264) found two Should Fix items. Both are fixed in this PR, not filed as follow-ups.
+
+### R1. The kept step names the file that was kept
+
+When `app/models/Current.swift` comes out `skip` because a `Current.swift` twin exists elsewhere under `app/` (e.g. `app/lib/Current.swift`), the step must name the twin's path, not `app/models/Current.swift`, which does not exist.
+
+- Replace `keptCurrent(in:) -> Bool` with a function that returns the kept file's app-relative path, or nil:
+  - `app/models/Current.swift` when that file exists in the app;
+  - otherwise the `Current.swift` found under `app/`, using the same normalization and sort as the writer's basename scan (the first in sorted order).
+  - It needs the app URL, so make it an instance method on `AuthGenerator` or pass `app`.
+- `keptCurrentStep` becomes a function of that path: `"In <path> (kept), delete any `session` or `user` your Current already declares: Current+Authentication.swift declares them now."`
+- When the path is `app/models/Current.swift`, the text must be byte-identical to today's, as ADR 0035 decision 3 quotes it. Decision 3 is otherwise unchanged; it simply names the kept file. Do not edit the ADR.
+
+### R2. A test pins that `g auth` prints the step
+
+Move what `GenerateAuth.run` prints into one function that returns the text: `AuthGenerator.report(outcomes:manifest:app:)`, or similar, built on the existing pieces (status lines, then `instructions`). `run` prints its result. Then add command tests:
+- an app with its own `app/models/Current.swift`: the full report contains the step naming `app/models/Current.swift`, as step 1;
+- an app with `app/lib/Current.swift`: the report names `app/lib/Current.swift` and does not contain `In app/models/Current.swift`;
+- a fresh app: no kept step.
+
+Mutant check: passing nil/false for the kept path in `run`'s composition must fail a test.
+
+### Nit (also in scope)
+
+The `--help` test asserts only that the path appears; also assert the help includes "kept" and "--force".

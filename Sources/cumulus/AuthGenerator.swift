@@ -80,10 +80,40 @@ struct AuthGenerator {
         return try GeneratedFileWriter(app: app).write(files, policy: policy)
     }
 
-    /// Whether the app's own `Current.swift` was kept, so the printed steps
-    /// need ``keptCurrentStep``.
-    static func keptCurrent(in outcomes: [GeneratedFileWriter.Outcome]) -> Bool {
-        outcomes.contains { $0.path == currentPath && $0.action == .skip }
+    /// The app-relative path of the `Current.swift` that `outcomes` kept, so
+    /// the printed steps need ``keptCurrentStep(path:)``; nil when
+    /// ``currentPath`` was not `skip`. That is ``currentPath`` when the file
+    /// exists; otherwise the twin that made it `skip`: the first
+    /// `Current.swift` under `app/` in the writer's normalized, sorted order.
+    func keptCurrentPath(in outcomes: [GeneratedFileWriter.Outcome]) -> String? {
+        guard outcomes.contains(where: { $0.path == Self.currentPath && $0.action == .skip }) else {
+            return nil
+        }
+        if FileManager.default.fileExists(atPath: app.appendingPathComponent(Self.currentPath).path) {
+            return Self.currentPath
+        }
+        let basename = GeneratedFileWriter.components(Self.currentPath).last
+        var twins: [String] = []
+        if let enumerator = FileManager.default.enumerator(atPath: app.appendingPathComponent("app").path) {
+            for case let relative as String in enumerator {
+                let path = GeneratedFileWriter.normalized("app/" + relative)
+                if GeneratedFileWriter.isAppSwiftFile(path),
+                    GeneratedFileWriter.components(path).last == basename
+                {
+                    twins.append(path)
+                }
+            }
+        }
+        return twins.sorted().first ?? Self.currentPath
+    }
+
+    /// What `g auth` prints after writing: a status line per outcome, then
+    /// ``instructions(manifest:keptCurrent:)``, with the kept step when
+    /// ``keptCurrentPath(in:)`` names a file. `manifest` is the app's
+    /// `Package.swift`.
+    func report(outcomes: [GeneratedFileWriter.Outcome], manifest: String) -> String {
+        outcomes.map { $0.line + "\n" }.joined()
+            + Self.instructions(manifest: manifest, keptCurrent: keptCurrentPath(in: outcomes))
     }
 
     // MARK: Printed steps
@@ -131,19 +161,21 @@ struct AuthGenerator {
     /// product lacks; the generated tests need it.
     static let testingProductLine = #"                .product(name: "CumulusTesting", package: "cumulus"),"#
 
-    /// The step printed when the app's `Current.swift` was kept (ADR 0035
-    /// decision 3): an app that ran `g auth` before has `session` and `user`
-    /// there, which the extension now declares too.
-    static let keptCurrentStep =
-        "In app/models/Current.swift (kept), delete any `session` or `user` your Current already declares: "
-        + "Current+Authentication.swift declares them now."
+    /// The step printed when the app's `Current.swift` at `path` was kept
+    /// (ADR 0035 decision 3): an app that ran `g auth` before has `session`
+    /// and `user` there, which the extension now declares too.
+    static func keptCurrentStep(path: String) -> String {
+        "In \(path) (kept), delete any `session` or `user` your Current already declares: "
+            + "Current+Authentication.swift declares them now."
+    }
 
     /// The steps printed after the `create` lines: the code to add by hand,
     /// since the generator edits no existing file (ADR 0029 §5). `manifest`
     /// is the app's `Package.swift`; the CumulusTesting step is printed only
-    /// when it does not name the product. `keptCurrent` puts
-    /// ``keptCurrentStep`` first (ADR 0035 decision 3).
-    static func instructions(manifest: String, keptCurrent: Bool = false) -> String {
+    /// when it does not name the product. `keptCurrent`, the kept
+    /// `Current.swift`'s path, puts ``keptCurrentStep(path:)`` first (ADR
+    /// 0035 decision 3).
+    static func instructions(manifest: String, keptCurrent: String? = nil) -> String {
         var steps = [
             "In app/config/routes.swift, add inside `body`:\n\n\(routesSnippet)",
             "In app/config/configure.swift, add \(modelsLine) to `app.cumulus.models`.",
@@ -156,7 +188,7 @@ struct AuthGenerator {
             steps.append(
                 "In Package.swift, add to the AppTests target's dependencies:\n\n\(testingProductLine)")
         }
-        if keptCurrent { steps.insert(keptCurrentStep, at: 0) }
+        if let keptCurrent { steps.insert(keptCurrentStep(path: keptCurrent), at: 0) }
         let numbered = steps.enumerated().map { "\($0.offset + 1). \($0.element)" }
         return "\nNext steps:\n\n" + numbered.joined(separator: "\n\n") + "\n"
     }
