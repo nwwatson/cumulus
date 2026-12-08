@@ -94,6 +94,18 @@ package struct IndexSpecification: Hashable, Sendable {
     package var definition: String {
         indexDefinition(keys: keys, unique: unique, sparse: sparse, options: [], text: text)
     }
+
+    /// Whether `--force` can prove this index against the data before
+    /// dropping the one it replaces (#258): build it under
+    /// `IndexPlan.proofName(for:)` with a match-everything partial filter.
+    /// Not a sparse index — the server refuses `sparse` with a partial
+    /// filter (code 67), and an `$exists` filter is stricter than sparse
+    /// for a dotted path through an array of subdocuments — and not a text
+    /// index, as a collection holds one (code 67 for a second). Probed
+    /// against MongoDB 8.2.6.
+    package var isProvable: Bool {
+        text == nil && !sparse
+    }
 }
 
 /// An index as the server lists it. Mongo omits `unique`/`sparse` unless
@@ -270,8 +282,31 @@ package struct IndexPlan: Hashable, Sendable {
     /// Live indexes no declaration names, kept (none under `prune`).
     package var undeclared: [LiveIndex] = []
     /// Live indexes to drop before creating: the undeclared ones under
-    /// `prune`, the live side of each conflict under `force`.
+    /// `prune`, leftover proof indexes and the live side of each conflict
+    /// under `force`.
     package var drops: [LiveIndex] = []
+    /// Under `force`, the conflicts it resolves, in order: each one's live
+    /// index is in `drops` and its declared index in `creates`. Empty
+    /// otherwise. `IndexPreparer` replaces these through a proof index
+    /// rather than dropping first (#258).
+    package var replacements: [Conflict] = []
+
+    /// The prefix of the temporary index `--force` builds to prove a
+    /// declared index against the data before dropping the live one
+    /// (#258).
+    package static let proofPrefix = "cumulus_prepare_"
+
+    /// `cumulus_prepare_<declared name>`.
+    package static func proofName(for index: IndexSpecification) -> String {
+        proofPrefix + index.name
+    }
+
+    /// Whether `name` is a proof index's — one a run killed midway left
+    /// behind. Such an index is never the live side of a conflict; it is
+    /// undeclared, and `force` drops it as `prune` does.
+    package static func isProofName(_ name: String) -> Bool {
+        name.hasPrefix(proofPrefix)
+    }
 
     package init() {}
 
@@ -283,8 +318,9 @@ package struct IndexPlan: Hashable, Sendable {
     }
 
     /// The plan for one collection. `prune` moves undeclared indexes into
-    /// `drops`; `force` resolves each conflict as a drop followed by a
-    /// create. Without either, nothing live is ever dropped.
+    /// `drops`; `force` moves leftover proof indexes into `drops` and
+    /// resolves each conflict as a drop and a create, listed in
+    /// `replacements`. Without either, nothing live is ever dropped.
     package static func diff(
         declared: [IndexSpecification], live: [LiveIndex], prune: Bool, force: Bool
     ) -> IndexPlan {
@@ -301,7 +337,10 @@ package struct IndexPlan: Hashable, Sendable {
                 // live text index — plain, wildcard or compound, whose extra
                 // keys never compare equal — is the declared text index's
                 // conflict; the server refuses the create with 85 or 67.
-                $0.keys == index.keys || ($0.text != nil && index.text != nil)
+                // A proof index's partial filter sets it apart from the
+                // declared index, so it is never the conflict (#258).
+                !isProofName($0.name)
+                    && ($0.keys == index.keys || ($0.text != nil && index.text != nil))
             }) {
                 plan.conflicts.append(Conflict(declared: index, live: existing))
                 conflicted.insert(existing.name)
@@ -319,6 +358,8 @@ package struct IndexPlan: Hashable, Sendable {
             plan.undeclared = []
         }
         if force {
+            plan.drops += plan.undeclared.filter { isProofName($0.name) }
+            plan.undeclared.removeAll { isProofName($0.name) }
             let (resolvable, kept) = (
                 plan.conflicts.filter { $0.live.name != idIndexName },
                 plan.conflicts.filter { $0.live.name == idIndexName }
@@ -327,6 +368,7 @@ package struct IndexPlan: Hashable, Sendable {
                 plan.drops.append(live)
             }
             plan.creates += resolvable.map(\.declared)
+            plan.replacements = resolvable
             plan.conflicts = kept
         }
         return plan

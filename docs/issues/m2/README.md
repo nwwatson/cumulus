@@ -129,7 +129,7 @@ code. #16, added later, is not in these counts and needs its own ADR.
 - [x] #214 — Risk: index migrations in anger — new and changed indexes against a deployed M1 database (probe and transcript: `docs/demos/m2/index-migrations/`)
   - Session expiry decided 2026-12-07: lazy deletion only, as Prose does — no TTL index, no `Index` change in M2 (recorded on #212)
   - [ ] #257 — Gap: a failed db prepare at container start is silent to docker compose up -d, and the generated README says nothing about it (found in #214)
-  - [ ] #258 — Gap: db prepare --force drops before it creates; a refused rebuild leaves the collection with no index (found in #214)
+  - [x] #258 — Gap: db prepare --force drops before it creates; a refused rebuild leaves the collection with no index (found in #214)
 - [x] #218 — Port: admin posts — index, new/create, edit/update, destroy; publishing makes a post live
   - [x] ADR 0032 follow-up: tests use `TestBrowser`
   - [x] From #217: sidebar "All Posts" link and the dashboard's edit links

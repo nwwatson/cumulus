@@ -18,6 +18,9 @@ struct DatabaseCommandGroup: AsyncCommandGroup {
 /// models in `app.cumulus.models` declare and the database lacks. Rails
 /// analogue: `bin/rails db:prepare`, restricted to indexes (ADR 0013 §8):
 /// idempotent, safe at every deploy, never drops without a flag.
+/// `--force` proves each rebuild before dropping, where the server allows
+/// it, and puts a dropped index back when its rebuild is refused (#258;
+/// `docs/cli/db-prepare-output.md`).
 struct DatabasePrepareCommand: AsyncCommand {
     /// `--prune`'s help — the zero-downtime rule: the old and new app
     /// versions share the database during a deploy, so an index only the
@@ -26,10 +29,15 @@ struct DatabasePrepareCommand: AsyncCommand {
         "Drop indexes no registered model declares. Run it by hand, only after the previous app version "
         + "is fully drained — a running old version may still be using the index."
 
-    /// `--force`'s help — the data-affecting flag.
+    /// `--force`'s help — the data-affecting flag, and how a rebuild the
+    /// data refuses ends (#258). `Db.Prepare`'s `--force` in the CLI carries
+    /// the same text.
     static let forceHelp =
-        "Drop and rebuild each conflicting index. Data-affecting: queries lose the index while it "
-        + "rebuilds, and a unique index stops enforcing uniqueness until the rebuild completes."
+        "Drop and rebuild each conflicting index. Data-affecting: queries can lose the index during the "
+        + "swap. The declared index is built first under a temporary name, cumulus_prepare_<name>, so a "
+        + "rebuild the data refuses stops before anything is dropped. A sparse or text index cannot be "
+        + "checked that way: it is dropped first, and put back if the rebuild is refused. --check cannot "
+        + "foresee a refusal."
 
     struct Signature: CommandSignature {
         @Flag(name: "check", help: "Report what would change and exit 1 if anything would; write nothing.")

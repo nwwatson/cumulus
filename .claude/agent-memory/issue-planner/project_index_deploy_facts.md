@@ -59,3 +59,31 @@ sees; the missing tag and the scratch rules cost the most exploration.
 #214, the M4 TTL/cache design (epic #21), and M5 Kamal deploy work. Related:
 [[cumulus-hotwire-vendoring-and-docker-facts]], [[cumulus-port-repo-facts]],
 [[cumulus-odm-write-facts]], [[cumulus-database-boot-facts]].
+
+**Index coexistence facts (probed 2026-12-08 planning #258; `mongo:8` = 8.2.6, mongosh in a throwaway container):**
+- No index rename exists. The server's index *signature* is keys + `unique` + `sparse` +
+  `partialFilterExpression` + collation. Same keys under another name: allowed when the
+  signature differs, refused 85 when it is identical, and refused 85 ("equivalent index …
+  different name and options") when only a non-signature option differs (TTL, `hidden`).
+  Same name, other spec: 86.
+- A "proof" index — declared keys/`unique`, other name, filter `{ _id: { $exists: true } }` —
+  coexists with every old shape and with the declared index, refuses exactly what the declared
+  build would (E11000 message names the proof index), leaves nothing behind when refused, and
+  enforces uniqueness while the old index is gone.
+- `sparse` + `partialFilterExpression` is refused (67). An `$exists` filter imitates sparse
+  except for a dotted path through an array of subdocuments (sparse unique passes, the filter
+  build is refused) — do not use it as a proof. A second text index is refused (67) whatever
+  its name or filter.
+- `createIndexes` accepts a raw `listIndexes` document (with `v`, expanded collation, TTL,
+  `hidden`, text settings) and relists it identically — the way to restore a dropped index.
+- Data can refuse non-unique builds too: 171 parallel arrays; text: 17262 unknown `language`
+  value. Index names of 300+ characters are accepted. Re-creating an identical index is
+  `ok: 1` with a note.
+- Driver (read): `CreateIndexes.Index.partialFilterExpression` exists; `executeEncodable` +
+  `assertOK()` are public and throw `MongoGenericErrorReply`.
+- #258's plan: proof-first for non-sparse ascending indexes, restore-on-refusal for sparse and
+  text, proof name `cumulus_prepare_<name>`. Check `IndexPreparer.swift` for what merged.
+- mongosh `db.runCommand` throws on `ok: 0`; wrap probes in try/catch. Another session's
+  `mongo:8` may hold host 27017 — probe in your own unpublished container.
+- A `kind:gap` issue found by a probe (not a port) names no Prose file; the transcript it
+  cites is the source of truth. Flag that in Understanding and proceed.

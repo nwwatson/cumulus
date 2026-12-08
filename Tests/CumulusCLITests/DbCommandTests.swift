@@ -44,6 +44,9 @@ struct DbCommandTests {
         let help = Db.Prepare.helpMessage(columns: 1000)
         #expect(help.contains("fully drained"))
         #expect(help.contains("data-affecting") || help.contains("Data-affecting"))
+        // A refused rebuild (#258): the proof name, and what --check cannot see.
+        #expect(help.contains("cumulus_prepare_"))
+        #expect(help.contains("--check cannot"))
     }
 
     @Test("refuses a directory that is not an application")

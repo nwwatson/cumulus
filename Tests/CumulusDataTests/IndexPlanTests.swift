@@ -328,6 +328,80 @@ struct IndexPlanTests {
         #expect(forced.creates.isEmpty)
     }
 
+    // MARK: --force replacing an index (#258)
+
+    @Test("--force lists each resolvable conflict as a replacement")
+    func forceListsReplacements() {
+        let liveSlug = live("slug_1", [key("slug")])
+        let plain = IndexPlan.diff(
+            declared: [slugUnique], live: [idIndex, liveSlug], prune: true, force: false)
+        #expect(plain.replacements.isEmpty)
+
+        let forced = IndexPlan.diff(
+            declared: [slugUnique], live: [idIndex, liveSlug], prune: false, force: true)
+        #expect(forced.replacements == [IndexPlan.Conflict(declared: slugUnique, live: liveSlug)])
+        // `drops` and `creates` hold what they held before #258.
+        #expect(forced.drops == [liveSlug])
+        #expect(forced.creates == [slugUnique])
+
+        // A conflict against `_id_` is kept, not a replacement.
+        let byID = declared("_id_1", [key("_id")])
+        let id = IndexPlan.diff(declared: [byID], live: [idIndex], prune: false, force: true)
+        #expect(id.replacements.isEmpty)
+        #expect(id.conflicts == [IndexPlan.Conflict(declared: byID, live: idIndex)])
+
+        // Two declarations sharing one live index are two replacements.
+        let a = declared("a_1", [key("a")])
+        let b = declared("b_1", [key("b")], unique: true, sparse: true)
+        let shared = live("b_1", [key("a")])
+        let two = IndexPlan.diff(declared: [a, b], live: [idIndex, shared], prune: false, force: true)
+        #expect(
+            two.replacements == [
+                IndexPlan.Conflict(declared: a, live: shared), IndexPlan.Conflict(declared: b, live: shared),
+            ])
+        #expect(two.drops == [shared])
+    }
+
+    @Test("a proof name is the prefix and the declared name")
+    func proofNames() {
+        #expect(IndexPlan.proofPrefix == "cumulus_prepare_")
+        #expect(IndexPlan.proofName(for: slugUnique) == "cumulus_prepare_slug_1")
+        #expect(IndexPlan.isProofName("cumulus_prepare_slug_1"))
+        #expect(!IndexPlan.isProofName("slug_1"))
+        #expect(slugUnique.isProvable)
+        #expect(!declared("slug_1", [key("slug")], unique: true, sparse: true).isProvable)
+        #expect(!titleBodyText.isProvable)
+    }
+
+    @Test("a live proof index is never the live side of a conflict")
+    func aProofIsNeverAConflict() {
+        let proof = live(
+            "cumulus_prepare_slug_1", [key("slug")], unique: true, options: ["partialFilterExpression"])
+        let plan = IndexPlan.diff(declared: [slugUnique], live: [idIndex, proof], prune: false, force: false)
+        #expect(plan.conflicts.isEmpty)
+        #expect(plan.creates == [slugUnique])
+        #expect(plan.undeclared == [proof])
+        #expect(plan.drops.isEmpty)
+
+        let pruned = IndexPlan.diff(
+            declared: [slugUnique], live: [idIndex, proof], prune: true, force: false)
+        #expect(pruned.drops == [proof])
+        #expect(pruned.undeclared.isEmpty)
+
+        let forced = IndexPlan.diff(
+            declared: [slugUnique], live: [idIndex, proof], prune: false, force: true)
+        #expect(forced.drops == [proof])
+        #expect(forced.undeclared.isEmpty)
+        #expect(forced.creates == [slugUnique])
+        #expect(forced.replacements.isEmpty)
+
+        // Other undeclared indexes stay kept under `force` alone.
+        let legacy = live("legacy_1", [key("legacy")])
+        let mixed = IndexPlan.diff(declared: [], live: [idIndex, legacy, proof], prune: false, force: true)
+        #expect(mixed.undeclared == [legacy])
+        #expect(mixed.drops == [proof])
+    }
+
     @Test("identical declarations merge once")
     func identicalDeclarationsMergeOnce() {
         let slug = declared("slug_1", [key("slug")])
@@ -460,7 +534,64 @@ struct IndexPlanTests {
             collection: "posts", index: "slug_1", code: 11000, codeName: "DuplicateKey",
             message: "E11000 duplicate key error")
 
+        let replaced = live("slug_1", [key("slug")], options: ["expireAfterSeconds"])
+        let forcedSparse = declared("slug_1", [key("slug")], unique: true, sparse: true)
+        let forcedPlan = IndexPlan.diff(
+            declared: [forcedSparse], live: [idIndex, replaced], prune: false, force: true)
+        let prunedFirst = IndexPlan.diff(
+            declared: [slugUnique], live: [idIndex, legacy], prune: true, force: false)
+        let sharedLive = live("b_1", [key("a")])
+        let aIndex = declared("a_1", [key("a")])
+        let bRefused = IndexPrepareError.serverRefused(
+            collection: "posts", index: "b_1", code: 11000, codeName: "DuplicateKey",
+            message: "E11000 duplicate key error")
+        let restoreRefused = IndexPrepareError.serverRefused(
+            collection: "posts", index: "b_1", code: 85, codeName: "IndexOptionsConflict",
+            message: "Index already exists with a different name: a_1")
+
         return [
+            ReportCase(
+                label: "server error, nothing before it",
+                report: IndexReport(collections: [collection(create)], error: refused), check: false,
+                contains: [
+                    "error      posts.slug_1  E11000 duplicate key error (DuplicateKey, code 11000)",
+                    "stopped at the error; dropped before it: nothing; created before it: nothing",
+                ], excludes: ["nothing to do", "restore", "lost", "dropped 1", "created 1"], exit: 1),
+            ReportCase(
+                label: "server error after a drop",
+                report: IndexReport(
+                    collections: [collection(prunedFirst, dropped: [legacy])], error: refused),
+                check: false,
+                contains: [
+                    "drop       posts.legacy_1  { legacy: 1 }",
+                    "stopped at the error; dropped before it: posts.legacy_1; created before it: nothing",
+                    "dropped 1 index",
+                ], excludes: ["restore", "lost"], exit: 1),
+            ReportCase(
+                label: "server error, the dropped index restored",
+                report: IndexReport(
+                    collections: [collection(forcedPlan, dropped: [replaced])], error: refused,
+                    restore: .restored(replaced)),
+                check: false,
+                contains: [
+                    "drop       posts.slug_1  { slug: 1 } with expireAfterSeconds",
+                    "restore    posts.slug_1  { slug: 1 } with expireAfterSeconds",
+                    "stopped at the error; dropped before it: posts.slug_1 (restored); created before it: nothing",
+                    "dropped 1 index",
+                    "restored 1 index",
+                ], excludes: ["lost", "nothing to do"], exit: 1),
+            ReportCase(
+                label: "server error, the dropped index lost",
+                report: IndexReport(
+                    collections: [collection(forcedPlan, created: [aIndex], dropped: [sharedLive])],
+                    error: bRefused, restore: .lost(sharedLive, restoreRefused)),
+                check: false,
+                contains: [
+                    "error      posts.b_1  E11000 duplicate key error (DuplicateKey, code 11000)",
+                    "lost       posts.b_1  { a: 1 }; dropped, and the server refused to put it back: "
+                        + "Index already exists with a different name: a_1 (IndexOptionsConflict, code 85)",
+                    "stopped at the error; dropped before it: posts.b_1; created before it: posts.a_1",
+                ], excludes: ["restore", "(restored)"], exit: 1),
             ReportCase(
                 label: "no models", report: IndexReport(collections: []), check: false,
                 contains: ["no models registered in app.cumulus.models", "nothing to do"], excludes: [],
@@ -524,7 +655,7 @@ struct IndexPlanTests {
                 contains: [
                     "create     posts.authorID_1  { authorID: 1 }",
                     "error      posts.slug_1  E11000 duplicate key error (DuplicateKey, code 11000)",
-                    "stopped at the error; created before it: posts.authorID_1",
+                    "stopped at the error; dropped before it: nothing; created before it: posts.authorID_1",
                 ], excludes: ["nothing to do", "create     posts.slug_1"], exit: 1),
             ReportCase(
                 label: "declaration conflict",

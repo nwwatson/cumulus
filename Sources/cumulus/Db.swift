@@ -43,8 +43,11 @@ struct Db: ParsableCommand {
 
         @Flag(
             help: """
-                Drop and rebuild each conflicting index. Data-affecting: queries lose the index while it \
-                rebuilds, and a unique index stops enforcing uniqueness until the rebuild completes.
+                Drop and rebuild each conflicting index. Data-affecting: queries can lose the index during \
+                the swap. The declared index is built first under a temporary name, cumulus_prepare_<name>, \
+                so a rebuild the data refuses stops before anything is dropped. A sparse or text index \
+                cannot be checked that way: it is dropped first, and put back if the rebuild is refused. \
+                --check cannot foresee a refusal.
                 """)
         var force = false
 

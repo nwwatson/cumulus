@@ -1,5 +1,6 @@
 import CumulusTesting
 import Foundation
+import MongoClient
 import MongoKitten
 import Testing
 import Vapor
@@ -152,6 +153,57 @@ private struct TextB {
     static var indexes: [Index<TextB>] { [.text(\.body)] }
 }
 
+// `--force` replacing a conflicting index (#258): each case its own
+// collection, as above.
+@Model("index_force_refused")
+private struct ForceRefused {
+    var id: ObjectID
+    var handle: String?
+
+    static var indexes: [Index<ForceRefused>] { [Index(\.handle, unique: true)] }
+}
+
+@Model("index_force_sparse")
+private struct ForceSparse {
+    var id: ObjectID
+    var slug: String
+
+    static var indexes: [Index<ForceSparse>] { [Index(\.slug, unique: true, sparse: true)] }
+}
+
+@Model("index_force_text")
+private struct ForceText {
+    var id: ObjectID
+    var body: String
+
+    static var indexes: [Index<ForceText>] { [.text(\.body)] }
+}
+
+@Model("index_force_lost")
+private struct ForceLost {
+    var id: ObjectID
+    var a: String
+    var b: String
+
+    static var indexes: [Index<ForceLost>] { [Index(\.a), Index(\.b, unique: true, sparse: true)] }
+}
+
+@Model("index_force_pruned")
+private struct ForcePruned {
+    var id: ObjectID
+    var slug: String
+
+    static var indexes: [Index<ForcePruned>] { [Index(\.slug, unique: true)] }
+}
+
+@Model("index_force_leftover")
+private struct ForceLeftover {
+    var id: ObjectID
+    var slug: String
+
+    static var indexes: [Index<ForceLeftover>] { [Index(\.slug, unique: true)] }
+}
+
 /// One listed index, flattened for comparison.
 private struct Listed: Equatable, CustomStringConvertible {
     var name: String
@@ -179,6 +231,31 @@ private func listed(_ collection: String, on db: Database) async throws -> [List
             sparse: index.sparse)
     }
     .sorted { $0.name < $1.name }
+}
+
+/// `listIndexes` on `collection` as the raw documents the server answers,
+/// sorted by name, or `nil` when the collection does not exist — the oracle
+/// for option values (`expireAfterSeconds`, `language_override`), which
+/// `Listed` drops.
+private func rawIndexes(of collection: String, on db: Database) async throws -> [Document]? {
+    struct ListIndexes: Encodable { let listIndexes: String }
+    do {
+        let connection = try await db.mongo.pool.next(for: .basic)
+        let reply = try await connection.executeCodable(
+            ListIndexes(listIndexes: collection), decodeAs: MongoCursorResponse.self,
+            namespace: db.mongo.commandNamespace, sessionId: nil, logMetadata: db.mongo.logMetadata,
+            traceLabel: "ListIndexes<\(collection)>")
+        return reply.cursor.firstBatch.sorted {
+            ($0["name"] as? String ?? "") < ($1["name"] as? String ?? "")
+        }
+    } catch  where IndexPreparer.isNamespaceNotFound(error) {
+        return nil
+    }
+}
+
+/// Whether any listed index carries the `--force` proof prefix.
+private func hasProofIndex(_ collection: String, on db: Database) async throws -> Bool {
+    try await listed(collection, on: db)?.contains { $0.name.hasPrefix("cumulus_prepare_") } ?? false
 }
 
 /// Connects, resets `collection`, runs `body`, and drops it again.
@@ -273,6 +350,7 @@ struct IndexIntegrationTests {
             #expect(forced.exitStatus(check: false) == 0)
             let after = try #require(try await listed(Conflicted.collection, on: db))
             #expect(after.first { $0.name == "slug_1" }?.unique == true)
+            #expect(try await !hasProofIndex(Conflicted.collection, on: db))
         }
     }
 
@@ -334,7 +412,9 @@ struct IndexIntegrationTests {
             #expect(error.contains("index_duplicate.slug_1"))
             #expect(error.contains("E11000"))
             #expect(error.contains("DuplicateKey"))
-            #expect(report.lines(check: false).contains("stopped at the error; created before it: nothing"))
+            #expect(
+                report.lines(check: false).contains(
+                    "stopped at the error; dropped before it: nothing; created before it: nothing"))
             #expect(try await listed(Duplicated.collection, on: db)?.map(\.name) == ["_id_"])
         }
     }
@@ -400,6 +480,7 @@ struct IndexIntegrationTests {
             #expect(slug.options == [])
             #expect(slug.unique)
             #expect(try await listed(Partial.collection, on: db)?.map(\.name) == ["_id_", "slug_1"])
+            #expect(try await !hasProofIndex(Partial.collection, on: db))
         }
     }
 
@@ -496,6 +577,221 @@ struct IndexIntegrationTests {
             let second = try await IndexPreparer.prepare(
                 models: [SharedC.self, SharedD.self], on: db, options: .init())
             #expect(second.lines(check: false) == ["nothing to do"])
+        }
+    }
+
+    // MARK: --force replacing an index (#258)
+
+    @Test("a refused --force rebuild drops nothing")
+    func aRefusedForceRebuildDropsNothing() async throws {
+        try await withCollection(ForceRefused.collection) { db in
+            let collection = db.mongo[ForceRefused.collection]
+            #expect(try await listed(ForceRefused.collection, on: db) == nil)
+            var sparse = CreateIndexes.Index(named: "handle_1", keys: ["handle": 1])
+            sparse.unique = true
+            sparse.sparse = true
+            try await collection.createIndexes([sparse])
+            _ = try await collection.insert(["_id": ObjectID(), "handle": "ada"])
+            let blank = ObjectID()
+            _ = try await collection.insert(["_id": blank])
+            _ = try await collection.insert(["_id": ObjectID()])
+            let before = try #require(try await rawIndexes(of: ForceRefused.collection, on: db))
+
+            let refused = try await IndexPreparer.prepare(
+                models: [ForceRefused.self], on: db, options: .init(force: true))
+
+            let lines = refused.lines(check: false)
+            #expect(refused.exitStatus(check: false) == 1)
+            #expect(try await rawIndexes(of: ForceRefused.collection, on: db) == before)
+            let error = try #require(lines.first { $0.hasPrefix("error ") }, "\(lines)")
+            #expect(error.contains("index_force_refused.handle_1"), "\(error)")
+            #expect(error.contains("E11000"), "\(error)")
+            #expect(error.contains("cumulus_prepare_handle_1"), "\(error)")
+            #expect(
+                lines.contains(
+                    "stopped at the error; dropped before it: nothing; created before it: nothing"),
+                "\(lines)")
+            #expect(!lines.contains { $0.hasPrefix("drop ") || $0.hasPrefix("dropped ") }, "\(lines)")
+
+            _ = try await collection.deleteOne(where: ["_id": blank])
+            let forced = try await IndexPreparer.prepare(
+                models: [ForceRefused.self], on: db, options: .init(force: true))
+
+            let forcedLines = forced.lines(check: false)
+            #expect(forced.exitStatus(check: false) == 0, "\(forcedLines)")
+            #expect(
+                forcedLines.contains("drop       index_force_refused.handle_1  { handle: 1 } unique sparse"),
+                "\(forcedLines)")
+            #expect(
+                forcedLines.contains("create     index_force_refused.handle_1  { handle: 1 } unique"),
+                "\(forcedLines)")
+            #expect(
+                try await listed(ForceRefused.collection, on: db) == [
+                    Listed(name: "_id_", keys: ["_id"], unique: nil, sparse: nil),
+                    Listed(name: "handle_1", keys: ["handle"], unique: true, sparse: nil),
+                ])
+            #expect(try await !hasProofIndex(ForceRefused.collection, on: db))
+        }
+    }
+
+    @Test("a sparse rebuild the server refuses is put back")
+    func aSparseRebuildTheServerRefusesIsPutBack() async throws {
+        try await withCollection(ForceSparse.collection) { db in
+            let collection = db.mongo[ForceSparse.collection]
+            #expect(try await listed(ForceSparse.collection, on: db) == nil)
+            var ttl = CreateIndexes.Index(named: "slug_1", keys: ["slug": 1])
+            ttl.expireAfterSeconds = 3600
+            try await collection.createIndexes([ttl])
+            _ = try await collection.insert(["_id": ObjectID(), "slug": "same"])
+            _ = try await collection.insert(["_id": ObjectID(), "slug": "same"])
+            let before = try #require(try await rawIndexes(of: ForceSparse.collection, on: db))
+
+            let report = try await IndexPreparer.prepare(
+                models: [ForceSparse.self], on: db, options: .init(force: true))
+
+            let lines = report.lines(check: false)
+            #expect(report.exitStatus(check: false) == 1)
+            #expect(
+                lines.contains("drop       index_force_sparse.slug_1  { slug: 1 } with expireAfterSeconds"))
+            let error = try #require(lines.first { $0.hasPrefix("error ") }, "\(lines)")
+            #expect(error.contains("index_force_sparse.slug_1"), "\(error)")
+            #expect(error.contains("E11000"), "\(error)")
+            #expect(
+                lines.contains("restore    index_force_sparse.slug_1  { slug: 1 } with expireAfterSeconds"),
+                "\(lines)")
+            #expect(
+                lines.contains(
+                    "stopped at the error; dropped before it: index_force_sparse.slug_1 (restored); "
+                        + "created before it: nothing"), "\(lines)")
+            #expect(lines.contains("restored 1 index"), "\(lines)")
+            // The option's value came back, not only its name.
+            #expect(try await rawIndexes(of: ForceSparse.collection, on: db) == before)
+        }
+    }
+
+    @Test("a text rebuild the server refuses is put back")
+    func aTextRebuildTheServerRefusesIsPutBack() async throws {
+        try await withCollection(ForceText.collection) { db in
+            let collection = db.mongo[ForceText.collection]
+            #expect(try await listed(ForceText.collection, on: db) == nil)
+            var text = CreateIndexes.Index(named: "body_text", keys: ["body": "text"])
+            text.languageOverride = "lang"
+            try await collection.createIndexes([text])
+            // Legal while the override is `lang`; the declared index reads
+            // `language`, and the server knows no Klingon.
+            _ = try await collection.insert(["_id": ObjectID(), "body": "x", "language": "klingon"])
+            let before = try #require(try await rawIndexes(of: ForceText.collection, on: db))
+
+            let report = try await IndexPreparer.prepare(
+                models: [ForceText.self], on: db, options: .init(force: true))
+
+            let lines = report.lines(check: false)
+            #expect(report.exitStatus(check: false) == 1)
+            let error = try #require(lines.first { $0.hasPrefix("error ") }, "\(lines)")
+            #expect(
+                error.contains("17262") || error.contains("language override unsupported"), "\(error)")
+            #expect(
+                lines.contains(
+                    "restore    index_force_text.body_text  text { body: 1 } in english overridden by lang"),
+                "\(lines)")
+            #expect(try await rawIndexes(of: ForceText.collection, on: db) == before)
+            #expect(try await !hasProofIndex(ForceText.collection, on: db))
+        }
+    }
+
+    @Test("a dropped index the server will not take back is reported as lost")
+    func aDroppedIndexTheServerWillNotTakeBackIsLost() async throws {
+        try await withCollection(ForceLost.collection) { db in
+            let collection = db.mongo[ForceLost.collection]
+            #expect(try await listed(ForceLost.collection, on: db) == nil)
+            // `b_1` over `a`: the live side of both declarations — of `a_1`
+            // by keys, of `b_1` by name.
+            try await collection.createIndex(named: "b_1", keys: ["a": 1])
+            _ = try await collection.insert(["_id": ObjectID(), "a": "x", "b": "same"])
+            _ = try await collection.insert(["_id": ObjectID(), "a": "y", "b": "same"])
+
+            let report = try await IndexPreparer.prepare(
+                models: [ForceLost.self], on: db, options: .init(force: true))
+
+            let lines = report.lines(check: false)
+            #expect(report.exitStatus(check: false) == 1)
+            #expect(lines.contains("drop       index_force_lost.b_1  { a: 1 }"), "\(lines)")
+            #expect(lines.contains("create     index_force_lost.a_1  { a: 1 }"), "\(lines)")
+            let error = try #require(lines.first { $0.hasPrefix("error ") }, "\(lines)")
+            #expect(error.contains("index_force_lost.b_1"), "\(error)")
+            #expect(error.contains("E11000"), "\(error)")
+            // `a_1` now holds `{ a: 1 }`, so the old `b_1` cannot come back.
+            let lost = try #require(lines.first { $0.hasPrefix("lost ") }, "\(lines)")
+            #expect(
+                lost.hasPrefix(
+                    "lost       index_force_lost.b_1  { a: 1 }; dropped, and the server refused to put it back: "
+                ),
+                "\(lost)")
+            #expect(lost.contains("code 85"), "\(lost)")
+            #expect(!lines.contains { $0.hasPrefix("restore ") || $0.hasPrefix("restored ") }, "\(lines)")
+            #expect(
+                lines.contains(
+                    "stopped at the error; dropped before it: index_force_lost.b_1; "
+                        + "created before it: index_force_lost.a_1"), "\(lines)")
+            #expect(try await listed(ForceLost.collection, on: db)?.map(\.name) == ["_id_", "a_1"])
+        }
+    }
+
+    @Test("the stop line names a drop made before the error")
+    func theStopLineNamesADropMadeBeforeTheError() async throws {
+        try await withCollection(ForcePruned.collection) { db in
+            let collection = db.mongo[ForcePruned.collection]
+            #expect(try await listed(ForcePruned.collection, on: db) == nil)
+            try await collection.createIndex(named: "legacy_1", keys: ["legacy": 1])
+            _ = try await collection.insert(["_id": ObjectID(), "slug": "same"])
+            _ = try await collection.insert(["_id": ObjectID(), "slug": "same"])
+
+            let report = try await IndexPreparer.prepare(
+                models: [ForcePruned.self], on: db, options: .init(prune: true))
+
+            let lines = report.lines(check: false)
+            #expect(report.exitStatus(check: false) == 1)
+            #expect(
+                lines.contains(
+                    "stopped at the error; dropped before it: index_force_pruned.legacy_1; "
+                        + "created before it: nothing"), "\(lines)")
+            #expect(try await listed(ForcePruned.collection, on: db)?.map(\.name) == ["_id_"])
+        }
+    }
+
+    @Test("a leftover proof index does not block a plain prepare")
+    func aLeftoverProofIndexDoesNotBlockAPlainPrepare() async throws {
+        try await withCollection(ForceLeftover.collection) { db in
+            let collection = db.mongo[ForceLeftover.collection]
+            #expect(try await listed(ForceLeftover.collection, on: db) == nil)
+            var proof = CreateIndexes.Index(named: "cumulus_prepare_slug_1", keys: ["slug": 1])
+            proof.unique = true
+            proof.partialFilterExpression = ["_id": ["$exists": true]]
+            try await collection.createIndexes([proof])
+
+            let plain = try await IndexPreparer.prepare(
+                models: [ForceLeftover.self], on: db, options: .init())
+
+            let lines = plain.lines(check: false)
+            #expect(plain.exitStatus(check: false) == 0, "\(lines)")
+            #expect(lines.contains("create     index_force_leftover.slug_1  { slug: 1 } unique"), "\(lines)")
+            #expect(
+                lines.contains(
+                    "undeclared index_force_leftover.cumulus_prepare_slug_1  "
+                        + "{ slug: 1 } unique with partialFilterExpression (kept; --prune drops it)"),
+                "\(lines)")
+            #expect(!lines.contains { $0.hasPrefix("conflict ") }, "\(lines)")
+
+            let forced = try await IndexPreparer.prepare(
+                models: [ForceLeftover.self], on: db, options: .init(force: true))
+
+            let forcedLines = forced.lines(check: false)
+            #expect(forced.exitStatus(check: false) == 0, "\(forcedLines)")
+            #expect(
+                forcedLines.contains(
+                    "drop       index_force_leftover.cumulus_prepare_slug_1  "
+                        + "{ slug: 1 } unique with partialFilterExpression"), "\(forcedLines)")
+            #expect(try await listed(ForceLeftover.collection, on: db)?.map(\.name) == ["_id_", "slug_1"])
         }
     }
 }
