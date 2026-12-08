@@ -13,7 +13,7 @@ extension Layouts {
         func render(into buffer: inout HTMLBuffer, context: RenderContext) {
             buffer.raw("\n<!DOCTYPE html>\n<html>\n  <head><title>")
 #sourceLocation(file: "layout-basic/layouts/public.html", line: 4)
-            buffer.text(title)
+            buffer.escaped(title)
 #sourceLocation()
             buffer.raw("</title></head>\n  <body><main class=\"site-main\">")
 #sourceLocation(file: "layout-basic/layouts/public.html", line: 5)

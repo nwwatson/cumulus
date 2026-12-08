@@ -25,11 +25,33 @@ package struct IndexPreparer {
     /// §2). Within one merged collection neither model's indexes are
     /// undeclared to the other.
     ///
+    /// Per collection, a run that is not checking (#258):
+    ///
+    /// 1. drops what the plan drops outside its replacements (`--prune`'s
+    ///    drops, leftover proof indexes), then creates what it creates
+    ///    outside them — a refusal here stops the run before any
+    ///    conflicting index is touched;
+    /// 2. builds a proof of every replaced declared index that
+    ///    `isProvable`: its keys and `unique` under
+    ///    `IndexPlan.proofName(for:)`, with a partial filter that matches
+    ///    every document, so the build accepts or refuses exactly what the
+    ///    declared index would. All proofs come before any drop, so a
+    ///    refused proof leaves every conflicting index in place;
+    /// 3. per replacement, in `IndexPlan.replacements` order (a
+    ///    declaration that takes the live index's name goes last, so a
+    ///    refused sibling can be put back under it), drops the live index
+    ///    (once, when two declarations share it), creates the declared one
+    ///    beside its proof, and drops the proof;
+    /// 4. when a declared create is refused after its live index was
+    ///    dropped in this run, recreates that index from its raw
+    ///    `listIndexes` document and records the outcome as
+    ///    `IndexReport.restore`.
+    ///
     /// A server refusal while dropping or creating stops the run and is
     /// carried in the report (`IndexReport.error`) rather than thrown;
-    /// indexes already created stay, as Mongo has no transaction for index
-    /// builds. Anything else — the connection failing, `listIndexes`
-    /// refused for another reason — is thrown.
+    /// indexes already dropped or created stay, as Mongo has no transaction
+    /// for index builds. Anything else — the connection failing,
+    /// `listIndexes` refused for another reason — is thrown.
     package static func prepare(
         models: [any Model.Type], on db: Database, options: IndexPrepareOptions
     ) async throws -> IndexReport {
@@ -53,33 +75,159 @@ package struct IndexPreparer {
 
         var report = IndexReport(collections: [])
         for (collection, merged) in zip(collections, merged) {
-            let live = try await liveIndexes(of: collection, on: db) ?? []
+            let listed = try await listedIndexes(of: collection, on: db) ?? []
             let plan = IndexPlan.diff(
-                declared: merged.specifications, live: live, prune: options.prune, force: options.force)
+                declared: merged.specifications, live: listed.map(\.index), prune: options.prune,
+                force: options.force)
             var entry = IndexReport.CollectionReport(collection: collection, plan: plan)
             if !options.check {
+                var execution = Execution(collection: collection, db: db, entry: entry)
                 do {
-                    for index in plan.drops {
-                        try await refusal(collection: collection, index: index.name) {
-                            try await db.mongo[collection].dropIndex(.name(index.name))
-                        }
-                        entry.dropped.append(index)
-                    }
-                    for index in plan.creates {
-                        try await refusal(collection: collection, index: index.name) {
-                            try await db.mongo[collection].createIndexes([createCommand(for: index)])
-                        }
-                        entry.created.append(index)
-                    }
+                    try await execution.run(plan, listed: listed)
                 } catch let error as IndexPrepareError {
-                    report.collections.append(entry)
+                    try await execution.dropProofs()
+                    report.collections.append(execution.entry)
                     report.error = error
+                    report.restore = execution.restore
                     return report
                 }
+                entry = execution.entry
             }
             report.collections.append(entry)
         }
         return report
+    }
+
+    /// One collection's plan being carried out: what was dropped and
+    /// created so far, the proofs still live, and the restore outcome.
+    private struct Execution {
+        let collection: String
+        let db: Database
+        var entry: IndexReport.CollectionReport
+        /// Proof indexes built and not yet dropped, by name.
+        var proofs: [String] = []
+        var restore: IndexReport.Restore?
+
+        init(collection: String, db: Database, entry: IndexReport.CollectionReport) {
+            self.collection = collection
+            self.db = db
+            self.entry = entry
+        }
+
+        /// The order `IndexPreparer.prepare` documents. Throws the first
+        /// server refusal as `IndexPrepareError`, after any restore.
+        mutating func run(_ plan: IndexPlan, listed: [ListedIndex]) async throws {
+            let replacedLive = Set(plan.replacements.map(\.live.name))
+            let replacedDeclared = Set(plan.replacements.map(\.declared.name))
+            for index in plan.drops where !replacedLive.contains(index.name) {
+                try await drop(index)
+            }
+            for index in plan.creates where !replacedDeclared.contains(index.name) {
+                try await create(index)
+            }
+
+            for replacement in plan.replacements where replacement.declared.isProvable {
+                let declared = replacement.declared
+                // The server's message names the proof; the error names the
+                // declared index it stands for.
+                try await refusal(collection: collection, index: declared.name) {
+                    try await db.mongo[collection].createIndexes([proofCommand(for: declared)])
+                }
+                proofs.append(IndexPlan.proofName(for: declared))
+            }
+
+            for replacement in plan.replacements {
+                let live = replacement.live
+                if !entry.dropped.contains(where: { $0.name == live.name }) {
+                    try await drop(live)
+                }
+                do {
+                    try await create(replacement.declared)
+                } catch let error as IndexPrepareError {
+                    if entry.dropped.contains(where: { $0.name == live.name }),
+                        let document = listed.first(where: { $0.index.name == live.name })?.document
+                    {
+                        restore = try await putBack(live, from: document)
+                    }
+                    throw error
+                }
+                let proof = IndexPlan.proofName(for: replacement.declared)
+                if proofs.contains(proof) {
+                    try await refusal(collection: collection, index: proof) {
+                        try await db.mongo[collection].dropIndex(.name(proof))
+                    }
+                    proofs.removeAll { $0 == proof }
+                }
+            }
+        }
+
+        /// Drops every proof still live after the run stopped. A server
+        /// refusal here is not reported: the first error stays the one
+        /// reported, and a proof left behind is listed by the next run as
+        /// `undeclared` and dropped by `--force` or `--prune`. Any other
+        /// error propagates, as everywhere in `prepare`.
+        mutating func dropProofs() async throws {
+            for proof in proofs {
+                do {
+                    try await db.mongo[collection].dropIndex(.name(proof))
+                } catch is MongoGenericErrorReply {
+                    continue
+                }
+            }
+            proofs = []
+        }
+
+        private mutating func drop(_ index: LiveIndex) async throws {
+            try await refusal(collection: collection, index: index.name) {
+                try await db.mongo[collection].dropIndex(.name(index.name))
+            }
+            entry.dropped.append(index)
+        }
+
+        private mutating func create(_ index: IndexSpecification) async throws {
+            try await refusal(collection: collection, index: index.name) {
+                try await db.mongo[collection].createIndexes([createCommand(for: index)])
+            }
+            entry.created.append(index)
+        }
+
+        /// Sends `createIndexes` with the document `listIndexes` gave for
+        /// `index` (less `ns`, which older servers listed and the command
+        /// does not take), so every option comes back with its value.
+        private func putBack(_ index: LiveIndex, from document: Document) async throws
+            -> IndexReport.Restore
+        {
+            var document = document
+            document["ns"] = nil
+            let command = CreateRawIndexes(createIndexes: collection, indexes: [document])
+            do {
+                try await refusal(collection: collection, index: index.name) {
+                    let connection = try await db.mongo.pool.next(for: .writable)
+                    try await connection.executeEncodable(
+                        command, namespace: db.mongo.commandNamespace,
+                        sessionId: connection.implicitSessionId,
+                        logMetadata: db.mongo.logMetadata, traceLabel: "CreateIndexes<\(collection)>"
+                    ).assertOK()
+                }
+                return .restored(index)
+            } catch let error as IndexPrepareError {
+                return .lost(index, error)
+            }
+        }
+    }
+
+    /// The `createIndexes` command document with raw index documents. The
+    /// command name must be the first key, so it is the first property.
+    private struct CreateRawIndexes: Encodable {
+        let createIndexes: String
+        let indexes: [Document]
+    }
+
+    /// One `listIndexes` entry: the decoded index and the raw document,
+    /// kept to restore the index exactly as it was.
+    package struct ListedIndex: Sendable {
+        package var index: LiveIndex
+        package var document: Document
     }
 
     /// The live indexes of `collection`, or `nil` when the collection does
@@ -93,6 +241,13 @@ package struct IndexPreparer {
     /// first batch is read: a collection holds at most 64 indexes, and the
     /// server answers all 64 in `firstBatch` with `cursor.id == 0` (probed).
     package static func liveIndexes(of collection: String, on db: Database) async throws -> [LiveIndex]? {
+        try await listedIndexes(of: collection, on: db)?.map(\.index)
+    }
+
+    /// `liveIndexes(of:on:)` with each index's raw listed document beside
+    /// it — what a `--force` restore sends back (#258). The documents stay
+    /// out of `LiveIndex`, whose equality is the planner's.
+    package static func listedIndexes(of collection: String, on db: Database) async throws -> [ListedIndex]? {
         let reply: MongoCursorResponse
         do {
             let connection = try await db.mongo.pool.next(for: .basic)
@@ -103,7 +258,9 @@ package struct IndexPreparer {
         } catch  where isNamespaceNotFound(error) {
             return nil
         }
-        return try reply.cursor.firstBatch.map { try LiveIndex(listed: $0, collection: collection) }
+        return try reply.cursor.firstBatch.map {
+            ListedIndex(index: try LiveIndex(listed: $0, collection: collection), document: $0)
+        }
     }
 
     /// The `listIndexes` command document.
@@ -183,6 +340,21 @@ package struct IndexPreparer {
         var command = CreateIndexes.Index(named: index.name, keys: keys)
         if index.unique { command.unique = true }
         if index.sparse { command.sparse = true }
+        return command
+    }
+
+    /// The `createIndexes` entry for `index`'s proof (#258): its keys and
+    /// `unique`, under `IndexPlan.proofName(for:)`, with a partial filter
+    /// every document matches. The filter is part of the server's index
+    /// signature, so the proof stands beside the live and the declared
+    /// index of the same keys (probed, MongoDB 8.2.6). Only for an index
+    /// that `isProvable`.
+    private static func proofCommand(for index: IndexSpecification) -> CreateIndexes.Index {
+        var keys = Document()
+        for key in index.keys { keys[key.path] = key.order }
+        var command = CreateIndexes.Index(named: IndexPlan.proofName(for: index), keys: keys)
+        if index.unique { command.unique = true }
+        command.partialFilterExpression = ["_id": ["$exists": true]]
         return command
     }
 
@@ -318,8 +490,20 @@ package struct IndexReport: Hashable, Sendable {
     }
 
     package var collections: [CollectionReport]
+    /// What became of an index `--force` dropped when the server then
+    /// refused its replacement (#258).
+    package enum Restore: Hashable, Sendable {
+        /// Recreated from its listed document, every option included.
+        case restored(LiveIndex)
+        /// The server refused to recreate it too; the collection lacks it.
+        case lost(LiveIndex, IndexPrepareError)
+    }
+
     /// The refusal that stopped the run; collections after it are absent.
     package var error: IndexPrepareError?
+    /// The restore attempted after `error`, if any — at most one per run,
+    /// since a refusal stops it.
+    package var restore: Restore?
     /// Declarations the server cannot both hold — two models declaring one
     /// index name differently, or a second text index on a collection — in
     /// collection then declaration order. When any exists, nothing was planned or written
@@ -327,11 +511,12 @@ package struct IndexReport: Hashable, Sendable {
     package var declarationConflicts: [IndexPlan.DeclarationConflict]
 
     package init(
-        collections: [CollectionReport], error: IndexPrepareError? = nil,
+        collections: [CollectionReport], error: IndexPrepareError? = nil, restore: Restore? = nil,
         declarationConflicts: [IndexPlan.DeclarationConflict] = []
     ) {
         self.collections = collections
         self.error = error
+        self.restore = restore
         self.declarationConflicts = declarationConflicts
     }
 
@@ -389,16 +574,37 @@ package struct IndexReport: Hashable, Sendable {
                     + "(no flag resolves it); nothing was written")
         }
 
-        if case .serverRefused(let collection, let index, let code, let codeName, let message) = error {
-            let detail = [codeName, code.map { "code \($0)" }].compactMap { $0 }.joined(separator: ", ")
-            lines.append(
-                Self.line("error", "\(collection).\(index)", message + (detail.isEmpty ? "" : " (\(detail))"))
-            )
+        if case .serverRefused(let collection, let index, _, _, _) = error {
+            lines.append(Self.line("error", "\(collection).\(index)", Self.refusal(error)))
+            var restored: LiveIndex?
+            switch restore {
+            case .restored(let index):
+                restored = index
+                lines.append(Self.line("restore", "\(index.collection).\(index.name)", index.definition))
+            case .lost(let index, let refusal):
+                lines.append(
+                    Self.line(
+                        "lost", "\(index.collection).\(index.name)",
+                        "\(index.definition); dropped, and the server refused to put it back: "
+                            + Self.refusal(refusal)))
+            case nil:
+                break
+            }
+            // Every recorded drop and create precedes the error, which
+            // stops the run; a restore follows it, so it marks its drop
+            // rather than removing it.
+            let dropped = collections.flatMap { report in
+                report.dropped.map {
+                    "\(report.collection).\($0.name)" + ($0 == restored ? " (restored)" : "")
+                }
+            }
             let created = collections.flatMap { report in
                 report.created.map { "\(report.collection).\($0.name)" }
             }
             lines.append(
-                "stopped at the error; created before it: "
+                "stopped at the error; dropped before it: "
+                    + (dropped.isEmpty ? "nothing" : dropped.joined(separator: ", "))
+                    + "; created before it: "
                     + (created.isEmpty ? "nothing" : created.joined(separator: ", ")))
         }
 
@@ -417,6 +623,7 @@ package struct IndexReport: Hashable, Sendable {
             let created = collections.reduce(0) { $0 + $1.created.count }
             let dropped = collections.reduce(0) { $0 + $1.dropped.count }
             if dropped > 0 { lines.append("dropped \(Self.count(dropped, "index", plural: "indexes"))") }
+            if case .restored = restore { lines.append("restored 1 index") }
             if created > 0 { lines.append("created \(Self.count(created, "index", plural: "indexes"))") }
         }
         if error == nil, declarationConflicts.isEmpty, collections.allSatisfy(\.plan.isEmpty) {
@@ -440,6 +647,14 @@ package struct IndexReport: Hashable, Sendable {
     /// detail.
     private static func line(_ verb: String, _ name: String, _ detail: String, width: Int = 11) -> String {
         verb + String(repeating: " ", count: max(1, width - verb.count)) + name + "  " + detail
+    }
+
+    /// `<message> (<codeName>, code <n>)`, the detail omitted when the
+    /// server sent neither.
+    private static func refusal(_ error: IndexPrepareError?) -> String {
+        guard case .serverRefused(_, _, let code, let codeName, let message) = error else { return "" }
+        let detail = [codeName, code.map { "code \($0)" }].compactMap { $0 }.joined(separator: ", ")
+        return message + (detail.isEmpty ? "" : " (\(detail))")
     }
 
     private static func count(_ n: Int, _ singular: String, plural: String? = nil) -> String {

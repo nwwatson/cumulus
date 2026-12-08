@@ -59,3 +59,86 @@ sees; the missing tag and the scratch rules cost the most exploration.
 #214, the M4 TTL/cache design (epic #21), and M5 Kamal deploy work. Related:
 [[cumulus-hotwire-vendoring-and-docker-facts]], [[cumulus-port-repo-facts]],
 [[cumulus-odm-write-facts]], [[cumulus-database-boot-facts]].
+
+**Index coexistence facts (probed 2026-12-08 planning #258; `mongo:8` = 8.2.6, mongosh in a throwaway container):**
+- No index rename exists. The server's index *signature* is keys + `unique` + `sparse` +
+  `partialFilterExpression` + collation. Same keys under another name: allowed when the
+  signature differs, refused 85 when it is identical, and refused 85 ("equivalent index …
+  different name and options") when only a non-signature option differs (TTL, `hidden`).
+  Same name, other spec: 86.
+- A "proof" index — declared keys/`unique`, other name, filter `{ _id: { $exists: true } }` —
+  coexists with every old shape and with the declared index, refuses exactly what the declared
+  build would (E11000 message names the proof index), leaves nothing behind when refused, and
+  enforces uniqueness while the old index is gone.
+- `sparse` + `partialFilterExpression` is refused (67). An `$exists` filter imitates sparse
+  except for a dotted path through an array of subdocuments (sparse unique passes, the filter
+  build is refused) — do not use it as a proof. A second text index is refused (67) whatever
+  its name or filter.
+- `createIndexes` accepts a raw `listIndexes` document (with `v`, expanded collation, TTL,
+  `hidden`, text settings) and relists it identically — the way to restore a dropped index.
+- Data can refuse non-unique builds too: 171 parallel arrays; text: 17262 unknown `language`
+  value. Index names of 300+ characters are accepted. Re-creating an identical index is
+  `ok: 1` with a note.
+- Driver (read): `CreateIndexes.Index.partialFilterExpression` exists; `executeEncodable` +
+  `assertOK()` are public and throw `MongoGenericErrorReply`.
+- #258's plan: proof-first for non-sparse ascending indexes, restore-on-refusal for sparse and
+  text, proof name `cumulus_prepare_<name>`. Check `IndexPreparer.swift` for what merged.
+- mongosh `db.runCommand` throws on `ok: 0`; wrap probes in try/catch. Another session's
+  `mongo:8` may hold host 27017 — probe in your own unpublished container.
+- A `kind:gap` issue found by a probe (not a port) names no Prose file; the transcript it
+  cites is the source of truth. Flag that in Understanding and proceed.
+
+**Shared live index and replacement order (probed 2026-12-08, 8.2.6, amending #258 after the PR #265 review):**
+- One live index can be the conflict of at most two declarations: one by name, one by keys
+  (or text-to-text). Names derive from keys, so the by-name one always has other keys.
+- The by-name declaration must be created last: created first it takes the live name and a
+  refused sibling's put-back fails with 86. In the other order the put-back is accepted (name
+  free), or refused 85 only when the sibling already covers the keys.
+- A put-back of a raw listed index beside an index with the same keys and different
+  `unique`/`sparse` is accepted.
+- Swapped names (live `a_1 {b:1}`, `b_1 {a:1}`; declared `a_1`, `b_1`): proofs pass, the
+  first create is refused 85 by the other live index, the put-back is accepted. The proved
+  swap cannot resolve it (master's drop-all-then-create-all could). Flagged, not fixed, in
+  the #258 amendment — check whether a follow-up issue exists.
+- A proof passes and the create is still refused (85) when an undeclared index holds the
+  declared keys under another name: the deterministic way to stop with a proof outstanding.
+- Review-amendment habit that paid off: walk every refusal point of the new order in a table
+  (state at refusal, put-back outcome), and give the implementer a mutant list per new test.
+
+**Compose visibility, completed (probed 2026-12-08 planning #257; Docker 29.8.2, compose v5.6.0, busybox services, no healthcheck):**
+- `up -d --wait` on a service that runs 6 s then exits 1: prints `Waiting`, `Healthy`,
+  **exits 0 after 1 s**. So `--wait` catches only an instant exit; without an `app`
+  healthcheck the reliable gate is `GET /up` (answers only after prepare and listen).
+  The runtime image has no curl, so a healthcheck is its own design question.
+- Attached `docker compose up` with a failing service beside a running one: the service's
+  lines print, then `app-1 exited with code 1`, and compose keeps running the other service.
+- `--check` cannot diagnose duplicate data (prints `would create`); the dup key is only in
+  the `error` line of the container log. A doc that sends operators to `--check` must say so.
+- `NewCommandTests.generatedFilesNeverPassPruneOrForce` scans the README too. #257's plan
+  narrows it: the README's "When `db prepare` fails at start" section is cut out before the
+  scan (operator instruction, not a startup path); `--prune` stays forbidden everywhere.
+  Check the test for what merged before planning any README text that names either flag.
+- The template README is token-substituted like every template file; tests pin the
+  generated copy (app `hello`), and `NewCommandTests` has a `#filePath` `repoRoot` for
+  reading repo docs.
+- zsh does not word-split `$P` holding `-p name`; set `COMPOSE_PROJECT_NAME` instead.
+- Read an issue's comments before planning: #257's owner comment overrode the body's
+  `--wait` suggestion.
+
+**Review of PR #272 (amended 2026-12-08):**
+- `String.write(to:atomically: true)` over an existing executable keeps its mode on macOS
+  and resets it to `0644` on Linux (status 126, `Permission denied`). A test that rewrites
+  a stub script must set `posixPermissions` after every write; a plan that adds such a test
+  needs a `swift:6.2-noble` run of the suite as a numbered step, since the macOS gate is
+  green either way.
+- An exemption cut "from a `###` heading to the next `## `" swallows everything after the
+  subsection in its parent. Put an exempted subsection last in its parent, cut at the
+  nearer of the next `## `/`### `, and pin text that must stay outside the cut.
+- `db prepare` summary lines: `N conflict(s); rerun with --force …` and
+  `N declaration conflict(s); fix the models (no flag resolves it); nothing was written`.
+  Neither is reliably the last line (`--check: N change(s) pending` / `created N` follow),
+  so docs must not say "the last line". `--force` does not resolve a declaration conflict
+  and drops live-only options (TTL, partial filter): operator docs that name `--force`
+  must point at "Per-index lines" as well as "How `--force` replaces an index".
+- Compose loads `compose.override.yaml` by default; never tell a reader to append `-f …`
+  to a subcommand (`logs app -f` is `--follow`).

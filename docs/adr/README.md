@@ -44,3 +44,4 @@ sessions append here before implementation begins.
 - [0035 — `cumulus g auth` extends the app's `Current` instead of owning it](0035-g-auth-extends-an-existing-current.md)
 - [0036 — Scaffold form controls state their type: `as String` on `string` and `text` controls](0036-scaffold-form-controls-state-their-type.md)
 - [0037 — `Resources` serves `GET <base>/new/edit` as `edit("new")`](0037-resources-new-edit-alias.md)
+- [0038 — `SafeHTML` is refused in text-only positions (`<textarea>`, `<title>`, attribute values)](0038-safehtml-is-refused-in-text-only-positions.md)
