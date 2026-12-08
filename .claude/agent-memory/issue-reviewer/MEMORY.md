@@ -42,4 +42,5 @@
 - [Admin layout port probes](cumulus-admin-layout-port-probes.md) — #217 (prose-swift #12) no Blocking; read-only scratch copy, filter-wiring mutant survives, `current_page?` slash and query facts for #218.
 - [Risk-probe transcript review](cumulus-risk-probe-transcript-review.md) — #259 (#214) no Blocking; no-Docker forensic checks (ObjectId timestamps, archive mtimes), `--wait` without healthcheck, attached-vs-detached README command.
 - [Admin posts port probes](cumulus-admin-posts-port-probes.md) — #218 (prose-swift #13) no Blocking; slug `new` 404s its edit page, layered-sanitize mutants survive together, Rails-oracle differential recipe.
+- [Index force probes](cumulus-index-force-probes.md) — #265 (#258) no Blocking; scratch real-Mongo probe recipe for preparer run order, shared-live-index ordering hole, unpinned dropProofs.
 - [Milestone demo review](cumulus-milestone-demo-review.md) — #263 (#219) no Blocking; mtime/stamp authenticity, seeded draft defeats page-wide badge grep, fixed-tag rmi, gaps hidden in linux-tests.txt.

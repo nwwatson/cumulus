@@ -361,6 +361,9 @@ struct TextSearchIntegrationTests {
                 try await listedNames(OtherNamePost.collection, on: db) == [
                     "_id_", "title_text_subtitle_text_bodyPlain_text",
                 ])
+            #expect(
+                try await listedNames(OtherNamePost.collection, on: db)?
+                    .contains { $0.hasPrefix(IndexPlan.proofPrefix) } == false)
 
             let again = try await IndexPreparer.prepare(
                 models: [OtherNamePost.self], on: db, options: .init())
@@ -434,6 +437,9 @@ struct TextSearchIntegrationTests {
                     try await listedNames(CompoundPost.collection, on: db) == [
                         "_id_", "title_text_subtitle_text_bodyPlain_text",
                     ])
+                #expect(
+                    try await listedNames(CompoundPost.collection, on: db)?
+                        .contains { $0.hasPrefix(IndexPlan.proofPrefix) } == false)
 
                 let again = try await IndexPreparer.prepare(
                     models: [CompoundPost.self], on: db, options: .init())
