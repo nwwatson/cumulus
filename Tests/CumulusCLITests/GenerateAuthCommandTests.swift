@@ -146,7 +146,7 @@ struct GenerateAuthCommandTests {
             let paths = again.map(\.path)
             let extensionIndex = try #require(paths.firstIndex(of: "app/models/Current+Authentication.swift"))
             #expect(paths[extensionIndex + 1] == "app/models/Current.swift")
-            #expect(AuthGenerator.keptCurrent(in: again))
+            #expect(AuthGenerator(app: app).keptCurrentPath(in: again) == "app/models/Current.swift")
         }
     }
 
@@ -188,26 +188,85 @@ struct GenerateAuthCommandTests {
     func helpSaysCurrentIsKept() {
         let help = CumulusCLI.helpMessage(for: GenerateAuth.self, columns: 1000)
         #expect(help.contains("app/models/Current.swift"), "\(help)")
+        #expect(help.contains("kept"), "\(help)")
+        #expect(help.contains("--force"), "\(help)")
     }
 
     // ADR 0035 decision 3.
     @Test("prints the kept-Current step only when Current.swift is skipped")
     func printsTheKeptCurrentStepOnlyOnSkip() throws {
         let manifest = try GeneratorTestSupport.manifest(withTesting: true)
+        let step = AuthGenerator.keptCurrentStep(path: AuthGenerator.currentPath)
         #expect(
-            AuthGenerator.instructions(manifest: manifest, keptCurrent: true).contains(
-                AuthGenerator.keptCurrentStep))
+            step
+                == "In app/models/Current.swift (kept), delete any `session` or `user` your Current already "
+                + "declares: Current+Authentication.swift declares them now.")
         #expect(
-            !AuthGenerator.instructions(manifest: manifest, keptCurrent: false).contains(
-                AuthGenerator.keptCurrentStep))
-        #expect(AuthGenerator.keptCurrentStep.contains("delete any `session` or `user`"))
+            AuthGenerator.instructions(manifest: manifest, keptCurrent: AuthGenerator.currentPath).contains(
+                step))
+        #expect(!AuthGenerator.instructions(manifest: manifest, keptCurrent: nil).contains("(kept)"))
 
         try GeneratorTestSupport.withApp { app in
-            let created = try AuthGenerator(app: app).generate(policy: .refuse)
-            #expect(!AuthGenerator.keptCurrent(in: created))
+            let generator = AuthGenerator(app: app)
+            let created = try generator.generate(policy: .refuse)
+            #expect(generator.keptCurrentPath(in: created) == nil)
             try Data("// mine\n".utf8).write(to: app.appendingPathComponent("app/models/Current.swift"))
-            let kept = try AuthGenerator(app: app).generate(policy: .refuse)
-            #expect(AuthGenerator.keptCurrent(in: kept))
+            let kept = try generator.generate(policy: .refuse)
+            #expect(generator.keptCurrentPath(in: kept) == "app/models/Current.swift")
+        }
+    }
+
+    // ADR 0035 decision 3, through what `g auth` prints.
+    @Test("the report of an app with its own Current.swift starts the steps with the kept step")
+    func reportNamesTheAppsOwnCurrent() throws {
+        try GeneratorTestSupport.withApp { app in
+            try Data("enum Current {}\n".utf8).write(
+                to: app.appendingPathComponent(AuthGenerator.currentPath))
+            let generator = AuthGenerator(app: app)
+            let report = generator.report(
+                outcomes: try generator.generate(policy: .refuse),
+                manifest: try GeneratorTestSupport.manifest(withTesting: true))
+            #expect(report.contains("skip    app/models/Current.swift\n"), "\(report)")
+            #expect(
+                report.contains(
+                    "\nNext steps:\n\n1. " + AuthGenerator.keptCurrentStep(path: "app/models/Current.swift")
+                        + "\n\n2. In app/config/routes.swift"),
+                "\(report)")
+        }
+    }
+
+    @Test("the report of an app with Current.swift elsewhere under app/ names that file")
+    func reportNamesTheTwin() throws {
+        try GeneratorTestSupport.withApp { app in
+            for path in ["app/zz/Current.swift", "app/lib/Current.swift"] {
+                let url = app.appendingPathComponent(path)
+                try FileManager.default.createDirectory(
+                    at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data("enum Current {}\n".utf8).write(to: url)
+            }
+            let generator = AuthGenerator(app: app)
+            let report = generator.report(
+                outcomes: try generator.generate(policy: .refuse),
+                manifest: try GeneratorTestSupport.manifest(withTesting: true))
+            #expect(
+                report.contains("\n1. " + AuthGenerator.keptCurrentStep(path: "app/lib/Current.swift")),
+                "\(report)")
+            #expect(!report.contains("In app/models/Current.swift"), "\(report)")
+            #expect(!report.contains("In app/zz/Current.swift"), "\(report)")
+        }
+    }
+
+    @Test("the report of a fresh app has no kept step")
+    func reportOfAFreshAppHasNoKeptStep() throws {
+        try GeneratorTestSupport.withApp { app in
+            let generator = AuthGenerator(app: app)
+            let report = generator.report(
+                outcomes: try generator.generate(policy: .refuse),
+                manifest: try GeneratorTestSupport.manifest(withTesting: true))
+            #expect(report.hasPrefix("create  "), "\(report)")
+            #expect(report.contains("create  app/models/Current.swift\n"), "\(report)")
+            #expect(report.contains("\nNext steps:\n\n1. In app/config/routes.swift"), "\(report)")
+            #expect(!report.contains("(kept)"), "\(report)")
         }
     }
 

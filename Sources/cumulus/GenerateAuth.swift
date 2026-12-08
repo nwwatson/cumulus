@@ -32,14 +32,10 @@ struct GenerateAuth: ParsableCommand {
 
     func run() throws {
         let app = try Dev.applicationDirectory(directory)
-        let outcomes = try AuthGenerator(app: app).generate(policy: write.policy())
-        for outcome in outcomes {
-            print(outcome.line)
-        }
+        let generator = AuthGenerator(app: app)
+        let outcomes = try generator.generate(policy: write.policy())
         let manifest =
             (try? String(contentsOf: app.appendingPathComponent("Package.swift"), encoding: .utf8)) ?? ""
-        print(
-            AuthGenerator.instructions(
-                manifest: manifest, keptCurrent: AuthGenerator.keptCurrent(in: outcomes)))
+        print(generator.report(outcomes: outcomes, manifest: manifest))
     }
 }
