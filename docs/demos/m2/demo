@@ -1,0 +1,595 @@
+#!/usr/bin/env bash
+# The M2 demo (cumulus #219, epic #19): write and publish a post through the
+# Swift admin, against prose-swift's production image, on a database the M1
+# image created and seeded and the M2 image then upgraded in place (the path
+# index-migrations/ established). Eight steps, driven with curl and a cookie
+# jar. Its standard output, unedited, is transcript.txt beside this file;
+# README.md reads it. NOT part of bin/check: it needs a Docker daemon and two
+# image builds (about ten minutes cold).
+#
+# Portable to macOS's bash 3.2 — no `timeout(1)`, no `sed -i`. Helpers are
+# copied from index-migrations/probe, which this does not source or edit.
+#
+# It never builds or writes inside a checkout. Source trees are scratch
+# copies under one mktemp directory: prose-swift is cloned from PROSE_REPO,
+# cumulus is `git archive`d from the repository this script lives in, and
+# every compile happens inside `docker build`.
+#
+# Knobs (env vars, all optional; every value is printed in the header):
+#   PROSE_REPO     where to clone prose-swift from
+#                  (default git@github.com:nwwatson/prose-swift.git; a local
+#                  clone path works)
+#   PROSE_M1       prose-swift's last M1 commit (default 6945fce)
+#   CUMULUS_M1     the cumulus commit PROSE_M1 was built against (d3bd1d0)
+#   PROSE_M2       prose-swift for the M2 image (default 3bed45b)
+#   CUMULUS_M2     cumulus for the M2 image (default: HEAD of this repository)
+#   DEMO_PORT      host port, bound to 127.0.0.1 (default 8219)
+#   DEMO_TIMEOUT   seconds to wait for /up (default 180)
+#   DEMO_REUSE_IMAGES=1  reuse cumulus-219-* images that already exist and keep
+#                  them on exit (re-runs after a script fault; the recorded
+#                  run is made without it)
+#   DEMO_HOLD=1    after `demo: ok`, keep the stack up until the file named in
+#                  the notice on stderr exists, so a browser can be pointed at
+#                  it. The notice carries the throwaway password; it goes to
+#                  stderr and never reaches the transcript.
+#
+# Names: compose project cumulus-219-demo-<pid>, images cumulus-219-m1 and
+# cumulus-219-m2, database prose_swift_production on the project's own
+# mongo:8 (no published port). Cleanup is `docker compose -p <project> down
+# -v` and `docker rmi` of those two tags, by the EXIT trap; nothing is
+# removed by pattern.
+set -euo pipefail
+cd "$(dirname "$0")"
+REPO="$(git rev-parse --show-toplevel)"
+
+for tool in docker curl git openssl awk tar sed grep xmllint; do
+  command -v "$tool" >/dev/null 2>&1 || {
+    echo "error: $tool not found on PATH" >&2
+    exit 1
+  }
+done
+docker compose version >/dev/null 2>&1 || {
+  echo "error: 'docker compose' is not available" >&2
+  exit 1
+}
+
+PROSE_REPO="${PROSE_REPO:-git@github.com:nwwatson/prose-swift.git}"
+PROSE_M1="${PROSE_M1:-6945fce}"
+CUMULUS_M1="${CUMULUS_M1:-d3bd1d0}"
+PROSE_M2="${PROSE_M2:-3bed45b}"
+CUMULUS_M2="${CUMULUS_M2:-$(git -C "$REPO" rev-parse --short HEAD)}"
+PORT="${DEMO_PORT:-8219}"
+TIMEOUT="${DEMO_TIMEOUT:-180}"
+REUSE="${DEMO_REUSE_IMAGES:-0}"
+HOLD="${DEMO_HOLD:-0}"
+for value in "$PORT" "$TIMEOUT"; do
+  case "$value" in
+    '' | *[!0-9]*)
+      echo "error: DEMO_PORT and DEMO_TIMEOUT must be positive integers; got '$value'" >&2
+      exit 1
+      ;;
+  esac
+done
+
+# Port pre-flight: curl exits 7 (connection refused) when nothing listens.
+if curl -s -o /dev/null "http://localhost:$PORT/" 2>/dev/null; then
+  echo "error: something is already listening on port $PORT (set DEMO_PORT)" >&2
+  exit 1
+fi
+
+PROJECT="cumulus-219-demo-$$"
+DB="prose_swift_production"
+IMAGES="cumulus-219-m1 cumulus-219-m2"
+SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/cumulus-219-demo.XXXXXX")"
+COMPOSE_STARTED=0
+COMPOSE_FILE_PATH=""
+BASE="http://localhost:$PORT"
+
+# compose.yaml requires SECRET_KEY_BASE from M2 on (cumulus#216); the M1
+# file ignores it. Exported before the first compose call so the EXIT
+# trap's `down` has it too.
+SECRET_KEY_BASE="$(openssl rand -hex 64)"
+export SECRET_KEY_BASE
+
+compose() {
+  docker compose -p "$PROJECT" -f "$COMPOSE_FILE_PATH" -f "$SCRATCH/override.yaml" "$@"
+}
+
+cleanup() {
+  status=$?
+  set +e
+  if [ "$status" != 0 ] && [ "$COMPOSE_STARTED" = 1 ]; then
+    echo "-- docker compose logs app" >&2
+    compose logs --no-log-prefix app >&2 2>&1
+  fi
+  if [ "$COMPOSE_STARTED" = 1 ]; then
+    compose down -v >/dev/null 2>&1
+  fi
+  if [ "$REUSE" != 1 ]; then
+    # shellcheck disable=SC2086
+    docker rmi $IMAGES >/dev/null 2>&1
+  fi
+  rm -rf "$SCRATCH"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+STEPNAME="setup"
+fail() {
+  echo "FAIL [$STEPNAME]: $*" >&2
+  exit 1
+}
+
+# step [compose] <args…>: prints the command, runs it with stderr folded
+# into stdout, prints its exit status, and never stops the script. The
+# status is left in LAST.
+LAST=0
+step() {
+  if [ "$1" = compose ]; then
+    shift
+    printf '$ docker compose %s\n' "$*"
+    set +e
+    compose "$@" 2>&1
+    LAST=$?
+    set -e
+  else
+    printf '$ %s\n' "$*"
+    set +e
+    "$@" 2>&1
+    LAST=$?
+    set -e
+  fi
+  echo "[exit status $LAST]"
+}
+
+# indexes: every live index of every collection, one per line.
+indexes() {
+  echo "-- live indexes ($DB)"
+  compose exec -T mongo mongosh --quiet "$DB" --eval \
+    'db.getCollectionNames().sort().forEach(c => db[c].getIndexes().forEach(i => print(c, JSON.stringify(i))))'
+}
+
+# index_count: live indexes other than the implicit _id_ ones.
+index_count() {
+  compose exec -T mongo mongosh --quiet "$DB" --eval \
+    'let n = 0; db.getCollectionNames().forEach(c => db[c].getIndexes().forEach(i => { if (i.name !== "_id_") n++ })); print(n)' |
+    tr -d '[:space:]'
+}
+
+app_container() { compose ps -aq app; }
+
+up_status() {
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$BASE/up" 2>/dev/null || true)"
+  if [ -z "$code" ] || [ "$code" = 000 ]; then echo "no answer"; else echo "$code"; fi
+}
+
+# settle: waits until the app container has exited or GET /up answers ok.
+settle() {
+  waited=0
+  while :; do
+    cid="$(app_container)"
+    if [ -n "$cid" ] && [ "$(docker inspect -f '{{.State.Status}}' "$cid")" = exited ]; then return 0; fi
+    if [ "$(curl -s --max-time 5 "$BASE/up" 2>/dev/null || true)" = ok ]; then return 0; fi
+    waited=$((waited + 1))
+    [ "$waited" -le "$TIMEOUT" ] || fail "the app neither answered /up nor exited within ${TIMEOUT}s"
+    sleep 1
+  done
+}
+
+# show_state <since>: what an operator can see after a deploy.
+show_state() {
+  echo "-- docker compose ps"
+  out="$(compose ps --format '{{.Service}}  {{.State}}  {{.Status}}')"
+  if [ -n "$out" ]; then echo "$out"; else echo "(prints nothing)"; fi
+  cid="$(app_container)"
+  echo "-- app container: $(docker inspect -f 'status={{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}}' "$cid")"
+  echo "-- docker compose logs --no-log-prefix --since $1 app"
+  compose logs --no-log-prefix --since "$1" app 2>&1
+  echo "-- GET /up: $(up_status)"
+}
+
+# since: a timestamp for `logs --since`, one second clear of earlier lines.
+since() {
+  sleep 1
+  date -u +%Y-%m-%dT%H:%M:%SZ
+}
+
+# deploy <image> <compose file>: `docker compose up -d`, as an operator runs
+# it. A new image makes compose recreate the app container (it stops the old
+# one first). The log printed is this start's only (`--since`), and is left
+# in DEPLOY_SINCE for later greps. The override sets the image and binds the
+# port to loopback; it does not touch MONGO_URL, so the database keeps
+# compose's own name.
+DEPLOY_SINCE=""
+deploy() {
+  COMPOSE_FILE_PATH="$2"
+  {
+    echo "services:"
+    echo "  app:"
+    echo "    image: $1"
+    echo "    ports: !override"
+    echo "      - \"127.0.0.1:$PORT:8080\""
+  } >"$SCRATCH/override.yaml"
+  COMPOSE_STARTED=1
+  DEPLOY_SINCE="$(since)"
+  echo "## deploy $1 (compose file: ${2#"$SCRATCH"/})"
+  step compose up -d --no-build
+  settle
+  show_state "$DEPLOY_SINCE"
+}
+
+# describe <clone> <sha>
+describe() {
+  git -C "$1" log -1 --date=short --format='%h %ad %s' "$2"
+}
+
+# ---------------------------------------------------------------- HTTP ----
+
+JAR="$SCRATCH/jar"
+BODY="$SCRATCH/body"
+HEAD="$SCRATCH/headers"
+STATUS=""
+CTYPE=""
+TOKEN=""
+
+# show_response <status>: the response block — status, Location, and each
+# Set-Cookie as name and attributes with the value replaced.
+show_response() {
+  echo "-> $1${2:+ ($2)}"
+  tr -d '\r' <"$HEAD" | grep -i '^location:' | sed 's/^[Ll]ocation:/   Location:/' || true
+  tr -d '\r' <"$HEAD" | grep -i '^set-cookie:' |
+    sed 's/^[Ss]et-[Cc]ookie: \([^=]*\)=[^;]*/   Set-Cookie: \1=<signed>/' || true
+}
+
+location() { tr -d '\r' <"$HEAD" | sed -n 's/^[Ll]ocation: *//p' | head -1; }
+
+# admin_get <path>: the signed-in (or not) browser. Never follows redirects.
+admin_get() {
+  echo "GET $1"
+  STATUS="$(curl -s -b "$JAR" -c "$JAR" -D "$HEAD" -o "$BODY" -w '%{http_code}' --max-time 60 "$BASE$1")"
+  CTYPE=""
+  show_response "$STATUS"
+}
+
+# admin_post <path> <name=value>…: a form post with the current TOKEN. The
+# printed line shows names and values, except the token and passwords.
+admin_post() {
+  path="$1"
+  shift
+  ARGS=(--data-urlencode "authenticity_token=$TOKEN")
+  shown=" authenticity_token=<token>"
+  for pair in "$@"; do
+    ARGS+=(--data-urlencode "$pair")
+    case "${pair%%=*}" in
+      password | passwordConfirmation) shown="$shown ${pair%%=*}=<password>" ;;
+      *) shown="$shown $pair" ;;
+    esac
+  done
+  echo "POST $path$shown"
+  STATUS="$(curl -s -b "$JAR" -c "$JAR" -D "$HEAD" -o "$BODY" -w '%{http_code}' --max-time 60 \
+    "${ARGS[@]}" "$BASE$path")"
+  CTYPE=""
+  show_response "$STATUS"
+}
+
+# public_get <path> <status> [<content type>]: an anonymous reader (no cookie
+# jar). The body is left in BODY for the checks that follow.
+public_get() {
+  echo "GET $1 (anonymous)"
+  out="$(curl -s -D "$HEAD" -o "$BODY" -w '%{http_code} %{content_type}' --max-time 60 "$BASE$1")"
+  STATUS="${out%% *}"
+  CTYPE="${out#* }"
+  show_response "$STATUS" "$CTYPE"
+  expect_status "$2"
+  if [ -n "${3:-}" ]; then
+    [ "$CTYPE" = "$3" ] || fail "GET $1 answered content type '$CTYPE', expected '$3'"
+  fi
+}
+
+# token: the form token in the page just fetched. Read a fresh one before
+# every POST: setup, sign-in and sign-out each reset it.
+token() {
+  TOKEN="$(sed -n 's/.*name="authenticity_token" value="\([^"]*\)".*/\1/p' "$BODY" | head -1)"
+  [ -n "$TOKEN" ] || fail "no authenticity_token field on the page"
+  case "$TOKEN" in *'&'*) fail "the form token contains an HTML entity" ;; esac
+}
+
+expect_status() { [ "$STATUS" = "$1" ] || fail "answered $STATUS, expected $1"; }
+expect_location() {
+  [ "$(location)" = "$1" ] || fail "Location is '$(location)', expected '$1'"
+}
+expect_body() { grep -qF -- "$1" "$BODY" || fail "the body has no '$1'"; }
+expect_no_body() { ! grep -qF -- "$1" "$BODY" || fail "the body has '$1'"; }
+expect_cookie() {
+  tr -d '\r' <"$HEAD" | grep -qi "^set-cookie: $1=" || fail "no Set-Cookie for $1"
+}
+# show <fixed string>: the matching body line(s), trimmed.
+show() {
+  grep -F -- "$1" "$BODY" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | sed 's/^/   | /'
+}
+# show_must <fixed string>: expect and show.
+show_must() {
+  expect_body "$1"
+  show "$1"
+}
+
+# ---------------------------------------------------------- the sources ----
+
+PROSE_SRC="$SCRATCH/prose-src"
+git clone --quiet --no-hardlinks "$PROSE_REPO" "$PROSE_SRC"
+for sha in "$PROSE_M1" "$PROSE_M2"; do
+  git -C "$PROSE_SRC" rev-parse --verify --quiet "$sha^{commit}" >/dev/null ||
+    fail "prose-swift has no commit $sha in $PROSE_REPO"
+done
+for sha in "$CUMULUS_M1" "$CUMULUS_M2"; do
+  git -C "$REPO" rev-parse --verify --quiet "$sha^{commit}" >/dev/null ||
+    fail "cumulus has no commit $sha"
+done
+
+echo "== cumulus #219 M2 demo =="
+echo "date (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+echo "host: $(uname -sm)"
+echo "docker server: $(docker version --format '{{.Server.Version}} ({{.Server.Os}}/{{.Server.Arch}})')"
+echo "docker compose: $(docker compose version --short)"
+echo "curl: $(curl --version | head -1)"
+echo "M1 image: prose-swift $(describe "$PROSE_SRC" "$PROSE_M1")"
+echo "          cumulus     $(describe "$REPO" "$CUMULUS_M1")"
+echo "M2 image: prose-swift $(describe "$PROSE_SRC" "$PROSE_M2")"
+echo "          cumulus     $(describe "$REPO" "$CUMULUS_M2")"
+echo "prose-swift cloned from: $PROSE_REPO"
+echo "compose project: $PROJECT; database: $DB; app port: 127.0.0.1:$PORT; reuse images: $REUSE; hold: $HOLD"
+
+M1_TREE="$SCRATCH/prose-m1"
+M2_TREE="$SCRATCH/prose-m2"
+CUMULUS_M1_TREE="$SCRATCH/cumulus-m1"
+CUMULUS_M2_TREE="$SCRATCH/cumulus-m2"
+for dir in "$M1_TREE" "$M2_TREE" "$CUMULUS_M1_TREE" "$CUMULUS_M2_TREE"; do
+  mkdir -p "$dir"
+done
+git -C "$PROSE_SRC" archive "$PROSE_M1" | tar -x -C "$M1_TREE"
+git -C "$PROSE_SRC" archive "$PROSE_M2" | tar -x -C "$M2_TREE"
+git -C "$REPO" archive "$CUMULUS_M1" | tar -x -C "$CUMULUS_M1_TREE"
+git -C "$REPO" archive "$CUMULUS_M2" | tar -x -C "$CUMULUS_M2_TREE"
+
+echo "== docker build (sequential) =="
+STEPNAME="docker build"
+build() {
+  tag="$1"
+  prose="$2"
+  cumulus="$3"
+  if [ "$REUSE" = 1 ] && docker image inspect "$tag" >/dev/null 2>&1; then
+    echo "$tag: reused (DEMO_REUSE_IMAGES=1)"
+    return 0
+  fi
+  SECONDS=0
+  if ! docker build --progress=plain --build-context "cumulus=$cumulus" -t "$tag" "$prose" \
+    >"$SCRATCH/build-$tag.log" 2>&1; then
+    tail -40 "$SCRATCH/build-$tag.log" >&2
+    fail "docker build $tag failed"
+  fi
+  echo "$tag: built in ${SECONDS}s from ${prose#"$SCRATCH"/} + ${cumulus#"$SCRATCH"/}"
+}
+build cumulus-219-m1 "$M1_TREE" "$CUMULUS_M1_TREE"
+build cumulus-219-m2 "$M2_TREE" "$CUMULUS_M2_TREE"
+echo "cumulus-219-m2 image size: $(docker image inspect cumulus-219-m2 --format '{{.Size}}') bytes"
+
+# ------------------------------------------------------- M1: deploy, seed ----
+
+echo
+echo "== M1: deploy and seed =="
+STEPNAME="M1 deploy"
+deploy cumulus-219-m1 "$M1_TREE/compose.yaml"
+[ "$(up_status)" = 200 ] || fail "the M1 image did not come up"
+step compose exec -T app ./App db seed --allow-production
+[ "$LAST" = 0 ] || fail "the M1 seed failed"
+indexes
+[ "$(index_count)" = 10 ] || fail "the M1 database has $(index_count) indexes, expected 10"
+public_get / 200 'text/html; charset=utf-8'
+
+# ------------------------------------------------- M2: upgrade in place ----
+
+echo
+echo "== M2: upgrade in place =="
+STEPNAME="M2 upgrade"
+deploy cumulus-219-m2 "$M2_TREE/compose.yaml"
+[ "$(up_status)" = 200 ] || fail "the M2 image did not come up; everything after this depends on it"
+compose logs --no-log-prefix --since "$DEPLOY_SINCE" app 2>&1 | grep -qF 'created 2 indexes' ||
+  fail "the M2 start did not print 'created 2 indexes'"
+step compose exec -T app ./App db prepare --check
+[ "$LAST" = 0 ] || fail "db prepare --check exited $LAST"
+indexes
+[ "$(index_count)" = 12 ] || fail "the upgraded database has $(index_count) indexes, expected 12"
+public_get / 200 'text/html; charset=utf-8'
+public_get /posts/a-tour-of-the-document-mapper 200 'text/html; charset=utf-8'
+public_get /feed 200 'application/rss+xml; charset=utf-8'
+public_get /sitemap.xml 200 'application/xml; charset=utf-8'
+
+# ------------------------------------------------------------ the steps ----
+
+SLUG="shipping-the-m2-demo"
+TITLE="Shipping the M2 demo"
+NAME="Demo Admin"
+EMAIL="demo@example.com"
+PASSWORD="Aa1-$(openssl rand -hex 12)"
+POST_PATH="/admin/posts/$SLUG"
+PUBLISHED_AT=""
+
+# save_post <title> <subtitle> <bodyHTML> <status> <publishedAt>: the edit
+# form as a browser posts it — every text field, the two checkboxes absent.
+save_post() {
+  admin_post "$POST_PATH" _method=patch "title=$1" "subtitle=$2" "bodyHTML=$3" "status=$4" \
+    "publishedAt=$5" "slug=$SLUG" categoryID= metaDescription=
+}
+
+# fetch_edit: GET the edit page and read its token.
+fetch_edit() {
+  admin_get "$POST_PATH/edit"
+  expect_status 200
+  token
+}
+
+echo
+echo "== step 1 — setup: the first admin =="
+STEPNAME="step 1"
+admin_get /admin
+expect_status 303
+expect_location /admin/setup/new
+admin_get /admin/setup/new
+expect_status 200
+show_must '<title>Setup'
+token
+admin_post /admin/setup "displayName=$NAME" "email=$EMAIL" "password=$PASSWORD" "passwordConfirmation=$PASSWORD"
+expect_status 303
+expect_location /admin
+expect_cookie __Host-session_token
+expect_cookie __Host-form_token
+expect_cookie __Host-flash
+admin_get /admin
+expect_status 200
+show_must 'Welcome to Prose! Your admin account has been created.'
+show_must "Welcome back, $NAME."
+admin_get /admin/setup/new
+expect_status 303
+expect_location /admin
+
+echo
+echo "== step 2 — create a draft =="
+STEPNAME="step 2"
+admin_get /admin/posts/new
+expect_status 200
+show_must '<title>New Post'
+token
+admin_post /admin/posts "title=$TITLE" "subtitle=A first draft" \
+  "bodyHTML=<p>Written through the Swift admin.</p>" status=draft slug= publishedAt= categoryID= metaDescription=
+expect_status 303
+expect_location "$POST_PATH/edit"
+fetch_edit
+show_must 'Post created.'
+admin_get '/admin/posts?status=draft'
+expect_status 200
+show_must "href=\"$POST_PATH/edit\">$TITLE"
+expect_body '>Draft</span>'
+public_get "/posts/$SLUG" 404
+
+echo
+echo "== step 3 — a validation failure: the title cleared =="
+STEPNAME="step 3"
+fetch_edit
+save_post "" "A first draft" "<p>Written through the Swift admin.</p>" draft ""
+expect_status 422
+show_must '1 error prevented this post from being saved:'
+show_must 'Title can&#39;t be blank'
+fetch_edit
+show_must "$TITLE"
+
+echo
+echo "== step 4 — fix and save =="
+STEPNAME="step 4"
+save_post "$TITLE" "Fixed and saved" "<p>Written through the Swift admin.</p><p>Second paragraph.</p>" draft ""
+expect_status 303
+expect_location "$POST_PATH/edit"
+fetch_edit
+show_must 'Post updated.'
+show_must 'Fixed and saved'
+
+echo
+echo "== step 5 — publish =="
+STEPNAME="step 5"
+save_post "$TITLE" "Fixed and saved" "<p>Written through the Swift admin.</p><p>Second paragraph.</p>" published ""
+expect_status 303
+expect_location "$POST_PATH/edit"
+fetch_edit
+show_must 'Post updated.'
+PUBLISHED_AT="$(grep -o 'name="publishedAt"[^>]*' "$BODY" | sed -n 's/.*value="\([^"]*\)".*/\1/p' | head -1)"
+[ -n "$PUBLISHED_AT" ] || fail "the edit page shows no publishedAt value after publishing"
+echo "publishedAt now: $PUBLISHED_AT"
+
+echo
+echo "== step 6 — the post is visible: /, /posts/$SLUG, /feed, /sitemap.xml =="
+STEPNAME="step 6"
+public_get / 200 'text/html; charset=utf-8'
+show_must "$TITLE"
+public_get "/posts/$SLUG" 200 'text/html; charset=utf-8'
+show_must "<title>$TITLE"
+expect_body 'Second paragraph.'
+public_get /feed 200 'application/rss+xml; charset=utf-8'
+show_must "/posts/$SLUG"
+xmllint --noout "$BODY" || fail "the feed is not well-formed"
+echo "   feed well-formed (xmllint)"
+public_get /sitemap.xml 200 'application/xml; charset=utf-8'
+show_must "/posts/$SLUG"
+xmllint --noout "$BODY" || fail "the sitemap is not well-formed"
+echo "   sitemap well-formed (xmllint)"
+
+echo
+echo "== step 7 — unpublish: the post is gone =="
+STEPNAME="step 7"
+fetch_edit
+save_post "$TITLE" "Fixed and saved" "<p>Written through the Swift admin.</p><p>Second paragraph.</p>" draft "$PUBLISHED_AT"
+expect_status 303
+expect_location "$POST_PATH/edit"
+fetch_edit
+show_must 'Post updated.'
+public_get / 200 'text/html; charset=utf-8'
+expect_no_body "$TITLE"
+public_get "/posts/$SLUG" 404
+public_get /feed 200 'application/rss+xml; charset=utf-8'
+expect_no_body "/posts/$SLUG"
+public_get /sitemap.xml 200 'application/xml; charset=utf-8'
+expect_no_body "/posts/$SLUG"
+admin_get /admin/posts
+expect_status 200
+show_must "$TITLE"
+
+echo
+echo "== step 8 — sign out: /admin redirects to the sign-in page =="
+STEPNAME="step 8"
+admin_get /admin
+expect_status 200
+token
+admin_post /admin/session _method=delete
+expect_status 303
+expect_location /admin/session/new
+expect_cookie __Host-session_token
+admin_get /admin/session/new
+expect_status 200
+show_must 'Signed out successfully.'
+admin_get /admin
+expect_status 303
+expect_location /admin/session/new
+admin_get /admin/session/new
+expect_status 200
+show_must 'Please sign in to continue.'
+token
+
+echo
+echo "== extra — sign in again (beyond the criteria) =="
+STEPNAME="sign in"
+admin_post /admin/session "email=$EMAIL" "password=wrong-password-1A!"
+expect_status 422
+show_must 'Invalid email or password.'
+admin_get /admin/session/new
+expect_status 200
+token
+admin_post /admin/session "email=$EMAIL" "password=$PASSWORD"
+expect_status 303
+expect_location /admin
+expect_cookie __Host-session_token
+admin_get /admin
+expect_status 200
+show_must 'Signed in successfully.'
+
+echo
+echo "demo: ok"
+
+if [ "$HOLD" = 1 ]; then
+  {
+    echo "demo: holding the stack up for a browser (DEMO_HOLD=1)"
+    echo "  URL:      http://localhost:$PORT/admin/session/new"
+    echo "  email:    $EMAIL"
+    echo "  password: $PASSWORD"
+    echo "  finish:   touch $SCRATCH/done"
+  } >&2
+  while [ ! -e "$SCRATCH/done" ]; do sleep 1; done
+fi

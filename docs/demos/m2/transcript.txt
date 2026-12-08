@@ -1,0 +1,293 @@
+== cumulus #219 M2 demo ==
+date (UTC): 2026-12-08T14:13:54Z
+host: Darwin arm64
+docker server: 29.8.2 (linux/arm64)
+docker compose: 5.6.0
+curl: curl 8.7.1 (x86_64-apple-darwin26.0) libcurl/8.7.1 (SecureTransport) LibreSSL/3.3.6 zlib/1.2.12 nghttp2/1.69.0
+M1 image: prose-swift 6945fce 2026-11-30 Merge pull request #9 from nwwatson/share-buttons
+          cumulus     d3bd1d0 2026-11-30 Merge pull request #197 from nwwatson/issue-127-seed-development-data-set
+M2 image: prose-swift 3bed45b 2026-12-08 Merge pull request #13 from nwwatson/issue-218-admin-posts
+          cumulus     124e34b 2026-12-08 Merge pull request #259 from nwwatson/automated/issue-214-index-migrations-f78bcc
+prose-swift cloned from: /Users/nwwatson/Projects/full-stack-vapor/prose-swift
+compose project: cumulus-219-demo-16532; database: prose_swift_production; app port: 127.0.0.1:8219; reuse images: 0; hold: 0
+== docker build (sequential) ==
+cumulus-219-m1: built in 14s from prose-m1 + cumulus-m1
+cumulus-219-m2: built in 2s from prose-m2 + cumulus-m2
+cumulus-219-m2 image size: 411496053 bytes
+
+== M1: deploy and seed ==
+## deploy cumulus-219-m1 (compose file: prose-m1/compose.yaml)
+$ docker compose up -d --no-build
+ Volume cumulus-219-demo-16532_mongo-data Creating 
+ Volume cumulus-219-demo-16532_uploads Creating 
+ Volume cumulus-219-demo-16532_mongo-data Creating 
+ Network cumulus-219-demo-16532_default Creating 
+ Network cumulus-219-demo-16532_default Creating 
+ Volume cumulus-219-demo-16532_uploads Creating 
+ Volume cumulus-219-demo-16532_mongo-data Created 
+ Volume cumulus-219-demo-16532_mongo-data Created 
+ Volume cumulus-219-demo-16532_uploads Created 
+ Volume cumulus-219-demo-16532_uploads Created 
+ Network cumulus-219-demo-16532_default Created 
+ Network cumulus-219-demo-16532_default Created 
+ Container cumulus-219-demo-16532-mongo-1 Creating 
+ Container cumulus-219-demo-16532-mongo-1 Created 
+ Container cumulus-219-demo-16532-app-1 Creating 
+ Container cumulus-219-demo-16532-app-1 Created 
+ Container cumulus-219-demo-16532-mongo-1 Starting 
+ Container cumulus-219-demo-16532-mongo-1 Started 
+ Container cumulus-219-demo-16532-mongo-1 Waiting 
+ Container cumulus-219-demo-16532-mongo-1 Healthy 
+ Container cumulus-219-demo-16532-app-1 Starting 
+ Container cumulus-219-demo-16532-app-1 Started 
+[exit status 0]
+-- docker compose ps
+app  running  Up Less than a second
+mongo  running  Up 5 seconds (healthy)
+-- app container: status=running exit=0 restarts=0
+-- docker compose logs --no-log-prefix --since 2026-12-08T14:14:13Z app
+create     posts.slug_1  { slug: 1 } unique
+create     posts.status_1_publishedAt_1  { status: 1, publishedAt: 1 }
+create     posts.categoryID_1  { categoryID: 1 }
+create     posts.authorID_1  { authorID: 1 }
+create     posts.title_text_subtitle_text_bodyPlain_text  text { bodyPlain: 1, subtitle: 5, title: 10 } in english
+create     categories.slug_1  { slug: 1 } unique
+create     tags.slug_1  { slug: 1 } unique
+create     identities.handle_1  { handle: 1 } unique sparse
+create     pages.slug_1  { slug: 1 } unique
+create     pages.status_1_publishedAt_1  { status: 1, publishedAt: 1 }
+created 10 indexes
+[ NOTICE ] Server started on http://0.0.0.0:8080
+-- GET /up: 200
+$ docker compose exec -T app ./App db seed --allow-production
+seeded: posts 14, categories 4, tags 9, identities 4, pages 2, site_settings 1
+[exit status 0]
+-- live indexes (prose_swift_production)
+categories {"v":2,"key":{"_id":1},"name":"_id_"}
+categories {"v":2,"key":{"slug":1},"name":"slug_1","unique":true}
+identities {"v":2,"key":{"_id":1},"name":"_id_"}
+identities {"v":2,"key":{"handle":1},"name":"handle_1","unique":true,"sparse":true}
+pages {"v":2,"key":{"_id":1},"name":"_id_"}
+pages {"v":2,"key":{"slug":1},"name":"slug_1","unique":true}
+pages {"v":2,"key":{"status":1,"publishedAt":1},"name":"status_1_publishedAt_1"}
+posts {"v":2,"key":{"_id":1},"name":"_id_"}
+posts {"v":2,"key":{"slug":1},"name":"slug_1","unique":true}
+posts {"v":2,"key":{"status":1,"publishedAt":1},"name":"status_1_publishedAt_1"}
+posts {"v":2,"key":{"categoryID":1},"name":"categoryID_1"}
+posts {"v":2,"key":{"authorID":1},"name":"authorID_1"}
+posts {"v":2,"key":{"_fts":"text","_ftsx":1},"name":"title_text_subtitle_text_bodyPlain_text","weights":{"bodyPlain":1,"subtitle":5,"title":10},"default_language":"english","language_override":"language","textIndexVersion":3}
+site_settings {"v":2,"key":{"_id":1},"name":"_id_"}
+tags {"v":2,"key":{"_id":1},"name":"_id_"}
+tags {"v":2,"key":{"slug":1},"name":"slug_1","unique":true}
+GET / (anonymous)
+-> 200 (text/html; charset=utf-8)
+
+== M2: upgrade in place ==
+## deploy cumulus-219-m2 (compose file: prose-m2/compose.yaml)
+$ docker compose up -d --no-build
+ Container cumulus-219-demo-16532-mongo-1 Running 
+ Container cumulus-219-demo-16532-app-1 Recreate 
+ Container cumulus-219-demo-16532-app-1 Recreated 
+ Container cumulus-219-demo-16532-mongo-1 Waiting 
+ Container cumulus-219-demo-16532-mongo-1 Healthy 
+ Container cumulus-219-demo-16532-app-1 Starting 
+ Container cumulus-219-demo-16532-app-1 Started 
+[exit status 0]
+-- docker compose ps
+app  running  Up Less than a second
+mongo  running  Up 10 seconds (healthy)
+-- app container: status=running exit=0 restarts=0
+-- docker compose logs --no-log-prefix --since 2026-12-08T14:14:21Z app
+create     users.email_1  { email: 1 } unique
+create     sessions.token_1  { token: 1 } unique
+created 2 indexes
+[ NOTICE ] Server started on http://0.0.0.0:8080
+-- GET /up: 200
+$ docker compose exec -T app ./App db prepare --check
+nothing to do
+[exit status 0]
+-- live indexes (prose_swift_production)
+categories {"v":2,"key":{"_id":1},"name":"_id_"}
+categories {"v":2,"key":{"slug":1},"name":"slug_1","unique":true}
+identities {"v":2,"key":{"_id":1},"name":"_id_"}
+identities {"v":2,"key":{"handle":1},"name":"handle_1","unique":true,"sparse":true}
+pages {"v":2,"key":{"_id":1},"name":"_id_"}
+pages {"v":2,"key":{"slug":1},"name":"slug_1","unique":true}
+pages {"v":2,"key":{"status":1,"publishedAt":1},"name":"status_1_publishedAt_1"}
+posts {"v":2,"key":{"_id":1},"name":"_id_"}
+posts {"v":2,"key":{"slug":1},"name":"slug_1","unique":true}
+posts {"v":2,"key":{"status":1,"publishedAt":1},"name":"status_1_publishedAt_1"}
+posts {"v":2,"key":{"categoryID":1},"name":"categoryID_1"}
+posts {"v":2,"key":{"authorID":1},"name":"authorID_1"}
+posts {"v":2,"key":{"_fts":"text","_ftsx":1},"name":"title_text_subtitle_text_bodyPlain_text","weights":{"bodyPlain":1,"subtitle":5,"title":10},"default_language":"english","language_override":"language","textIndexVersion":3}
+sessions {"v":2,"key":{"_id":1},"name":"_id_"}
+sessions {"v":2,"key":{"token":1},"name":"token_1","unique":true}
+site_settings {"v":2,"key":{"_id":1},"name":"_id_"}
+tags {"v":2,"key":{"_id":1},"name":"_id_"}
+tags {"v":2,"key":{"slug":1},"name":"slug_1","unique":true}
+users {"v":2,"key":{"_id":1},"name":"_id_"}
+users {"v":2,"key":{"email":1},"name":"email_1","unique":true}
+GET / (anonymous)
+-> 200 (text/html; charset=utf-8)
+GET /posts/a-tour-of-the-document-mapper (anonymous)
+-> 200 (text/html; charset=utf-8)
+GET /feed (anonymous)
+-> 200 (application/rss+xml; charset=utf-8)
+GET /sitemap.xml (anonymous)
+-> 200 (application/xml; charset=utf-8)
+
+== step 1 — setup: the first admin ==
+GET /admin
+-> 303
+   Location: /admin/setup/new
+   Set-Cookie: __Host-form_token=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+GET /admin/setup/new
+-> 200
+   | <title>Setup — Prose</title>
+POST /admin/setup authenticity_token=<token> displayName=Demo Admin email=demo@example.com password=<password> passwordConfirmation=<password>
+-> 303
+   Location: /admin
+   Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+   Set-Cookie: __Host-form_token=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+   Set-Cookie: __Host-session_token=<signed>; Expires=Tue, 22 Dec 2026 14:14:26 GMT; Path=/; Secure; HttpOnly; SameSite=Lax
+GET /admin
+-> 200
+   Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
+   | <p class="text-sm text-green-800">Welcome to Prose! Your admin account has been created.</p>
+   | <p class="mt-2 text-sm text-gray-600">Welcome back, Demo Admin.</p>
+GET /admin/setup/new
+-> 303
+   Location: /admin
+
+== step 2 — create a draft ==
+GET /admin/posts/new
+-> 200
+   | <title>New Post — Prose</title>
+POST /admin/posts authenticity_token=<token> title=Shipping the M2 demo subtitle=A first draft bodyHTML=<p>Written through the Swift admin.</p> status=draft slug= publishedAt= categoryID= metaDescription=
+-> 303
+   Location: /admin/posts/shipping-the-m2-demo/edit
+   Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+GET /admin/posts/shipping-the-m2-demo/edit
+-> 200
+   Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
+   | <p class="text-sm text-green-800">Post created.</p>
+GET /admin/posts?status=draft
+-> 200
+   | <a class="text-sm font-medium text-gray-900 hover:text-gray-600" href="/admin/posts/shipping-the-m2-demo/edit">Shipping the M2 demo</a>
+GET /posts/shipping-the-m2-demo (anonymous)
+-> 404 (application/json; charset=utf-8)
+
+== step 3 — a validation failure: the title cleared ==
+GET /admin/posts/shipping-the-m2-demo/edit
+-> 200
+POST /admin/posts/shipping-the-m2-demo authenticity_token=<token> _method=patch title= subtitle=A first draft bodyHTML=<p>Written through the Swift admin.</p> status=draft publishedAt= slug=shipping-the-m2-demo categoryID= metaDescription=
+-> 422
+   | <h3 class="text-sm font-medium text-red-800">1 error prevented this post from being saved:</h3>
+   | <li>Title can&#39;t be blank</li>
+GET /admin/posts/shipping-the-m2-demo/edit
+-> 200
+   | Shipping the M2 demo</textarea>
+
+== step 4 — fix and save ==
+POST /admin/posts/shipping-the-m2-demo authenticity_token=<token> _method=patch title=Shipping the M2 demo subtitle=Fixed and saved bodyHTML=<p>Written through the Swift admin.</p><p>Second paragraph.</p> status=draft publishedAt= slug=shipping-the-m2-demo categoryID= metaDescription=
+-> 303
+   Location: /admin/posts/shipping-the-m2-demo/edit
+   Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+GET /admin/posts/shipping-the-m2-demo/edit
+-> 200
+   Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
+   | <p class="text-sm text-green-800">Post updated.</p>
+   | Fixed and saved</textarea>
+
+== step 5 — publish ==
+POST /admin/posts/shipping-the-m2-demo authenticity_token=<token> _method=patch title=Shipping the M2 demo subtitle=Fixed and saved bodyHTML=<p>Written through the Swift admin.</p><p>Second paragraph.</p> status=published publishedAt= slug=shipping-the-m2-demo categoryID= metaDescription=
+-> 303
+   Location: /admin/posts/shipping-the-m2-demo/edit
+   Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+GET /admin/posts/shipping-the-m2-demo/edit
+-> 200
+   Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
+   | <p class="text-sm text-green-800">Post updated.</p>
+publishedAt now: 2026-12-08T14:14:27
+
+== step 6 — the post is visible: /, /posts/shipping-the-m2-demo, /feed, /sitemap.xml ==
+GET / (anonymous)
+-> 200 (text/html; charset=utf-8)
+   | <a href="/posts/shipping-the-m2-demo" class="post-card__link">Shipping the M2 demo</a>
+GET /posts/shipping-the-m2-demo (anonymous)
+-> 200 (text/html; charset=utf-8)
+   | <title>Shipping the M2 demo — Prose</title>
+GET /feed (anonymous)
+-> 200 (application/rss+xml; charset=utf-8)
+   | <link>http://localhost:8219/posts/shipping-the-m2-demo</link>
+   | <guid>http://localhost:8219/posts/shipping-the-m2-demo</guid>
+   feed well-formed (xmllint)
+GET /sitemap.xml (anonymous)
+-> 200 (application/xml; charset=utf-8)
+   | <loc>http://localhost:8219/posts/shipping-the-m2-demo</loc>
+   sitemap well-formed (xmllint)
+
+== step 7 — unpublish: the post is gone ==
+GET /admin/posts/shipping-the-m2-demo/edit
+-> 200
+POST /admin/posts/shipping-the-m2-demo authenticity_token=<token> _method=patch title=Shipping the M2 demo subtitle=Fixed and saved bodyHTML=<p>Written through the Swift admin.</p><p>Second paragraph.</p> status=draft publishedAt=2026-12-08T14:14:27 slug=shipping-the-m2-demo categoryID= metaDescription=
+-> 303
+   Location: /admin/posts/shipping-the-m2-demo/edit
+   Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+GET /admin/posts/shipping-the-m2-demo/edit
+-> 200
+   Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
+   | <p class="text-sm text-green-800">Post updated.</p>
+GET / (anonymous)
+-> 200 (text/html; charset=utf-8)
+GET /posts/shipping-the-m2-demo (anonymous)
+-> 404 (application/json; charset=utf-8)
+GET /feed (anonymous)
+-> 200 (application/rss+xml; charset=utf-8)
+GET /sitemap.xml (anonymous)
+-> 200 (application/xml; charset=utf-8)
+GET /admin/posts
+-> 200
+   | <p class="text-sm font-medium text-gray-900">Shipping the M2 demo</p>
+   | <a class="text-sm font-medium text-gray-900 hover:text-gray-600" href="/admin/posts/shipping-the-m2-demo/edit">Shipping the M2 demo</a>
+
+== step 8 — sign out: /admin redirects to the sign-in page ==
+GET /admin
+-> 200
+POST /admin/session authenticity_token=<token> _method=delete
+-> 303
+   Location: /admin/session/new
+   Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+   Set-Cookie: __Host-form_token=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+   Set-Cookie: __Host-session_token=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
+GET /admin/session/new
+-> 200
+   Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
+   | <p class="text-sm text-green-800">Signed out successfully.</p>
+GET /admin
+-> 303
+   Location: /admin/session/new
+   Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+GET /admin/session/new
+-> 200
+   Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
+   | <p class="text-sm text-red-800">Please sign in to continue.</p>
+
+== extra — sign in again (beyond the criteria) ==
+POST /admin/session authenticity_token=<token> email=demo@example.com password=<password>
+-> 422
+   | <p class="text-sm text-red-800">Invalid email or password.</p>
+GET /admin/session/new
+-> 200
+POST /admin/session authenticity_token=<token> email=demo@example.com password=<password>
+-> 303
+   Location: /admin
+   Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+   Set-Cookie: __Host-form_token=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+   Set-Cookie: __Host-session_token=<signed>; Expires=Tue, 22 Dec 2026 14:14:27 GMT; Path=/; Secure; HttpOnly; SameSite=Lax
+GET /admin
+-> 200
+   Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
+   | <p class="text-sm text-green-800">Signed in successfully.</p>
+
+demo: ok
