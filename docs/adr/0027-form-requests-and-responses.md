@@ -146,7 +146,8 @@ extension Admin {
   `update` and `destroy`, with Rails' verbs and paths. `update` answers PATCH
   and PUT.
 - `/posts/new` beats `/posts/:slug`: Vapor tries a literal first (ADR 0010
-  §3). A post whose slug is `new` has no reachable member page.
+  §3). A post whose slug is `new` has no reachable `show` page. Since ADR
+  0037, its edit page (`/posts/new/edit`) is reachable.
 - `Resource` is for a thing with one copy. Its name is written out, because
   Cumulus has no singularizer.
 - `in:` takes the `Namespace` of ADR 0010 §5, on `Root`, `Resources` and

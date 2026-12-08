@@ -20,6 +20,10 @@ import Vapor
 /// `func show(_ req: Request, slug: String)` — and a value that does not
 /// parse as `P` is a 404 before any filter runs (ADR 0010 §2).
 ///
+/// A member whose value is `new` has no `show` URL (`/posts/new` is the
+/// form), but with `new` and `edit` both declared, `GET /posts/new/edit`
+/// reaches `edit` with `"new"` (ADR 0037); Rails gets there by fall-through.
+///
 /// `create`, `update` and `destroy` must return ``FormOutcome``. A browser
 /// form can only POST, so a POST to the member path whose URL-encoded body
 /// has `_method` reaches `update` (`patch`, `put`) or `destroy` (`delete`),
@@ -42,7 +46,10 @@ public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>:
     /// `create` at `POST`, `show` at `GET /:<param>`, `edit` at
     /// `GET /:<param>/edit`, `update` at `PATCH` and `PUT /:<param>`,
     /// `destroy` at `DELETE /:<param>`. Leave an action out and its route
-    /// does not exist. `/new` always means `new`, never a param.
+    /// does not exist. `/new` always means `new`, never a param; the one
+    /// exception is `GET /new/edit`, which, when both `new` and `edit` are
+    /// declared, is `edit` with the value `"new"` and is not a `routeTable`
+    /// row (ADR 0037).
     ///
     /// `namespace` goes in front of every path. `param` names the URL
     /// placeholder (display and Vapor's parameter key), not the action's
@@ -109,7 +116,8 @@ public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>:
 
     /// A member's edit form, `value` percent-encoded:
     /// `/posts/hello-world/edit`. Rails analogue: `edit_post_path(post)`. In
-    /// debug builds, asserts that `edit` is declared.
+    /// debug builds, asserts that `edit` is declared. `editPath("new")` is
+    /// `/posts/new/edit` and is served (ADR 0037).
     public func editPath(_ value: P) -> RoutePath {
         assert(edit != nil, "\(C.self) has no edit action in this Resources")
         return RoutePath.joining(base + [RoutePath.encodeSegment(value.description), "edit"])
@@ -148,6 +156,16 @@ public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>:
         add(.POST, [], "create", collection(create).map { MethodOverride.handler(create: $0) })
         add(.GET, [.parameter(param)], "show", member(show))
         add(.GET, [.parameter(param), .constant("edit")], "edit", member(edit))
+        // ADR 0037 decision 1: `/new` is a literal and the router never
+        // backtracks to `:param`, so `GET <base>/new/edit` would 404. Serve it
+        // as `edit("new")` behind the same filters. GET only, this path only;
+        // unlisted (nil role), so it is not a `routeTable` row.
+        if new != nil, let edit {
+            add(
+                .GET, [.constant("new"), .constant("edit")], nil,
+                RouteHandler.member(
+                    fixed: "new", placeholder: param, filters: filters, action: edit))
+        }
         add(.PATCH, [.parameter(param)], "update", member(update))
         add(.PUT, [.parameter(param)], "update", member(update))
         add(.DELETE, [.parameter(param)], "destroy", member(destroy))

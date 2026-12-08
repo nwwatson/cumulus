@@ -473,7 +473,8 @@ about a conflicting `#fileID` for every pair of views sharing a file name
 - No implicit `(.:format)`: write `Get("feed.xml", …)`. Literal segments beat
   parameters at every position regardless of declaration order, and the
   router never backtracks (`/categories` with no index 404s, it does not
-  reach the `:slug` catch-all).
+  reach the `:slug` catch-all). The one exception: a `Resources` with `new`
+  and `edit` serves `GET <base>/new/edit` as `edit("new")` (ADR 0037).
 - Before filters: `struct X: BeforeFilter { func before(_ req: Request) async throws }`
   attached by `Group(before: X()) { … }`, outer group first, then argument
   order. A filter may throw (`Abort`) and set request locals; it cannot

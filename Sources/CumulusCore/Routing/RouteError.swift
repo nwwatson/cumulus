@@ -7,7 +7,8 @@ public enum RouteError: Error, Equatable, CustomStringConvertible {
 
     /// Two routes with the same method and path. A resource with `update` or
     /// `destroy` also takes POST at its path, for `_method` (ADR 0027
-    /// decision 2).
+    /// decision 2), and one with both `new` and `edit` also takes
+    /// `GET <base>/new/edit` (ADR 0037).
     case duplicate(method: String, path: String)
 
     /// Two routes that name the placeholder at one position differently

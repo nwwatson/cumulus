@@ -219,7 +219,8 @@ one. The constraint is checked before filters. If it fails, the response is
 
 Two consequences the port must know about:
 
-- **No backtracking.** `/categories` matches the `categories` constant.
+- **No backtracking.** (ADR 0037 adds one exception inside a `Resources`:
+  `GET <base>/new/edit` is served as `edit("new")`.) `/categories` matches the `categories` constant.
   Categories have no index, so it 404s without ever reaching `PagesController`.
   In Rails it would fall through to `pages#show`. A `Page` whose slug is
   `categories` or `tags` is therefore unreachable. Prose has none. #127's

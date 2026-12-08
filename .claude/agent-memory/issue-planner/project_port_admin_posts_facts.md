@@ -96,10 +96,11 @@ Lexxy/autosave/versions, M5 attachments, and any plan with a "matches Rails' X" 
 - **A `Resources` member whose param value is `new` is unreachable for
   GET `<base>/new/edit`.** routing-kit's trie takes the constant `new`
   first and never backtracks (ADR 0010 decision 3, settled). PATCH/DELETE
-  `<base>/new` still work: Vapor's trie is per method. Any slug-keyed
-  admin `Resources` needs an app-side reserved-slug rule until the
-  framework gap is settled; a Cumulus-side alias route would want an
-  `extends 0010` record. Check the M2 ledger for the gap issue's number.
+  `<base>/new` still work: Vapor's trie is per method. Settled by ADR
+  0037 (#260, planned 2026-12-08): a `Resources` with both `new` and
+  `edit` registers a hidden `GET <base>/new/edit` alias, so no app-side
+  reserved-slug rule is needed once that lands (grep `member(fixed`
+  before relying on it). `show` of `new` stays unreachable.
 - `while try await set.contains(x) || query.exists(on:)` does not
   compile ("'async' call in an autoclosure that does not support
   concurrency"). Plan a small async helper with an early return.
