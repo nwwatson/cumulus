@@ -91,23 +91,33 @@ public struct TestBrowser: Sendable {
 
     /// `text` with the five character references `HTMLBuffer.escape` writes
     /// decoded, in one left-to-right pass so `&amp;lt;` stays `&lt;`.
+    ///
+    /// The scan is over UTF-8 bytes, not `Character`s: a combining mark
+    /// after a reference joins its `;` into one `Character`, which would
+    /// hide the reference. Comparing bytes is safe because every byte looked
+    /// for is below 0x80 and every byte of a multi-byte scalar is 0x80 or
+    /// above, the same reasoning as `HTMLBuffer`'s escaper.
     static func decodeReferences(_ text: Substring) -> String {
-        let references: [(String, String)] = [
-            ("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"),
+        let references: [(bytes: [UInt8], decoded: UInt8)] = [
+            (Array("&amp;".utf8), 0x26), (Array("&lt;".utf8), 0x3C), (Array("&gt;".utf8), 0x3E),
+            (Array("&quot;".utf8), 0x22), (Array("&#39;".utf8), 0x27),
         ]
-        var result = ""
-        var rest = text
-        while let ampersand = rest.firstIndex(of: "&") {
-            result += rest[..<ampersand]
-            rest = rest[ampersand...]
-            if let (reference, character) = references.first(where: { rest.hasPrefix($0.0) }) {
-                result += character
-                rest = rest.dropFirst(reference.count)
+        let input = Array(text.utf8)
+        var result: [UInt8] = []
+        result.reserveCapacity(input.count)
+        var index = 0
+        while index < input.count {
+            let byte = input[index]
+            if byte == 0x26,
+                let reference = references.first(where: { input[index...].starts(with: $0.bytes) })
+            {
+                result.append(reference.decoded)
+                index += reference.bytes.count
             } else {
-                result += "&"
-                rest = rest.dropFirst()
+                result.append(byte)
+                index += 1
             }
         }
-        return result + rest
+        return String(decoding: result, as: UTF8.self)
     }
 }
