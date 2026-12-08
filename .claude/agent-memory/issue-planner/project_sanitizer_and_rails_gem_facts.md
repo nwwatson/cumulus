@@ -23,7 +23,9 @@ Established 2026-12-04 while planning #16 (sanitizer implementation).
   https://rubygems.org/downloads/<gem>-<ver>.gem`, then `tar -xf` and untar
   `data.tar.gz`. Pins in `prose-rails/Gemfile.lock`: rails-html-sanitizer
   1.7.1, loofah 2.25.2, actiontext 8.1.3.1, lexxy 0.9.32 (all MIT).
-  Nothing can be *run* under Rails here: say "read, not run".
+  The Prose app itself cannot boot here, but single Rails files do run
+  under the mise Ruby (see [[cumulus-port-admin-posts-facts]]); say which
+  was read and which was run.
 - **Lexxy overrides Action Text's allowlist itself:** `lib/lexxy/engine.rb`
   initializer `lexxy.sanitization` adds tags `video audio source embed
   table tbody tr th td` and attributes `controls poster data-language style
