@@ -96,11 +96,12 @@ input is `input.<ext>`.
 | `codegen-switch` | `@case`/`@default` become case labels; the empty arm gets a `break` | yes |
 | `codegen-multiline-clause` | a clause spanning template lines is emitted verbatim | yes |
 | `codegen-multiline-interpolation` | an interpolation whose expression starts on the line after its `{` keeps that newline, so `buffer.text(` spans two lines and swiftc reports the expression's own line | yes |
-| `codegen-escaping-by-type` | every interpolation is one `buffer.text` — `String`, `SafeHTML` and an optional are indistinguishable in the emitted Swift | yes |
+| `codegen-escaping-by-type` | every interpolation in element text is one `buffer.text` — `String`, `SafeHTML` and an optional are indistinguishable in the emitted Swift (in a text-only position the call is `buffer.escaped`: `codegen-text-only-positions`) | yes |
 | `codegen-attribute-interpolation` | an unquoted attribute value gains the quotes codegen inserts; quoted values pass through; a quote opened in an `@if` closes inside the block | yes |
 | `codegen-conditional-attribute-value` | an `@if` supplying one of two whole attribute values: each arm quotes its own, and the join leaves the tag where both arms left it | yes |
-| `codegen-text-regions` | what stays legal around comments, scripts and text elements: `<!-->` and `--!>` end a comment, a static `<script>` and a `data-` attribute replace an interpolated script, `<title>`/`<textarea>` content is plain, `<style>` content is `buffer.css` of a `SafeCSS` prop, and values after them are quoted | yes |
-| `codegen-style-css` | ADR 0021: every interpolation in HTML `<style>` content is `buffer.css` — the issue's font stack, a `Double`, an `Int`, a `SafeCSS?`, and `<noscript><style>` — while the same `SafeCSS` in `<title>` and in a `style="…"` attribute is `buffer.text` | yes |
+| `codegen-text-regions` | what stays legal around comments, scripts and text elements: `<!-->` and `--!>` end a comment, a static `<script>` and a `data-` attribute replace an interpolated script, `<title>`/`<textarea>` content is `buffer.escaped` (ADR 0038), `<style>` content is `buffer.css` of a `SafeCSS` prop, and values after them are quoted and `buffer.escaped` | yes |
+| `codegen-style-css` | ADR 0021: every interpolation in HTML `<style>` content is `buffer.css` — the issue's font stack, a `Double`, an `Int`, a `SafeCSS?`, and `<noscript><style>` — while the same `SafeCSS` in `<title>` and in a `style="…"` attribute is `buffer.escaped` (ADR 0038) | yes |
+| `codegen-text-only-positions` | ADR 0038: `<title>` and `<textarea>` content, a compiler-quoted value (`value={ … }`) and a quoted one (`title="{ … }"`) are `buffer.escaped`, whose `SafeHTML` overloads are unavailable, so a body reaches them as `.value`; the same `SafeHTML` in element text and in `<noscript>` content stays `buffer.text`, raw | yes |
 | `layout-basic` | a page's `@layout(…)` wraps its whole body in the layout's `Slot`; the companion `layouts/public.html` is `Layouts.Public`, emitted inside `extension Layouts { … }`, a `Layout` with `var children: Slot = .empty` rendering `@children` in `<main>` | yes (both) |
 | `template-header` | pins the shape of a layout that declares its own `@layout`; `layout-nested` pins the chain; `children` is emitted last | yes |
 | `layout-children-twice` | `@children` twice, once inside an `@if`, is two `children.render` statements | yes |
@@ -254,8 +255,10 @@ content but not inside inline SVG or MathML, so the scanner keeps both
 readings until the element's end tag. In HTML their content splits three
 ways (ADR 0021):
 
-- Inside `<title>`, `<textarea>` and `<noscript>` an interpolation is
-  `buffer.text` and compiles when both readings agree
+- Inside `<title>` and `<textarea>` an interpolation is `buffer.escaped`
+  (ADR 0038: a `SafeHTML` there is a compile error naming `.value`, as it is
+  in an attribute value), and inside `<noscript>` it is `buffer.text`; each
+  compiles when both readings agree
   (`<title>{ title }</title>`); it is refused when they place it differently
   (`diagnostic-interpolation-in-text-element`: `src={ pixel }` inside
   `<noscript>`, where `src="{ pixel }"` compiles).

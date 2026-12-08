@@ -223,15 +223,29 @@ struct MarkupContextTests {
     @Test(
         "the verdict is the emission every path agrees on, or the refusal that wins",
         arguments: [
-            ("<title>", MarkupContext.Verdict.plain),
-            ("<textarea><a x=\"", .plain),
+            // ADR 0038: `<title>`/`<textarea>` content and a quoted
+            // attribute value are escaped; element text and `<noscript>`
+            // content stay plain.
+            ("<title>", MarkupContext.Verdict.escaped),
+            ("<textarea>", .escaped),
+            ("<textarea><a x=\"", .escaped),
+            ("<svg><title>", .escaped),
+            ("<noscript><title>", .escaped),
+            ("<noscript><textarea>", .escaped),
+            ("<a title=\"", .escaped),
+            ("<a title='", .escaped),
+            ("<noscript>", .plain),
+            ("<noscript><p>", .plain),
+            ("<p>", .plain),
+            ("<title>x</title>", .plain),
+            ("<textarea>x</textarea><p>", .plain),
             // ADR 0021: `<style>` content is CSS, on the RAWTEXT path beside
             // element text — HTML and inline SVG alike, which the scanner
             // cannot tell apart — and beside `<noscript>` content.
             ("<style>.a ", .css),
             ("<svg><style>.a ", .css),
             ("<noscript><style>.a ", .css),
-            ("<noscript><img src=\"", .plain),
+            ("<noscript><img src=\"", .escaped),
             ("<!-->", .plain),
             ("<a href=", .quoted),
             ("<script>x</script ><a href=", .quoted),
@@ -291,9 +305,13 @@ struct MarkupContextTests {
     }
 
     /// XML and RSS run the same scanner over an `XMLBuffer`, which has no
-    /// `css`, so ADR 0021's split is HTML-only: there every text element's
-    /// content keeps the plain verdict.
-    @Test("the uniform verdict keeps every text element plain", arguments: ["<style>.a ", "<xmp>"])
+    /// `css` and no `escaped`, so ADR 0021's and ADR 0038's splits are
+    /// HTML-only: there every text element's content, and a quoted value,
+    /// keeps the plain verdict.
+    @Test(
+        "the uniform verdict keeps every text element plain",
+        arguments: ["<style>.a ", "<xmp>", "<title>", "<textarea>", "<a title=\""]
+    )
     func uniformVerdictKeepsTextElementsPlain(text: String) {
         var context = MarkupContext()
         context.scan(text)
@@ -394,7 +412,8 @@ struct MarkupContextTests {
 
     /// The `@if x { <a title=" }` shape with no `@else`: neither existing
     /// surface answers "may markup go here?" — the collapsed state is only a
-    /// report, and the verdict is plain on every path.
+    /// report, and the verdict is escaped, because one path is in a quoted
+    /// value (ADR 0038).
     @Test("element text is false when any path disagrees")
     func isElementTextIsFalseWhenAnyPathDisagrees() {
         var quoted = MarkupContext()
@@ -402,8 +421,36 @@ struct MarkupContextTests {
         let joined = MarkupContext().union(quoted)
 
         #expect(joined.state == .ambiguous)
-        #expect(joined.verdict == .plain)
+        #expect(joined.verdict == .escaped)
         #expect(joined.isElementText == false)
+    }
+
+    /// ADR 0038: when arms disagree, the stricter emission wins — an escaped
+    /// path beside element text is escaped, in either order; `<noscript>`
+    /// content beside element text stays plain; and the escaped verdict never
+    /// papers over a quoted or css disagreement.
+    @Test(
+        "joined arms take the stricter emission, in either order",
+        arguments: [
+            ("", "<a title=\"", MarkupContext.Verdict.escaped),
+            ("", "<title>", .escaped),
+            ("", "<noscript>", .plain),
+            ("<a href=", "<a title=\"", .ambiguous(.arms)),
+            ("<a title=\"", "<style>", .ambiguous(.textElement)),
+        ]
+    )
+    func joinedArmsTakeTheStricterEmission(
+        first: String,
+        second: String,
+        expected: MarkupContext.Verdict
+    ) {
+        var a = MarkupContext()
+        a.scan(first)
+        var b = MarkupContext()
+        b.scan(second)
+
+        #expect(a.union(b).verdict == expected)
+        #expect(b.union(a).verdict == expected)
     }
 
     @Test("element text is false on the unknown path")

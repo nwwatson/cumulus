@@ -17,7 +17,7 @@ extension Layouts {
         func render(into buffer: inout HTMLBuffer, context: RenderContext) {
             buffer.raw("\n<!DOCTYPE html>\n<html>\n  <head>\n    <title>")
 #sourceLocation(file: "layout-named-slot-filled/layouts/page.html", line: 5)
-            buffer.text(title)
+            buffer.escaped(title)
 #sourceLocation()
             buffer.raw("</title>\n    <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n    ")
 #sourceLocation(file: "layout-named-slot-filled/layouts/page.html", line: 7)

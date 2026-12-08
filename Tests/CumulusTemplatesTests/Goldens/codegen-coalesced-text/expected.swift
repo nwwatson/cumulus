@@ -10,7 +10,7 @@ struct CodegenCoalescedText: Template {
     func render(into buffer: inout HTMLBuffer, context: RenderContext) {
         buffer.raw("<!DOCTYPE html>\n\n<title>")
 #sourceLocation(file: "codegen-coalesced-text.html", line: 3)
-        buffer.text(title)
+        buffer.escaped(title)
 #sourceLocation()
         buffer.raw("</title>\n")
     }
