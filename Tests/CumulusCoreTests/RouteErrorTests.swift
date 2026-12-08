@@ -55,6 +55,26 @@ private enum HiddenDuplicateRoutes: RouteDefinition {
     }
 }
 
+/// `new` and `edit` take `GET /posts/new/edit` (ADR 0037); the `Get` repeats it.
+private enum NewEditAliasDuplicateRoutes: RouteDefinition {
+    static var body: some RouteContent {
+        Resources(param: "slug", new: Admin.PostsController.new, edit: Admin.PostsController.edit)
+        Get("posts/new/edit", HealthController.show)
+    }
+}
+
+private enum NewEditRoutes: RouteDefinition {
+    static var body: some RouteContent {
+        Resources(param: "slug", new: Admin.PostsController.new, edit: Admin.PostsController.edit)
+    }
+}
+
+private enum NewEditGetRoutes: RouteDefinition {
+    static var body: some RouteContent {
+        Get("posts/new/edit", HealthController.show)
+    }
+}
+
 private enum DestroyRoutes: RouteDefinition {
     static var body: some RouteContent {
         Resources(param: "slug", destroy: Admin.PostsController.destroy)
@@ -211,6 +231,29 @@ struct RouteErrorTests {
             }
             #expect(app.cumulus.routeTable.count == 1)
             #expect(app.routes.all.count == 2)
+        }
+    }
+
+    @Test("a hand-written Get at the new/edit alias path throws")
+    func theAliasTakesItsPath() async throws {
+        try await withApp { app in
+            #expect(throws: RouteError.duplicate(method: "GET", path: "/posts/new/edit")) {
+                try app.cumulus.routes(NewEditAliasDuplicateRoutes.self)
+            }
+            #expect(app.routes.all.isEmpty)
+            #expect(app.cumulus.routeTable.isEmpty)
+        }
+    }
+
+    @Test("the new/edit alias is still taken in a second routes(_:) call")
+    func theAliasIsTakenInASecondCall() async throws {
+        try await withApp { app in
+            try app.cumulus.routes(NewEditRoutes.self)
+            #expect(throws: RouteError.duplicate(method: "GET", path: "/posts/new/edit")) {
+                try app.cumulus.routes(NewEditGetRoutes.self)
+            }
+            #expect(app.cumulus.routeTable.count == 2)
+            #expect(app.routes.all.count == 3)
         }
     }
 

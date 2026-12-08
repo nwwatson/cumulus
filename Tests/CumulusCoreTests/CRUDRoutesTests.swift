@@ -117,6 +117,16 @@ enum Admin {
 
     /// Member actions whose param is not a `String`.
     struct ThingsController: Controller {
+        func new(_ req: Request) async throws -> some AsyncResponseEncodable {
+            req.adminLog("new")
+            return "new"
+        }
+
+        func edit(_ req: Request, id: Int) async throws -> some AsyncResponseEncodable {
+            req.adminLog("edit \(id)")
+            return "edit \(id)"
+        }
+
         func update(_ req: Request, id: Int) async throws -> FormOutcome {
             req.adminLog("update \(id)")
             return .redirect(to: AdminRoutes.root.path())
@@ -215,6 +225,22 @@ private enum ThingRoutes: RouteDefinition {
     }
 }
 
+/// `new` and an `Int` param: `"new"` cannot parse, so the alias is a 404.
+private enum TypedEditRoutes: RouteDefinition {
+    static var body: some RouteContent {
+        CumulusCore.Group(before: Note("A")) {
+            Resources(new: Admin.ThingsController.new, edit: Admin.ThingsController.edit)
+        }
+    }
+}
+
+/// `new` but no `edit`: no alias.
+private enum NewWithoutEditRoutes: RouteDefinition {
+    static var body: some RouteContent {
+        Resources(param: "slug", new: Admin.PostsController.new, show: Admin.PostsController.show)
+    }
+}
+
 private enum RefusedRoutes: RouteDefinition {
     static var body: some RouteContent {
         CumulusCore.Group(before: Refuse()) {
@@ -265,10 +291,12 @@ struct CRUDRoutesTests {
                     "POST /admin/session SessionsController create Note -",
                     "DELETE /admin/session SessionsController destroy Note -",
                 ])
-            // The `_method` handler is served but is not a row.
+            // The `_method` handler and the `new/edit` alias (ADR 0037) are
+            // served but are not rows.
             let served = app.routes.all.map(\.description)
             #expect(served.contains("POST /admin/posts/:slug"))
-            #expect(served.count == rows.count + 1)
+            #expect(served.contains("GET /admin/posts/new/edit"))
+            #expect(served.count == rows.count + 2)
         }
     }
 
@@ -350,17 +378,78 @@ struct CRUDRoutesTests {
         }
     }
 
-    @Test("a slug of new loses only its GET pages")
-    func aSlugOfNewLosesOnlyItsGETPages() async throws {
+    @Test("a slug of new loses only its show page")
+    func aSlugOfNewLosesOnlyItsShowPage() async throws {
         try await withAdminRoutes(AdminRoutes.self) { app, log in
+            // ADR 0037: `new` and `edit` together serve `/new/edit` as `edit("new")`.
             try await app.testing().test(
                 .GET, "/admin/posts/new/edit",
-                afterResponse: { response in #expect(response.status == .notFound) })
-            #expect(log.all.isEmpty)
+                afterResponse: { response in
+                    #expect(response.status == .ok)
+                    #expect(response.body.string == "edit new")
+                })
+            #expect(log.all == ["A", "B", "edit new"])
             let browser = try await formTokenBrowser(app.testing())
             try await app.testing().test(.DELETE, "/admin/posts/new", headers: browser.headers)
-            #expect(log.all == ["A", "B", "destroy new"])
+            #expect(log.all == ["A", "B", "edit new", "A", "B", "destroy new"])
         }
+    }
+
+    @Test("the new/edit alias also serves a table with no namespace")
+    func theAliasServesAPlainTable() async throws {
+        try await withAdminRoutes(PlainAdminRoutes.self) { app, log in
+            try await app.testing().test(
+                .GET, "/posts/new/edit",
+                afterResponse: { response in #expect(response.body.string == "edit new") })
+            #expect(log.all == ["edit new"])
+        }
+    }
+
+    @Test("there is no alias without new")
+    func noAliasWithoutNew() async throws {
+        try await withAdminRoutes(DeepRoutes.self) { app, log in
+            // Through `:slug`, as before.
+            try await app.testing().test(
+                .GET, "/admin/blog/posts/new/edit",
+                afterResponse: { response in #expect(response.body.string == "edit new") })
+            #expect(log.all == ["edit new"])
+            #expect(!app.routes.all.map(\.description).contains("GET /admin/blog/posts/new/edit"))
+        }
+    }
+
+    @Test("there is no alias without edit")
+    func noAliasWithoutEdit() async throws {
+        try await withAdminRoutes(NewWithoutEditRoutes.self) { app, log in
+            try await app.testing().test(
+                .GET, "/posts/new/edit",
+                afterResponse: { response in #expect(response.status == .notFound) })
+            #expect(log.all.isEmpty)
+            #expect(app.routes.all.count == 2)
+        }
+    }
+
+    @Test("a param type that cannot parse new makes the alias a 404 before any filter")
+    func aTypedParamMakesTheAliasA404() async throws {
+        try await withAdminRoutes(TypedEditRoutes.self) { app, log in
+            try await app.testing().test(
+                .GET, "/things/new/edit",
+                afterResponse: { response in #expect(response.status == .notFound) })
+            #expect(log.all.isEmpty)
+            try await app.testing().test(
+                .GET, "/things/7/edit",
+                afterResponse: { response in #expect(response.body.string == "edit 7") })
+            #expect(log.all == ["A", "edit 7"])
+            try await app.testing().test(
+                .GET, "/things/new",
+                afterResponse: { response in #expect(response.body.string == "new") })
+            #expect(log.all == ["A", "edit 7", "A", "new"])
+        }
+    }
+
+    @Test("editPath(\"new\") builds the aliased path")
+    func editPathOfNew() {
+        #expect(AdminRoutes.posts.editPath("new").description == "/admin/posts/new/edit")
+        #expect(PlainAdminRoutes.posts.editPath("new").description == "/posts/new/edit")
     }
 
     @Test(
@@ -435,6 +524,9 @@ struct CRUDRoutesTests {
         try await withAdminRoutes(AdminRoutes.self) { app, _ in
             try await app.testing().test(
                 .HEAD, "/admin/posts/new", afterResponse: { response in #expect(response.status == .ok) })
+            try await app.testing().test(
+                .HEAD, "/admin/posts/new/edit",
+                afterResponse: { response in #expect(response.status == .ok) })
         }
     }
 }
