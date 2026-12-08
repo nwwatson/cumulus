@@ -94,6 +94,18 @@ package struct IndexSpecification: Hashable, Sendable {
     package var definition: String {
         indexDefinition(keys: keys, unique: unique, sparse: sparse, options: [], text: text)
     }
+
+    /// Whether `--force` can prove this index against the data before
+    /// dropping the one it replaces (#258): build it under
+    /// `IndexPlan.proofName(for:)` with a match-everything partial filter.
+    /// Not a sparse index — the server refuses `sparse` with a partial
+    /// filter (code 67), and an `$exists` filter is stricter than sparse
+    /// for a dotted path through an array of subdocuments — and not a text
+    /// index, as a collection holds one (code 67 for a second). Probed
+    /// against MongoDB 8.2.6.
+    package var isProvable: Bool {
+        text == nil && !sparse
+    }
 }
 
 /// An index as the server lists it. Mongo omits `unique`/`sparse` unless
@@ -270,8 +282,38 @@ package struct IndexPlan: Hashable, Sendable {
     /// Live indexes no declaration names, kept (none under `prune`).
     package var undeclared: [LiveIndex] = []
     /// Live indexes to drop before creating: the undeclared ones under
-    /// `prune`, the live side of each conflict under `force`.
+    /// `prune`, leftover proof indexes and the live side of each conflict
+    /// under `force`.
     package var drops: [LiveIndex] = []
+    /// Under `force`, the conflicts it resolves, in the order they are
+    /// carried out: each one's live index is in `drops` and its declared
+    /// index in `creates`. Empty otherwise. `IndexPreparer` replaces these
+    /// through a proof index rather than dropping first (#258).
+    ///
+    /// Declaration order, except that when two declarations share one live
+    /// index, the one declared under the live index's own name comes
+    /// directly after the other. Created first, it would take that name,
+    /// and if the other were then refused the dropped index could not be
+    /// put back under it (#258 review, S1). `drops` and `creates` keep
+    /// declaration order, so `--check` output is unchanged.
+    package var replacements: [Conflict] = []
+
+    /// The prefix of the temporary index `--force` builds to prove a
+    /// declared index against the data before dropping the live one
+    /// (#258).
+    package static let proofPrefix = "cumulus_prepare_"
+
+    /// `cumulus_prepare_<declared name>`.
+    package static func proofName(for index: IndexSpecification) -> String {
+        proofPrefix + index.name
+    }
+
+    /// Whether `name` is a proof index's — one a run killed midway left
+    /// behind. Such an index is never the live side of a conflict; it is
+    /// undeclared, and `force` drops it as `prune` does.
+    package static func isProofName(_ name: String) -> Bool {
+        name.hasPrefix(proofPrefix)
+    }
 
     package init() {}
 
@@ -283,8 +325,9 @@ package struct IndexPlan: Hashable, Sendable {
     }
 
     /// The plan for one collection. `prune` moves undeclared indexes into
-    /// `drops`; `force` resolves each conflict as a drop followed by a
-    /// create. Without either, nothing live is ever dropped.
+    /// `drops`; `force` moves leftover proof indexes into `drops` and
+    /// resolves each conflict as a drop and a create, listed in
+    /// `replacements`. Without either, nothing live is ever dropped.
     package static func diff(
         declared: [IndexSpecification], live: [LiveIndex], prune: Bool, force: Bool
     ) -> IndexPlan {
@@ -301,7 +344,10 @@ package struct IndexPlan: Hashable, Sendable {
                 // live text index — plain, wildcard or compound, whose extra
                 // keys never compare equal — is the declared text index's
                 // conflict; the server refuses the create with 85 or 67.
-                $0.keys == index.keys || ($0.text != nil && index.text != nil)
+                // A proof index's partial filter sets it apart from the
+                // declared index, so it is never the conflict (#258).
+                !isProofName($0.name)
+                    && ($0.keys == index.keys || ($0.text != nil && index.text != nil))
             }) {
                 plan.conflicts.append(Conflict(declared: index, live: existing))
                 conflicted.insert(existing.name)
@@ -319,6 +365,8 @@ package struct IndexPlan: Hashable, Sendable {
             plan.undeclared = []
         }
         if force {
+            plan.drops += plan.undeclared.filter { isProofName($0.name) }
+            plan.undeclared.removeAll { isProofName($0.name) }
             let (resolvable, kept) = (
                 plan.conflicts.filter { $0.live.name != idIndexName },
                 plan.conflicts.filter { $0.live.name == idIndexName }
@@ -327,9 +375,33 @@ package struct IndexPlan: Hashable, Sendable {
                 plan.drops.append(live)
             }
             plan.creates += resolvable.map(\.declared)
+            plan.replacements = replacementOrder(resolvable)
             plan.conflicts = kept
         }
         return plan
+    }
+
+    /// `conflicts` in declaration order, except that a by-name replacement
+    /// — one whose declared name is its live index's — is moved to directly
+    /// after the last other replacement sharing that live index. Created
+    /// earlier, it would hold the live index's name, and a refused sibling
+    /// could not put the dropped index back under it (#258 review, S1).
+    private static func replacementOrder(_ conflicts: [Conflict]) -> [Conflict] {
+        var ordered: [Conflict] = []
+        var held: [String: [Conflict]] = [:]
+        for (position, conflict) in conflicts.enumerated() {
+            let liveName = conflict.live.name
+            let siblingFollows = conflicts[(position + 1)...].contains { $0.live.name == liveName }
+            if conflict.declared.name == liveName, siblingFollows {
+                held[liveName, default: []].append(conflict)
+                continue
+            }
+            ordered.append(conflict)
+            if !siblingFollows, let waiting = held.removeValue(forKey: liveName) {
+                ordered += waiting
+            }
+        }
+        return ordered
     }
 
     /// Merges the declarations of every model on one collection, in order:

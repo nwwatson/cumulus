@@ -149,7 +149,9 @@ which is the route to point a host's health probe at.
 
 The image's entrypoint (`bin/docker-entrypoint`) runs `./App db prepare`
 before `./App serve`, so a deploy creates missing indexes first; it is
-idempotent and never drops anything. Any other command
+idempotent and never drops anything. A prepare that fails stops the
+container before the server starts (see "When `db prepare` fails at start"
+below). Any other command
 (`docker compose run --rm app ./App routes`) skips it.
 
 To run the bare image against your own MongoDB:
@@ -186,6 +188,62 @@ docker compose -f compose.yaml -f compose.override.yaml up --no-build
 
 The image does not terminate TLS or proxy; that is the host's job (a later
 milestone).
+
+### When `db prepare` fails at start
+
+The entrypoint is `set -e`. When `./App db prepare` exits 1, the container
+exits 1 and the server never starts. It exits 1 for a conflict (a live index
+that differs from the declared one, for example in `unique` or `sparse`), for an index the
+server refuses to build (a unique index over duplicate values), and when it
+cannot reach MongoDB. Indexes created before the failure stay.
+
+`docker compose up -d` hides this: it exits 0 either way, `docker compose ps`
+leaves the exited container out, and `/up` gets no answer. The attached
+`docker compose up` prints prepare's lines and `app-1 exited with code 1`,
+and keeps running with MongoDB alone. After a detached deploy, check:
+
+```
+docker compose ps -a
+curl -fsS http://localhost:8080/up
+docker compose logs app
+```
+
+`ps -a` shows `Exited (1)` for `app`. `/up` answers only once prepare has
+succeeded and the server is listening, so it is the check to rely on. The
+log holds the `conflict` or `error` line.
+
+`docker compose up -d --wait` exits 1 with `container ... exited (1)` when
+prepare fails at once. The `app` service has no `healthcheck`, so a prepare
+that fails after some seconds passes `--wait`: use it with the `/up` check,
+not instead of it.
+
+To see what is pending, without writing anything:
+
+```
+docker compose run --rm app ./App db prepare --check
+```
+
+It exits 1 when anything is pending. The entrypoint does not prepare a second
+time: it prepares only for `./App serve`. It prints a conflict. It does not foresee
+a refused build: for duplicates it prints `would create`, and the duplicated
+value is in the `error` line of the log.
+
+Then fix the cause and redeploy with `docker compose up -d`:
+
+- A conflict: prepare's output has a summary line that says which kind.
+  - `rerun with --force`: run
+    `docker compose run --rm app ./App db prepare --force` by hand, never in
+    a startup script. It is data-affecting: it replaces the live index with
+    the declared one, so an option the declaration cannot express (a TTL, a
+    partial filter) is lost with it. Before running it, read
+    "Per-index lines" and "How `--force` replaces an index" in
+    `<cumulus>/docs/cli/db-prepare-output.md` (what counts as a conflict;
+    what `--force` does and when to stop writers first).
+  - `fix the models`: two models declare the same index differently. No flag
+    resolves it; change the models and deploy the new image.
+- Duplicates: fix the data
+  (`docker compose exec mongo mongosh __DATABASE_NAME___production`). No flag
+  resolves it.
 
 ## JavaScript
 
