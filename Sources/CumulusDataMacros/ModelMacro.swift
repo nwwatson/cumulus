@@ -31,7 +31,7 @@ struct ModelMacro: ExtensionMacro {
         var members = [
             "\(properties.access)static var collection: String {\n    \(collection)\n}",
             properties.codingKeys(idKey: "_id"),
-            properties.initFromDecoder(idKey: "_id", in: context),
+            properties.initFromDecoder(idKey: "_id"),
             properties.encodeToEncoder,
             properties.fieldPath(type: typeName, idKey: "_id"),
         ]

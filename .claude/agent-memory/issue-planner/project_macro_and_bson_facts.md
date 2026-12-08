@@ -213,3 +213,33 @@ not. Generic framework code that needs "this document" appends the raw
 `["_id": id]` fragment to `Query.conditions` (both `package`) instead.
 `count(on:)` ignores sort/skip/limit; `first`/`exists` honour skip.
 Vapor's `Environment ==` compares `name` only.
+
+**Nested structs, lexicalContext, and the type-free `init(from:)` (probed
+2026-12-08 on a patched scratch copy, #191; 6.4.2 macOS and 6.2.4
+`swift:6.2-noble`)**
+- `context.lexicalContext` IS populated for an extension macro by the real
+  compiler, but each enclosing declaration arrives with its **member block
+  stripped** (`struct PO {}`). It adds nothing over the `type` argument
+  (`PO.Inner`, a `MemberTypeSyntax`); a macro cannot learn what the parent
+  declares, so "qualify outer names" and "diagnose outer names" are both
+  unsound. Top-level structs get an empty array.
+- swift-syntax 602's test `MacroSystem` passes `Outer.Inner` as the
+  extended type for a nested struct — no helper change needed. It may
+  reprint a one-line nested `enum … { case a, b }` reformatted; write
+  fixtures multi-line and take expected text from the tool's diff.
+- **A generated `init(from:)` need not spell property types or copy
+  defaults.** Local generic functions (`func required<T: Decodable>(_ key:
+  CodingKeys) throws -> T`) infer `T` from `self.x = try required(.x)`;
+  locals need no `names:` entry. A property's own initial value already
+  runs in an initializer declared in an extension, and a struct's
+  initialized stored property may be read before the rest are, so a
+  default is `try optional(.x) ?? self.x`. Whole tree built and all
+  non-macro suites passed with this shape on both toolchains.
+- The pre-#191 shape (`decodeIfPresent(T.self…) ?? <default>`) evaluated a
+  default **twice** on a missing key (property initializer + the copied
+  expression) and once when present; never argue "copying keeps defaults
+  lazy".
+- Any change to `init(from:)` emission re-pins every expansion test (21 as
+  of #191); diagnostics tests are unaffected. Budget "medium" for it.
+- Probe output hygiene: a failed `swift build` prints multi-kilobyte
+  frontend command lines; always pipe through `cut -c1-300`.

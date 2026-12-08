@@ -22,7 +22,7 @@ struct EmbeddedMacro: ExtensionMacro {
         let typeName = type.trimmedDescription
         let members = [
             properties.codingKeys(idKey: nil),
-            properties.initFromDecoder(idKey: nil, in: context),
+            properties.initFromDecoder(idKey: nil),
             properties.encodeToEncoder,
             properties.fieldKeyPaths(type: typeName),
             properties.fieldPath(type: typeName, idKey: nil),

@@ -33,10 +33,14 @@ public typealias ObjectID = ObjectId
 /// declaration (not `var a, b: Int`), and is a `var` when it has a default (a
 /// `let` with an initializer cannot be decoded into).
 ///
-/// A default may be a bare name of a `static` member declared in the struct's
-/// body (`var x: Int = limit`); the macro writes it `Self.limit` in
-/// `init(from:)`. A static declared in an extension is invisible to a macro,
-/// so write the default `Self.member` there.
+/// A default is never copied into generated code: it runs as the property's
+/// own initial value, and a missing key keeps it. So a default may name
+/// anything the struct's own body can — a `static` declared in the body or in
+/// an extension (`var x: Int = limit + 1`), or, when the struct is nested in
+/// another type, that type's members (`var kind: Kind = .draft`). Generated
+/// code does not spell property types
+/// either, so a nested struct may name its enclosing type's members bare in
+/// annotations too.
 ///
 /// When the struct declares `var createdAt: Date` or `var updatedAt: Date`
 /// (either or both), the macro also emits `stampTimestamps(at:creating:)`,
@@ -64,7 +68,9 @@ public macro Model(_ collection: String) = #externalMacro(module: "CumulusDataMa
 /// Codable and `fieldPath(_:)` as `@Model`, minus the collection and the `_id`
 /// rename, plus `fieldKeyPaths`. Hold it non-optionally (see `Embedded`).
 /// Stored properties follow `@Model`'s rules: one per declaration, and a
-/// default needs a `var`.
+/// default needs a `var`. As with `@Model`, the struct may be nested in
+/// another type and name that type's members bare, in annotations and
+/// defaults alike.
 @attached(
     extension, conformances: Embedded,
     names: named(CodingKeys), named(init(from:)), named(encode(to:)), named(fieldPath),
