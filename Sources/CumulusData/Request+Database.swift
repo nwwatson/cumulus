@@ -9,7 +9,9 @@ extension Request {
     ///
     /// Using `req.db` before `app.cumulus.database.connect()` has run is a
     /// programmer error and traps: a correctly written `configure(_:)`
-    /// connects before registering routes.
+    /// connects before registering routes. A debug build prints a message
+    /// naming the missing `connect()` call first; a release build stops
+    /// without one, as ADR 0021 records for the KeyPath trap.
     public var db: Database {
         guard let database = application.cumulus.database.current else {
             preconditionFailure(
