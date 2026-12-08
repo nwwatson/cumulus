@@ -328,7 +328,11 @@ struct ScaffoldEmitter {
         }
     }
 
-    /// One field's label and control, per ADR 0033's type table.
+    /// One field's label and control, per ADR 0033's type table. A `string`
+    /// or `text` control states its type (`as String`), so a `--skip` over a
+    /// model whose field is `SafeHTML` fails to compile here instead of
+    /// writing the markup raw into a textarea or a quoted attribute
+    /// (ADR 0036).
     private func control(_ field: FieldSpec) -> [String] {
         let name = field.name
         let optional = field.isOptional ? "?" : ""
@@ -338,10 +342,11 @@ struct ScaffoldEmitter {
         }
         switch field.type {
         case .string:
-            return [labelLine, input("type=\"text\"", value(field))]
+            return [labelLine, input("type=\"text\"", "\(value(field)) as String\(optional)")]
         case .text:
             return [
-                labelLine, "<textarea id=\"\(name)\" name=\"\(name)\">", "{ \(value(field)) }</textarea>",
+                labelLine, "<textarea id=\"\(name)\" name=\"\(name)\">",
+                "{ \(value(field)) as String\(optional) }</textarea>",
             ]
         case .int:
             return [labelLine, input("type=\"number\" step=\"1\"", value(field))]
