@@ -1,5 +1,5 @@
 == cumulus #219 M2 demo ==
-date (UTC): 2026-12-08T14:13:54Z
+date (UTC): 2026-12-08T14:39:10Z
 host: Darwin arm64
 docker server: 29.8.2 (linux/arm64)
 docker compose: 5.6.0
@@ -7,45 +7,45 @@ curl: curl 8.7.1 (x86_64-apple-darwin26.0) libcurl/8.7.1 (SecureTransport) Libre
 M1 image: prose-swift 6945fce 2026-11-30 Merge pull request #9 from nwwatson/share-buttons
           cumulus     d3bd1d0 2026-11-30 Merge pull request #197 from nwwatson/issue-127-seed-development-data-set
 M2 image: prose-swift 3bed45b 2026-12-08 Merge pull request #13 from nwwatson/issue-218-admin-posts
-          cumulus     124e34b 2026-12-08 Merge pull request #259 from nwwatson/automated/issue-214-index-migrations-f78bcc
+          cumulus     d09d063 2026-12-08 Run the M2 demo: write and publish a post through the Swift admin
 prose-swift cloned from: /Users/nwwatson/Projects/full-stack-vapor/prose-swift
-compose project: cumulus-219-demo-16532; database: prose_swift_production; app port: 127.0.0.1:8219; reuse images: 0; hold: 0
+compose project: cumulus-219-demo-22371; database: prose_swift_production; app port: 127.0.0.1:8219; reuse images: 0; hold: 0
 == docker build (sequential) ==
-cumulus-219-m1: built in 14s from prose-m1 + cumulus-m1
-cumulus-219-m2: built in 2s from prose-m2 + cumulus-m2
+cumulus-219-m1: built in 10s from prose-m1 + cumulus-m1
+cumulus-219-m2: built in 6s from prose-m2 + cumulus-m2
 cumulus-219-m2 image size: 411496053 bytes
 
 == M1: deploy and seed ==
 ## deploy cumulus-219-m1 (compose file: prose-m1/compose.yaml)
 $ docker compose up -d --no-build
- Volume cumulus-219-demo-16532_mongo-data Creating 
- Volume cumulus-219-demo-16532_uploads Creating 
- Volume cumulus-219-demo-16532_mongo-data Creating 
- Network cumulus-219-demo-16532_default Creating 
- Network cumulus-219-demo-16532_default Creating 
- Volume cumulus-219-demo-16532_uploads Creating 
- Volume cumulus-219-demo-16532_mongo-data Created 
- Volume cumulus-219-demo-16532_mongo-data Created 
- Volume cumulus-219-demo-16532_uploads Created 
- Volume cumulus-219-demo-16532_uploads Created 
- Network cumulus-219-demo-16532_default Created 
- Network cumulus-219-demo-16532_default Created 
- Container cumulus-219-demo-16532-mongo-1 Creating 
- Container cumulus-219-demo-16532-mongo-1 Created 
- Container cumulus-219-demo-16532-app-1 Creating 
- Container cumulus-219-demo-16532-app-1 Created 
- Container cumulus-219-demo-16532-mongo-1 Starting 
- Container cumulus-219-demo-16532-mongo-1 Started 
- Container cumulus-219-demo-16532-mongo-1 Waiting 
- Container cumulus-219-demo-16532-mongo-1 Healthy 
- Container cumulus-219-demo-16532-app-1 Starting 
- Container cumulus-219-demo-16532-app-1 Started 
+ Network cumulus-219-demo-22371_default Creating 
+ Network cumulus-219-demo-22371_default Creating 
+ Volume cumulus-219-demo-22371_mongo-data Creating 
+ Volume cumulus-219-demo-22371_mongo-data Creating 
+ Volume cumulus-219-demo-22371_uploads Creating 
+ Volume cumulus-219-demo-22371_uploads Creating 
+ Volume cumulus-219-demo-22371_uploads Created 
+ Volume cumulus-219-demo-22371_uploads Created 
+ Volume cumulus-219-demo-22371_mongo-data Created 
+ Volume cumulus-219-demo-22371_mongo-data Created 
+ Network cumulus-219-demo-22371_default Created 
+ Network cumulus-219-demo-22371_default Created 
+ Container cumulus-219-demo-22371-mongo-1 Creating 
+ Container cumulus-219-demo-22371-mongo-1 Created 
+ Container cumulus-219-demo-22371-app-1 Creating 
+ Container cumulus-219-demo-22371-app-1 Created 
+ Container cumulus-219-demo-22371-mongo-1 Starting 
+ Container cumulus-219-demo-22371-mongo-1 Started 
+ Container cumulus-219-demo-22371-mongo-1 Waiting 
+ Container cumulus-219-demo-22371-mongo-1 Healthy 
+ Container cumulus-219-demo-22371-app-1 Starting 
+ Container cumulus-219-demo-22371-app-1 Started 
 [exit status 0]
 -- docker compose ps
-app  running  Up Less than a second
-mongo  running  Up 5 seconds (healthy)
+app  running  Up 1 second
+mongo  running  Up 7 seconds (healthy)
 -- app container: status=running exit=0 restarts=0
--- docker compose logs --no-log-prefix --since 2026-12-08T14:14:13Z app
+-- docker compose logs --no-log-prefix --since 2026-12-08T14:39:28Z app
 create     posts.slug_1  { slug: 1 } unique
 create     posts.status_1_publishedAt_1  { status: 1, publishedAt: 1 }
 create     posts.categoryID_1  { categoryID: 1 }
@@ -85,19 +85,19 @@ GET / (anonymous)
 == M2: upgrade in place ==
 ## deploy cumulus-219-m2 (compose file: prose-m2/compose.yaml)
 $ docker compose up -d --no-build
- Container cumulus-219-demo-16532-mongo-1 Running 
- Container cumulus-219-demo-16532-app-1 Recreate 
- Container cumulus-219-demo-16532-app-1 Recreated 
- Container cumulus-219-demo-16532-mongo-1 Waiting 
- Container cumulus-219-demo-16532-mongo-1 Healthy 
- Container cumulus-219-demo-16532-app-1 Starting 
- Container cumulus-219-demo-16532-app-1 Started 
+ Container cumulus-219-demo-22371-mongo-1 Running 
+ Container cumulus-219-demo-22371-app-1 Recreate 
+ Container cumulus-219-demo-22371-app-1 Recreated 
+ Container cumulus-219-demo-22371-mongo-1 Waiting 
+ Container cumulus-219-demo-22371-mongo-1 Healthy 
+ Container cumulus-219-demo-22371-app-1 Starting 
+ Container cumulus-219-demo-22371-app-1 Started 
 [exit status 0]
 -- docker compose ps
 app  running  Up Less than a second
-mongo  running  Up 10 seconds (healthy)
+mongo  running  Up 13 seconds (healthy)
 -- app container: status=running exit=0 restarts=0
--- docker compose logs --no-log-prefix --since 2026-12-08T14:14:21Z app
+-- docker compose logs --no-log-prefix --since 2026-12-08T14:39:40Z app
 create     users.email_1  { email: 1 } unique
 create     sessions.token_1  { token: 1 } unique
 created 2 indexes
@@ -149,7 +149,7 @@ POST /admin/setup authenticity_token=<token> displayName=Demo Admin email=demo@e
    Location: /admin
    Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
    Set-Cookie: __Host-form_token=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
-   Set-Cookie: __Host-session_token=<signed>; Expires=Tue, 22 Dec 2026 14:14:26 GMT; Path=/; Secure; HttpOnly; SameSite=Lax
+   Set-Cookie: __Host-session_token=<signed>; Expires=Tue, 22 Dec 2026 14:39:43 GMT; Path=/; Secure; HttpOnly; SameSite=Lax
 GET /admin
 -> 200
    Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
@@ -174,6 +174,25 @@ GET /admin/posts/shipping-the-m2-demo/edit
 GET /admin/posts?status=draft
 -> 200
    | <a class="text-sm font-medium text-gray-900 hover:text-gray-600" href="/admin/posts/shipping-the-m2-demo/edit">Shipping the M2 demo</a>
+   the demo post's own row:
+   | <tr>
+   | <td class="px-6 py-4">
+   | <div>
+   | <a class="text-sm font-medium text-gray-900 hover:text-gray-600" href="/admin/posts/shipping-the-m2-demo/edit">Shipping the M2 demo</a>
+   | <p class="text-sm text-gray-500">A first draft</p>
+   | </div>
+   | </td>
+   | <td class="whitespace-nowrap px-6 py-4">
+   | <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-gray-100 text-gray-800">Draft</span>
+   | </td>
+   | <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-500">Demo Admin</td>
+   | <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-500">
+   | Dec 8, 2026
+   | </td>
+   | <td class="whitespace-nowrap px-6 py-4 text-right text-sm font-medium">
+   | <a class="text-gray-600 hover:text-gray-900" href="/admin/posts/shipping-the-m2-demo/edit">Edit</a>
+   | </td>
+   | </tr>
 GET /posts/shipping-the-m2-demo (anonymous)
 -> 404 (application/json; charset=utf-8)
 
@@ -208,7 +227,7 @@ GET /admin/posts/shipping-the-m2-demo/edit
 -> 200
    Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
    | <p class="text-sm text-green-800">Post updated.</p>
-publishedAt now: 2026-12-08T14:14:27
+publishedAt now: 2026-12-08T14:39:44
 
 == step 6 — the post is visible: /, /posts/shipping-the-m2-demo, /feed, /sitemap.xml ==
 GET / (anonymous)
@@ -230,7 +249,7 @@ GET /sitemap.xml (anonymous)
 == step 7 — unpublish: the post is gone ==
 GET /admin/posts/shipping-the-m2-demo/edit
 -> 200
-POST /admin/posts/shipping-the-m2-demo authenticity_token=<token> _method=patch title=Shipping the M2 demo subtitle=Fixed and saved bodyHTML=<p>Written through the Swift admin.</p><p>Second paragraph.</p> status=draft publishedAt=2026-12-08T14:14:27 slug=shipping-the-m2-demo categoryID= metaDescription=
+POST /admin/posts/shipping-the-m2-demo authenticity_token=<token> _method=patch title=Shipping the M2 demo subtitle=Fixed and saved bodyHTML=<p>Written through the Swift admin.</p><p>Second paragraph.</p> status=draft publishedAt=2026-12-08T14:39:44 slug=shipping-the-m2-demo categoryID= metaDescription=
 -> 303
    Location: /admin/posts/shipping-the-m2-demo/edit
    Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
@@ -240,12 +259,16 @@ GET /admin/posts/shipping-the-m2-demo/edit
    | <p class="text-sm text-green-800">Post updated.</p>
 GET / (anonymous)
 -> 200 (text/html; charset=utf-8)
+   | <a href="/posts/a-tour-of-the-document-mapper" class="post-card__link">A tour of the document mapper</a>
 GET /posts/shipping-the-m2-demo (anonymous)
 -> 404 (application/json; charset=utf-8)
 GET /feed (anonymous)
 -> 200 (application/rss+xml; charset=utf-8)
+   | <link>http://localhost:8219/posts/a-tour-of-the-document-mapper</link>
+   | <guid>http://localhost:8219/posts/a-tour-of-the-document-mapper</guid>
 GET /sitemap.xml (anonymous)
 -> 200 (application/xml; charset=utf-8)
+   | <loc>http://localhost:8219/posts/a-tour-of-the-document-mapper</loc>
 GET /admin/posts
 -> 200
    | <p class="text-sm font-medium text-gray-900">Shipping the M2 demo</p>
@@ -284,7 +307,7 @@ POST /admin/session authenticity_token=<token> email=demo@example.com password=<
    Location: /admin
    Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
    Set-Cookie: __Host-form_token=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
-   Set-Cookie: __Host-session_token=<signed>; Expires=Tue, 22 Dec 2026 14:14:27 GMT; Path=/; Secure; HttpOnly; SameSite=Lax
+   Set-Cookie: __Host-session_token=<signed>; Expires=Tue, 22 Dec 2026 14:39:44 GMT; Path=/; Secure; HttpOnly; SameSite=Lax
 GET /admin
 -> 200
    Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax

@@ -1,5 +1,6 @@
 prose-swift's tests in a swift:6.2-noble container, with a real mongo:8 (cumulus #219)
 Recorded 2026-12-08 on Darwin arm64, Docker 29.8.2, arm64 Linux containers.
+This file is a curated record (the commands, the digests and the summary lines), not raw output.
 
 swift:6.2-noble  swift@sha256:576698469fd3cf95b2abdeb91a7571d3afcd91806c87283dd01d564803554c0f
                  Swift version 6.2.4 (swift-6.2.4-RELEASE)
@@ -34,8 +35,10 @@ Exit status 1. Skipped tests: 0.
 == run 2: after supplying app/assets/builds/tailwind.css ==
 The one failing test requests /assets/tailwind.css, which development serves from
 app/assets/builds/tailwind.css. That file is git-ignored (Tailwind builds it), so it is absent
-from a fresh archive. The stylesheet was copied out of the cumulus-219-m2 image the demo built
-(public/assets/tailwind-0472d31374d9d941.css, named by public/assets/.manifest.json):
+from a fresh archive. The stylesheet was copied out of the cumulus-219-m2 image built by an earlier
+demo run (to repeat this, keep that image with DEMO_REUSE_IMAGES=1; a plain run
+removes its images on exit); the file is public/assets/tailwind-0472d31374d9d941.css, named by
+public/assets/.manifest.json:
 
   docker run --rm --entrypoint cat cumulus-219-m2 public/assets/tailwind-0472d31374d9d941.css |
     docker exec -i cumulus-219-tests-swift sh -c 'cat > /work/prose-swift/app/assets/builds/tailwind.css'

@@ -41,7 +41,7 @@ the script's expected strings.
 | | prose-swift | cumulus | image |
 |---|---|---|---|
 | M1 | `6945fce` | `d3bd1d0` | `cumulus-219-m1` |
-| M2 | `3bed45b` | `124e34b` | `cumulus-219-m2` |
+| M2 | `3bed45b` | `d09d063` | `cumulus-219-m2` |
 
 ## Prerequisites
 
@@ -119,7 +119,9 @@ Statuses and strings below are the script's assertions.
 2. **Create a draft.** `POST /admin/posts` with the title `Shipping the M2
    demo` and `status=draft` is 303 to `/admin/posts/shipping-the-m2-demo/edit`
    (the slug is derived); the edit page shows `Post created.`; the draft
-   filter lists the post with a `Draft` badge; the anonymous `GET
+   filter lists the post, and the demo post's own table row (printed in the
+   transcript) carries the `Draft` badge, so the seed's own draft cannot
+   satisfy the check; the anonymous `GET
    /posts/shipping-the-m2-demo` is **404**.
 3. **A validation failure.** The same edit form posted with the title
    cleared (`_method=patch`) is **422**, with `1 error prevented this post
@@ -138,10 +140,13 @@ Statuses and strings below are the script's assertions.
    `xmllint --noout`.
 7. **Unpublish.** `status=draft` with the `publishedAt` kept: 303, `Post
    updated.`. Then `/` has no title, `/posts/shipping-the-m2-demo` is **404**,
-   and `/feed` and `/sitemap.xml` are 200 without the slug. The admin index
-   still lists the post.
+   and `/feed` and `/sitemap.xml` are 200 without the slug. Each of those three
+   responses still contains the seeded post `a-tour-of-the-document-mapper`
+   (a positive control: the pages rendered, they are not just empty). The
+   admin index still lists the post.
 8. **Sign out.** `POST /admin/session` with `_method=delete` is 303 to
-   `/admin/session/new`, deleting `__Host-session_token`; the sign-in page
+   `/admin/session/new`, and the `__Host-session_token` `Set-Cookie` carries
+   `Max-Age=0`; the sign-in page
    shows `Signed out successfully.`; `GET /admin` is 303 to
    `/admin/session/new`; the sign-in page then shows `Please sign in to
    continue.`
@@ -151,8 +156,8 @@ Statuses and strings below are the script's assertions.
 
 Things the transcript shows that are worth knowing:
 
-- Every POST uses a **fresh form token** read from the page before it:
-  setup, sign-in and sign-out each reset it.
+- Each POST uses the form token from the most recent page fetched: setup,
+  sign-in and sign-out each reset it.
 - A draft or unknown public URL answers 404 with `application/json`, not an
   HTML page (the same as M1's 404 rows).
 
@@ -163,13 +168,14 @@ The three images come from a second, held run of the same script
 browser opened once the transcript ended. The browser session signed in, cleared the
 title and saved, then restored it and published. The browser is the Claude
 desktop app's built-in browser (Chromium) over plain `http://localhost:8219`.
-It accepted the production `Secure` `__Host-` cookies, so a browser *can* sign
-in to the production image on localhost. Its viewport was 1280×900, and the
+It accepted the production `Secure` `__Host-` cookies over plain http, so
+Chromium can sign in to the production image on localhost. Safari may refuse
+`Secure` cookies over plain http and was not tried. Its viewport was 1280×900, and the
 images are scaled to 800×562. The sidebar and "Sign out" exist only from
 Tailwind's `lg` breakpoint; #251 is the mobile sidebar. The public page
 follows the browser's dark colour scheme.
 
-![The admin posts index: the fourteen seeded posts and the demo post as a draft](admin-index.png)
+![The admin posts index, which lists 15 posts (fourteen seeded and the demo post as a draft); the image shows the first eleven](admin-index.png)
 
 ![The post form after a failed save: the error box above the form, answered 422 and rendered by Turbo](form-errors.png)
 
@@ -178,13 +184,17 @@ follows the browser's dark colour scheme.
 ## Linux tests
 
 prose-swift's tests in a `swift:6.2-noble` container with a real `mongo:8`
-(commands, digests and output in [`linux-tests.txt`](linux-tests.txt)):
+(commands, digests and summary lines in [`linux-tests.txt`](linux-tests.txt),
+a curated record, not raw output):
 `swift build --build-tests` then `swift test --skip-build`, both sources
 `git archive`d into the container. **284 tests in 30 suites, 0 skipped.** On
 the fresh archive one test fails (2 issues), `PagesControllerTests`' catch-all
 matrix, because it requests `/assets/tailwind.css` and that file
 (`app/assets/builds/tailwind.css`) is git-ignored; with the production image's
-stylesheet copied into place, **284 passed, 0 failed, 0 skipped**. "Tests
+stylesheet (taken from the `cumulus-219-m2` image an earlier demo run built; to
+repeat it, keep the image with `DEMO_REUSE_IMAGES=1`, since a plain run
+removes its images on exit)
+copied into place, **284 passed, 0 failed, 0 skipped**. "Tests
 pass" therefore rests on that stylesheet, and the failure is a filed gap.
 
 cumulus's own `bin/check` (format lint, build, test) on this branch: **Gate passed**. That is 1,421 tests in 9 runs, 0 failed and 4 skipped, all four opt-in: the three nested generator builds (`CUMULUS_GENERATOR_BUILD=1`; this change touches no generator) and the sanitizer's Prose-export check (`CUMULUS_PROSE_EXPORT_DIR`). The Mongo-backed suites ran against a local MongoDB.
@@ -192,7 +202,9 @@ cumulus's own `bin/check` (format lint, build, test) on this branch: **Gate pass
 ## Gaps found
 
 - #261: a fresh clone of prose-swift fails `swift test` until Tailwind has
-  built `app/assets/builds/tailwind.css`.
+  built `app/assets/builds/tailwind.css`. It also covers the build's one
+  compiler warning in the same test file (`'#require' is redundant`,
+  `PagesControllerTests.swift:198`).
 - #262: an unpublished or unknown public URL answers 404 with
   `application/json`, not an HTML page (`needs-adr`).
 

@@ -552,3 +552,41 @@ with four image/tree inputs, a cookie-and-token `curl` flow whose
 expectations are all unrun, a browser pass, and the first-ever Linux run of
 prose-swift's tests, any of which can surface a gap that has to be filed
 rather than fixed.
+
+## Amendment — review fixes (PR #263 review)
+
+The review found nothing blocking. The maintainer asked for every non-blocking finding and nit to be fixed. Build re-run:
+
+1. **Draft badge** (`demo` step 2): assert the badge inside the demo post's
+   own row of `/admin/posts?status=draft`, not anywhere on the page (the seed
+   has its own draft). Show the matched row in the transcript.
+2. **Positive controls in step 7:** `/`, `/feed` and `/sitemap.xml` must each
+   still contain a seeded published post (`a-tour-of-the-document-mapper` or
+   its title) in the same response that lacks the demo post.
+3. **Image cleanup:** a `BUILT_IMAGES` list grows in `build()`, and the EXIT
+   trap removes only those images.
+4. **Sign-out:** assert that the `__Host-session_token` `Set-Cookie` carries
+   `Max-Age=0`.
+5. **Re-record** `transcript.txt` from a clean run of the amended script and
+   update the README to match it.
+6. **`linux-tests.txt`:** say that run 2's stylesheet came from the
+   `cumulus-219-m2` image kept by a `DEMO_REUSE_IMAGES=1` or held run, and
+   that the file is a curated record (commands, digests, the summary lines),
+   not raw output. Word the README the same way.
+7. **README:**
+   - Scope the browser sign-in claim to the Chromium browser used, noting
+     that Safari may refuse `Secure` cookies over plain http.
+   - Fix the admin-index caption. The page lists 15 posts; the image shows
+     the first eleven.
+   - Tighten the form-token sentence: each POST uses the token from the most
+     recent page fetched.
+8. **Unfiled warning** (`'#require' is redundant` in prose-swift
+   `Tests/AppTests/PagesControllerTests.swift:198`): the orchestrator adds it
+   to #261, which is prose-swift test hygiene too, and the README's gap line
+   names it.
+9. **PR body:** say that `Closes #219` leaves the epic #19 tick to the
+   maintainer.
+10. **Commit** the planner and reviewer agent-memory files with this change.
+
+The home path in transcript line 11 stays as it is, following M1's
+precedent.

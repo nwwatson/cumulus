@@ -36,8 +36,8 @@
 # Names: compose project cumulus-219-demo-<pid>, images cumulus-219-m1 and
 # cumulus-219-m2, database prose_swift_production on the project's own
 # mongo:8 (no published port). Cleanup is `docker compose -p <project> down
-# -v` and `docker rmi` of those two tags, by the EXIT trap; nothing is
-# removed by pattern.
+# -v` and `docker rmi` of the tags this run built (not reused ones), by the
+# EXIT trap; nothing is removed by pattern.
 set -euo pipefail
 cd "$(dirname "$0")"
 REPO="$(git rev-parse --show-toplevel)"
@@ -79,7 +79,7 @@ fi
 
 PROJECT="cumulus-219-demo-$$"
 DB="prose_swift_production"
-IMAGES="cumulus-219-m1 cumulus-219-m2"
+BUILT_IMAGES=""
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/cumulus-219-demo.XXXXXX")"
 COMPOSE_STARTED=0
 COMPOSE_FILE_PATH=""
@@ -105,9 +105,10 @@ cleanup() {
   if [ "$COMPOSE_STARTED" = 1 ]; then
     compose down -v >/dev/null 2>&1
   fi
-  if [ "$REUSE" != 1 ]; then
+  if [ -n "$BUILT_IMAGES" ]; then
+    # Only the images this run built; a reused image is never removed.
     # shellcheck disable=SC2086
-    docker rmi $IMAGES >/dev/null 2>&1
+    docker rmi $BUILT_IMAGES >/dev/null 2>&1
   fi
   rm -rf "$SCRATCH"
   exit "$status"
@@ -304,6 +305,23 @@ expect_no_body() { ! grep -qF -- "$1" "$BODY" || fail "the body has '$1'"; }
 expect_cookie() {
   tr -d '\r' <"$HEAD" | grep -qi "^set-cookie: $1=" || fail "no Set-Cookie for $1"
 }
+# expect_cookie_expired <name>: the Set-Cookie for <name> carries Max-Age=0.
+expect_cookie_expired() {
+  tr -d '\r' <"$HEAD" | grep -i "^set-cookie: $1=" | grep -qi 'max-age=0' ||
+    fail "the Set-Cookie for $1 does not carry Max-Age=0"
+}
+# post_row <slug>: the <tr> of the desktop table whose link is the post's
+# edit link, trimmed, into ROW. Fails when there is no such row.
+ROW="$SCRATCH/row"
+post_row() {
+  awk -v want="href=\"/admin/posts/$1/edit\"" '
+    /<tr>/ { inrow = 1; buf = "" }
+    inrow { buf = buf $0 "\n" }
+    /<\/tr>/ { if (inrow && index(buf, want)) printf "%s", buf; inrow = 0 }
+  ' "$BODY" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' >"$ROW" || true
+  [ -s "$ROW" ] || fail "no table row for /admin/posts/$1/edit"
+  sed 's/^/   | /' "$ROW"
+}
 # show <fixed string>: the matching body line(s), trimmed.
 show() {
   grep -F -- "$1" "$BODY" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | sed 's/^/   | /'
@@ -368,6 +386,7 @@ build() {
     tail -40 "$SCRATCH/build-$tag.log" >&2
     fail "docker build $tag failed"
   fi
+  BUILT_IMAGES="$BUILT_IMAGES $tag"
   echo "$tag: built in ${SECONDS}s from ${prose#"$SCRATCH"/} + ${cumulus#"$SCRATCH"/}"
 }
 build cumulus-219-m1 "$M1_TREE" "$CUMULUS_M1_TREE"
@@ -469,7 +488,9 @@ show_must 'Post created.'
 admin_get '/admin/posts?status=draft'
 expect_status 200
 show_must "href=\"$POST_PATH/edit\">$TITLE"
-expect_body '>Draft</span>'
+echo "   the demo post's own row:"
+post_row "$SLUG"
+grep -qF '>Draft</span>' "$ROW" || fail "the demo post's row has no Draft badge"
 public_get "/posts/$SLUG" 404
 
 echo
@@ -531,13 +552,17 @@ expect_status 303
 expect_location "$POST_PATH/edit"
 fetch_edit
 show_must 'Post updated.'
+SEEDED="a-tour-of-the-document-mapper"
 public_get / 200 'text/html; charset=utf-8'
 expect_no_body "$TITLE"
+show_must "/posts/$SEEDED"
 public_get "/posts/$SLUG" 404
 public_get /feed 200 'application/rss+xml; charset=utf-8'
 expect_no_body "/posts/$SLUG"
+show_must "/posts/$SEEDED"
 public_get /sitemap.xml 200 'application/xml; charset=utf-8'
 expect_no_body "/posts/$SLUG"
+show_must "/posts/$SEEDED"
 admin_get /admin/posts
 expect_status 200
 show_must "$TITLE"
@@ -551,7 +576,7 @@ token
 admin_post /admin/session _method=delete
 expect_status 303
 expect_location /admin/session/new
-expect_cookie __Host-session_token
+expect_cookie_expired __Host-session_token
 admin_get /admin/session/new
 expect_status 200
 show_must 'Signed out successfully.'
