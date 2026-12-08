@@ -115,7 +115,7 @@ code. #16, added later, is not in these counts and needs its own ADR.
 - [x] #210 — Core: CSRF protection — `form_token` cookie, `context.csrfTokenField`, verification on non-GET
 - [x] #211 — View: datetime-local helper and form round-trip tests (ADR 0028)
   - [x] ADR 0032 follow-up: round-trip tests use `TestBrowser`; no second token reader
-  - [ ] #242 — Testing: `TestBrowser.decodeReferences` misses a reference followed by a combining mark (found in #211 review)
+  - [x] #242 — Testing: `TestBrowser.decodeReferences` misses a reference followed by a combining mark (found in #211 review)
 - [x] #212 — CLI: `cumulus g auth` — User, Session, sessions controller, auth filters, setup-when-empty
   - [x] ADR 0032 follow-up: `cumulus new` layout emits `context.csrfMetaTags`; generated tests use `TestBrowser`
 - [x] #213 — CLI: `cumulus g model|controller|scaffold`
@@ -133,7 +133,9 @@ code. #16, added later, is not in these counts and needs its own ADR.
 - [x] #218 — Port: admin posts — index, new/create, edit/update, destroy; publishing makes a post live
   - [x] ADR 0032 follow-up: tests use `TestBrowser`
   - [x] From #217: sidebar "All Posts" link and the dashboard's edit links
-  - [ ] #260 — Gap: a Resources member whose param value is "new" is unreachable (found in #218 review)
-- [ ] #219 — M2 demo: write and publish a post through the Swift admin, production-shaped — run the milestone demo
-- [ ] Tick epic #19 and close it
+  - [x] #260 — Gap: a Resources member whose param value is "new" is unreachable (found in #218 review)
+- [x] #219 — M2 demo: write and publish a post through the Swift admin, production-shaped — run the milestone demo (transcript: `docs/demos/m2/`)
+  - [ ] #261 — Gap: a fresh clone of prose-swift fails `swift test` until Tailwind has built `app/assets/builds/tailwind.css`; plus a `#require` warning in the same test file (found in #219)
+  - [ ] #262 — Gap: an unpublished or unknown public URL answers 404 with `application/json`, not an HTML page (found in #219)
+- [x] Tick epic #19 and close it (closed 2026-12-08; #166 carried open on purpose)
 - [ ] Expand M3 (`/expand-milestone 3`)
