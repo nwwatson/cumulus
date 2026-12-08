@@ -314,6 +314,13 @@ struct GenerateAuthCommandTests {
                 "if app.environment == .testing { app.passwords.use(.bcrypt(cost: 4)) }"))
         #expect(AuthGenerator.secretHint.contains("SECRET_KEY_BASE"))
         #expect(AuthGenerator.secretHint.contains("openssl rand -hex 64"))
+        for word in ["compose.yaml", "app service", "environment:", ".env"] {
+            #expect(AuthGenerator.secretHint.contains(word), "hint lacks \(word)")
+        }
+        #expect(AuthGenerator.secretHint.contains(AuthGenerator.composeSecretLine))
+        #expect(
+            AuthGenerator.composeSecretLine
+                == "SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE (openssl rand -hex 64)}")
         #expect(text.contains("swift run App db prepare"))
     }
 

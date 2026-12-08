@@ -319,6 +319,135 @@ struct AuthTests {
         }
     }
 
+    @Test("password errors come in Rails' order: too long, confirmation, then complexity")
+    func passwordErrorsComeInRailsOrder() async throws {
+        try await withAuthApp { app, db in
+            var user = User(displayName: "Ada Lovelace", email: "ada@example.com", role: .admin)
+            // Set directly, as the form test does, so nothing is hashed.
+            user.password = String(repeating: "a", count: 73)
+            user.passwordConfirmation = "something else"
+            do {
+                try await user.create(on: db)
+                Issue.record("created a user with a bad password")
+            } catch let failed as ValidationFailed<User> {
+                #expect(
+                    failed.errors.fullMessages == [
+                        "Password is too long (maximum is 72 bytes)",
+                        "Password confirmation doesn't match Password",
+                        "Password must include an uppercase letter",
+                        "Password must include a number",
+                        "Password must include a symbol",
+                    ])
+            }
+            #expect(try await User.count(on: db) == 0)
+        }
+    }
+
+    @Test("a user seeded with a digest signs in")
+    func aSeededUserSignsIn() async throws {
+        try await withAuthApp { app, db in
+            // What a seed writes: synchronous, no hooks, email already as stored.
+            func seed() async throws -> User {
+                try await User.where(\.email == "ada@example.com").firstOrInsert(on: db) {
+                    User(
+                        displayName: "Ada Lovelace", email: "ada@example.com", role: .admin,
+                        passwordDigest: try app.password.hash(Self.password))
+                }
+            }
+            let first = try await seed()
+            let second = try await seed()
+            #expect(try await User.count(on: db) == 1)
+            // Bcrypt salts differ, so the same digest means the second run made nothing.
+            #expect(second.id == first.id)
+            #expect(second.passwordDigest == first.passwordDigest)
+            #expect(try await User.find(\.id, first.id, on: db).password == nil)
+
+            var browser = TestBrowser()
+            _ = try await get(app, "/admin/session/new", &browser)
+            let answer = try await post(
+                app, "/admin/session", [("email", "ada@example.com"), ("password", Self.password)], &browser)
+            #expect(answer.status == .seeOther)
+            #expect(answer.location == "/admin")
+            #expect(try await App.Session.count(on: db) == 1)
+        }
+    }
+
+    @Test("a sign-in POST with the cookies and no token is refused")
+    func signInWithNoTokenIsRefused() async throws {
+        try await withAuthApp { app, db in
+            try await makeUser(app, db)
+            var browser = TestBrowser()
+            #expect(try await get(app, "/admin/session/new", &browser).status == .ok)
+            #expect(browser.formToken != nil)
+
+            // No X-CSRF-Token header and no authenticity_token field.
+            let answer = try await post(
+                app, "/admin/session", [("email", "ada@example.com"), ("password", Self.password)],
+                &browser, headers: cookiesOnly(browser))
+            #expect(answer.status == .unprocessableEntity)
+            #expect(!answer.setCookies.contains { $0.hasPrefix("session_token=") })
+            #expect(try await App.Session.count(on: db) == 0)
+        }
+    }
+
+    @Test("a sign-in POST with the form's own token field is accepted")
+    func signInWithTheFormsTokenFieldIsAccepted() async throws {
+        try await withAuthApp { app, db in
+            try await makeUser(app, db)
+            var browser = TestBrowser()
+            let page = try await get(app, "/admin/session/new", &browser)
+            #expect(page.status == .ok)
+            let form = try RenderedForm(page.body, id: "session_form")
+            let token = try #require(form["authenticity_token"])
+
+            // The field only: no X-CSRF-Token header.
+            let answer = try await post(
+                app, "/admin/session",
+                [
+                    ("authenticity_token", token), ("email", "ada@example.com"),
+                    ("password", Self.password),
+                ], &browser, headers: cookiesOnly(browser))
+            #expect(answer.status == .seeOther)
+            #expect(answer.location == "/admin")
+            #expect(try await App.Session.count(on: db) == 1)
+        }
+    }
+
+    @Test("a sign-in POST redirects to setup while there are no users")
+    func signInPostRedirectsToSetupWithNoUsers() async throws {
+        try await withAuthApp { app, db in
+            var browser = TestBrowser()
+            // The sign-in page is a bodiless redirect now, so take the token from setup.
+            #expect(try await get(app, "/admin/setup/new", &browser).status == .ok)
+
+            let answer = try await post(
+                app, "/admin/session", [("email", "ada@example.com"), ("password", Self.password)], &browser)
+            #expect(answer.status == .seeOther)
+            #expect(answer.location == "/admin/setup/new")
+            #expect(!answer.setCookies.contains { $0.hasPrefix("session_token=") })
+            #expect(try await App.Session.count(on: db) == 0)
+        }
+    }
+
+    @Test("a sign-in POST redirects to the admin when already signed in")
+    func signInPostRedirectsToAdminWhenSignedIn() async throws {
+        try await withAuthApp { app, db in
+            var browser = TestBrowser()
+            try await signIn(app, db, &browser)
+            // Sign-in resets the form token; the admin page carries the new one.
+            #expect(try await get(app, "/admin", &browser).status == .ok)
+
+            // A wrong password: were the guard gone, this would answer 422, not 303 to /admin.
+            let answer = try await post(
+                app, "/admin/session", [("email", "ada@example.com"), ("password", "Wrong-Horse-99")],
+                &browser)
+            #expect(answer.status == .seeOther)
+            #expect(answer.location == "/admin")
+            #expect(!answer.setCookies.contains { $0.hasPrefix("session_token=") })
+            #expect(try await App.Session.count(on: db) == 1)
+        }
+    }
+
     // MARK: Helpers
 
     /// What a test reads from a response.
@@ -339,7 +468,7 @@ struct AuthTests {
         }
     }
 
-    /// Creates a user with the test password, as seeds would.
+    /// Creates a user with the test password, as setup does.
     @discardableResult
     private func makeUser(_ app: Application, _ db: Database, email: String = "ada@example.com") async throws
         -> User
@@ -365,16 +494,25 @@ struct AuthTests {
         try await send(app, .GET, path, headers: browser.headers, body: nil, &browser)
     }
 
-    /// A URL-encoded POST with the browser's cookies and form token.
+    /// Only the browser's `Cookie` header: no `X-CSRF-Token`.
+    private func cookiesOnly(_ browser: TestBrowser) -> HTTPHeaders {
+        var headers = HTTPHeaders()
+        if let cookie = browser.headers.first(name: .cookie) { headers.add(name: .cookie, value: cookie) }
+        return headers
+    }
+
+    /// A URL-encoded POST with the browser's cookies and form token, or
+    /// with `headers` when a test sends something else.
     private func post(
-        _ app: Application, _ path: String, _ fields: [(String, String)], _ browser: inout TestBrowser
+        _ app: Application, _ path: String, _ fields: [(String, String)], _ browser: inout TestBrowser,
+        headers: HTTPHeaders? = nil
     ) async throws -> Answer {
         let unreserved = CharacterSet(
             charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
         func encoded(_ text: String) -> String {
             text.addingPercentEncoding(withAllowedCharacters: unreserved) ?? text
         }
-        var headers = browser.headers
+        var headers = headers ?? browser.headers
         headers.replaceOrAdd(name: .contentType, value: "application/x-www-form-urlencoded")
         let body = fields.map { encoded($0.0) + "=" + encoded($0.1) }.joined(separator: "&")
         return try await send(app, .POST, path, headers: headers, body: ByteBuffer(string: body), &browser)
