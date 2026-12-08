@@ -1,17 +1,17 @@
 @template(stockItem: StockItem)
 <label for="title">Title</label>
-<input id="title" type="text" name="title" value={ stockItem.title }>
+<input id="title" type="text" name="title" value={ stockItem.title as String }>
 
 <label for="subtitle">Subtitle</label>
-<input id="subtitle" type="text" name="subtitle" value={ stockItem.subtitle }>
+<input id="subtitle" type="text" name="subtitle" value={ stockItem.subtitle as String? }>
 
 <label for="body">Body</label>
 <textarea id="body" name="body">
-{ stockItem.body }</textarea>
+{ stockItem.body as String }</textarea>
 
 <label for="notes">Notes</label>
 <textarea id="notes" name="notes">
-{ stockItem.notes }</textarea>
+{ stockItem.notes as String? }</textarea>
 
 <label for="quantity">Quantity</label>
 <input id="quantity" type="number" step="1" name="quantity" value={ stockItem.quantity }>
@@ -42,4 +42,4 @@
 <input id="ownerID" type="text" name="ownerID" value={ stockItem.ownerID?.hexString }>
 
 <label for="sku">Sku</label>
-<input id="sku" type="text" name="sku" value={ stockItem.sku }>
+<input id="sku" type="text" name="sku" value={ stockItem.sku as String }>

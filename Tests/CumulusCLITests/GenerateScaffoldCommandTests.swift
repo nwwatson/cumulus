@@ -306,7 +306,25 @@ struct GenerateScaffoldCommandTests {
         }
         #expect(named == fields.map(\.name))
         #expect(declared == fields.map(\.name))
-        #expect(component.contains("<textarea id=\"body\" name=\"body\">\n{ stockItem.body }</textarea>"))
+        #expect(
+            component.contains(
+                "<textarea id=\"body\" name=\"body\">\n{ stockItem.body as String }</textarea>"))
+    }
+
+    @Test("string and text controls state the spec's type; the item component does not")
+    func formControlsStateTheSpecType() throws {
+        let (names, fields) = try Self.command(["StockItem"] + Self.everyType).parsed()
+        let emitter = ScaffoldEmitter(names: names, fields: fields)
+        let component = emitter.fieldsComponent()
+        for expected in [
+            "value={ stockItem.title as String }", "value={ stockItem.subtitle as String? }",
+            "{ stockItem.body as String }</textarea>", "{ stockItem.notes as String? }</textarea>",
+            "value={ stockItem.sku as String }",
+        ] {
+            #expect(component.contains(expected), "\(expected) missing")
+        }
+        #expect(component.components(separatedBy: " as ").count - 1 == 5)
+        #expect(!emitter.itemComponent().contains(" as "))
     }
 
     @Test("a scaffold without a field is a usage error")
@@ -398,24 +416,111 @@ struct GenerateScaffoldCommandTests {
                     ["swift", "build", "--build-tests", "--package-path", app.path])
                 #expect(build.status == 0, "swift build failed:\n\(build.output)")
 
-                guard databaseReachable else { return }
-                let test = try GeneratorTestSupport.run(
-                    ["swift", "test", "--skip-build", "--package-path", app.path],
-                    environment: ["CUMULUS_TEST_MONGO_URL": generatedDatabase])
-                #expect(test.status == 0, "swift test failed:\n\(test.output)")
-                for suite in [
-                    "Admin stock items", "Admin stock item forms", "Gadgets", "Gadget forms", "Admin pages",
-                    "Admin page forms",
-                ] {
-                    #expect(test.output.contains("Suite \"\(suite)\" passed"), "\(suite) did not pass")
+                if databaseReachable {
+                    let test = try GeneratorTestSupport.run(
+                        ["swift", "test", "--skip-build", "--package-path", app.path],
+                        environment: ["CUMULUS_TEST_MONGO_URL": generatedDatabase])
+                    #expect(test.status == 0, "swift test failed:\n\(test.output)")
+                    for suite in [
+                        "Admin stock items", "Admin stock item forms", "Gadgets", "Gadget forms",
+                        "Admin pages",
+                        "Admin page forms",
+                    ] {
+                        #expect(test.output.contains("Suite \"\(suite)\" passed"), "\(suite) did not pass")
+                    }
+                    #expect(test.output.contains("Suite \"Admin::Reports controller\" passed"))
                 }
-                #expect(test.output.contains("Suite \"Admin::Reports controller\" passed"))
+                // Last: it leaves the app unbuildable.
+                try Self.skipOverASafeHTMLModelFailsAtTheControl(app: app)
             }
         } catch {
             if databaseReachable { await GeneratorTestSupport.dropDatabase(generatedDatabase) }
             throw error
         }
         if databaseReachable { await GeneratorTestSupport.dropDatabase(generatedDatabase) }
+    }
+
+    /// `g scaffold --skip` over an existing model whose fields are `SafeHTML`
+    /// must fail to compile at the generated textarea (ADR 0036), not write
+    /// the markup raw. Runs last in the same app: it leaves it unbuildable.
+    private static func skipOverASafeHTMLModelFailsAtTheControl(app: URL) throws {
+        let modelURL = app.appendingPathComponent("app/models/Memo.swift")
+        let model = """
+            import CumulusData
+            import CumulusView
+            import Foundation
+
+            @Model("memos")
+            struct Memo: Equatable {
+                var id: ObjectID
+                var title: String
+                var body: SafeHTML
+                var notes: SafeHTML?
+                var createdAt: Date
+                var updatedAt: Date
+            }
+
+            extension Memo {
+                init() {
+                    self.init(
+                        id: ObjectID(), title: "", body: SafeHTML(trusted: ""), notes: nil,
+                        createdAt: Date(), updatedAt: Date())
+                }
+            }
+
+            """
+        try model.write(to: modelURL, atomically: true, encoding: .utf8)
+        try GeneratorTestSupport.runCommand(
+            [
+                "g", "scaffold", "Memo", "title:string", "body:text", "notes:text?", "--namespace", "admin",
+                "--skip",
+            ]
+                + ["--directory", app.path])
+        #expect(try String(contentsOf: modelURL, encoding: .utf8) == model, "--skip rewrote the model")
+
+        // The errors ADR 0033 already forces, so the control is all that is left.
+        let draftURL = app.appendingPathComponent("app/models/Memo+Draft.swift")
+        var draft = try String(contentsOf: draftURL, encoding: .utf8)
+        for (from, to) in [
+            ("self.body = draft.body", "self.body = SafeHTML(trusted: draft.body)"),
+            ("self.notes = draft.notes", "self.notes = draft.notes.map { SafeHTML(trusted: $0) }"),
+        ] {
+            try #require(draft.contains(from))
+            draft = draft.replacingOccurrences(of: from, with: to)
+        }
+        draft = "import CumulusView\n" + draft
+        try draft.write(to: draftURL, atomically: true, encoding: .utf8)
+
+        let fields = try String(
+            contentsOf: app.appendingPathComponent("app/views/components/admin/memo_fields.html"),
+            encoding: .utf8)
+        let fieldLines = fields.components(separatedBy: "\n")
+        // Found by prefix, so the line is still located when the cast is missing.
+        func line(startingWith text: String) throws -> Int {
+            try #require(fieldLines.firstIndex { $0.hasPrefix(text) }) + 1
+        }
+        let bodyLine = try line(startingWith: "{ memo.body ")
+        let notesLine = try line(startingWith: "{ memo.notes ")
+
+        // Not `--build-tests`: the generated tests build `Memo` from Strings.
+        let build = try GeneratorTestSupport.run(["swift", "build", "--package-path", app.path])
+        let output = build.output.replacingOccurrences(
+            of: "\u{1B}\\[[0-9;]*m", with: "", options: .regularExpression)
+        #expect(
+            build.status != 0, "the build succeeded: a SafeHTML field compiled inside the generated textarea")
+        let view = "components.admin.memo_fields.html"
+        for expected in [
+            "\(view):\(bodyLine):", "\(view):\(notesLine):",
+            "cannot convert value of type 'SafeHTML' to type 'String' in coercion",
+            "cannot convert value of type 'SafeHTML?' to type 'String?' in coercion",
+            "buffer.text(memo.body as String)", "buffer.text(memo.notes as String?)",
+        ] {
+            #expect(output.contains(expected), "\(expected) missing from:\n\(output)")
+        }
+        let others = output.components(separatedBy: "\n").filter {
+            $0.contains(": error: ") && !$0.hasPrefix("\(view):")
+        }
+        #expect(others.isEmpty, "other errors:\n\(others.joined(separator: "\n"))")
     }
 
     /// Adds what every generator in the nested build prints to the app, from
