@@ -85,10 +85,12 @@ public struct Query<M: Model>: Sendable, CustomStringConvertible {
     /// 0016 §4): no relevance ordering, no prefix match on the last token,
     /// and matching uses Mongo's English stemmer.
     ///
-    /// Traps naming the model when `M.indexes` declares no text index
-    /// (`Index.text`) — a programmer error, caught on the first request
-    /// rather than as Mongo's "text index required" (code 27) — even for a
-    /// blank search. The check evaluates `M.indexes` on each call.
+    /// Traps when `M.indexes` declares no text index (`Index.text`) — a
+    /// programmer error, caught on the first request rather than as Mongo's
+    /// "text index required" (code 27) — even for a blank search. A debug
+    /// build prints a message naming the model first; a release build stops
+    /// without one, as ADR 0021 records for the KeyPath trap. The check
+    /// evaluates `M.indexes` on each call.
     public func text(_ search: String) -> Query {
         precondition(
             M.indexes.contains {

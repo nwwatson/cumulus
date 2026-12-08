@@ -18,7 +18,8 @@ import MongoKitten
 /// is a plain `Sendable` value with no reference to the Swift value it was
 /// built from. A KeyPath that is not a stored field (a computed property, a
 /// path into an array element or through an optional) is a programmer error
-/// and traps naming the model (ADR 0013 §2).
+/// and traps (ADR 0013 §2). A debug build prints a message naming the model
+/// first; a release build stops without one (ADR 0021).
 public struct Condition<M: Model>: Sendable, CustomStringConvertible {
     /// The filter fragment this condition contributes, as Mongo reads it.
     package let document: Document
