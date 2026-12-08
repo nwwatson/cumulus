@@ -37,9 +37,11 @@ package struct IndexPreparer {
     ///    every document, so the build accepts or refuses exactly what the
     ///    declared index would. All proofs come before any drop, so a
     ///    refused proof leaves every conflicting index in place;
-    /// 3. per replacement, drops the live index (once, when two
-    ///    declarations share it), creates the declared one beside its
-    ///    proof, and drops the proof;
+    /// 3. per replacement, in `IndexPlan.replacements` order (a
+    ///    declaration that takes the live index's name goes last, so a
+    ///    refused sibling can be put back under it), drops the live index
+    ///    (once, when two declarations share it), creates the declared one
+    ///    beside its proof, and drops the proof;
     /// 4. when a declared create is refused after its live index was
     ///    dropped in this run, recreates that index from its raw
     ///    `listIndexes` document and records the outcome as

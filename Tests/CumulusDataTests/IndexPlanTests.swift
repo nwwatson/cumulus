@@ -362,6 +362,37 @@ struct IndexPlanTests {
         #expect(two.drops == [shared])
     }
 
+    @Test("a replacement that takes its live index's name runs after its sibling")
+    func byNameReplacementRunsLast() {
+        // `b_1` takes the shared live index's name; `a_1` replaces it by
+        // keys. If `a_1` is refused, `b_1 { a: 1 }` must go back under its
+        // own name, so `b_1` is created last (#258 review, S1).
+        let b = declared("b_1", [key("b")])
+        let a = declared("a_1", [key("a")], unique: true, sparse: true)
+        let shared = live("b_1", [key("a")])
+        let named = IndexPlan.diff(declared: [b, a], live: [idIndex, shared], prune: false, force: true)
+        #expect(
+            named.replacements == [
+                IndexPlan.Conflict(declared: a, live: shared), IndexPlan.Conflict(declared: b, live: shared),
+            ])
+        // `--check` output does not change: declaration order.
+        #expect(named.creates == [b, a])
+        #expect(named.drops == [shared])
+
+        // An unrelated replacement between them keeps its place; the
+        // by-name one moves to directly after its sibling.
+        let c = declared("c_1", [key("c")], unique: true)
+        let liveC = live("c_1", [key("c")])
+        let between = IndexPlan.diff(
+            declared: [b, c, a], live: [idIndex, shared, liveC], prune: false, force: true)
+        #expect(
+            between.replacements == [
+                IndexPlan.Conflict(declared: c, live: liveC), IndexPlan.Conflict(declared: a, live: shared),
+                IndexPlan.Conflict(declared: b, live: shared),
+            ])
+        #expect(between.creates == [b, c, a])
+    }
+
     @Test("a proof name is the prefix and the declared name")
     func proofNames() {
         #expect(IndexPlan.proofPrefix == "cumulus_prepare_")

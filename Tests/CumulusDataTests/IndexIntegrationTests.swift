@@ -204,6 +204,33 @@ private struct ForceLeftover {
     static var indexes: [Index<ForceLeftover>] { [Index(\.slug, unique: true)] }
 }
 
+@Model("index_force_named_first")
+private struct ForceNamedFirst {
+    var id: ObjectID
+    var a: String
+    var b: String
+
+    static var indexes: [Index<ForceNamedFirst>] { [Index(\.b), Index(\.a, unique: true, sparse: true)] }
+}
+
+@Model("index_force_two")
+private struct ForceTwo {
+    var id: ObjectID
+    var a: String
+    var b: String
+
+    static var indexes: [Index<ForceTwo>] { [Index(\.a, unique: true), Index(\.b, unique: true)] }
+}
+
+@Model("index_force_blocked")
+private struct ForceBlocked {
+    var id: ObjectID
+    var a: String
+    var x: String
+
+    static var indexes: [Index<ForceBlocked>] { [Index(\.a)] }
+}
+
 /// One listed index, flattened for comparison.
 private struct Listed: Equatable, CustomStringConvertible {
     var name: String
@@ -734,6 +761,106 @@ struct IndexIntegrationTests {
                     "stopped at the error; dropped before it: index_force_lost.b_1; "
                         + "created before it: index_force_lost.a_1"), "\(lines)")
             #expect(try await listed(ForceLost.collection, on: db)?.map(\.name) == ["_id_", "a_1"])
+        }
+    }
+
+    @Test("a refused rebuild puts back a live index another declaration is named after")
+    func aRefusedRebuildPutsBackALiveIndexAnotherDeclarationIsNamedAfter() async throws {
+        try await withCollection(ForceNamedFirst.collection) { db in
+            let collection = db.mongo[ForceNamedFirst.collection]
+            #expect(try await listed(ForceNamedFirst.collection, on: db) == nil)
+            // `b_1` over `a`: the live side of both declarations — of `b_1`
+            // by name, declared first, and of `a_1` by keys.
+            try await collection.createIndex(named: "b_1", keys: ["a": 1])
+            _ = try await collection.insert(["_id": ObjectID(), "a": "same", "b": "x"])
+            _ = try await collection.insert(["_id": ObjectID(), "a": "same", "b": "y"])
+            let before = try #require(try await rawIndexes(of: ForceNamedFirst.collection, on: db))
+
+            let report = try await IndexPreparer.prepare(
+                models: [ForceNamedFirst.self], on: db, options: .init(force: true))
+
+            let lines = report.lines(check: false)
+            #expect(report.exitStatus(check: false) == 1)
+            #expect(lines.contains("drop       index_force_named_first.b_1  { a: 1 }"), "\(lines)")
+            let error = try #require(lines.first { $0.hasPrefix("error ") }, "\(lines)")
+            #expect(error.contains("index_force_named_first.a_1"), "\(error)")
+            #expect(error.contains("E11000"), "\(error)")
+            #expect(lines.contains("restore    index_force_named_first.b_1  { a: 1 }"), "\(lines)")
+            #expect(!lines.contains { $0.hasPrefix("lost ") || $0.hasPrefix("create ") }, "\(lines)")
+            #expect(
+                lines.contains(
+                    "stopped at the error; dropped before it: index_force_named_first.b_1 (restored); "
+                        + "created before it: nothing"), "\(lines)")
+            #expect(lines.contains("restored 1 index"), "\(lines)")
+            // Also proves the proof for `b_1` was dropped.
+            #expect(try await rawIndexes(of: ForceNamedFirst.collection, on: db) == before)
+        }
+    }
+
+    @Test("a refused proof stops before any of the collection's swaps")
+    func aRefusedProofStopsBeforeAnyOfTheCollectionsSwaps() async throws {
+        try await withCollection(ForceTwo.collection) { db in
+            let collection = db.mongo[ForceTwo.collection]
+            #expect(try await listed(ForceTwo.collection, on: db) == nil)
+            var a = CreateIndexes.Index(named: "a_1", keys: ["a": 1])
+            a.unique = true
+            a.sparse = true
+            try await collection.createIndexes([a])
+            try await collection.createIndex(named: "b_1", keys: ["b": 1])
+            // `a_1`'s proof passes; `b_1`'s is refused.
+            _ = try await collection.insert(["_id": ObjectID(), "a": "x", "b": "same"])
+            _ = try await collection.insert(["_id": ObjectID(), "a": "y", "b": "same"])
+            let before = try #require(try await rawIndexes(of: ForceTwo.collection, on: db))
+
+            let report = try await IndexPreparer.prepare(
+                models: [ForceTwo.self], on: db, options: .init(force: true))
+
+            let lines = report.lines(check: false)
+            #expect(report.exitStatus(check: false) == 1)
+            let error = try #require(lines.first { $0.hasPrefix("error ") }, "\(lines)")
+            #expect(error.contains("index_force_two.b_1"), "\(error)")
+            #expect(error.contains("E11000"), "\(error)")
+            #expect(error.contains("cumulus_prepare_b_1"), "\(error)")
+            #expect(
+                lines.contains(
+                    "stopped at the error; dropped before it: nothing; created before it: nothing"),
+                "\(lines)")
+            #expect(!lines.contains { $0.hasPrefix("drop ") || $0.hasPrefix("create ") }, "\(lines)")
+            // Proving and swapping `a_1` before proving `b_1` would change
+            // `a_1`; a proof left standing would add `cumulus_prepare_a_1`.
+            #expect(try await rawIndexes(of: ForceTwo.collection, on: db) == before)
+        }
+    }
+
+    @Test("a proof still standing when the run stops is dropped")
+    func aProofStillStandingWhenTheRunStopsIsDropped() async throws {
+        try await withCollection(ForceBlocked.collection) { db in
+            let collection = db.mongo[ForceBlocked.collection]
+            #expect(try await listed(ForceBlocked.collection, on: db) == nil)
+            // `other` holds the declared keys under another name, so the
+            // proof of `a_1` passes and its create is refused (code 85).
+            try await collection.createIndex(named: "a_1", keys: ["x": 1])
+            try await collection.createIndex(named: "other", keys: ["a": 1])
+            _ = try await collection.insert(["_id": ObjectID(), "a": "v", "x": "w"])
+            let before = try #require(try await rawIndexes(of: ForceBlocked.collection, on: db))
+
+            let report = try await IndexPreparer.prepare(
+                models: [ForceBlocked.self], on: db, options: .init(force: true))
+
+            let lines = report.lines(check: false)
+            #expect(report.exitStatus(check: false) == 1)
+            let error = try #require(lines.first { $0.hasPrefix("error ") }, "\(lines)")
+            #expect(error.contains("index_force_blocked.a_1"), "\(error)")
+            #expect(error.contains("code 85"), "\(error)")
+            #expect(lines.contains("restore    index_force_blocked.a_1  { x: 1 }"), "\(lines)")
+            #expect(
+                lines.contains("undeclared index_force_blocked.other  { a: 1 } (kept; --prune drops it)"),
+                "\(lines)")
+            #expect(
+                lines.contains(
+                    "stopped at the error; dropped before it: index_force_blocked.a_1 (restored); "
+                        + "created before it: nothing"), "\(lines)")
+            #expect(try await rawIndexes(of: ForceBlocked.collection, on: db) == before)
         }
     }
 

@@ -285,10 +285,17 @@ package struct IndexPlan: Hashable, Sendable {
     /// `prune`, leftover proof indexes and the live side of each conflict
     /// under `force`.
     package var drops: [LiveIndex] = []
-    /// Under `force`, the conflicts it resolves, in order: each one's live
-    /// index is in `drops` and its declared index in `creates`. Empty
-    /// otherwise. `IndexPreparer` replaces these through a proof index
-    /// rather than dropping first (#258).
+    /// Under `force`, the conflicts it resolves, in the order they are
+    /// carried out: each one's live index is in `drops` and its declared
+    /// index in `creates`. Empty otherwise. `IndexPreparer` replaces these
+    /// through a proof index rather than dropping first (#258).
+    ///
+    /// Declaration order, except that when two declarations share one live
+    /// index, the one declared under the live index's own name comes
+    /// directly after the other. Created first, it would take that name,
+    /// and if the other were then refused the dropped index could not be
+    /// put back under it (#258 review, S1). `drops` and `creates` keep
+    /// declaration order, so `--check` output is unchanged.
     package var replacements: [Conflict] = []
 
     /// The prefix of the temporary index `--force` builds to prove a
@@ -368,10 +375,33 @@ package struct IndexPlan: Hashable, Sendable {
                 plan.drops.append(live)
             }
             plan.creates += resolvable.map(\.declared)
-            plan.replacements = resolvable
+            plan.replacements = replacementOrder(resolvable)
             plan.conflicts = kept
         }
         return plan
+    }
+
+    /// `conflicts` in declaration order, except that a by-name replacement
+    /// — one whose declared name is its live index's — is moved to directly
+    /// after the last other replacement sharing that live index. Created
+    /// earlier, it would hold the live index's name, and a refused sibling
+    /// could not put the dropped index back under it (#258 review, S1).
+    private static func replacementOrder(_ conflicts: [Conflict]) -> [Conflict] {
+        var ordered: [Conflict] = []
+        var held: [String: [Conflict]] = [:]
+        for (position, conflict) in conflicts.enumerated() {
+            let liveName = conflict.live.name
+            let siblingFollows = conflicts[(position + 1)...].contains { $0.live.name == liveName }
+            if conflict.declared.name == liveName, siblingFollows {
+                held[liveName, default: []].append(conflict)
+                continue
+            }
+            ordered.append(conflict)
+            if !siblingFollows, let waiting = held.removeValue(forKey: liveName) {
+                ordered += waiting
+            }
+        }
+        return ordered
     }
 
     /// Merges the declarations of every model on one collection, in order:

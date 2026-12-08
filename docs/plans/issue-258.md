@@ -413,3 +413,299 @@ high — the preparer's execution order changes from two flat loops to a
 proved swap with a restore path and crash-leftover handling, the planner and
 the output contract change with it, and six new real-MongoDB cases are
 needed to pin behaviour that depends on server index-signature rules.
+
+## Amendment (review of #265)
+
+Everything above is implemented and committed (5721a86). The review of
+PR #265 found no blocker and three things to fix, plus nits. This section is
+the whole of the remaining work; it changes nothing above except where it
+says so. No new flag. Do not touch `Sources/cumulus/AppTemplate/compose.yaml`,
+`.env.example` or the AppTemplate README.
+
+### What the review found
+
+- **S1. A shared live index can still be lost.** Two declarations can
+  conflict with one live index: one by name, one by keys. Replacements run
+  in declaration order. When the by-name declaration comes first and
+  succeeds, it takes the live index's name; when the other create is then
+  refused, the put-back is refused on the name (code 86) and nothing covers
+  the old keys. Repro (reviewer, 8.2.6): the model declares
+  `[Index(\.b), Index(\.a, unique: true, sparse: true)]`, the live index is
+  `b_1 { a: 1 }`, two documents share a value of `a`. The collection ends
+  with `_id_` and `b_1 { b: 1 }` only.
+- **S2. Two properties have no test.** `Execution.dropProofs()` never runs
+  with a proof outstanding, and no test has two provable replacements on
+  one collection, so "all proofs before any drop" is not told apart from
+  "each proof just before its own drop".
+- **S3. The doc says "nothing on that collection has been dropped"**, which
+  is false under `--prune` or with a leftover proof: step 1 drops those
+  before any proof is built.
+- **Nits.** The 8.2.6 claim names servers that pin a floating tag; the
+  sparse/text window and a killed run between drop and create are not
+  described.
+
+### The S1 fix, and why it closes the hole
+
+**Rule.** In `IndexPlan.replacements`, a replacement whose declared name
+equals its live index's name (a *by-name* replacement) is placed directly
+after the last other replacement that shares that live index. Every other
+replacement keeps its place. `drops` and `creates` keep declaration order,
+so `--check` output does not change.
+
+**Group size.** A live index `L` (name `N`, keys `K`) can be shared by at
+most two replacements: one by-name (`M`, declared name `N`) and one by-keys
+or text-to-text (`Q`). Declared names derive from keys, so two declarations
+with keys `K` are one declaration; a collection has one text declaration.
+When both exist, `M`'s keys differ from `K` (else `M` and `Q` would be the
+same declaration). The rule is written for any group size anyway.
+
+**Walk of the new order (`Q`, then `M`).** Proofs are built first, as now.
+
+| Step that is refused | State at the refusal | Put-back of `L` |
+| --- | --- | --- |
+| A proof | Nothing conflicting dropped | Not needed. |
+| `Q`'s create | `L` dropped; name `N` free (`M` not created); keys `K` free of any index with `L`'s signature (`Q` was refused; `Q`'s proof carries the partial filter; `M`'s proof has other keys) | Accepted. Probed with the repro: the listing after the put-back and the proof drop is identical to the one before. |
+| `M`'s create (`Q` already created) | `L` dropped; name `N` free; keys `K` held by `Q` | Accepted beside `Q` when their `unique`/`sparse` differ (probed: `b_1 { a: 1 }` put back beside `a_1 { a: 1 } unique sparse`). Refused with 85 when they match, and then `Q` — the declared index over `K` that `--force` was asked to install — covers the keys. That is the existing `lost` case 4, which already has this order. |
+
+So after the change, a `lost` line means one of two things, and the doc must
+say so: the declared index over the same keys is already in place (the keys
+are still covered), or a write between a sparse/text drop and its refused
+create made the put-back fail too.
+
+**What the rule does not fix** (unchanged, not in scope): a put-back refused
+because a duplicate was written between the drop and the create of an
+unprovable (sparse or text) replacement of a unique index. No ordering can
+close that; the doc states it (nit 2).
+
+**The reviewer's fourth nit needs no work.** With the new order the S1 shape
+prints `dropped before it: <c>.b_1 (restored); created before it: nothing`.
+The `dropped … b_1; created … b_1` reading can no longer come with a `lost`
+line.
+
+### Server facts for this amendment
+
+Probed with `mongosh` in a throwaway `mongo:8` container, server 8.2.6, on
+2026-12-08:
+
+| Sequence | Result |
+| --- | --- |
+| S1 repro in the new order: proof `cumulus_prepare_b_1 { b: 1 }`, drop `b_1 { a: 1 }`, create `a_1 { a: 1 } unique sparse` over duplicate `a` | Create refused, 11000. Put-back of the raw `b_1` document beside the proof: accepted. After the proof drop, `getIndexes()` equals the listing before. |
+| `a_1 { a: 1 } unique sparse` created, then raw `b_1 { a: 1 }` put back beside it | Accepted; both listed. |
+| Live `a_1` unique sparse and `b_1` plain, documents with distinct `a` and one shared `b`: unique proof for `a_1`, then unique proof for `b_1` | First accepted, second refused 11000. After dropping the first proof the listing equals the one before. |
+| Live `a_1 { x: 1 }` and `other { a: 1 }`: proof for `a_1 { a: 1 }`, drop `a_1`, create `a_1 { a: 1 }` | Proof accepted; create refused, 85 ("Index already exists with a different name: other"). Put-back accepted. The listing differs from the one before until the proof is dropped, then equals it. |
+
+### Files to Touch (amendment)
+
+- `Sources/CumulusData/IndexPlan.swift` — order `replacements` by the rule
+  above in `diff`; extend the doc comment on `replacements` to state the
+  order and the reason (#258 review, S1).
+- `Sources/CumulusData/IndexPreparer.swift` — doc comments only: step 3 of
+  the list on `prepare` says "in `IndexPlan.replacements` order (a
+  declaration that takes the live index's name goes last, so a refused
+  sibling can be put back under it)". `Execution.run` needs no code change:
+  it already iterates `plan.replacements`.
+- `Sources/CumulusData/DatabaseCommands.swift` — `forceHelp`: "stops before
+  anything is dropped" becomes "stops before any conflicting index is
+  dropped".
+- `Sources/cumulus/Db.swift` — the same wording change in the second copy
+  of the `--force` help.
+- `docs/cli/db-prepare-output.md` — S3 wording, the order in step 3, the
+  `lost` row, the version sentence, the window and killed-run sentences
+  (details in step 4 below).
+- `Tests/CumulusDataTests/IndexPlanTests.swift` — order cases for
+  `replacements`.
+- `Tests/CumulusDataTests/IndexIntegrationTests.swift` — three new
+  real-Mongo cases and their three `@Model` fixtures.
+- `docs/plans/issue-258.md` — this section (already written).
+
+Not touched: `IndexReport.lines`, the stop line, `Execution.run`'s body,
+`docs/issues/m2/README.md` (the #258 line is already ticked).
+
+### Order of Operations (amendment)
+
+1. **Confirm the S1 failure first.** Add integration case A (below) and run
+   it against the current code: it must fail at the raw-listing comparison
+   and show a `lost` line. A case that passes before the fix pins nothing.
+
+2. **`IndexPlan.diff`: order `replacements`.** After `resolvable` is
+   computed, build `replacements` from it: walk `resolvable` in order; hold
+   back each replacement with `declared.name == live.name` and emit it
+   directly after the last replacement with the same `live.name` (at its
+   own place when no other shares that live index). Leave
+   `plan.drops` and `plan.creates` as they are built today. Verify with
+   `swift test --filter IndexPlanTests`, then case A passes.
+
+3. **Help text.** Change the one phrase in both copies. Keep "Data-affecting",
+   `cumulus_prepare_` and "--check cannot" (all pinned).
+
+4. **`docs/cli/db-prepare-output.md`.**
+   - Flags table, `--force` row: "stops before anything is dropped" →
+     "stops before any conflicting index is dropped".
+   - Step 2 of "How `--force` replaces an index": "nothing on that
+     collection has been dropped" → "no conflicting index has been dropped
+     (step 1's drops — `--prune`'s and leftover proofs — have already
+     happened and are listed in the stop line)".
+   - Step 3: replace "For each conflict in order" with the order: in
+     declaration order, except that when two declarations share one live
+     index, the one that takes the live index's name is created last, so
+     that if the other is refused the dropped index can go back under its
+     own name.
+   - Step 4 and the `lost` row: say when `lost` can happen — (a) another
+     declared index over the same keys was created earlier in the run, in
+     which case the keys are still covered by it (the row's example,
+     code 85); (b) a write between the drop and the refused create of a
+     sparse or text index made the put-back fail as well, in which case
+     nothing covers the keys. Keep "Recreate it by hand, or fix the data
+     and rerun `--force`".
+   - Sparse/text paragraph: add that a duplicate written between the drop
+     and the create of a sparse or text replacement of a unique index makes
+     both the create and the put-back fail, and that this is the realistic
+     way to a `lost` line; run `--force` on such an index with writers
+     stopped.
+   - "A run killed midway" paragraph: add that a run killed, or a
+     connection lost, between the drop and the create of a sparse or text
+     replacement leaves neither index; the next plain `db prepare` creates
+     the declared one if the data allows, and the old one must be recreated
+     by hand otherwise. (A proved replacement killed at the same point
+     still has its proof, which enforces a unique declaration.)
+   - "at the limit the proof is refused and nothing is dropped" and the
+     last paragraph's "nothing dropped": the same "no conflicting index"
+     wording.
+   - `error` row: "nothing on that collection had been dropped" → "no
+     conflicting index had been dropped".
+   - Version sentence: replace "the server the tests, the generated
+     `compose.yaml` and CI use" with what is known — probed on 8.2.6, which
+     is what the `mongo:8` image was on 2026-12-08; the generated
+     `compose.yaml` and the CI workflows pin that floating tag, and the
+     repo's own `docker-compose.yml` runs `mongodb-atlas-local:8.0`, which
+     was not probed. Keep "and on no older server".
+
+5. **Tests** B and C and the `IndexPlanTests` cases (below).
+
+6. **Mutant check**, each run with
+   `swift test --filter IndexIntegrationTests` against a live server, then
+   reverted. State the three results in the PR body.
+   - Empty the body of `dropProofs()`: cases A, B and C must fail.
+   - Move each proof build into the replacement loop (just before that
+     replacement's drop): case B must fail.
+   - Remove the ordering from `diff`: case A and the new `IndexPlanTests`
+     case must fail.
+
+7. `swift format`, then `bin/check`. State the result, the server version
+   and that the Mongo suites ran (not skipped) in the PR body. `Db.swift`
+   changes help text only; `CUMULUS_GENERATOR_BUILD=1` is not required.
+
+### Test Strategy (amendment)
+
+Swift Testing, real MongoDB, no mocks. Each integration case has its own
+`@Model` and collection, is its only writer, uses `withCollection`, and
+compares `rawIndexes(of:on:)` before and after (the helpers are already in
+the file).
+
+**`IndexIntegrationTests`**
+
+- **A. "a refused rebuild puts back a live index another declaration is
+  named after"** (S1). `@Model("index_force_named_first")`, fields `a`,
+  `b`, `indexes: [Index(\.b), Index(\.a, unique: true, sparse: true)]`.
+  By hand: `b_1` with keys `{ a: 1 }`; two documents with the same `a`.
+  `--force`:
+  - exit 1;
+  - `drop       index_force_named_first.b_1  { a: 1 }` is present;
+  - the `error` line names `index_force_named_first.a_1` and holds `E11000`;
+  - `restore    index_force_named_first.b_1  { a: 1 }` is present;
+  - no line starts with `lost ` or `create `;
+  - the stop line is exactly `stopped at the error; dropped before it:
+    index_force_named_first.b_1 (restored); created before it: nothing`;
+  - `restored 1 index` is present;
+  - the raw listing equals the listing before (this also proves the proof
+    for `b_1` was dropped).
+- **B. "a refused proof stops before any of the collection's swaps"** (S2).
+  `@Model("index_force_two")`, `indexes: [Index(\.a, unique: true),
+  Index(\.b, unique: true)]`. By hand: `a_1 { a: 1 }` unique sparse and
+  `b_1 { b: 1 }` plain; two documents with distinct `a` and the same `b`.
+  `--force`: exit 1; the `error` line names `index_force_two.b_1` and holds
+  `E11000` and `cumulus_prepare_b_1`; the stop line is `dropped before it:
+  nothing; created before it: nothing`; no line starts with `drop ` or
+  `create `; the raw listing equals the one before. A preparer that proved
+  and swapped `a_1` before proving `b_1` fails the listing and the stop
+  line; a no-op `dropProofs` leaves `cumulus_prepare_a_1` and fails the
+  listing.
+- **C. "a proof still standing when the run stops is dropped"** (S2).
+  `@Model("index_force_blocked")`, fields `a`, `x`, `indexes:
+  [Index(\.a)]`. By hand: `a_1` with keys `{ x: 1 }` and `other` with keys
+  `{ a: 1 }`; one document. `--force`: exit 1; the `error` line names
+  `index_force_blocked.a_1` and holds `code 85`; a `restore` line for
+  `a_1  { x: 1 }`; an `undeclared` line for `other`; the stop line is
+  `dropped before it: index_force_blocked.a_1 (restored); created before
+  it: nothing`; the raw listing equals the one before. Here the proof
+  passes and the create is refused, so the proof is live when the run
+  stops.
+
+**`IndexPlanTests`**, in "--force lists each resolvable conflict as a
+replacement" or a new case beside it:
+
+- Declared `[b (name b_1, keys b), a (name a_1, keys a)]` over live
+  `b_1 { a: 1 }`: `replacements` is `[a, b]` against the shared live index
+  (the by-name one last); `creates` is `[b, a]` and `drops` is `[shared]`.
+- The same with an unrelated same-name conflict declared between them
+  (`c_1` unique over live `c_1` plain): `replacements` is `[c, a, b]` — the
+  by-name replacement moves to directly after its sibling and nothing else
+  moves.
+- The existing `[a, b]` pin stays as it is: that order already has the
+  by-name replacement last.
+
+**Existing tests.** None changes. Integration case 4 ("… reported as lost")
+declares the by-keys index first, so its order and output are the same
+before and after; it stays the pin for the `lost` branch. Help pins match on
+substrings the wording change keeps.
+
+**Not pinned, said in the doc as understood:** the sparse/text window and a
+kill between drop and create. A test cannot write, or kill the process,
+between two steps of one `prepare` call.
+
+### Non-Goals (amendment)
+
+- No change to `IndexReport.lines`, the stop line or the `lost`/`restore`
+  wording.
+- No change to `Execution.run`'s control flow, and no attempt to skip the
+  put-back when the keys are already covered.
+- No proof for sparse or text declarations, and no locking or retry to
+  close the drop-to-create window.
+- No rewording of the plan sections above; the claim in "Server facts this
+  plan rests on" that 8.2.6 is "the image the test server, the generated
+  `compose.yaml` and the CI workflow all use" is corrected by step 4's
+  version sentence and stands corrected here: those pin the floating
+  `mongo:8` tag.
+- No fix for the swapped-names case below.
+
+### Found while planning, outside the review
+
+Two live indexes that hold each other's names — live `a_1 { b: 1 }` and
+`b_1 { a: 1 }`, declared `Index(\.a)` and `Index(\.b)` — were resolved by
+`--force` before this PR (all drops, then all creates). With the proved
+swap, the first create meets the other live index, which still holds its
+keys. Server level, probed on 8.2.6: both proofs are accepted, the create of
+`a_1 { a: 1 }` is refused with 85 ("Index already exists with a different
+name: b_1"), and the put-back of `a_1 { b: 1 }` is accepted. Preparer level,
+read and not run: the run stops with an `error` and a `restore` line and
+nothing is lost, on every rerun. It is safe, it needs two hand-named
+indexes, and fixing it means ordering replacements by dependency and
+breaking a cycle. It is not planned here. The coordinator should decide
+whether to file it as a follow-up gap against M2; if it is filed, add its
+box to `docs/issues/m2/README.md` in this PR.
+
+### Risks (amendment)
+
+- **Line order.** A real run prints `create` lines in execution order and
+  `--check` prints `would create` lines in declaration order. In the
+  two-declarations-one-live-index shape they can now differ. Nothing pins
+  the two against each other; case 4 and the `IndexPlanTests` `--check`
+  cases are unaffected.
+- **Case C depends on code 85 for an identical index under another name**,
+  probed on 8.2.6 only. If another server version words it differently the
+  code still holds; pin the code, not the message.
+
+### Complexity (amendment)
+
+low — one ordering rule in a pure function, wording changes, and three
+integration cases whose server behaviour is already probed.

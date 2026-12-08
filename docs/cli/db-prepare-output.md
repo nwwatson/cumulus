@@ -21,7 +21,7 @@ stream, so a reader must not assume the lines below are the only ones.
 | *(none)* | Create every declared index the database lacks. Never drops anything. |
 | `--check` | Plan and report only; write nothing (not even the collection). |
 | `--prune` | Also drop live indexes no registered model declares. Run it by hand, only after every instance of the previous app version is fully drained — a running old version may still be using the index. |
-| `--force` | Resolve each conflict by replacing the live index with the declared one (see [How `--force` replaces an index](#how---force-replaces-an-index)). **Data-affecting**: queries can lose the index during the swap. A declared index that is neither sparse nor text is first built under a temporary name, so a rebuild the data refuses stops before anything is dropped, and a unique one is enforced throughout the swap; a sparse or text index is dropped first and is not enforced between its drop and its create. Does not resolve a declaration conflict. |
+| `--force` | Resolve each conflict by replacing the live index with the declared one (see [How `--force` replaces an index](#how---force-replaces-an-index)). **Data-affecting**: queries can lose the index during the swap. A declared index that is neither sparse nor text is first built under a temporary name, so a rebuild the data refuses stops before any conflicting index is dropped, and a unique one is enforced throughout the swap; a sparse or text index is dropped first and is not enforced between its drop and its create. Does not resolve a declaration conflict. |
 
 Generated startup paths (`bin/setup`, and #119's container entrypoint) run
 plain `db prepare` only, so two app versions can share a database during a
@@ -48,8 +48,13 @@ it. So for each conflict, per collection, `--force` runs:
    the live and the declared index. Every proof is built before any
    conflicting index is dropped: if one is refused, the run stops with an
    `error` line naming the declared index (the message names the proof) and
-   nothing on that collection has been dropped.
-3. For each conflict in order: drops the live index (once, when two
+   no conflicting index has been dropped (step 1's drops — `--prune`'s and
+   leftover proofs — have already happened and are listed in the stop
+   line).
+3. For each conflict — in declaration order, except that when two
+   declarations share one live index, the one that takes the live index's
+   name is created last, so that if the other is refused the dropped index
+   can go back under its own name — drops the live index (once, when two
    declarations share it), creates the declared one beside the proof, then
    drops the proof. While a unique proof stands, it enforces the declared
    uniqueness — from before the drop to after the create (probed; a test
@@ -58,7 +63,11 @@ it. So for each conflict, per collection, `--force` runs:
    dropped index is recreated from the document `listIndexes` gave for it,
    every option and value included, and a `restore` line says so. If the
    server refuses that too, a `lost` line says so and the collection is
-   left without it.
+   left without it. That happens in two cases: (a) another declared index
+   over the same keys was created earlier in the run, so the keys are still
+   covered by it (code 85); (b) a write between the drop and the refused
+   create of a sparse or text index made the put-back fail as well, so
+   nothing covers the keys.
 
 A **sparse** declaration is not proved: the server refuses `sparse` with a
 `partialFilterExpression` (code 67), and imitating sparse with an `$exists`
@@ -67,11 +76,14 @@ subdocuments, so it could refuse a rebuild the declared index allows. A
 **text** declaration is not proved: a collection holds one text index, and a
 second is refused whatever its name or filter (code 67). Both are dropped
 first and rely on the restore in step 4; a sparse or text index is not
-enforced between its drop and its create.
+enforced between its drop and its create. A duplicate written in that
+window, when the replaced index is unique, makes both the create and the
+put-back fail: this is the realistic way to a `lost` line. Run `--force` on
+such an index with writers stopped.
 
 A proved rebuild costs two index builds and one extra index slot per
 conflict while it runs (a collection holds 64; at the limit the proof is
-refused and nothing is dropped). Proof builds and drops print no line of
+refused and no conflicting index is dropped). Proof builds and drops print no line of
 their own. `--check --force` prints the `would drop`/`would create` lines of
 the swap and cannot foresee a refusal: only the server's build decides.
 
@@ -79,13 +91,19 @@ A run killed midway can leave a `cumulus_prepare_…` index, which keeps
 enforcing the declared constraint. The next run lists it as `undeclared`,
 never treats it as the live side of a conflict, and drops it under
 `--force` or `--prune`; a plain `db prepare` still creates the declared
-index beside it.
+index beside it. A run killed, or a connection lost, between the drop and
+the create of a sparse or text replacement leaves neither index; the next
+plain `db prepare` creates the declared one if the data allows, and the old
+one must be recreated by hand otherwise. (A proved replacement killed at
+the same point still has its proof, which enforces a unique declaration.)
 
 The coexistence rules above (which index shapes the server accepts beside
-one another) were probed against MongoDB 8.2.6, the server the tests, the
-generated `compose.yaml` and CI use, and on no older server. A server that
-refused a proof for some other reason would stop `--force` with an `error`
-line and nothing dropped.
+one another) were probed against MongoDB 8.2.6, which is what the `mongo:8`
+image was on 2026-12-08, and on no older server. The generated
+`compose.yaml` and the CI workflow pin that floating tag; the repo's own
+`docker-compose.yml` runs `mongodb-atlas-local:8.0`, which was not probed.
+A server that refused a proof for some other reason would stop `--force`
+with an `error` line and no conflicting index dropped.
 
 ## Per-index lines
 
@@ -104,9 +122,9 @@ fourteen), then `<collection>.<index>`, two spaces, the detail.
 | `conflict   posts.slug_1  declared { slug: 1 } by DupA, declared { slug: 1 } unique by DupB` | Two registered models on one collection declare the same index name with different options. Nothing is written to any collection; `--force` does not resolve it. |
 | `conflict   posts.title_text_body_text  declared text { body: 1, title: 10 } in english by Post, declared body_text text { body: 1 } in english by Draft (a collection has one text index)` | Two text indexes declared on one collection — by one model or two sharing it (ADR 0016 §2). The second declaration's name precedes its definition when it differs from the first's. Nothing is written; no flag resolves it. |
 | `undeclared posts.legacy_1  { legacy: 1 } (kept; --prune drops it)` | A live index no registered model declares. The `_id_` index is never reported. |
-| `error      posts.slug_1  <server message> (DuplicateKey, code 11000)` | The server refused to create or drop that index — for a unique index, because duplicates exist. The run stops here. Under `--force` the message can name `cumulus_prepare_slug_1`: the server refused the proof build, and nothing on that collection had been dropped. |
+| `error      posts.slug_1  <server message> (DuplicateKey, code 11000)` | The server refused to create or drop that index — for a unique index, because duplicates exist. The run stops here. Under `--force` the message can name `cumulus_prepare_slug_1`: the server refused the proof build, and no conflicting index had been dropped. |
 | `restore    posts.slug_1  { slug: 1 } with expireAfterSeconds` | `--force` dropped that live index, the server refused the declared one, and the dropped index was put back exactly as it was listed (every option and its value). Follows the `error` line. |
-| `lost       posts.b_1  { a: 1 }; dropped, and the server refused to put it back: <server message> (IndexOptionsConflict, code 85)` | As `restore`, but the server refused to recreate the dropped index too: the collection no longer has it. Recreate it by hand, or fix the data and rerun `--force`. |
+| `lost       posts.b_1  { a: 1 }; dropped, and the server refused to put it back: <server message> (IndexOptionsConflict, code 85)` | As `restore`, but the server refused to recreate the dropped index too: the collection no longer has it. Either another declared index over the same keys was created earlier in the run, and the keys are still covered by it (this example, code 85), or a write between the drop and the refused create of a sparse or text index made the put-back fail as well, and nothing covers the keys. Recreate it by hand, or fix the data and rerun `--force`. |
 
 A duplicate declaration — two models on one collection declaring the same
 index with the same options — is created once and reported once.

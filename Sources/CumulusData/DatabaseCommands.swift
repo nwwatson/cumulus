@@ -35,9 +35,9 @@ struct DatabasePrepareCommand: AsyncCommand {
     static let forceHelp =
         "Drop and rebuild each conflicting index. Data-affecting: queries can lose the index during the "
         + "swap. The declared index is built first under a temporary name, cumulus_prepare_<name>, so a "
-        + "rebuild the data refuses stops before anything is dropped. A sparse or text index cannot be "
-        + "checked that way: it is dropped first, and put back if the rebuild is refused. --check cannot "
-        + "foresee a refusal."
+        + "rebuild the data refuses stops before any conflicting index is dropped. A sparse or text index "
+        + "cannot be checked that way: it is dropped first, and put back if the rebuild is refused. "
+        + "--check cannot foresee a refusal."
 
     struct Signature: CommandSignature {
         @Flag(name: "check", help: "Report what would change and exit 1 if anything would; write nothing.")
