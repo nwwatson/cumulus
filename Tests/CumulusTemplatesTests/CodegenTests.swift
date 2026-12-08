@@ -412,6 +412,26 @@ struct CodegenFormatTests {
         #expect(!swift.contains("buffer.css"))
     }
 
+    /// ADR 0038's split is HTML-only too: `XMLBuffer` has no `escaped`, so a
+    /// compiler-quoted value, a quoted value and `<title>` content stay `text`
+    /// in XML and RSS, and a `.txt` body is never judged at all.
+    @Test(
+        "a non-HTML template keeps text in text-only positions",
+        arguments: [TemplateFormat.rss, .xml, .txt]
+    )
+    func nonHTMLKeepsTextInTextOnlyPositions(format: TemplateFormat) throws {
+        let swift = try codegen(
+            "@template(x: String, y: String, z: String)\n<a href={ x } title=\"{ y }\"><title>{ z }</title></a>",
+            format,
+            typeName: "T"
+        ).emit()
+
+        #expect(!swift.contains("buffer.escaped"))
+        for name in ["x", "y", "z"] {
+            #expect(swift.contains("buffer.text(\(name))"))
+        }
+    }
+
     @Test("an XML template quotes a whole unquoted attribute value as HTML does")
     func xmlKeepsAttributeQuoting() throws {
         let swift = try codegen("@template(x: String)\n<link href={ x }/>", .rss, typeName: "T").emit()
@@ -1839,7 +1859,7 @@ struct CodegenComponentTests {
         ])
 
         #expect(swift.contains(#"buffer.raw("<b href=\"")"#))
-        #expect(swift.contains("buffer.text(y)"))
+        #expect(swift.contains("buffer.escaped(y)"))
     }
 
     @Test("@children inside a component body renders the enclosing template's slot")
@@ -1972,7 +1992,7 @@ struct CodegenAttributeContextTests {
                 """
                         buffer.raw("<a href=\\"")
                 #sourceLocation(file: "fixture.html", line: 3)
-                        buffer.text(x)
+                        buffer.escaped(x)
                 #sourceLocation()
                         buffer.raw("\\">")
                 """
@@ -2007,7 +2027,7 @@ struct CodegenAttributeContextTests {
         #expect(
             swift.contains(
                 """
-                            buffer.text(y)
+                            buffer.escaped(y)
                 #sourceLocation()
                             buffer.raw("\\"")
                         }
@@ -2183,7 +2203,7 @@ struct CodegenAttributeContextTests {
             .interpolation(swift: "y"),
         ])
 
-        #expect(swift.contains("buffer.text(y)"))
+        #expect(swift.contains("buffer.escaped(y)"))
     }
 
     @Test("an @else if chain with no terminal @else joins the empty arm too")
@@ -2234,7 +2254,7 @@ struct CodegenAttributeContextTests {
             .interpolation(swift: "y"),
         ])
 
-        #expect(swift.contains("buffer.text(y)"))
+        #expect(swift.contains("buffer.escaped(y)"))
     }
 
     /// The false positive the fork also fixes: `href=@if x {{ a }}@else{{ b }}`
@@ -2256,7 +2276,7 @@ struct CodegenAttributeContextTests {
 
         let lines = swift.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         for name in ["a", "b"] {
-            let index = try #require(lines.firstIndex { $0.contains("buffer.text(\(name))") })
+            let index = try #require(lines.firstIndex { $0.contains("buffer.escaped(\(name))") })
             #expect(lines[index - 2].contains(#"buffer.raw("\"")"#))
             #expect(lines[index + 2].contains(#"buffer.raw("\"")"#))
         }
@@ -2416,7 +2436,7 @@ struct CodegenAttributeContextTests {
         ])
 
         #expect(swift.contains(#"buffer.raw(" href=\"")"#))
-        #expect(swift.contains("buffer.text(z)"))
+        #expect(swift.contains("buffer.escaped(z)"))
     }
 
     // MARK: Comments, scripts, CDATA and text elements (#5, amendment 4)
@@ -2563,7 +2583,7 @@ struct CodegenAttributeContextTests {
             .text("<!--> <a x=\"--> <b href="), .interpolation(swift: "z"), .text(">\">"),
         ])
 
-        #expect(swift.contains("buffer.text(z)"))
+        #expect(swift.contains("buffer.escaped(z)"))
         #expect(appendCount(in: swift) == 2)
         #expect(swift.contains(#"buffer.raw("<!--> <a x=\"--> <b href=")"#))
     }
@@ -2580,25 +2600,64 @@ struct CodegenAttributeContextTests {
         #expect(swift.contains("href=\\\"\")"))
     }
 
+    /// ADR 0038: `<title>` and `<textarea>` content, and a quoted value inside
+    /// `<noscript>`, are text-only positions, emitted as `escaped`.
     @Test(
-        "text element content with no markup before the interpolation is plain",
+        "text element content with no markup before the interpolation is escaped",
         arguments: [
             ("<title>", "</title>"),
             ("<textarea>", "</textarea>"),
             ("<noscript><img src=\"", "\"></noscript>"),
         ]
     )
-    func textElementContentWithoutMarkupIsPlain(before: String, after: String) throws {
+    func textElementContentWithoutMarkupIsEscaped(before: String, after: String) throws {
         let swift = try emit([.text(before), .interpolation(swift: "x"), .text(after)])
 
         // No quote was inserted on either side: the runs are the source text.
         let encoded = { (text: String) in
             String(text.flatMap { $0 == "\"" ? ["\\", "\""] : [$0] })
         }
-        #expect(swift.contains("buffer.text(x)"))
+        #expect(swift.contains("buffer.escaped(x)"))
+        #expect(!swift.contains("buffer.text(x)"))
         #expect(appendCount(in: swift) == 2)
         #expect(swift.contains("buffer.raw(\"\(encoded(before))\")"))
         #expect(swift.contains("buffer.raw(\"\(encoded(after))\")"))
+    }
+
+    /// ADR 0038: with scripting off a browser parses `<noscript>` content as
+    /// markup, so trusted markup is meaningful there and the call stays `text`.
+    @Test("noscript content with no markup before the interpolation is plain")
+    func noscriptContentWithoutMarkupIsPlain() throws {
+        let swift = try emit([.text("<noscript>"), .interpolation(swift: "x"), .text("</noscript>")])
+
+        #expect(swift.contains("buffer.text(x)"))
+        #expect(!swift.contains("buffer.escaped(x)"))
+        #expect(appendCount(in: swift) == 2)
+        #expect(swift.contains(#"buffer.raw("<noscript>")"#))
+        #expect(swift.contains(#"buffer.raw("</noscript>")"#))
+    }
+
+    /// ADR 0038: every text-only position — a compiler-quoted value, a quoted
+    /// value, `<title>` and `<textarea>` content — is `escaped`; element text
+    /// and `<noscript>` content are `text`.
+    @Test("text-only positions are escaped, element text and noscript content are text")
+    func textOnlyPositionsAreEscaped() throws {
+        let swift = try emit([
+            .text("<title>"), .interpolation(swift: "a"), .text("</title><textarea>"),
+            .interpolation(swift: "b"), .text("</textarea><input value="),
+            .interpolation(swift: "c"), .text("><p title=\""), .interpolation(swift: "d"),
+            .text("\">"), .interpolation(swift: "e"), .text("</p><noscript>"),
+            .interpolation(swift: "f"), .text("</noscript>"),
+        ])
+
+        for name in ["a", "b", "c", "d"] {
+            #expect(swift.contains("buffer.escaped(\(name))"))
+            #expect(!swift.contains("buffer.text(\(name))"))
+        }
+        for name in ["e", "f"] {
+            #expect(swift.contains("buffer.text(\(name))"))
+            #expect(!swift.contains("buffer.escaped(\(name))"))
+        }
     }
 
     /// ADR 0021: inside `<style>` the value is CSS, so the call is `css` —
@@ -2632,7 +2691,7 @@ struct CodegenAttributeContextTests {
         let swift = try emit([.text("<iframe src="), .interpolation(swift: "z"), .text("></iframe>")])
 
         #expect(swift.contains(#"buffer.raw("<iframe src=\"")"#))
-        #expect(swift.contains("buffer.text(z)"))
+        #expect(swift.contains("buffer.escaped(z)"))
         #expect(swift.contains(#"buffer.raw("\"></iframe>")"#))
     }
 

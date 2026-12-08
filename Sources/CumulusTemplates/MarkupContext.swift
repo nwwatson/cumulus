@@ -86,9 +86,10 @@ struct MarkupContext: Equatable {
         /// reports `elementName` instead: a value there could finish the end
         /// tag. That includes an ordinary `<` in the text (`<title>a <{ x }`),
         /// which, like `x<y` in element text, needs `&lt;`. What a path here
-        /// wants depends on the element (ADR 0021): RCDATA and `<noscript>`
-        /// content is plain, `<style>` content is css, and the content of
-        /// the other RAWTEXT/PLAINTEXT elements is refused in this state.
+        /// wants depends on the element (ADR 0021, ADR 0038): RCDATA content
+        /// is escaped, `<noscript>` content is plain, `<style>` content is
+        /// css, and the content of the other RAWTEXT/PLAINTEXT elements is
+        /// refused in this state.
         case rawText(closer: String)
         /// Inside `<script>`, or anywhere after a `<script>` whose content
         /// contains `<!--`. No interpolation may sit here.
@@ -115,16 +116,19 @@ struct MarkupContext: Equatable {
         /// `unknown` path a loop whose body is not state-neutral leaves behind.
         /// Not an error to be in, and not by itself a refusal: `verdict`
         /// decides that (inside `<title>` the state is ambiguous and the
-        /// verdict plain).
+        /// verdict escaped).
         case ambiguous
     }
 
     /// What codegen may do with an interpolation here, agreed by every path.
     enum Verdict: Equatable, Sendable {
         /// Emit the escaped value as it stands: every path is in element
-        /// text, a quoted value, or `<title>`, `<textarea>` or `<noscript>`
-        /// content with no closer in progress.
+        /// text or `<noscript>` content with no closer in progress.
         case plain
+        /// Emit the value through `buffer.escaped` (ADR 0038): every path is
+        /// individually plain, and at least one is in `<title>`/`<textarea>`
+        /// content or a quoted attribute value.
+        case escaped
         /// Emit the value as CSS (`buffer.css`, ADR 0021): a path is in
         /// `<style>` content with no closer in progress, and every other path
         /// is in element text or in `<noscript>` content. That path set is
@@ -208,13 +212,16 @@ struct MarkupContext: Equatable {
     /// 5. else any path inside `<style>` content → css when every other path
     ///    is in element text or in `<noscript>` content with no closer in
     ///    progress, otherwise ambiguous (text element) (ADR 0021);
-    /// 6. else every path wants the same emission → that emission;
-    /// 7. else every path refuses → refuse, in the first path's state;
-    /// 8. else, if the set holds a text-element fork → ambiguous (text element);
-    /// 9. else → ambiguous (arms).
+    /// 6. else every path wants plain or escaped, and one wants escaped →
+    ///    escaped (ADR 0038);
+    /// 7. else every path wants the same emission → that emission;
+    /// 8. else every path refuses → refuse, in the first path's state;
+    /// 9. else, if the set holds a text-element fork → ambiguous (text element);
+    /// 10. else → ambiguous (arms).
     ///
-    /// Plain is only ever returned when every path is individually plain, so
-    /// whichever path models the browser sees an inert escaped string.
+    /// Plain and escaped are only ever returned when every path is
+    /// individually plain or escaped, so whichever path models the browser
+    /// sees an inert escaped string.
     var verdict: Verdict {
         let emissions = paths.map(\.emission)
         if let refusal = Self.regionRefusal(in: emissions) { return refusal }
@@ -230,7 +237,7 @@ struct MarkupContext: Equatable {
     }
 
     /// The verdict for an XML or RSS template, which runs the same scanner
-    /// over an `XMLBuffer` that has no `css`: rules 1–3 and 6–9 of `verdict`,
+    /// over an `XMLBuffer` that has no `css`: rules 1–3 and 6–10 of `verdict`,
     /// with every text element's content plain, as it was before ADR 0021.
     /// XML has no RAWTEXT elements, so the split does not apply there.
     var uniformVerdict: Verdict {
@@ -251,10 +258,14 @@ struct MarkupContext: Equatable {
     /// The last rules of both verdicts: agreement, a shared refusal, then the
     /// disagreement that chooses the message.
     private func combine(_ emissions: [Path.Emission]) -> Verdict {
+        if emissions.contains(.escaped), emissions.allSatisfy({ $0 == .plain || $0 == .escaped }) {
+            return .escaped
+        }
         let first = emissions[0]
         if emissions.allSatisfy({ $0 == first }) {
             switch first {
             case .plain: return .plain
+            case .escaped: return .escaped
             case .css: return .css
             case .quoted: return .quoted
             case .refuse(let state): return .refuse(state)
@@ -413,6 +424,7 @@ struct MarkupContext: Equatable {
         /// What a single path wants codegen to do.
         enum Emission: Equatable {
             case plain
+            case escaped
             case css
             case quoted
             case refuse(State)
@@ -469,16 +481,21 @@ struct MarkupContext: Equatable {
 
         /// What this path wants in an HTML template, where the content of a
         /// text element is split by element (ADR 0021): `<style>` content is
-        /// css; `<title>`, `<textarea>` and `<noscript>` content is plain, as
-        /// before; and the content of the other RAWTEXT/PLAINTEXT elements is
-        /// refused, because the browser reads it undecoded and it has no use
-        /// for a value.
+        /// css; `<title>` and `<textarea>` content is escaped, as is a quoted
+        /// attribute value, because trusted markup would end the region it
+        /// sits in (ADR 0038); `<noscript>` content is plain, as before; and
+        /// the content of the other RAWTEXT/PLAINTEXT elements is refused,
+        /// because the browser reads it undecoded and it has no use for a
+        /// value.
         var emission: Emission {
+            if case .quotedValue = state { return .escaped }
             guard case .rawText(let closer) = state else { return uniformEmission }
             switch closer {
             case "</style":
                 return .css
-            case "</title", "</textarea", Path.noscriptCloser:
+            case "</title", "</textarea":
+                return .escaped
+            case Path.noscriptCloser:
                 return .plain
             default:
                 // `</xmp`, `</iframe`, `</noembed`, `</noframes`,

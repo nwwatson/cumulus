@@ -21,7 +21,7 @@ struct CompiledGoldenParityTests {
     /// The number of mirrored copies, pinned so a discovery that resolves
     /// nothing reports red instead of running zero parameterised cases. Bump it
     /// when a copy is deliberately added or removed.
-    static let expectedMirroredCount = 32
+    static let expectedMirroredCount = 33
 
     static let testsRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // CumulusViewTests
@@ -322,6 +322,37 @@ struct CompiledGoldenRenderTests {
         #expect(html.contains("<title>&quot;Playfair Display&quot;, Georgia, serif</title>"))
         #expect(
             html.contains("<h1 style=\"font-family: &quot;Playfair Display&quot;, Georgia, serif\">x</h1>"))
+    }
+
+    /// ADR 0038: in `<title>` and `<textarea>` content and in attribute
+    /// values the generated call is `escaped`, so a body's `.value` holding
+    /// `</textarea>` stays in its box and a title holding `</title>` and `"`
+    /// stays in its element and attribute; the same `SafeHTML` in element
+    /// text and `<noscript>` content is still raw.
+    @Test("text-only positions escape the value, element text and noscript keep SafeHTML raw")
+    func textOnlyPositionsEscape() {
+        let body = #"<p>a</p></textarea><input name="evil" value="1">"#
+        let escapedBody =
+            "&lt;p&gt;a&lt;/p&gt;&lt;/textarea&gt;&lt;input name=&quot;evil&quot; value=&quot;1&quot;&gt;"
+        let html = CodegenTextOnlyPositions(
+            post: Post(title: #"A "quoted" </title><b>x"#, body: SafeHTML(trusted: body))
+        ).renderedHTML()
+
+        #expect(html.contains("<title>A &quot;quoted&quot; &lt;/title&gt;&lt;b&gt;x</title>"))
+        #expect(html.contains("<textarea name=\"body\">\n\(escapedBody)</textarea>"))
+        #expect(html.contains("<input type=\"hidden\" name=\"body\" value=\"\(escapedBody)\">"))
+        #expect(
+            html.contains(
+                "<p title=\"A &quot;quoted&quot; &lt;/title&gt;&lt;b&gt;x\">A &quot;quoted&quot; &lt;/title&gt;&lt;b&gt;x</p>"
+            )
+        )
+        #expect(html.contains("<div class=\"body\">\(body)</div>"))
+        #expect(html.contains("<noscript>\(body)</noscript>"))
+        #expect(html.components(separatedBy: "</title>").count == 2)
+        // One closer from the template; the other two are the raw body in
+        // `<div>` and `<noscript>`, where trusted markup belongs.
+        #expect(html.components(separatedBy: "</textarea>").count == 4)
+        #expect(!html.contains("<b>x"))
     }
 
     @Test("text on both sides of the header is one coalesced literal")
