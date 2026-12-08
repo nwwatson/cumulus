@@ -343,3 +343,17 @@ branch with Mongo up.
 low — about fifteen lines in two source files reusing the existing
 unlisted-route path, doc-comment edits, roughly ten test cases, and a
 mechanical revert in prose-swift.
+
+## Amendment 1 (review of #271, non-blocking finding 1)
+
+**Problem.** The alias handler (`RouteHandler.member(fixed:…)`) passes `"new"` to the action but leaves `req.parameters` empty, because the route is all literals. A before filter or action that reads `req.parameters.get("<param>")` gets nil at `<base>/new/edit` but `"new"`-equivalent values at `<base>/:param/edit`. The alias should be indistinguishable from the `:param/edit` route.
+
+**Change.**
+- `Sources/CumulusCore/Routing/Cumulus+Routes.swift`: `member(fixed:…)` also takes the placeholder name, and before the filters run it calls `req.parameters.set(placeholder, to: fixed)`, so filters and the action see the same parameter as on `:param/edit`. The 404-before-filters order for an unparseable value stays.
+- `Sources/CumulusCore/Routing/Resources.swift`: pass `param` at the alias call site.
+- `docs/adr/0037-resources-new-edit-alias.md` decision 1: replace "with the member value fixed to `"new"` and not read from `req.parameters`" with wording saying the value is fixed to `"new"` and also set as `req.parameters[<param>]`, so filters see what they see on `:param/edit`. (This ADR is accepted but unmerged and on this PR.)
+- Doc comment on `member(fixed:…)` states this.
+
+**Test.** In `Tests/CumulusCoreTests/CRUDRoutesTests.swift`, a before filter (or extend an existing test filter) that records `req.parameters.get("<param>")`: at `<base>/new/edit` it records `"new"`, the same as `<base>/hello/edit` records `"hello"`. It must fail before the change.
+
+**Out of scope.** Finding 2 (duplicate-error hint) is not changed.
