@@ -5,8 +5,9 @@ import Testing
 /// routes DSL (#112, ADR 0010 §1 and §7, and #207, ADR 0027 decision 4: the
 /// `routes-` fixtures, the two `…write-action-returns-page.swift` the latest), the
 /// non-HTML buffers (#173, ADR 0012, the `view-` fixtures) and `HTMLBuffer.css`
-/// inside `<style>` (#165, ADR 0021, the `view-css-` fixtures), and the
-/// validation rules (#204, ADR 0030, the `validation-` fixture) that no
+/// inside `<style>` (#165, ADR 0021, the `view-css-` fixtures),
+/// `HTMLBuffer.escaped` in text-only positions (#274, ADR 0038, the
+/// `view-escaped-` fixtures), and the validation rules (#204, ADR 0030, the `validation-` fixture) that no
 /// runtime test can pin: each fixture under `CompileFail/` is handed to
 /// `swiftc -typecheck` against the `CumulusData` module `swift build` just
 /// produced, and must fail at its marked line.
@@ -178,6 +179,28 @@ struct CompileFailTests {
         try Self.expectCompileFailure(
             fixture: "view-css-describable.swift",
             naming: ["'css' is unavailable", "only SafeCSS and numbers", "SafeCSS(trusted:)", "style="]
+        )
+    }
+
+    @Test(
+        "SafeHTML in a text-only position does not compile, and the message names .value",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func escapedOfSafeHTMLDoesNotCompile() throws {
+        try Self.expectCompileFailure(
+            fixture: "view-escaped-safehtml.swift",
+            naming: ["'escaped' is unavailable", "SafeHTML is written raw", "`.value`"]
+        )
+    }
+
+    @Test(
+        "an optional SafeHTML in a text-only position does not compile, and the message names ?.value",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func escapedOfOptionalSafeHTMLDoesNotCompile() throws {
+        try Self.expectCompileFailure(
+            fixture: "view-escaped-optional-safehtml.swift",
+            naming: ["'escaped' is unavailable", "SafeHTML is written raw", "`?.value`"]
         )
     }
 

@@ -1,0 +1,18 @@
+1:1 text          "<!-- props: post: Post — ADR 0038: escaped in text-only positions, text in element text and noscript -->\n"
+2:1 template
+2:11   prop          post: Post
+2:22 text          "\n<title>"
+3:8 interpolation "post.title"
+3:22 text          "</title>\n<textarea name=\"body\">\n"
+5:1 interpolation "post.body.value"
+5:20 text          "</textarea>\n<input type=\"hidden\" name=\"body\" value="
+6:40 interpolation "post.body.value"
+6:59 text          ">\n<p title=\""
+7:11 interpolation "post.title"
+7:25 text          "\">"
+7:27 interpolation "post.title"
+7:41 text          "</p>\n<div class=\"body\">"
+8:19 interpolation "post.body"
+8:32 text          "</div>\n<noscript>"
+9:11 interpolation "post.body"
+9:24 text          "</noscript>\n"

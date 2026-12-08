@@ -1,6 +1,6 @@
 ---
 name: markup-verdict-and-overload-facts
-description: Verified facts about MarkupContext's fork model (no namespace knowledge, XML shares the scanner), unavailable-overload diagnostics on 6.4 + 6.2.4, and the scratch recipe that runs the whole CumulusTemplatesTests suite against a patched compiler copy
+description: Verified facts about MarkupContext's fork model and how to split a verdict by position (ADR 0038), explicit optional unavailable overloads, the prose-swift sibling-archive build recipe, no namespace knowledge (XML shares the scanner), unavailable-overload diagnostics on 6.4 + 6.2.4, and the scratch recipe that runs the whole CumulusTemplatesTests suite against a patched compiler copy
 metadata:
   type: project
 ---
@@ -60,6 +60,37 @@ path). Pair it with a patched copy of `Sources/CumulusView/*.swift` built by
 proof: `SourceLocationTests`, whose stub `CumulusView` must be extended by
 hand for any new buffer method. `Tests/CumulusViewTests/CompiledGoldens/` are
 verbatim copies compiled as test-target sources, not plugin output.
+
+**Splitting a verdict by position (ADR 0038 planning, 2026-12-08; verify the
+code landed before citing).** A new HTML-only emission goes in
+`Path.emission`, never `uniformEmission` (XML/RSS share the scanner and
+`XMLBuffer` lacks HTML-only methods), plus one "compatible emissions, stricter
+wins" rule in `combine`; codegen must also gate the method on `format.isHTML`
+for `.quoted`. Only one `switch` over `Verdict` exists outside the scanner
+(`needsQuotes`). `.refuse(.unquotedValue)` holds in every format, so an ADR
+clause about "an unquoted value that has begun" is vacuous.
+
+**Optional overloads, refined.** An *explicit* unavailable `f(_: T?)` beside
+an unavailable `f(_: T)` and an available generic `f<V: P>(_: V?)` does win
+for `T?`, `x ?? y`, ternaries, `Optional(x)` and `x!` (6.4.2 and 6.2.4,
+same wording). A bare `nil` literal also picks it. The earlier note above
+is about the case with no optional overload declared. For an optional the fix
+is `?.value`, so its message should say so.
+
+**Which pins move when an emitted method name changes.** Run the scratch
+suite: goldens' `expected.swift`, their `CompiledGoldens` mirrors,
+`CodegenTests` substring pins, `SourceLocationTests`' stub runtime, and one
+hidden one: `GenerateScaffoldCommandTests` quotes swiftc's source excerpt
+(`buffer.text(memo.body as String)`) and only runs under
+`CUMULUS_GENERATOR_BUILD=1`.
+
+**Building prose-swift against an unmerged branch without touching either
+checkout.** `git archive` the cumulus worktree into `$T/cumulus` and
+prose-swift `HEAD` into `$T/prose-swift`; `../cumulus` then resolves to the
+branch. Cold `swift build --build-tests` is about 2m15s; a full patched
+cumulus copy builds its tests in about the same. Grep the plugin outputs
+under `.build/plugins/outputs/…/Generated/` for the new spelling to prove the
+patched compiler ran, and flip one template line as a negative control.
 
 Related: [[cumulus-codegen-contract]], [[swiftc-probe-method]],
 [[cumulus-diagnostic-layering]], [[message-truth-conditions]].

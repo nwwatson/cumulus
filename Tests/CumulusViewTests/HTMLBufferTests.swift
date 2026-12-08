@@ -186,6 +186,52 @@ struct HTMLBufferInterpolationTests {
     }
 }
 
+/// ADR 0038: `escaped` is what generated code calls in `<title>`/`<textarea>`
+/// content and attribute values. For every type it accepts it writes exactly
+/// what `text` writes; its `SafeHTML` overloads are unavailable, which
+/// `CompileFailTests` (the `view-escaped-` fixtures) pins.
+@Suite("HTMLBuffer escaped")
+struct HTMLBufferEscapedTests {
+    @Test func stringMatchesText() {
+        var escaped = HTMLBuffer()
+        escaped.escaped(#"<a href="x">'&'</a>"#)
+        var text = HTMLBuffer()
+        text.text(#"<a href="x">'&'</a>"#)
+        #expect(escaped.content == "&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;")
+        #expect(escaped.content == text.content)
+    }
+
+    @Test func intMatchesText() {
+        var escaped = HTMLBuffer()
+        escaped.escaped(42)
+        var text = HTMLBuffer()
+        text.text(42)
+        #expect(escaped.content == "42")
+        #expect(escaped.content == text.content)
+    }
+
+    @Test func optionalStringRendersValueOrNothing() {
+        var some = HTMLBuffer()
+        some.escaped(String?("a & b"))
+        #expect(some.content == "a &amp; b")
+
+        var none = HTMLBuffer()
+        none.escaped(String?.none)
+        #expect(none.content == "")
+    }
+
+    /// `SafeCSS` is `CustomStringConvertible`, so `style={ css }` keeps
+    /// compiling — and is escaped there, not written raw.
+    @Test func safeCSSIsEscapedNotRaw() {
+        var escaped = HTMLBuffer()
+        escaped.escaped(SafeCSS(trusted: #""Playfair Display", serif"#))
+        var text = HTMLBuffer()
+        text.text(SafeCSS(trusted: #""Playfair Display", serif"#))
+        #expect(escaped.content == "&quot;Playfair Display&quot;, serif")
+        #expect(escaped.content == text.content)
+    }
+}
+
 #if canImport(Darwin)
     @Suite("HTMLBuffer bridged strings")
     struct HTMLBufferBridgedStringTests {

@@ -80,3 +80,26 @@ what the plan could promise and where ADR 0033's samples needed correcting.
 generator or emitter work, and any plan that leans on an ADR's sample code. Related:
 [[cumulus-auth-generator-facts]], [[cumulus-form-test-helper-facts]],
 [[cumulus-routes-dsl-facts]], [[cumulus-swiftpm-consumer-facts]].
+
+**Generated-template facts probed 2026-12-08 (#253, master 276ca2f; 6.4 macOS, wording also 6.2.4):**
+- The template compiler passes any Swift expression through, so `{ x as String }` /
+  `{ x as String? }` become `buffer.text(x as String)`; a same-type `as` is no warning, even
+  under `-warnings-as-errors`. A `SafeHTML` there fails with `cannot convert value of type
+  'SafeHTML' to type 'String' in coercion` (identical on both toolchains).
+- **`SafeHTML` is written raw in a quoted attribute value too**, not only in `<textarea>`:
+  every `{ }` is `buffer.text`, and the `SafeHTML` overload wins. Framework-level refusal is
+  undesigned (would need `/design-api`).
+- A template diagnostic's header is `<dotted view path>.html:<template line>:<generated
+  column>`; the expression is only in the snippet, which is the generated Swift line.
+- **macOS `swift build` output is ANSI-coloured even through a pipe, with a code inside the
+  snippet's highlighted range.** Tests that match diagnostics strip `ESC[…m` first.
+- **swiftc error waves are real**: a model-file error hid every other file's errors. Which
+  of `Draft` and view errors print together is not fixed (the #253 review's raw `--skip`
+  build printed only the view errors). A "must fail at line X" nested-build test should leave X
+  as the only error (fix the rest by text replacement), and build without `--build-tests`.
+- A must-fail phase goes at the end of the existing gated nested build (warm rebuild 4–15 s),
+  after `swift test`, never as a second cold build.
+- Generated-spelling changes get a short `extends` ADR (precedent: 0034 decision 3). Before
+  picking the number, list `docs/adr` on every open PR branch
+  (`git ls-tree -r --name-only origin/<branch> docs/adr`): numbers are claimed by unmerged PRs.
+- `SafeHTML` is not re-exported: an app model using it needs `import CumulusView`.

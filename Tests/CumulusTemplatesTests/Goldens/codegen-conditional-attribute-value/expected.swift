@@ -14,7 +14,7 @@ struct CodegenConditionalAttributeValue: Template {
 #sourceLocation()
             buffer.raw(" \"")
 #sourceLocation(file: "codegen-conditional-attribute-value.html", line: 3)
-            buffer.text(tag.path)
+            buffer.escaped(tag.path)
 #sourceLocation()
             buffer.raw("\" ")
 #sourceLocation(file: "codegen-conditional-attribute-value.html", line: 3)
@@ -22,7 +22,7 @@ struct CodegenConditionalAttributeValue: Template {
 #sourceLocation()
             buffer.raw(" \"")
 #sourceLocation(file: "codegen-conditional-attribute-value.html", line: 3)
-            buffer.text(tag.slug)
+            buffer.escaped(tag.slug)
 #sourceLocation()
             buffer.raw("\" ")
         }
