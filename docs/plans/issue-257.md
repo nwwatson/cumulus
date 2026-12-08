@@ -395,3 +395,328 @@ generator's template changed.
 low — one README section, one doc section and tests in a single test
 file; the only subtle parts are the narrowed scan and keeping the
 `--wait` and `--check` claims no stronger than what was observed.
+
+## Amendment (review of #272)
+
+The plan above is implemented (commit 6cf1c3d). The review of PR #272 found
+one blocking fault in test code and three wording or structure faults in
+the README. The user approved fixing them. This section is the whole of the
+new work. Where it disagrees with the text above, this section wins; the
+two places are named in "Superseded" below.
+
+Not in scope here: the `app` healthcheck follow-up issue (review finding 5;
+handled separately, so no new ledger box in this PR), `compose.yaml`,
+`.env.example`.
+
+### What the review found, and what was checked while amending
+
+1. **Blocking: the failing-prepare case fails on Linux.**
+   `Tests/CumulusCLITests/NewCommandTests.swift`, in
+   `entrypointPreparesTheDatabaseOnlyForServe`: the stub `App` is first
+   written with `String.write(to:atomically: true)` and then given mode
+   `0o755`. The failing-prepare case rewrites the stub the same way and
+   does not set the mode again. On macOS an atomic rewrite keeps the old
+   file's mode. On Linux it does not: the file comes back `0644`, the
+   entrypoint gets `./App: Permission denied`, the status is 126 (the test
+   expects 1) and `argv.txt` is never written (the test expects
+   `["db prepare"]`).
+
+   Confirmed while amending, by running the suite itself (not a replay):
+   commit 6cf1c3d piped by `git archive HEAD` into a `swift:6.2-noble`
+   container, `swift test --filter NewCommandTests`. Result: 31 tests, 30
+   pass, `"the entrypoint prepares the database only for serve"` fails
+   with 2 issues, exit status 1. With one line added after the rewrite
+   (`setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)`)
+   the same container run passes: 31 tests, exit status 0. So this is the
+   only Linux fault in the suite, and the fix in A1 is known to work.
+
+   The rest of the file was read for the same pattern. Every other
+   `write(to:atomically: true)` in `NewCommandTests.swift` writes a Swift
+   source file, a text file or a `Package.swift` that is never executed, so
+   the mode does not matter. `posixPermissions` appears in no other file
+   under `Tests/CumulusCLITests/`, and no other test there rewrites a file
+   it then runs. Only this one place changes.
+
+2. **The scan exemption is wider than the section.** Both tests cut from
+   the `###` heading to the next `\n## `, which is `## JavaScript`. The
+   section sits in the middle of "Deploy", so the bare-image, `--path`,
+   override-file and TLS paragraphs after it are exempt from the `--force`
+   scan too, and in rendered Markdown they read as children of the failure
+   section.
+
+3. **The override-file sentence misleads.** "An app deployed with the
+   override file adds `-f compose.yaml -f compose.override.yaml` to these
+   commands." Compose loads `compose.override.yaml` beside `compose.yaml`
+   by default, so the flags are not needed. Appended to `docker compose
+   logs app`, `-f` means `--follow`; appended to the `run` line, the flags
+   go to `./App`.
+
+4. **The README's conflict is narrower than the doc's, and `--force` is
+   given for every conflict.** `docs/cli/db-prepare-output.md`, "Per-index
+   lines", lists more than `unique`/`sparse`: a live option a declaration
+   cannot express (TTL, partial filter, collation), which `--force` drops;
+   and a declaration conflict (two models disagree), which no flag
+   resolves. Read in `Sources/CumulusData/IndexPreparer.swift` while
+   amending: the two summary lines are
+   `N conflict(s); rerun with --force to drop and recreate (data-affecting)`
+   and
+   `N declaration conflict(s); fix the models (no flag resolves it); nothing was written`.
+   Neither is always the last line of the output (`--check: N change(s)
+   pending` or `created N index(es)` can follow), so the README must not
+   say "the last line".
+
+### Superseded
+
+- Step 2, wording rule "A `--path` app that deploys with the override file
+  adds the same `-f compose.yaml -f compose.override.yaml` to these
+  commands": dropped. The sentence is removed, not rewritten.
+- "Files to Touch", README line: the section no longer sits "directly
+  after" the entrypoint paragraph. It is the last thing in "Deploy".
+- Step 2 a and f, the conflict wording: replaced by step A4 below.
+- Step 3 and Test 1, "up to the next line that starts with `## `":
+  replaced by the nearer of the next `## ` and `### ` heading (step A2).
+
+### Files to Touch
+
+- `Tests/CumulusCLITests/NewCommandTests.swift` — set the stub's mode after
+  every write (the blocking fix); one helper for the failure-section range,
+  used by both tests, that stops at the next `## ` or `### ` heading,
+  whichever is nearer; new pins for the moved section and the new wording;
+  one small test of the helper's boundary.
+- `Sources/cumulus/AppTemplate/README.md` — move the failure subsection to
+  the end of "Deploy"; drop the override-file sentence; reword the conflict
+  definition and the conflict bullet; reword "runs prepare once"; name the
+  section in the entrypoint paragraph's pointer.
+- `docs/cli/db-prepare-output.md` — "Container start" only: one bullet
+  reworded so `--force` is not given for a declaration conflict. No other
+  section of this file changes (the rest belongs to PR #265).
+- `docs/plans/issue-257.md` — this amendment, already written; stage it.
+- `.claude/agent-memory/issue-planner/` — updated by the planner; stage the
+  changed files by explicit path.
+
+Not touched: `compose.yaml`, `.env.example`, `bin/docker-entrypoint`, the
+`Dockerfile`, `docs/issues/m2/README.md` (the `#257` box is already
+ticked), `docs/demos/m2/index-migrations/` (see Non-Goals above; the
+review's nit about its stale "Container start (#119)" name is declined for
+the same reason, and the PR body should say so), any Swift under
+`Sources/`.
+
+### Order of Operations
+
+A0. **Base.** `git fetch`. If PR #265 has merged, merge `origin/master`
+    into this branch; otherwise stay stacked. Never rebase or force-push.
+    Confirm `docs/cli/db-prepare-output.md` still has the heading lines
+    `## Per-index lines` and `## How `--force` replaces an index`, and the
+    two summary strings quoted in finding 4. If any changed, use the new
+    text everywhere below.
+
+A1. **Blocking fix** (`NewCommandTests.swift`,
+    `entrypointPreparesTheDatabaseOnlyForServe`). Add a local closure
+    inside the test, for example `writeStub(_ body: String)`, that writes
+    `stub` and then calls
+    `FileManager.default.setAttributes([.posixPermissions: 0o755],
+    ofItemAtPath: stub.path)`. Use it for both writes of the stub (the
+    first write and the failing-prepare rewrite), so a third write cannot
+    forget the mode. Keep the entrypoint script's own `setAttributes` call.
+    Do not switch to `atomically: false` instead: it was not probed on
+    Linux here, and the explicit mode says what the test needs.
+
+    Also add the entrypoint's output to the second expectation's message
+    (`#expect(recorded() == ["db prepare"], "\(failing.output)")`), so a
+    future `Permission denied` is readable in the failure.
+
+A2. **One range helper** (`NewCommandTests.swift`). Add, beside
+    `failureHeading`:
+
+    `private static func failureSection(in readme: String) throws -> Range<String.Index>`
+
+    - `#require` the range of `failureHeading + "\n"`.
+    - The end is the nearest of the next `"\n## "` and the next `"\n### "`
+      after the heading line, or the end of the text when there is neither.
+      A `####` heading does not end the section: it would belong to it.
+    - Return `heading.lowerBound..<end`.
+
+    Use it in `generatedFilesNeverPassPruneOrForce` (remove that range
+    from the README before the scan) and in
+    `readmeSaysWhatAFailedPrepareLooksLike` (`section` and `outside`).
+    Delete both hand-written range computations. Update the doc comment of
+    `generatedFilesNeverPassPruneOrForce`: the cut ends at the next
+    heading of either level, so a later subsection is scanned.
+
+    A cut that ends too early is the safe direction: more text is scanned,
+    and the section pins fail loudly.
+
+A3. **Move the subsection** (`README.md`). Cut the whole
+    `### When `db prepare` fails at start` block and paste it after the
+    paragraph "The image does not terminate TLS or proxy; that is the
+    host's job (a later milestone)." and before `## JavaScript`. "Deploy"
+    then reads: compose run, the entrypoint paragraph, "To run the bare
+    image against your own MongoDB", the `--path` build and override file,
+    the TLS sentence, the failure subsection.
+
+    In the entrypoint paragraph, the pointer "(see below)" is no longer
+    next to its target. Name it: `(see "When `db prepare` fails at start"
+    below)`. Keep "never drops anything".
+
+A4. **README wording** (inside the moved section).
+
+    - **Delete** the paragraph "An app deployed with the override file adds
+      `-f compose.yaml -f compose.override.yaml` to these commands." Put
+      nothing in its place. After this, the string `-f compose.yaml` does
+      not appear in the section.
+    - **What a conflict is** (first paragraph). Replace "(a live index
+      whose `unique` or `sparse` differs from the declared one)" with
+      wording that makes the two options examples, not the definition, for
+      instance "(a live index that differs from the declared one, for
+      example in `unique` or `sparse`)". Do not list the other cases; the
+      doc does.
+    - **The conflict bullet** under "Then fix the cause". It must say all
+      of the following and no more:
+      - prepare's output has a summary line that says which kind of
+        conflict it is. Quote the two phrases `rerun with --force` and
+        `fix the models`. Do not call it "the last line".
+      - `rerun with --force`: run `docker compose run --rm app ./App db
+        prepare --force` by hand, never in a startup script. It is
+        data-affecting: it replaces the live index with the declared one,
+        so an option the declaration cannot express (a TTL, a partial
+        filter) is lost with it.
+      - Before running it, read "Per-index lines" and "How `--force`
+        replaces an index" in `<cumulus>/docs/cli/db-prepare-output.md`
+        (what counts as a conflict; what `--force` does and when to stop
+        writers first). Point; do not restate either section.
+      - `fix the models`: two models declare the same index differently.
+        No flag resolves it; change the models and deploy the new image.
+    - **Nit, the `--check` paragraph.** Replace "It exits 1 when anything
+      is pending, and runs prepare once (the entrypoint prepares only for
+      `./App serve`)." with a direct sentence, for example "It exits 1
+      when anything is pending. The entrypoint does not prepare a second
+      time: it prepares only for `./App serve`."
+    - The duplicates bullet, the check block, the `--wait` paragraph and
+      the first two sentences of the section stay as they are.
+
+    Wording rules from the plan above still hold: `--force` only inside
+    this section, no `--prune`, no `--force-recreate`, no claim that
+    `--force` "never loses an index".
+
+A5. **Doc** (`docs/cli/db-prepare-output.md`, "Container start", last
+    bullet). Change "`--force` resolves a conflict (by hand, see "How
+    `--force` replaces an index")" so it says: `--force` resolves a
+    conflict with a live index (by hand; same pointer), and a declaration
+    conflict needs a model fix. One clause. Nothing else in the file.
+
+A6. **Tests.** Add the pins in "Test Strategy" below. Run the mutants
+    there by hand.
+
+A7. **Gate, macOS.** `bin/check`, then
+    `CUMULUS_GENERATOR_BUILD=1 swift test --filter CumulusCLITests`.
+
+A8. **Gate, Linux.** Run `NewCommandTests` in a `swift:6.2-noble`
+    container on the container's own filesystem (not a bind mount of the
+    worktree; macOS file sharing does not reproduce the mode fault
+    reliably and a worktree's `.git` is a file the container cannot
+    follow). Stage the changes first (`git add` with explicit paths;
+    staging is not committing), then, from the worktree root:
+
+    ```
+    git archive --format=tar "$(git write-tree)" \
+      | docker run --rm -i --name issue-257-linux swift:6.2-noble bash -c '
+          mkdir -p /work/cumulus && cd /work/cumulus && tar -xf - &&
+          swift test --filter NewCommandTests 2>&1 | tail -40;
+          echo "status: ${PIPESTATUS[0]}"'
+    ```
+
+    Expected: `Test run with 32 tests in 1 suite passed` (31 today plus
+    new test 5) and `status: 0`. The build takes a few minutes. The nested
+    generator build is skipped there (no `CUMULUS_GENERATOR_BUILD`), which
+    is fine: the fault is in the entrypoint test. A line `Internal Error:
+    dataCorrupted … "Corrupted JSON"` from the `@Model` macro plugin may
+    print during the build; it is harmless (ADR 0017). Use `git archive`,
+    not `tar` of the working tree: macOS `tar` adds AppleDouble `._*` files
+    that break other suites. If Docker is not reachable in the session,
+    say so in the PR body and do not claim the Linux result.
+
+A9. **Commit** as a new commit on the branch (do not amend 6cf1c3d), with
+    explicit paths. The message body says the change serves M2 and
+    addresses the #272 review. Update the PR body: both gate results, the
+    Linux run and its test count, the declined demo-README nit, and that
+    the healthcheck follow-up is handled outside this PR.
+
+### Test Strategy
+
+All in `Tests/CumulusCLITests/NewCommandTests.swift`, suite `"cumulus
+new"`. Test numbers refer to the list in "Test Strategy" above.
+
+- **Test 3, `"the entrypoint prepares the database only for serve"`.** No
+  new expectation: the two that exist (`failing.status == 1`,
+  `recorded() == ["db prepare"]`) are the pin. They pass on macOS today
+  and must pass on Linux after A1. The proof is the container run in A8,
+  and nothing on macOS can stand in for it.
+
+- **Test 1, `"the README says what a failed db prepare at start looks
+  like"`.** Keep every existing pin. Add:
+  - the section contains `rerun with --force`, `fix the models` and
+    `Per-index lines`;
+  - the section does not contain `-f compose.yaml`, `docker build` or
+    `TLS` (the cut is the section and nothing after it; the override
+    sentence is gone);
+  - `outside` contains `docker build --build-context cumulus=`,
+    `compose.override.yaml` and `does not terminate TLS` (the deploy
+    instructions are scanned again);
+  - the heading comes after the TLS sentence: the range of `does not
+    terminate TLS` ends before the heading starts. The existing "after
+    `## Deploy`, before `## JavaScript`" checks stay.
+
+- **Test 2, `"generated files never pass --prune or --force"`.** Same
+  expectations, now through the helper. Not a loosening: the exempt range
+  gets smaller.
+
+- **Test 4, `"the README's doc pointer names a section that exists"`.**
+  Add: the doc has the line `## Per-index lines`, and contains `rerun with
+  --force to drop and recreate` and `fix the models (no flag resolves
+  it)`. The README quotes those phrases; this keeps them from going stale
+  against the doc.
+
+- **New test 5, `"the failure-section cut stops at the next heading of
+  either level"`.** No generator. Call `failureSection(in:)` on two
+  hand-written strings and check the text outside the returned range:
+  - heading, a body line, `\n### Later\nlater --force\n`, then
+    `\n## JavaScript\n`: the outside text contains `### Later` and
+    `later --force`;
+  - heading, a body line, `\n#### Detail\ninner\n`, then
+    `\n## JavaScript\n`: the outside text does not contain `inner` and
+    does contain `## JavaScript`;
+  - a string without the heading: the call throws (the `#require`).
+
+Mutants to run by hand, each expected to fail the named test; list them in
+the PR body:
+
+| Mutant | Fails |
+| --- | --- |
+| Remove the `setAttributes` call from `writeStub` | 3, on both platforms (the first write is then not executable either) |
+| Make the helper look for `"\n## "` only | 5 |
+| Move the section back above "To run the bare image" | 1 (`docker build` inside the section; heading before the TLS sentence) |
+| Add `--force` to the "To run the bare image" paragraph | 1 and 2 |
+| Add a `### Later` subsection with `--force` after the failure section | 1 and 2 |
+| Put the override-file sentence back | 1 |
+| Put the conflict bullet back to `--force` alone, with no `fix the models` | 1 |
+| Rename `## Per-index lines` in the doc | 4 |
+
+The first mutant cannot show the original fault on macOS (leaving the mode
+off only the rewrite passes there). That is why A8 is a required step and
+not a courtesy.
+
+No golden changes. `generatesTheTree` and `substitutesEveryPlaceholder`
+are unaffected: no file is added, removed or given a new token (the moved
+section keeps `__DATABASE_NAME___production`).
+
+### Risks
+
+- **The Linux run is the only proof of the blocking fix.** If it is
+  skipped, the PR is in the state the review blocked.
+- **Stacked on #265.** The two summary strings and the `## Per-index
+  lines` heading come from files #265 also edits. Test 4 catches a rename
+  after a merge; A0 checks before the work starts.
+- **Quoted phrases.** The README now quotes two fragments of `db prepare`
+  output. Test 4 ties them to the doc, and the doc's summary table is tied
+  to the code by the existing `IndexPreparer` tests. A change to the
+  output wording now needs a README edit as well.

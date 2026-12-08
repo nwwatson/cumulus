@@ -195,8 +195,8 @@ tells the operator the following.
 - `docker compose run --rm app ./App db prepare --check` shows a conflict;
   for duplicate data it shows only `would create` and cannot foresee the
   refusal, so the duplicated value is read from the log. `--force` resolves a
-  conflict (by hand, see "How `--force` replaces an index"); duplicates need a
-  data fix (S3).
+  conflict with a live index (by hand, see "How `--force` replaces an index"),
+  a declaration conflict needs a model fix; duplicates need a data fix (S3).
 
 Probed while planning #257, not from the app image: the attached form, and
 `--wait` on a service that exits 1 after 6 seconds (`Healthy`, exit 0; Docker

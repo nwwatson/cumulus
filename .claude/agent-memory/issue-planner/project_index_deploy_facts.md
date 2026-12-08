@@ -124,3 +124,21 @@ sees; the missing tag and the scratch rules cost the most exploration.
 - zsh does not word-split `$P` holding `-p name`; set `COMPOSE_PROJECT_NAME` instead.
 - Read an issue's comments before planning: #257's owner comment overrode the body's
   `--wait` suggestion.
+
+**Review of PR #272 (amended 2026-12-08):**
+- `String.write(to:atomically: true)` over an existing executable keeps its mode on macOS
+  and resets it to `0644` on Linux (status 126, `Permission denied`). A test that rewrites
+  a stub script must set `posixPermissions` after every write; a plan that adds such a test
+  needs a `swift:6.2-noble` run of the suite as a numbered step, since the macOS gate is
+  green either way.
+- An exemption cut "from a `###` heading to the next `## `" swallows everything after the
+  subsection in its parent. Put an exempted subsection last in its parent, cut at the
+  nearer of the next `## `/`### `, and pin text that must stay outside the cut.
+- `db prepare` summary lines: `N conflict(s); rerun with --force …` and
+  `N declaration conflict(s); fix the models (no flag resolves it); nothing was written`.
+  Neither is reliably the last line (`--check: N change(s) pending` / `created N` follow),
+  so docs must not say "the last line". `--force` does not resolve a declaration conflict
+  and drops live-only options (TTL, partial filter): operator docs that name `--force`
+  must point at "Per-index lines" as well as "How `--force` replaces an index".
+- Compose loads `compose.override.yaml` by default; never tell a reader to append `-f …`
+  to a subcommand (`logs app -f` is `--follow`).

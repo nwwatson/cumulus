@@ -235,8 +235,9 @@ struct NewCommandTests {
     /// generated file, so a new one is covered the day it is added. The one
     /// exception is the README's "When `db prepare` fails at start" section
     /// (#257): it names `--force` as an instruction for a person, not a
-    /// startup path, and is cut out of the README before the scan; the
-    /// README test pins that `--force` appears nowhere else in it.
+    /// startup path, and is cut out of the README before the scan. The cut
+    /// ends at the next heading of either level, so a later subsection is
+    /// scanned; the README test pins that `--force` appears nowhere else.
     @Test("generated files never pass --prune or --force")
     func generatedFilesNeverPassPruneOrForce() throws {
         try Self.withTemporaryDirectory { directory in
@@ -255,10 +256,7 @@ struct NewCommandTests {
                 else { continue }
                 var contents = try String(contentsOf: url, encoding: .utf8)
                 if path == "README.md" {
-                    let heading = try #require(contents.range(of: Self.failureHeading + "\n"))
-                    let rest = contents[heading.upperBound...]
-                    let end = rest.range(of: "\n## ")?.lowerBound ?? rest.endIndex
-                    contents.removeSubrange(heading.lowerBound..<end)
+                    contents.removeSubrange(try Self.failureSection(in: contents))
                 }
                 #expect(!contents.contains("--prune"), "\(path) passes --prune")
                 #expect(!contents.contains("--force"), "\(path) passes --force")
@@ -282,6 +280,41 @@ struct NewCommandTests {
 
     private static let failureHeading = "### When `db prepare` fails at start"
 
+    private struct FailureSectionMissing: Error {}
+
+    /// The range of the README's failure section: from its heading to the
+    /// nearer of the next `## ` and `### ` heading, or the end of the text.
+    /// A `####` heading belongs to the section.
+    private static func failureSection(in readme: String) throws -> Range<String.Index> {
+        guard let heading = readme.range(of: failureHeading + "\n") else {
+            throw FailureSectionMissing()
+        }
+        let rest = readme[heading.upperBound...]
+        let ends = ["\n## ", "\n### "].compactMap { rest.range(of: $0)?.lowerBound }
+        return heading.lowerBound..<(ends.min() ?? rest.endIndex)
+    }
+
+    @Test("the failure-section cut stops at the next heading of either level")
+    func failureSectionStopsAtTheNextHeading() throws {
+        let heading = Self.failureHeading
+        let subsection = "\(heading)\nbody\n### Later\nlater --force\n\n## JavaScript\n"
+        let cut = try Self.failureSection(in: subsection)
+        var outside = subsection
+        outside.removeSubrange(cut)
+        #expect(outside.contains("### Later"))
+        #expect(outside.contains("later --force"))
+
+        let inner = "\(heading)\nbody\n#### Detail\ninner\n\n## JavaScript\n"
+        var rest = inner
+        rest.removeSubrange(try Self.failureSection(in: inner))
+        #expect(!rest.contains("inner"))
+        #expect(rest.contains("## JavaScript"))
+
+        #expect(throws: (any Error).self) {
+            try Self.failureSection(in: "no heading here\n## JavaScript\n")
+        }
+    }
+
     /// The README's account of a failed `db prepare` at container start
     /// (#257): what happens, why a detached deploy hides it, how to check
     /// and how to recover. Pinned by content, not by wording.
@@ -301,10 +334,11 @@ struct NewCommandTests {
             #expect(deploy.upperBound <= heading.lowerBound)
             #expect(heading.upperBound <= javascript.lowerBound)
 
-            let rest = readme[heading.upperBound...]
-            let end = rest.range(of: "\n## ")?.lowerBound ?? rest.endIndex
-            let section = String(readme[heading.lowerBound..<end])
-            let outside = String(readme[..<heading.lowerBound]) + String(readme[end...])
+            let cut = try Self.failureSection(in: readme)
+            let section = String(readme[cut])
+            let outside = String(readme[..<cut.lowerBound]) + String(readme[cut.upperBound...])
+            let tls = try #require(readme.range(of: "does not terminate TLS"))
+            #expect(tls.upperBound <= heading.lowerBound)
 
             for pin in [
                 "docker compose up -d", "docker compose up -d --wait",
@@ -324,6 +358,19 @@ struct NewCommandTests {
             #expect(!section.contains("--prune"))
             #expect(!section.contains("--force-recreate"))
             #expect(!outside.contains("--force"))
+
+            for pin in ["rerun with --force", "fix the models", "Per-index lines"] {
+                #expect(section.contains(pin), "the section lacks \(pin)")
+            }
+            for absent in ["-f compose.yaml", "docker build", "TLS"] {
+                #expect(!section.contains(absent), "the section holds \(absent)")
+            }
+            for pin in [
+                "docker build --build-context cumulus=", "compose.override.yaml",
+                "does not terminate TLS",
+            ] {
+                #expect(outside.contains(pin), "outside the section lacks \(pin)")
+            }
             #expect(readme.contains("never drops anything"))
         }
     }
@@ -338,6 +385,9 @@ struct NewCommandTests {
         let lines = Set(doc.split(separator: "\n", omittingEmptySubsequences: false).map(String.init))
         #expect(lines.contains("## How `--force` replaces an index"))
         #expect(lines.contains("## Container start"))
+        #expect(lines.contains("## Per-index lines"))
+        #expect(doc.contains("rerun with --force to drop and recreate"))
+        #expect(doc.contains("fix the models (no flag resolves it)"))
         #expect(!doc.contains("has no entrypoint yet"))
     }
 
@@ -536,8 +586,14 @@ struct NewCommandTests {
                 at: destination.appendingPathComponent("bin/docker-entrypoint"),
                 to: work.appendingPathComponent("bin/docker-entrypoint"))
             let stub = work.appendingPathComponent("App")
-            try "#!/bin/sh\necho \"$@\" >> argv.txt\n".write(to: stub, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+            // An atomic rewrite keeps the old mode on macOS but not on Linux
+            // (it comes back 0644), so every write sets the mode again.
+            func writeStub(_ body: String) throws {
+                try body.write(to: stub, atomically: true, encoding: .utf8)
+                try FileManager.default.setAttributes(
+                    [.posixPermissions: 0o755], ofItemAtPath: stub.path)
+            }
+            try writeStub("#!/bin/sh\necho \"$@\" >> argv.txt\n")
             try FileManager.default.setAttributes(
                 [.posixPermissions: 0o755],
                 ofItemAtPath: work.appendingPathComponent("bin/docker-entrypoint").path)
@@ -565,12 +621,12 @@ struct NewCommandTests {
             // A prepare that exits 1 ends the container before the server
             // starts (`set -e`); the README's failure section relies on it.
             try? FileManager.default.removeItem(at: argv)
-            try "#!/bin/sh\necho \"$@\" >> argv.txt\n[ \"$1 $2\" = \"db prepare\" ] && exit 1\nexit 0\n"
-                .write(to: stub, atomically: true, encoding: .utf8)
+            try writeStub(
+                "#!/bin/sh\necho \"$@\" >> argv.txt\n[ \"$1 $2\" = \"db prepare\" ] && exit 1\nexit 0\n")
             let failing = try Self.run(
                 ["./bin/docker-entrypoint", "./App", "serve", "--port", "1"], in: work)
             #expect(failing.status == 1, "\(failing.output)")
-            #expect(recorded() == ["db prepare"])
+            #expect(recorded() == ["db prepare"], "\(failing.output)")
         }
     }
 
