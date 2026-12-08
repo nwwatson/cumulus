@@ -452,6 +452,21 @@ struct NewCommandTests {
         }
     }
 
+    /// Ties the README's trailing-newline claim to the bytes generated apps
+    /// receive (the test above proves those equal the template's).
+    @Test("vendored JavaScript ends with one newline, as vendor/README.md says")
+    func vendoredJavaScriptEndsWithOneNewline() throws {
+        let root = try AppGenerator.templateRoot()
+        for file in ["turbo.min.js", "stimulus.min.js", "stimulus-loading.js"] {
+            let bytes = Array(try Data(contentsOf: root.appendingPathComponent("vendor/javascript/" + file)))
+            #expect(bytes.count >= 2, "\(file)")
+            #expect(bytes.last == 0x0A, "\(file)")
+            #expect(bytes.dropLast().last != 0x0A, "\(file)")
+        }
+        let readme = try String(contentsOf: root.appendingPathComponent("vendor/README.md"), encoding: .utf8)
+        #expect(readme.contains("exactly one newline"))
+    }
+
     /// The image must carry `public/assets/` or production refuses to boot
     /// (ADR 0011): the build stage runs `App assets build` after the release
     /// build and before the runtime stage copies `public/` out. No MongoDB

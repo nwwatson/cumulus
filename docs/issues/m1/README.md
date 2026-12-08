@@ -130,7 +130,7 @@ real cost is visible.
 - [x] #142 — Bug: `cumulus new` copies untracked `.build/` from `AppTemplate` into generated apps (follow-up from #120)
 - [x] #149 — Chore: document the harmless swift-syntax 602.0.0 "Internal Error … Corrupted JSON" build line; keep the prebuilt pin → ADR 0017
 - [ ] #156 — ADR: decide the asset subsystem namespace, `app.assets` vs `app.cumulus.assets` (follow-up from #116)
-- [ ] #158 — Chore: importmap/vendoring review nits (follow-up from #117)
+- [x] #158 — Chore: importmap/vendoring review nits (follow-up from #117)
 - [x] #161 — Gap: insert(on:) per ADR 0013 §11 (follow-up from #121)
 - [x] #165 — Gap: `{ expr }` inside `<style>` is HTML-escaped but RAWTEXT is never entity-decoded — via `/design-api` (follow-up from #123)
 - [ ] #166 — Gap: compiled templates can't name Foundation/CumulusData types (`ObjectID`, `Calendar`, `Date`) — via `/design-api`; prose-swift works around it with `PostPageCard` and `Today` (follow-up from #123)
