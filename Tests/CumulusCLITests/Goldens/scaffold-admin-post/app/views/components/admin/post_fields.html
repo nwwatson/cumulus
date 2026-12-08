@@ -1,10 +1,10 @@
 @template(post: Post)
 <label for="title">Title</label>
-<input id="title" type="text" name="title" value={ post.title }>
+<input id="title" type="text" name="title" value={ post.title as String }>
 
 <label for="body">Body</label>
 <textarea id="body" name="body">
-{ post.body }</textarea>
+{ post.body as String }</textarea>
 
 <label for="publishedAt">Published at</label>
 <input id="publishedAt" type="datetime-local" step="1" name="publishedAt"
