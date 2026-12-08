@@ -79,7 +79,8 @@ struct PendingRoute: Sendable {
     var parameter: String?
     var constraint: ParamConstraint?
     /// Whether the route is a row in `routeTable`. False only for the POST
-    /// handler that exists just for `_method` (ADR 0027 decision 2).
+    /// handler that exists just for `_method` (ADR 0027 decision 2) and the
+    /// `GET <base>/new/edit` alias (ADR 0037).
     var listed = true
     /// Whether a non-GET route checks the form token before anything else
     /// runs. False only inside `Group(formToken: .skip)`, which sets it

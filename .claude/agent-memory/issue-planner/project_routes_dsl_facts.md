@@ -76,3 +76,23 @@ sharpened the ADR/issue text; re-deriving them costs a container run.
 `Namespace`/`Resources(in:)` work, or any test that names the app's
 `Routes` type. Related: [[cumulus-fixture-and-test-facts]],
 [[cumulus-swiftc-probe-method]], [[probe-language-claims]].
+
+## Hidden routes and the prose-swift dependency (#260, 2026-12-08)
+
+- **An unlisted route is `add(..., role: nil, ...)` in `Resources`/`Resource.collect`**
+  (`listed: role != nil`): served, absent from `routeTable`, recorded in
+  `HiddenRoutesKey` so the duplicate check still sees it. Duplicates are
+  compared by placeholder-erased shape (`posts/new/edit` != `posts/:/edit`).
+  `RouteError.duplicate`'s hint text is keyed on `method == "POST"` only.
+- **Adding a hidden route breaks exact `app.routes.all` pins** — grep
+  `routes\.all` in Tests/CumulusCoreTests and list which tables are hit
+  (count pins sit in CRUDRoutesTests, MethodOverrideTests, RouteErrorTests,
+  RoutesTests).
+- **prose-swift depends on cumulus by path `../cumulus` = the main
+  checkout**, never a worktree. Testing a companion port change against an
+  unmerged branch means `git checkout --detach <branch>` there (and back),
+  or a scratch copy with the path rewritten. The main checkout can lag
+  origin/master.
+- **An ADR number can change after the plan starts** (0036 -> 0037 here,
+  taken by another branch): re-`ls docs/adr` before writing references, and
+  expect the issue body to keep the old number.

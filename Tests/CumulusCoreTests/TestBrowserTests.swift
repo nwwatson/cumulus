@@ -94,4 +94,15 @@ struct TestBrowserTests {
         browser.absorb([:], body: ByteBuffer(string: "<head>\n" + tags + "\n</head>"))
         #expect(browser.formToken == token)
     }
+
+    @Test(
+        "a reference followed by a combining mark is decoded",
+        arguments: ["&", "<", ">", "\"", "'"], ["\u{301}", "\u{200D}"])
+    func referenceBeforeCombiningMark(character: String, mark: String) {
+        let token = "a" + character + mark + "b"
+        var browser = TestBrowser()
+        let tags = RenderContext(csrfToken: token).csrfMetaTags.value
+        browser.absorb([:], body: ByteBuffer(string: "<head>\n" + tags + "\n</head>"))
+        #expect(Array(browser.formToken?.utf8 ?? "".utf8) == Array(token.utf8))
+    }
 }

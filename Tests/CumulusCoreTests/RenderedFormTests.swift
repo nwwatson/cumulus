@@ -170,6 +170,17 @@ struct RenderedFormTests {
         #expect(Array(form["b"]?.utf8 ?? "".utf8) == Array("\u{301}y".utf8))
     }
 
+    @Test("a reference followed by a combining mark is decoded")
+    func referenceBeforeCombiningMark() throws {
+        let encoded = "a&amp;\u{301}b&lt;\u{301}c&gt;\u{301}d&quot;\u{301}e&#39;\u{301}f"
+        let decoded = "a&\u{301}b<\u{301}c>\u{301}d\"\u{301}e'\u{301}f"
+        let form = try RenderedForm(
+            "<form id=\"f\"><input name=\"a\" value=\"\(encoded)\"><textarea name=\"b\">\(encoded)</textarea></form>",
+            id: "f")
+        #expect(Array(form["a"]?.utf8 ?? "".utf8) == Array(decoded.utf8))
+        #expect(Array(form["b"]?.utf8 ?? "".utf8) == Array(decoded.utf8))
+    }
+
     // MARK: Encoding
 
     @Test("the body is percent-encoded as a browser writes it, and decodes back")

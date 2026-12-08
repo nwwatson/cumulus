@@ -1,0 +1,50 @@
+prose-swift's tests in a swift:6.2-noble container, with a real mongo:8 (cumulus #219)
+Recorded 2026-12-08 on Darwin arm64, Docker 29.8.2, arm64 Linux containers.
+This file is a curated record (the commands, the digests and the summary lines), not raw output.
+
+swift:6.2-noble  swift@sha256:576698469fd3cf95b2abdeb91a7571d3afcd91806c87283dd01d564803554c0f
+                 Swift version 6.2.4 (swift-6.2.4-RELEASE)
+mongo:8          mongo@sha256:d343c378b5c6e2fe373174abcf4a877be0dfc721b5d0b9d582204dccb1c00b86 (server 8.2.6)
+prose-swift      3bed45b (git archive, so the build runs on the container's own filesystem)
+cumulus          124e34b (git archive HEAD of the #219 branch, at /work/cumulus; ../cumulus resolves as a sibling)
+
+Commands (container and network names are all cumulus-219-tests*, removed by name afterwards):
+
+  docker network create cumulus-219-tests
+  docker run -d --name cumulus-219-tests-mongo --network cumulus-219-tests mongo:8
+  docker run -d --name cumulus-219-tests-swift --network cumulus-219-tests \
+    -e CUMULUS_TEST_MONGO_URL=mongodb://cumulus-219-tests-mongo:27017/prose_swift_test \
+    swift:6.2-noble sleep infinity
+  docker exec cumulus-219-tests-swift mkdir -p /work/cumulus /work/prose-swift
+  git archive HEAD | docker exec -i cumulus-219-tests-swift tar -x -C /work/cumulus
+  git -C prose-swift archive 3bed45b | docker exec -i cumulus-219-tests-swift tar -x -C /work/prose-swift
+  docker exec -w /work/prose-swift cumulus-219-tests-swift timeout 2700 swift build --build-tests
+  docker exec -w /work/prose-swift cumulus-219-tests-swift timeout 900 swift test --skip-build
+
+== swift build --build-tests ==
+Build complete! (326.95s)   (exit 0; one compiler warning in Tests/AppTests/PagesControllerTests.swift:198, '#require' is redundant)
+
+== run 1: swift test --skip-build, on the fresh archive ==
+Exit status 1. Skipped tests: 0.
+✘ Test "the catch-all matrix against the real route table" recorded an issue at PagesControllerTests.swift:122:13: Expectation failed: (css.status → 404 Not Found) == (.ok → 200 OK)
+✘ Test "the catch-all matrix against the real route table" recorded an issue at PagesControllerTests.swift:123:13: Expectation failed: (css.contentType?.contains("css") → false) == true
+✘ Test "the catch-all matrix against the real route table" failed after 4.738 seconds with 2 issues.
+✘ Suite "Pages catch-all against MongoDB" failed after 12.837 seconds with 2 issues.
+✘ Test run with 284 tests in 30 suites failed after 23.275 seconds with 2 issues.
+
+== run 2: after supplying app/assets/builds/tailwind.css ==
+The one failing test requests /assets/tailwind.css, which development serves from
+app/assets/builds/tailwind.css. That file is git-ignored (Tailwind builds it), so it is absent
+from a fresh archive. The stylesheet was copied out of the cumulus-219-m2 image built by an earlier
+demo run (to repeat this, keep that image with DEMO_REUSE_IMAGES=1; a plain run
+removes its images on exit); the file is public/assets/tailwind-0472d31374d9d941.css, named by
+public/assets/.manifest.json:
+
+  docker run --rm --entrypoint cat cumulus-219-m2 public/assets/tailwind-0472d31374d9d941.css |
+    docker exec -i cumulus-219-tests-swift sh -c 'cat > /work/prose-swift/app/assets/builds/tailwind.css'
+
+Exit status 0. Skipped tests: 0.
+✔ Test run with 284 tests in 30 suites passed after 18.801 seconds.
+
+Counts: 284 tests in 30 suites. Run 1: 283 passed, 1 failed (2 issues), 0 skipped.
+Run 2: 284 passed, 0 failed, 0 skipped. No test was skipped, so every Mongo-gated test ran against the mongo:8 container.
