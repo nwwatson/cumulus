@@ -45,11 +45,14 @@ enum GeneratorError: Error, CustomStringConvertible, Equatable {
     case templateEntryOutsideRoot(entry: String, root: String)
     /// A `cumulus g` generator, without `--skip` or `--force`, found these
     /// paths, relative to the app, already present with different contents,
-    /// and wrote nothing (ADR 0033 decision 2).
+    /// and wrote nothing (ADR 0033 decision 2). Never thrown for a
+    /// create-if-missing file, which is kept instead (ADR 0035 decision 2).
     case filesExist([String])
     /// A `cumulus g` generator would leave two `.swift` files with one
     /// basename under `app/`, which Swift refuses in one module; it wrote
     /// nothing, whatever `--skip` or `--force` said (ADR 0034 decision 1).
+    /// Not thrown for a create-if-missing file whose twin is already in the
+    /// app; that file is kept as `skip` (ADR 0035 decision 2).
     case basenameTaken([BasenameCollision])
     /// A `cumulus g` generator found a directory at one of these target
     /// paths, or a file where one of their parent directories must go, and

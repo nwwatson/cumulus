@@ -71,3 +71,50 @@ explicit caller questions.
 non-persisted-input model work. Related: [[cumulus-csrf-and-turbo-facts]],
 [[cumulus-cookie-and-secrets-facts]], [[cumulus-swiftpm-consumer-facts]],
 [[cumulus-vapor-command-facts]], [[cumulus-swift62-existential-hang]].
+
+**Added 2026-12-08 planning #246 (g auth follow-ups; master 124e34b). Re-check before citing.**
+- **Compose interpolation (probed, Docker Compose v5.6.0, `docker compose -f x.yaml config`, no daemon
+  needed):** a `${VAR:?msg}` inside a YAML comment is not interpolated; live and unset **or empty**, every
+  command fails, `down` included; a `.env` beside the file supplies it; the unquoted scalar
+  `${SECRET_KEY_BASE:?set SECRET_KEY_BASE (openssl rand -hex 64)}` parses. So a required variable can
+  only ship commented out in the `cumulus new` template: `bin/check-docker` runs the generated
+  `compose.yaml` with no extra variables.
+- **Pins on the app template's deploy files:** `NewCommandTests.composeRunsTheAppBesideMongo` counts the
+  substring `image:` (exactly one) — a comment containing it breaks the test. The other compose and
+  `.env.example` pins are `contains` checks. `printsTheLinesToAdd` pins `AuthGenerator.secretHint`.
+- **`g scaffold` prints `secrets.configure()` with no SECRET_KEY_BASE step** (`GenerateScaffold.secretsSnippet`):
+  the same production-boot gap as `g auth` had. Key template comments on "once configure calls
+  `secrets.configure()`", not on one generator.
+- **`insert` skips `beforeValidation` too:** a user seeded through `firstOrInsert` with a mixed-case email
+  inserts cleanly (the query matches its own document) and can never sign in, because `authenticate`
+  normalizes the login. Seed docs must say "pass the email as stored".
+- **A redirect-guard test on a sign-in POST needs wrong credentials** in the already-signed-in state:
+  with right ones, the action without the guard also answers 303 to the same place.
+- `ValidationErrors.fullMessages` is insertion-ordered, so array equality pins error order.
+- **Parallel-issue overlap is wider than the caller's list:** check the sibling's ADR "What changes"
+  section. #245 (ADR 0035) also edits `AuthGenerator.swift`, `GenerateAuthCommandTests.swift`, SKILL.md
+  and the ledger.
+
+**Added 2026-12-08 planning #245 (ADR 0035, `Current` split into declaration + extension file):**
+- **A real `swift build` and a one-shot `swiftc -typecheck` report different first errors for a
+  duplicate declaration.** Two `static let user` on one type across files: `swiftc -typecheck`
+  says `invalid redeclaration of 'user'` at the second declaration; `swift build` of a generated
+  app stops at `ambiguous use of 'user'` at a use site (`DashboardController.swift`) and never
+  names either declaring file. Two `enum Current` in two files: `swift build` says
+  `invalid redeclaration of 'Current'` in both; `-typecheck` with an extension present says
+  `'Current' is ambiguous for type lookup` instead. Probe a claimed diagnostic with the app
+  build, not only the stand-in.
+- **A generator template change is an upgrade path for apps that already ran the generator.**
+  Moving a declaration to a new file means a re-run creates the new file beside the app's old
+  copy. Ask "what does a second run do in prose-swift?" for every template restructure.
+- Static stored properties in an extension of an enum, struct or final class in another file
+  compile in Swift 6 mode with warnings as errors on 6.4.2 and 6.2.4; `enum Current {}` passes
+  the repo's `swift format lint --strict`.
+- Generator output is sorted by path, so `Current+Authentication.swift` prints before
+  `Current.swift` (`+` < `.`), and `Tests/…` before `app/…`. ADR sample transcripts get this wrong.
+- `GeneratedFileWriter` derives its refusal list from the `skip`/`force` actions; any new
+  "kept on purpose" class must be tracked apart from the action.
+- A warm scratch-app probe without the printed steps is enough for a build-only question
+  (`cumulus new --path <worktree>` with the main checkout's `.build/debug/cumulus`, `g auth`,
+  `swift build --build-tests`: 91 s). The main checkout's binary may be used read-only when it
+  is at the same commit.
