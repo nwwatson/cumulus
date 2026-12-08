@@ -14,7 +14,10 @@
 /// unescaped is text a developer typed into a source file, or a value someone
 /// explicitly wrapped in `SafeHTML`. Inside `<style>`, which a browser never
 /// entity-decodes, generated code calls `css` instead, which takes only
-/// `SafeCSS` and numbers (ADR 0021).
+/// `SafeCSS` and numbers (ADR 0021). In `<title>` and `<textarea>` content and
+/// in attribute values, where trusted markup would end the region it sits in,
+/// generated code calls `escaped`, which escapes everything and refuses
+/// `SafeHTML` (ADR 0038).
 ///
 /// Storage is UTF-8 bytes, not a `String`, so every append is a memcpy: a
 /// `StaticString` chunk copies its bytes directly, and escaping writes into
@@ -100,11 +103,14 @@ public struct HTMLBuffer: Sendable {
 
     /// Trusted markup interpolated by type.
     ///
-    /// Generated code emits one spelling — `buffer.text(expr)` — for every
-    /// `{ expr }`, and Swift's overload resolution, not the template
-    /// compiler, decides escaping. This overload is why a `SafeHTML` value in
-    /// a template renders raw; `raw(_: SafeHTML)` is the same behaviour under
-    /// the name hand-written Swift uses.
+    /// Generated code emits `buffer.text(expr)` for a `{ expr }` in element
+    /// text and `<noscript>` content, and Swift's overload resolution, not the
+    /// template compiler, decides escaping there. This overload is why a
+    /// `SafeHTML` value in element text renders raw; `raw(_: SafeHTML)` is the
+    /// same behaviour under the name hand-written Swift uses. `<style>`
+    /// content emits `css(_:)` (ADR 0021), and `<title>`/`<textarea>` content
+    /// and attribute values emit `escaped(_:)`, which refuses `SafeHTML`
+    /// (ADR 0038).
     public mutating func text(_ value: SafeHTML) {
         raw(value)
     }
@@ -142,6 +148,60 @@ public struct HTMLBuffer: Sendable {
         guard let value else { return }
         raw(value)
     }
+
+    /// Escaped output in a text-only position: `<title>` or `<textarea>`
+    /// content, or an attribute value, quoted in the template or by the
+    /// compiler (ADR 0038). Escapes exactly as `text(_: String)` does.
+    ///
+    /// `public` only because generated code in the app module calls it; write
+    /// `text` in hand-written Swift. Unlike `text`, `escaped` has no raw
+    /// overload: a `SafeHTML` here is a compile error at the template line,
+    /// because trusted markup could end the `<textarea>`, `<title>` or
+    /// attribute value it sits in.
+    ///
+    /// Rails analogue: tag helpers escape an `html_safe` attribute value, but
+    /// `text_area` writes an `html_safe` value through unescaped — the
+    /// breakout this refusal closes.
+    public mutating func escaped(_ value: String) {
+        appendEscaped(value)
+    }
+
+    /// Escaped output for anything displayable in a text-only position, as
+    /// `text(_: some CustomStringConvertible)` writes it (ADR 0038).
+    ///
+    /// Rails analogue: `<%= 3 %>` inside an attribute value or a `<textarea>`.
+    public mutating func escaped(_ value: some CustomStringConvertible) {
+        appendEscaped(value.description)
+    }
+
+    /// Escaped output for an optional in a text-only position; `nil` writes
+    /// nothing (ADR 0038).
+    ///
+    /// Rails analogue: `<%= nil %>` renders the empty string.
+    public mutating func escaped<Value: CustomStringConvertible>(_ value: Value?) {
+        guard let value else { return }
+        appendEscaped(value.description)
+    }
+
+    /// Refused: `SafeHTML` in a text-only position. Exists only to carry the
+    /// diagnostic, which swiftc reports on the template's line (ADR 0038).
+    @available(
+        *,
+        unavailable,
+        message:
+            "SafeHTML is written raw, which could end this <textarea>, <title> or attribute value — write `.value` to show the markup as text"
+    )
+    public mutating func escaped(_ value: SafeHTML) {}
+
+    /// Refused: an optional `SafeHTML` in a text-only position, for the same
+    /// reason (ADR 0038).
+    @available(
+        *,
+        unavailable,
+        message:
+            "SafeHTML is written raw, which could end this <textarea>, <title> or attribute value — write `?.value` to show the markup as text"
+    )
+    public mutating func escaped(_ value: SafeHTML?) {}
 
     /// Trusted CSS inside `<style>`: written without HTML escaping, except that
     /// every `</` is written `<\/` (ADR 0021).

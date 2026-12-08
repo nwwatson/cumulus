@@ -122,6 +122,7 @@ code. #16, added later, is not in these counts and needs its own ADR.
   - [x] ADR 0032 follow-up: `cumulus routes` shows form-token opt-outs
   - [x] #249 — Gap: `cumulus new`'s Note.swift declares `Author`, so `g scaffold Author` writes a duplicate type (found in PR #248 review)
   - [x] #253 — Gap: `g scaffold --skip` writes `{ post.bodyHTML }` in a `<textarea>`, which compiles and renders raw when the model's field is `SafeHTML` (found in #218)
+  - [x] #274 — Gap: `SafeHTML` interpolated in a `<textarea>`, `<title>` or attribute value is written raw (found in #253; ADR 0038)
 - [x] #216 — Port: admin authentication — User, Session, setup, sign in/out (via `cumulus g auth`)
   - [ ] #245 — Gap: `cumulus g auth` refuses in an app that already has app/models/Current.swift (found in #216)
   - [ ] #246 — CLI: `g auth` follow-ups from the #216 port — error order, seed path, SECRET_KEY_BASE, tokenless sign-in test
