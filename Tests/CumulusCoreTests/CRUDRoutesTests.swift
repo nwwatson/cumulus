@@ -28,6 +28,17 @@ struct Note: BeforeFilter {
     func before(_ req: Request) async throws { req.adminLog(name) }
 }
 
+/// Logs what `req.parameters` holds for `name` when the filters run.
+struct NoteParameter: BeforeFilter {
+    let name: String
+
+    init(_ name: String) { self.name = name }
+
+    func before(_ req: Request) async throws {
+        req.adminLog("param \(req.parameters.get(name) ?? "nil")")
+    }
+}
+
 /// Refuses every request.
 struct Refuse: BeforeFilter {
     func before(_ req: Request) async throws {
@@ -234,6 +245,16 @@ private enum TypedEditRoutes: RouteDefinition {
     }
 }
 
+/// A filter that reads the member parameter, with `new` and `edit`.
+private enum ParameterProbeRoutes: RouteDefinition {
+    static var body: some RouteContent {
+        CumulusCore.Group(before: NoteParameter("slug")) {
+            Resources(
+                param: "slug", new: Admin.PostsController.new, edit: Admin.PostsController.edit)
+        }
+    }
+}
+
 /// `new` but no `edit`: no alias.
 private enum NewWithoutEditRoutes: RouteDefinition {
     static var body: some RouteContent {
@@ -402,6 +423,19 @@ struct CRUDRoutesTests {
                 .GET, "/posts/new/edit",
                 afterResponse: { response in #expect(response.body.string == "edit new") })
             #expect(log.all == ["edit new"])
+        }
+    }
+
+    @Test("the new/edit alias sets the member parameter, as :param/edit does")
+    func theAliasSetsTheMemberParameter() async throws {
+        try await withAdminRoutes(ParameterProbeRoutes.self) { app, log in
+            try await app.testing().test(
+                .GET, "/posts/hello/edit",
+                afterResponse: { response in #expect(response.body.string == "edit hello") })
+            try await app.testing().test(
+                .GET, "/posts/new/edit",
+                afterResponse: { response in #expect(response.body.string == "edit new") })
+            #expect(log.all == ["param hello", "edit hello", "param new", "edit new"])
         }
     }
 

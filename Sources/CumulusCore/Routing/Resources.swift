@@ -163,7 +163,8 @@ public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>:
         if new != nil, let edit {
             add(
                 .GET, [.constant("new"), .constant("edit")], nil,
-                RouteHandler.member(fixed: "new", filters: filters, action: edit))
+                RouteHandler.member(
+                    fixed: "new", placeholder: param, filters: filters, action: edit))
         }
         add(.PATCH, [.parameter(param)], "update", member(update))
         add(.PUT, [.parameter(param)], "update", member(update))

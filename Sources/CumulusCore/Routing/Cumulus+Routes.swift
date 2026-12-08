@@ -160,23 +160,29 @@ enum RouteHandler {
 
     /// A member action reached at an all-literal path, with the raw value
     /// fixed instead of read from a placeholder: the `GET <base>/new/edit`
-    /// alias (ADR 0037). A value `P` cannot parse is a 404 before any filter.
+    /// alias (ADR 0037). The route has no placeholder, so before the filters
+    /// run this sets `req.parameters[placeholder]` to `fixed`: filters and the
+    /// action see the same parameter as on `<base>/:placeholder/edit`. A value
+    /// `P` cannot parse is a 404 before any filter.
     static func member<P: LosslessStringConvertible & Sendable>(
-        fixed: String, filters: [any BeforeFilter],
+        fixed: String, placeholder: String, filters: [any BeforeFilter],
         action: @escaping @Sendable (Request, P) async throws -> Response
     ) -> @Sendable (Request) async throws -> Response {
-        member(raw: { _ in fixed }, constraint: nil, filters: filters, action: action)
+        member(
+            raw: { _ in fixed }, constraint: nil, filters: filters,
+            preset: { $0.parameters.set(placeholder, to: fixed) }, action: action)
     }
 
     private static func member<P: LosslessStringConvertible & Sendable>(
         raw getRaw: @escaping @Sendable (Request) -> String?, constraint: ParamConstraint?,
-        filters: [any BeforeFilter],
+        filters: [any BeforeFilter], preset: (@Sendable (Request) -> Void)? = nil,
         action: @escaping @Sendable (Request, P) async throws -> Response
     ) -> @Sendable (Request) async throws -> Response {
         { req in
             guard let raw = getRaw(req), constraint?.test(raw[...]) ?? true,
                 let value = P(raw)
             else { throw Abort(.notFound) }
+            preset?(req)
             return try await RequestScope.run {
                 for filter in filters { try await filter.before(req) }
                 return try await action(req, value)

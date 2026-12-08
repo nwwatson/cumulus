@@ -50,7 +50,8 @@ tests in the same change. They exist only for this gap.
 
 - The extra route's path is all literals: `<base>` + `["new", "edit"]`.
   Its handler is the `edit` handler, with the member value fixed to
-  `"new"` and not read from `req.parameters`. The rest is the same:
+  `"new"` and also set as `req.parameters[<param>]`, so filters see what
+  they see on `:param/edit`. The rest is the same:
   `P("new")`, then the filters, then `edit`, then encode. If
   `P("new")` is nil (for example `Int` or `ObjectId`), the response is
   404, the same as any unparseable member value.
