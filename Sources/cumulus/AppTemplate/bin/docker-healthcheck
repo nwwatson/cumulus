@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Container health probe: exits 0 only when GET /up answers 200. Rails
+# analogue: Kamal's proxy health check on `/up` (Rails' own image ships
+# `curl` for it; this runtime image carries one static binary and no
+# network client, so the script speaks HTTP with bash's /dev/tcp).
+#
+# compose.yaml runs it as the `app` service's healthcheck, which is what
+# lets `docker compose up -d --wait` fail when `db prepare` fails at start.
+# The port is the first argument; the default is the `--port` in the
+# Dockerfile's CMD. A 503 (MongoDB does not answer the ping) is unhealthy.
+set -e
+
+exec 3<>"/dev/tcp/127.0.0.1/${1:-8080}"
+printf 'GET /up HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+IFS= read -r status <&3
+# The status line ends in a carriage return, so match the prefix.
+case "$status" in "HTTP/1.1 200 "*) exit 0 ;; esac
+exit 1

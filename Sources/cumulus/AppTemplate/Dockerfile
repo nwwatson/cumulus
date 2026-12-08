@@ -57,6 +57,8 @@ WORKDIR /app
 COPY --from=build /build/.build/release/App ./App
 # Like Rails' bin/docker-entrypoint: runs `db prepare` before the server.
 COPY --from=build --chmod=755 /build/bin/docker-entrypoint ./bin/docker-entrypoint
+# compose.yaml's `app` healthcheck runs this: bash only, no curl in the image.
+COPY --from=build --chmod=755 /build/bin/docker-healthcheck ./bin/docker-healthcheck
 COPY --from=build /build/public ./public
 
 # Vapor reads VAPOR_ENV when --env is absent, so one-off commands

@@ -25,6 +25,7 @@ private let generatedTree: [String] = [
     "bin/setup",
     "bin/check",
     "bin/docker-entrypoint",
+    "bin/docker-healthcheck",
     "app/Entrypoint.swift",
     "app/config/configure.swift",
     "app/config/routes.swift",
@@ -50,6 +51,93 @@ private let generatedTree: [String] = [
     "public/robots.txt",
     "Tests/AppTests/AppTests.swift",
 ]
+
+/// A listener on 127.0.0.1 and a free port. A background thread accepts one
+/// connection, reads the request up to the blank line, writes `response` and
+/// closes. POSIX sockets only: the test target takes no NIO dependency.
+private final class OneShotServer: @unchecked Sendable {
+    // @unchecked: `received` is written by the accept thread and read by the
+    // test only after `done` is signalled; `lock` guards both accesses.
+    private let lock = NSLock()
+    private var received = ""
+    private let done = DispatchSemaphore(value: 0)
+    private var descriptor: Int32
+    let port: UInt16
+
+    struct SocketError: Error { let call: String }
+
+    init(response: String) throws {
+        #if canImport(Glibc)
+            let stream = Int32(SOCK_STREAM.rawValue)
+        #else
+            let stream = SOCK_STREAM
+        #endif
+        let fd = socket(AF_INET, stream, 0)
+        guard fd >= 0 else { throw SocketError(call: "socket") }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = UInt32(0x7F00_0001).bigEndian
+        address.sin_port = 0
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard bound == 0, listen(fd, 1) == 0 else {
+            Foundation.close(fd)
+            throw SocketError(call: "bind/listen")
+        }
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let named = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &length) }
+        }
+        guard named == 0 else {
+            Foundation.close(fd)
+            throw SocketError(call: "getsockname")
+        }
+        descriptor = fd
+        port = UInt16(bigEndian: address.sin_port)
+        guard !response.isEmpty else { return }
+        let listener = fd
+        let thread = Thread { [self] in
+            let connection = accept(listener, nil, nil)
+            guard connection >= 0 else {
+                done.signal()
+                return
+            }
+            var request = Data()
+            var byte = [UInt8](repeating: 0, count: 1024)
+            while !request.suffix(4).elementsEqual([13, 10, 13, 10]) {
+                let count = read(connection, &byte, byte.count)
+                if count <= 0 { break }
+                request.append(contentsOf: byte[0..<count])
+            }
+            lock.lock()
+            received = String(decoding: request, as: UTF8.self)
+            lock.unlock()
+            let bytes = Array(response.utf8)
+            _ = write(connection, bytes, bytes.count)
+            Foundation.close(connection)
+            done.signal()
+        }
+        thread.start()
+    }
+
+    /// The request the client sent, once the connection has been served.
+    func request() -> String {
+        _ = done.wait(timeout: .now() + 10)
+        lock.lock()
+        defer { lock.unlock() }
+        return received
+    }
+
+    func close() {
+        if descriptor >= 0 { Foundation.close(descriptor) }
+        descriptor = -1
+    }
+
+    deinit { close() }
+}
 
 @Suite("cumulus new")
 struct NewCommandTests {
@@ -82,6 +170,9 @@ struct NewCommandTests {
             #expect(
                 FileManager.default.isExecutableFile(
                     atPath: destination.appendingPathComponent("bin/docker-entrypoint").path))
+            #expect(
+                FileManager.default.isExecutableFile(
+                    atPath: destination.appendingPathComponent("bin/docker-healthcheck").path))
         }
     }
 
@@ -347,8 +438,13 @@ struct NewCommandTests {
                 "docker compose run --rm app ./App db prepare --force",
                 "/up", "set -e", "healthcheck", "docs/cli/db-prepare-output.md",
                 "How `--force` replaces an index", "hello_production",
+                "exited (1)", "bin/docker-healthcheck",
             ] {
                 #expect(section.contains(pin), "the section lacks \(pin)")
+            }
+            // The caveat's words (#275): `--wait` is reliable now.
+            for gone in ["has no `healthcheck`", "not instead of it", "passes `--wait`"] {
+                #expect(!readme.contains(gone), "the README still says \(gone)")
             }
             // Detached is pinned separately from the `--wait` form.
             let detached = section.components(separatedBy: "docker compose up -d").count
@@ -367,7 +463,8 @@ struct NewCommandTests {
             }
             for pin in [
                 "docker build --build-context cumulus=", "compose.override.yaml",
-                "does not terminate TLS",
+                "does not terminate TLS", "docker compose up -d --wait", "start_period",
+                "is unhealthy", "--wait-timeout",
             ] {
                 #expect(outside.contains(pin), "outside the section lacks \(pin)")
             }
@@ -389,6 +486,7 @@ struct NewCommandTests {
         #expect(doc.contains("rerun with --force to drop and recreate"))
         #expect(doc.contains("fix the models (no flag resolves it)"))
         #expect(!doc.contains("has no entrypoint yet"))
+        #expect(!doc.contains("the generated compose file has none"))
     }
 
     /// Seeds (#127, ADR 0025 §5): `bin/setup` seeds after preparing, the
@@ -546,6 +644,15 @@ struct NewCommandTests {
                 stage.contains(
                     "COPY --from=build --chmod=755 /build/bin/docker-entrypoint ./bin/docker-entrypoint"))
 
+            #expect(
+                stage.contains(
+                    "COPY --from=build --chmod=755 /build/bin/docker-healthcheck ./bin/docker-healthcheck"))
+            // The probe is compose's, so an operator can override it (#275).
+            #expect(!lines.contains { $0.hasPrefix("HEALTHCHECK") })
+            let apt = try #require(stage.first { $0.contains("apt-get -q install") })
+            #expect(apt.contains("install -y --no-install-recommends ca-certificates tzdata &&"))
+            #expect(!apt.contains("curl") && !apt.contains("wget"))
+
             let lastCopy = try #require(stage.lastIndex { $0.hasPrefix("COPY --from=build") })
             let user = try #require(stage.firstIndex(of: "USER 1000:1000"))
             let entrypoint = try #require(stage.firstIndex(of: #"ENTRYPOINT ["./bin/docker-entrypoint"]"#))
@@ -649,6 +756,72 @@ struct NewCommandTests {
             // The app's own build is the default: `image:` appears once, for mongo.
             #expect(compose.components(separatedBy: "image:").count == 2)
             #expect(compose.contains("build: ."))
+        }
+    }
+
+    /// The `app` service's healthcheck (#275) is what makes
+    /// `docker compose up -d --wait` fail when `db prepare` fails late.
+    @Test("compose waits for the app through /up")
+    func composeWaitsForTheAppThroughUp() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            _ = try AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
+            ).generate()
+            let compose = try String(
+                contentsOf: destination.appendingPathComponent("compose.yaml"), encoding: .utf8)
+            let appStart = try #require(compose.range(of: "\n  app:\n"))
+            let mongoStart = try #require(compose.range(of: "\n  mongo:\n"))
+            #expect(appStart.upperBound <= mongoStart.lowerBound)
+            let app = String(compose[appStart.upperBound..<mongoStart.lowerBound])
+
+            for pin in [
+                "healthcheck:", #"test: ["CMD", "./bin/docker-healthcheck"]"#, "interval: 5s",
+                "timeout: 15s", "retries: 3", "start_period: 10m",
+            ] {
+                #expect(app.contains(pin), "the app service lacks \(pin)")
+            }
+            #expect(compose.components(separatedBy: "healthcheck:").count == 3)
+            #expect(!compose.contains("restart:"))
+            #expect(!compose.contains("start_interval"))
+
+            // One port, three places: the script's default, the CMD, compose.
+            let script = try String(
+                contentsOf: destination.appendingPathComponent("bin/docker-healthcheck"),
+                encoding: .utf8)
+            let dockerfile = try String(
+                contentsOf: destination.appendingPathComponent("Dockerfile"), encoding: .utf8)
+            #expect(script.contains("${1:-8080}"))
+            #expect(dockerfile.contains(#""--port", "8080"]"#))
+            #expect(compose.contains(#""8080:8080""#))
+        }
+    }
+
+    /// Runs the generated script against a listener on a free port.
+    @Test("the healthcheck is healthy only for a 200 from /up")
+    func healthcheckIsHealthyOnlyFor200() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            _ = try AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
+            ).generate()
+            let script = "./bin/docker-healthcheck"
+
+            let ok = try OneShotServer(response: "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            let okRun = try Self.run([script, String(ok.port)], in: destination)
+            #expect(okRun.status == 0, "\(okRun.output)")
+            #expect(ok.request().hasPrefix("GET /up HTTP/1.1\r\n"), "\(ok.request())")
+
+            let down = try OneShotServer(
+                response: "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 11\r\n\r\nunavailable")
+            let downRun = try Self.run([script, String(down.port)], in: destination)
+            #expect(downRun.status == 1, "\(downRun.output)")
+
+            let closed = try OneShotServer(response: "")
+            let closedPort = closed.port
+            closed.close()
+            let closedRun = try Self.run([script, String(closedPort)], in: destination)
+            #expect(closedRun.status == 1, "\(closedRun.output)")
         }
     }
 

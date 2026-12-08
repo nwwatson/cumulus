@@ -646,8 +646,8 @@ about a conflicting `#fileID` for every pair of views sharing a file name
 ## App layout (`cumulus new`, #12)
 
 - `cumulus new <name>` generates `app/{config,controllers,models,views}`,
-  `Tests/AppTests`, `public/`, `bin/{setup,check,docker-entrypoint}`, a
-  `Dockerfile`, `compose.yaml` (app + mongo), `.dockerignore`, a
+  `Tests/AppTests`, `public/`, `bin/{setup,check,docker-entrypoint,docker-healthcheck}`, a
+  `Dockerfile`, `compose.yaml` (app + mongo; `app` has a healthcheck on `/up`), `.dockerignore`, a
   `HealthController` (`GET /up`, pings MongoDB, ADR 0019) and a CI
   workflow — a real SwiftPM package whose `App` target has `path: "app"`
   and opts into `CumulusTemplatePlugin`. An app with a `path:` Cumulus
