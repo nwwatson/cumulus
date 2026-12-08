@@ -44,3 +44,4 @@
 - [Admin posts port probes](cumulus-admin-posts-port-probes.md) — #218 (prose-swift #13) no Blocking; slug `new` 404s its edit page, layered-sanitize mutants survive together, Rails-oracle differential recipe.
 - [Index force probes](cumulus-index-force-probes.md) — #265 (#258) no Blocking; scratch real-Mongo probe recipe for preparer run order, shared-live-index ordering hole, unpinned dropProofs.
 - [Milestone demo review](cumulus-milestone-demo-review.md) — #263 (#219) no Blocking; mtime/stamp authenticity, seeded draft defeats page-wide badge grep, fixed-tag rmi, gaps hidden in linux-tests.txt.
+- [Deploy README probes](cumulus-deploy-readme-probes.md) — #272 (#257) one Blocking: atomic rewrite drops +x on Linux (stub tests); busybox compose probes; `###` exemption overshoot.
