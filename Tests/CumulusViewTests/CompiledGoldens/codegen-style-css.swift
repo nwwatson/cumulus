@@ -16,7 +16,7 @@ struct CodegenStyleCss: Template {
     func render(into buffer: inout HTMLBuffer, context: RenderContext) {
         buffer.raw("<!-- props: font: SafeCSS, size: Double, weight: Int, accent: SafeCSS? — inside HTML <style> every interpolation is buffer.css; the same value in a style attribute, and in <title>, is buffer.text -->\n\n<title>")
 #sourceLocation(file: "codegen-style-css.html", line: 3)
-        buffer.text(font)
+        buffer.escaped(font)
 #sourceLocation()
         buffer.raw("</title>\n<style>:root { --font-display: ")
 #sourceLocation(file: "codegen-style-css.html", line: 4)
@@ -40,7 +40,7 @@ struct CodegenStyleCss: Template {
 #sourceLocation()
         buffer.raw("; }</style></noscript>\n<h1 style=\"font-family: ")
 #sourceLocation(file: "codegen-style-css.html", line: 9)
-        buffer.text(font)
+        buffer.escaped(font)
 #sourceLocation()
         buffer.raw("\">x</h1>\n")
     }
