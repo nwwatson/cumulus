@@ -103,11 +103,14 @@ public struct HTMLBuffer: Sendable {
 
     /// Trusted markup interpolated by type.
     ///
-    /// Generated code emits one spelling — `buffer.text(expr)` — for every
-    /// `{ expr }`, and Swift's overload resolution, not the template
-    /// compiler, decides escaping. This overload is why a `SafeHTML` value in
-    /// a template renders raw; `raw(_: SafeHTML)` is the same behaviour under
-    /// the name hand-written Swift uses.
+    /// Generated code emits `buffer.text(expr)` for a `{ expr }` in element
+    /// text and `<noscript>` content, and Swift's overload resolution, not the
+    /// template compiler, decides escaping there. This overload is why a
+    /// `SafeHTML` value in element text renders raw; `raw(_: SafeHTML)` is the
+    /// same behaviour under the name hand-written Swift uses. `<style>`
+    /// content emits `css(_:)` (ADR 0021), and `<title>`/`<textarea>` content
+    /// and attribute values emit `escaped(_:)`, which refuses `SafeHTML`
+    /// (ADR 0038).
     public mutating func text(_ value: SafeHTML) {
         raw(value)
     }

@@ -527,3 +527,12 @@ run and the prose-swift build.
 fully probed, but roughly forty moved or new pins across four test targets,
 ten golden pairs, two must-fail harnesses, a generator run and a cross-repo
 build.
+
+## Review follow-up (approved 2026-12-08)
+
+The PR #276 review found no blocking issues. The user approved fixing its two Should Fix items:
+
+1. Scope the `HTMLBuffer.text(_: SafeHTML)` doc comment to element text and `<noscript>`, and point at `css` (ADR 0021) and `escaped` (ADR 0038).
+2. Commit the issue-planner and issue-reviewer agent memory written during #253/#274. While doing so, correct the planner note that claimed `Draft` and view errors always print together.
+
+The review's nits are left as they are.
