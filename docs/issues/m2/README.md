@@ -121,6 +121,7 @@ code. #16, added later, is not in these counts and needs its own ADR.
 - [x] #213 — CLI: `cumulus g model|controller|scaffold`
   - [x] ADR 0032 follow-up: `cumulus routes` shows form-token opt-outs
   - [x] #249 — Gap: `cumulus new`'s Note.swift declares `Author`, so `g scaffold Author` writes a duplicate type (found in PR #248 review)
+  - [ ] #253 — Gap: `g scaffold --skip` writes `{ post.bodyHTML }` in a `<textarea>`, which compiles and renders raw when the model's field is `SafeHTML` (found in #218)
 - [x] #216 — Port: admin authentication — User, Session, setup, sign in/out (via `cumulus g auth`)
   - [ ] #245 — Gap: `cumulus g auth` refuses in an app that already has app/models/Current.swift (found in #216)
   - [ ] #246 — CLI: `g auth` follow-ups from the #216 port — error order, seed path, SECRET_KEY_BASE, tokenless sign-in test
@@ -129,9 +130,10 @@ code. #16, added later, is not in these counts and needs its own ADR.
   - Session expiry decided 2026-12-07: lazy deletion only, as Prose does — no TTL index, no `Index` change in M2 (recorded on #212)
   - [ ] #257 — Gap: a failed db prepare at container start is silent to docker compose up -d, and the generated README says nothing about it (found in #214)
   - [ ] #258 — Gap: db prepare --force drops before it creates; a refused rebuild leaves the collection with no index (found in #214)
-- [ ] #218 — Port: admin posts — index, new/create, edit/update, destroy; publishing makes a post live
-  - [ ] ADR 0032 follow-up: tests use `TestBrowser`
-  - [ ] From #217: sidebar "All Posts" link and the dashboard's edit links
+- [x] #218 — Port: admin posts — index, new/create, edit/update, destroy; publishing makes a post live
+  - [x] ADR 0032 follow-up: tests use `TestBrowser`
+  - [x] From #217: sidebar "All Posts" link and the dashboard's edit links
+  - [ ] #260 — Gap: a Resources member whose param value is "new" is unreachable (found in #218 review)
 - [ ] #219 — M2 demo: write and publish a post through the Swift admin, production-shaped — run the milestone demo
 - [ ] Tick epic #19 and close it
 - [ ] Expand M3 (`/expand-milestone 3`)

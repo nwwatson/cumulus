@@ -1,6 +1,6 @@
 ---
 name: cumulus-port-repo-facts
-description: Cross-repo facts for planning any area:port issue — where prose-swift and prose-rails sit, that prose-rails is not a git repo, how `cumulus new --path` resolves (cwd-relative, then relativized) and why the issue-body spelling `--path ../cumulus` fails, that the main checkout (not a worktree) is the port's dependency, first-commit-before-build so Package.resolved stays out of it, tailwind rbenv shim line under `cumulus dev`
+description: Cross-repo facts for planning any area:port issue — where prose-swift and prose-rails sit, that prose-rails is a checkout of the public nwwatson/prose (was a plain copy before 2026-12-07), how `cumulus new --path` resolves (cwd-relative, then relativized) and why the issue-body spelling `--path ../cumulus` fails, that the main checkout (not a worktree) is the port's dependency, first-commit-before-build so Package.resolved stays out of it, tailwind rbenv shim line under `cumulus dev`
 metadata:
   type: project
 ---
@@ -9,9 +9,11 @@ Established 2026-09-29 while planning #120 (prose-swift bootstrap).
 Verify paths still exist before citing.
 
 - Layout: `~/Projects/full-stack-vapor/{cumulus,prose-rails,prose-swift}`
-  are siblings. `prose-rails` is a **plain copy, not a git repository**
-  (`git log` there fails) — plans must not propose `git -C prose-rails`
-  anything. `prose-swift` (once #120 lands) consumes cumulus via
+  are siblings. `prose-rails` **is a git checkout of the public
+  `nwwatson/prose`** as of 2026-12-07 (`master`, c176ff7); before that it
+  was a plain copy, and older plans say so. Cite its SHA in a port plan.
+  It is read-only for the port: an upstream bug goes to `nwwatson/prose`
+  as an issue (public — describe Prose's code only). `prose-swift` (once #120 lands) consumes cumulus via
   `.package(name: "cumulus", path: "../cumulus")`, i.e. the **main
   checkout**, which must therefore be on `master` whenever the port is
   built; a worktree path there is ephemeral and wrong.

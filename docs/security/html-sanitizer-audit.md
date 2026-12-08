@@ -223,8 +223,10 @@ exists in any repo) and pin each of these:
 
 Each needs an ADR that extends 0031 before it can come back:
 
-- tables (`table tbody tr th td`); the text stays as paragraphs;
-- `data-language` on code blocks;
+- tables (`table colgroup col tbody tr th td`); the text stays as
+  paragraphs;
+- `data-language`, `data-highlight-language` and `spellcheck` on code
+  blocks;
 - every `style`, including highlight colours;
 - `ol start` and `li value` numbering;
 - `dir`;
@@ -232,6 +234,40 @@ Each needs an ADR that extends 0031 before it can come back:
 - `<s>` and `<u>` (text kept);
 - checklist `role`, `aria-checked` and `tabindex`;
 - `action-text-attachment` (M5).
+
+## #218: the editor-feature check
+
+The admin posts port (#218) saves its body through `HTMLSanitizer.post`
+(the YouTube embed) on create and update. Its editor is a `<textarea>` of
+HTML in M2, not Lexxy (#218's decision 4), so no editor adds these
+attributes unasked; the check asks what a body written the way Lexxy
+writes it would lose.
+
+prose-swift's `Tests/AppTests/Fixtures/editor-features/body.html` uses each
+feature in M2's scope, shaped like the fidelity inputs above.
+`PostSanitizerTests` pins its `removals(in:)` exactly, in document order,
+so a new loss or a newly allowed attribute fails the test:
+
+| Feature | Removed |
+|---|---|
+| headings | `dir` on `h2` and `p` |
+| lists | `start` on `ol`; `value` on each `li` |
+| code blocks | `spellcheck`, `data-language`, `data-highlight-language` on `pre`; `style` on inline `code` |
+| links | `target`, `rel` |
+| images | nothing on the `figure` or `img`; `style` on `em` in the caption |
+| YouTube embed | nothing |
+| tables | `table`, `colgroup`, `col` (twice), `tbody`, `tr`, `th`, `td` (text kept) |
+
+Every removal is a planned loss (above). `data-highlight-language`,
+`spellcheck`, `colgroup` and `col` were removed before this check too, but
+the list did not name them; it does now. No allowlist addition was made
+and no `extends 0031` record was written. Each one is a security decision
+that should arrive with the editor that needs it (the Lexxy issue filed
+from #218).
+
+The visible cost in M2: a table an admin types is flattened, and its
+cells' text is run together with nothing between (`<td>a</td><td>b</td>`
+becomes `ab`). prose-swift's README says so.
 
 ## Independent checks
 
