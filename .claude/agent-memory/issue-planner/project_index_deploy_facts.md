@@ -142,3 +142,28 @@ sees; the missing tag and the scratch rules cost the most exploration.
   must point at "Per-index lines" as well as "How `--force` replaces an index".
 - Compose loads `compose.override.yaml` by default; never tell a reader to append `-f …`
   to a subcommand (`logs app -f` is `--follow`).
+
+**App healthcheck and `--wait` semantics (probed 2026-12-08 planning #275; Docker 29.8.2, compose v5.6.0):**
+- The runtime image (`ubuntu:noble`) has bash 5.2.21 with `/dev/tcp`, plus `grep`, `head`,
+  `timeout`, `ps`; no `curl`, `wget`, `nc`. A bash script (`exec 3<>/dev/tcp/127.0.0.1/8080`,
+  `printf 'GET /up HTTP/1.1\r\nHost: …\r\nConnection: close\r\n\r\n'`, `read` the status
+  line, prefix-match `HTTP/1.1 200 `) works against a real Vapor app and on macOS bash 3.2.
+  The status line ends in `\r`; Vapor answers HTTP/1.0 requests with an HTTP/1.1 line.
+- apt `curl` on noble (after `ca-certificates tzdata`): 15 packages, 6447 kB.
+- With a healthcheck, `up -d --wait`: a container that **exits** before healthy ends the wait
+  with exit 1 `exited (N)` at any moment (inside the start period too); past
+  `start_period` + retries it exits 1 `is unhealthy` while the container **keeps running**;
+  healthy → exit 0. So a slow legitimate prepare past the budget is a false failure.
+- `restart: unless-stopped` + a failing service: `--wait` still exited 1 (3/3 runs) but said
+  `is unhealthy`, and the container loops (`RestartCount` grows). Never add `restart:` to
+  hide-prone templates without re-probing.
+- Override files merge single healthcheck keys and accept `disable: true` (a clean
+  with/without control for a probe). `docker compose config` on a generated compose file
+  needs no image.
+- A running container built from the template shape is a cheap real-Vapor target for
+  read-only `docker exec` probes (check `docker ps`; it belongs to another session).
+- The stock template `Note` index is non-unique, so no data makes its build fail; a
+  real-image "late refused build" needs a scratch edit to `unique: true` plus a large
+  seeded collection with one duplicate.
+- Check `gh pr diff <sibling>` for the exact hunk before choosing an insertion point in a
+  shared template file: three unchanged lines between two insertions merge cleanly.
