@@ -1,0 +1,432 @@
+#!/usr/bin/env bash
+# The index-migration probe (cumulus #214, M2): deploys an M2 image of
+# prose-swift over a database an M1 image created and seeded, and records
+# what the entrypoint's `App db prepare` prints and what the container does
+# when the declarations (a) add indexes, (b) change one, (c) add a unique
+# index over duplicate data. Its output, unedited, is transcript.txt beside
+# this file; README.md reads it. NOT part of bin/check: it needs a Docker
+# daemon and four image builds (about twenty minutes).
+#
+# Portable to macOS's bash 3.2 — no `timeout(1)`, no `sed -i`. Modelled on
+# prose-swift's bin/demo-m1.
+#
+# It never builds or writes inside a checkout. Source trees are scratch
+# copies under one mktemp directory: prose-swift is cloned from PROSE_REPO,
+# cumulus is `git archive`d from the repository this script lives in, and
+# every compile happens inside `docker build`. The declaration edits that
+# force the changed-index scenarios exist only in that scratch directory.
+#
+# Knobs (env vars, all optional; every value is printed in the header):
+#   PROSE_REPO     where to clone prose-swift from
+#                  (default git@github.com:nwwatson/prose-swift.git)
+#   PROSE_M1       prose-swift's last M1 commit (default 6945fce)
+#   CUMULUS_M1     the cumulus commit PROSE_M1 was built against (d3bd1d0)
+#   PROSE_M2       prose-swift for the M2 image (default 6680dc7)
+#   CUMULUS_M2     cumulus for the M2 images (default 28a2427)
+#   PROBE_PORT     host port for the app (default 8214)
+#   PROBE_TIMEOUT  seconds to wait for /up or an exit (default 180)
+#   PROBE_REUSE_IMAGES=1  reuse cumulus-214-* images that already exist and
+#                  keep them on exit (for re-running after a script fault;
+#                  a recorded transcript is made without it)
+#
+# Names: compose project cumulus-214-probe-<pid>, images cumulus-214-m1,
+# cumulus-214-m2, cumulus-214-m2-keys, cumulus-214-m2-options, database
+# cumulus_214_probe on the project's own mongo:8 (no published port).
+# Cleanup is `docker compose -p <project> down -v` and `docker rmi` of those
+# four tags, by the EXIT trap; nothing is removed by pattern.
+set -euo pipefail
+cd "$(dirname "$0")"
+REPO="$(git rev-parse --show-toplevel)"
+
+for tool in docker curl git openssl awk diff tar; do
+  command -v "$tool" >/dev/null 2>&1 || {
+    echo "error: $tool not found on PATH" >&2
+    exit 1
+  }
+done
+docker compose version >/dev/null 2>&1 || {
+  echo "error: 'docker compose' is not available" >&2
+  exit 1
+}
+
+PROSE_REPO="${PROSE_REPO:-git@github.com:nwwatson/prose-swift.git}"
+PROSE_M1="${PROSE_M1:-6945fce}"
+CUMULUS_M1="${CUMULUS_M1:-d3bd1d0}"
+PROSE_M2="${PROSE_M2:-6680dc7}"
+CUMULUS_M2="${CUMULUS_M2:-28a2427}"
+PORT="${PROBE_PORT:-8214}"
+TIMEOUT="${PROBE_TIMEOUT:-180}"
+REUSE="${PROBE_REUSE_IMAGES:-0}"
+for value in "$PORT" "$TIMEOUT"; do
+  case "$value" in
+    '' | *[!0-9]*)
+      echo "error: PROBE_PORT and PROBE_TIMEOUT must be positive integers; got '$value'" >&2
+      exit 1
+      ;;
+  esac
+done
+
+# Port pre-flight: curl exits 7 (connection refused) when nothing listens.
+if curl -s -o /dev/null "http://localhost:$PORT/" 2>/dev/null; then
+  echo "error: something is already listening on port $PORT (set PROBE_PORT)" >&2
+  exit 1
+fi
+
+PROJECT="cumulus-214-probe-$$"
+DB="cumulus_214_probe"
+IMAGES="cumulus-214-m1 cumulus-214-m2 cumulus-214-m2-keys cumulus-214-m2-options"
+SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/cumulus-214-probe.XXXXXX")"
+COMPOSE_STARTED=0
+COMPOSE_FILE_PATH=""
+
+# compose.yaml requires SECRET_KEY_BASE from M2 on (cumulus#216); the M1
+# file ignores it. Exported before the first compose call so the EXIT
+# trap's `down` has it too.
+SECRET_KEY_BASE="$(openssl rand -hex 64)"
+export SECRET_KEY_BASE
+
+compose() {
+  docker compose -p "$PROJECT" -f "$COMPOSE_FILE_PATH" -f "$SCRATCH/override.yaml" "$@"
+}
+
+cleanup() {
+  status=$?
+  set +e
+  if [ "$COMPOSE_STARTED" = 1 ]; then
+    compose down -v >/dev/null 2>&1
+  fi
+  if [ "$REUSE" != 1 ]; then
+    # shellcheck disable=SC2086
+    docker rmi $IMAGES >/dev/null 2>&1
+  fi
+  rm -rf "$SCRATCH"
+  exit "$status"
+}
+trap cleanup EXIT
+
+fail() {
+  echo "FAIL: $*" >&2
+  exit 1
+}
+
+# step [compose] <args…>: prints the command, runs it with stderr folded
+# into stdout, prints its exit status, and never stops the script. The
+# status is left in LAST.
+LAST=0
+step() {
+  if [ "$1" = compose ]; then
+    shift
+    printf '$ docker compose %s\n' "$*"
+    set +e
+    compose "$@" 2>&1
+    LAST=$?
+    set -e
+  else
+    printf '$ %s\n' "$*"
+    set +e
+    "$@" 2>&1
+    LAST=$?
+    set -e
+  fi
+  echo "[exit status $LAST]"
+}
+
+# mongo <js>: runs mongosh in the project's mongo container against the
+# probe database.
+mongo() {
+  printf '$ mongosh %s --eval %s\n' "$DB" "$1"
+  set +e
+  compose exec -T mongo mongosh --quiet "$DB" --eval "$1" 2>&1
+  LAST=$?
+  set -e
+  echo "[exit status $LAST]"
+}
+
+# indexes: every live index of every collection, one per line.
+indexes() {
+  echo "-- live indexes ($DB)"
+  compose exec -T mongo mongosh --quiet "$DB" --eval \
+    'db.getCollectionNames().sort().forEach(c => db[c].getIndexes().forEach(i => print(c, JSON.stringify(i))))'
+}
+
+app_container() { compose ps -aq app; }
+
+up_status() {
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://localhost:$PORT/up" 2>/dev/null || true)"
+  if [ -z "$code" ] || [ "$code" = 000 ]; then echo "no answer"; else echo "$code"; fi
+}
+
+# settle: waits until the app container has exited or GET /up answers ok.
+settle() {
+  waited=0
+  while :; do
+    cid="$(app_container)"
+    if [ -n "$cid" ] && [ "$(docker inspect -f '{{.State.Status}}' "$cid")" = exited ]; then return 0; fi
+    if [ "$(curl -s --max-time 5 "http://localhost:$PORT/up" 2>/dev/null || true)" = ok ]; then return 0; fi
+    waited=$((waited + 1))
+    [ "$waited" -le "$TIMEOUT" ] || fail "the app neither answered /up nor exited within ${TIMEOUT}s"
+    sleep 1
+  done
+}
+
+wait_for_up() {
+  settle
+  [ "$(up_status)" = 200 ] || fail "GET /up is not 200 (the app container exited)"
+}
+
+wait_for_exit() {
+  settle
+  [ "$(docker inspect -f '{{.State.Status}}' "$(app_container)")" = exited ] ||
+    fail "the app container is still running; expected it to exit"
+}
+
+# show_state [<since>]: what an operator can see after a deploy.
+show_state() {
+  echo "-- docker compose ps"
+  out="$(compose ps --format '{{.Service}}  {{.State}}  {{.Status}}')"
+  if [ -n "$out" ]; then echo "$out"; else echo "(prints nothing)"; fi
+  echo "-- docker compose ps -a"
+  compose ps -a --format '{{.Service}}  {{.State}}  {{.Status}}'
+  cid="$(app_container)"
+  echo "-- app container: $(docker inspect -f 'status={{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}}' "$cid")"
+  if [ -n "${1:-}" ]; then
+    echo "-- docker compose logs --no-log-prefix --since $1 app"
+    compose logs --no-log-prefix --since "$1" app 2>&1
+  else
+    echo "-- docker compose logs --no-log-prefix app"
+    compose logs --no-log-prefix app 2>&1
+  fi
+  echo "-- GET /up: $(up_status)"
+}
+
+# deploy <image> <compose file>: `docker compose up -d`, as an operator runs
+# it. A new image makes compose recreate the app container (it stops the old
+# one first); the same image again restarts an exited one. The log printed
+# is this start's only (`--since`).
+deploy() {
+  COMPOSE_FILE_PATH="$2"
+  {
+    echo "services:"
+    echo "  app:"
+    echo "    image: $1"
+    echo "    ports: !override"
+    echo "      - \"$PORT:8080\""
+    echo "    environment:"
+    echo "      MONGO_URL: mongodb://mongo:27017/$DB"
+  } >"$SCRATCH/override.yaml"
+  COMPOSE_STARTED=1
+  t="$(since)"
+  echo "## deploy $1 (compose file: ${2#"$SCRATCH"/})"
+  step compose up -d --no-build
+  settle
+  show_state "$t"
+}
+
+# since: a timestamp for `logs --since`, one second clear of earlier lines.
+since() {
+  sleep 1
+  date -u +%Y-%m-%dT%H:%M:%SZ
+}
+
+restart_app() {
+  t="$(since)"
+  step compose restart app
+  settle
+  show_state "$t"
+}
+
+reset_to_m1() {
+  echo "## reset: a fresh database, deployed and seeded by the M1 image"
+  if [ "$COMPOSE_STARTED" = 1 ]; then compose down -v >/dev/null 2>&1; fi
+  deploy cumulus-214-m1 "$M1_TREE/compose.yaml"
+  [ "$(up_status)" = 200 ] || fail "the M1 image did not come up"
+  step compose exec -T app ./App db seed --allow-production
+  [ "$LAST" = 0 ] || fail "the M1 seed failed"
+  indexes
+}
+
+# describe <clone> <sha>
+describe() {
+  git -C "$1" log -1 --date=short --format='%h %ad %s' "$2"
+}
+
+PROSE_SRC="$SCRATCH/prose-src"
+git clone --quiet --no-hardlinks "$PROSE_REPO" "$PROSE_SRC"
+for sha in "$PROSE_M1" "$PROSE_M2"; do
+  git -C "$PROSE_SRC" rev-parse --verify --quiet "$sha^{commit}" >/dev/null ||
+    fail "prose-swift has no commit $sha in $PROSE_REPO"
+done
+for sha in "$CUMULUS_M1" "$CUMULUS_M2"; do
+  git -C "$REPO" rev-parse --verify --quiet "$sha^{commit}" >/dev/null ||
+    fail "cumulus has no commit $sha"
+done
+
+echo "== cumulus #214 index-migration probe =="
+echo "date (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+echo "host: $(uname -sm)"
+echo "docker server: $(docker version --format '{{.Server.Version}} ({{.Server.Os}}/{{.Server.Arch}})')"
+echo "docker compose: $(docker compose version --short)"
+echo "M1 image: prose-swift $(describe "$PROSE_SRC" "$PROSE_M1")"
+echo "          cumulus     $(describe "$REPO" "$CUMULUS_M1")"
+echo "M2 image: prose-swift $(describe "$PROSE_SRC" "$PROSE_M2")"
+echo "          cumulus     $(describe "$REPO" "$CUMULUS_M2")"
+echo "prose-swift cloned from: $PROSE_REPO"
+echo "compose project: $PROJECT; database: $DB; app port: $PORT; reuse images: $REUSE"
+
+M1_TREE="$SCRATCH/prose-m1"
+M2_TREE="$SCRATCH/prose-m2"
+KEYS_TREE="$SCRATCH/prose-m2-keys"
+OPTIONS_TREE="$SCRATCH/prose-m2-options"
+CUMULUS_M1_TREE="$SCRATCH/cumulus-m1"
+CUMULUS_M2_TREE="$SCRATCH/cumulus-m2"
+for dir in "$M1_TREE" "$M2_TREE" "$KEYS_TREE" "$OPTIONS_TREE" "$CUMULUS_M1_TREE" "$CUMULUS_M2_TREE"; do
+  mkdir -p "$dir"
+done
+git -C "$PROSE_SRC" archive "$PROSE_M1" | tar -x -C "$M1_TREE"
+for dir in "$M2_TREE" "$KEYS_TREE" "$OPTIONS_TREE"; do
+  git -C "$PROSE_SRC" archive "$PROSE_M2" | tar -x -C "$dir"
+done
+git -C "$REPO" archive "$CUMULUS_M1" | tar -x -C "$CUMULUS_M1_TREE"
+git -C "$REPO" archive "$CUMULUS_M2" | tar -x -C "$CUMULUS_M2_TREE"
+
+echo "== the forced declaration changes (scratch copies only) =="
+# cumulus-214-m2-keys: a key change on posts — categoryID gains publishedAt,
+# and the admin listing index the issue expects is added.
+post="app/models/Post.swift"
+awk '{
+  t = $0; sub(/^ +/, "", t)
+  if (t == "Index(\\.categoryID),") {
+    ind = substr($0, 1, length($0) - length(t))
+    print ind "Index(\\.categoryID, \\.publishedAt),"
+    print ind "Index(\\.status, \\.updatedAt),"
+    next
+  }
+  print
+}' "$M2_TREE/$post" >"$KEYS_TREE/$post"
+# cumulus-214-m2-options: an option change on identities — the same keys,
+# no longer sparse.
+identity="app/models/Identity.swift"
+sed 's/Index(\\\.handle, unique: true, sparse: true)/Index(\\.handle, unique: true)/' \
+  "$M2_TREE/$identity" >"$OPTIONS_TREE/$identity"
+for pair in "$KEYS_TREE:$post" "$OPTIONS_TREE:$identity"; do
+  tree="${pair%%:*}"
+  file="${pair#*:}"
+  set +e
+  (cd "$SCRATCH" && diff -u "${M2_TREE#"$SCRATCH"/}/$file" "${tree#"$SCRATCH"/}/$file")
+  changed=$?
+  set -e
+  [ "$changed" = 1 ] || fail "the edit to ${tree#"$SCRATCH"/}/$file did not apply"
+done
+
+echo "== docker build (sequential) =="
+build() {
+  tag="$1"
+  prose="$2"
+  cumulus="$3"
+  if [ "$REUSE" = 1 ] && docker image inspect "$tag" >/dev/null 2>&1; then
+    echo "$tag: reused (PROBE_REUSE_IMAGES=1)"
+    return 0
+  fi
+  SECONDS=0
+  if ! docker build --progress=plain --build-context "cumulus=$cumulus" -t "$tag" "$prose" \
+    >"$SCRATCH/build-$tag.log" 2>&1; then
+    tail -40 "$SCRATCH/build-$tag.log" >&2
+    fail "docker build $tag failed"
+  fi
+  echo "$tag: built in ${SECONDS}s from ${prose#"$SCRATCH"/} + ${cumulus#"$SCRATCH"/}"
+}
+build cumulus-214-m1 "$M1_TREE" "$CUMULUS_M1_TREE"
+build cumulus-214-m2 "$M2_TREE" "$CUMULUS_M2_TREE"
+build cumulus-214-m2-keys "$KEYS_TREE" "$CUMULUS_M2_TREE"
+build cumulus-214-m2-options "$OPTIONS_TREE" "$CUMULUS_M2_TREE"
+
+M1_COMPOSE="$M1_TREE/compose.yaml"
+M2_COMPOSE="$M2_TREE/compose.yaml"
+
+echo
+echo "== S0 — baseline: the M1 image's deployed, seeded database =="
+reset_to_m1
+
+echo
+echo "== S1 — new indexes: the stock M2 image over the M1 database =="
+deploy cumulus-214-m2 "$M2_COMPOSE"
+[ "$(up_status)" = 200 ] || fail "S1 is the positive control and the M2 image did not come up"
+indexes
+echo "## restart: the second start's prepare"
+restart_app
+step compose exec -T app ./App db prepare --check
+
+echo
+echo "== S4 — a hand-made TTL index on sessions.expiresAt (on S1's state) =="
+mongo 'printjson(db.sessions.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }))'
+restart_app
+step compose exec -T app ./App db prepare --check
+indexes
+
+echo
+echo "== S2a — changed keys: posts.categoryID_1 becomes categoryID_1_publishedAt_1 =="
+reset_to_m1
+deploy cumulus-214-m2-keys "$M2_COMPOSE"
+indexes
+echo "## restart: the undeclared line on the next start"
+restart_app
+echo "## the operator prunes, once the old version is drained"
+step compose run --rm app ./App db prepare --prune
+indexes
+
+echo
+echo "== S2b — changed options: identities.handle_1 loses sparse (a conflict) =="
+reset_to_m1
+deploy cumulus-214-m2-options "$M2_COMPOSE"
+wait_for_exit
+indexes
+echo "## the same deploy with --wait"
+t="$(since)"
+step compose up -d --no-build --wait --wait-timeout "$TIMEOUT"
+settle
+show_state "$t"
+echo "## recovery"
+step compose run --rm app ./App db prepare --check
+step compose run --rm app ./App db prepare --force
+indexes
+deploy cumulus-214-m2-options "$M2_COMPOSE"
+[ "$(up_status)" = 200 ] || echo "(the app did not come up after --force)"
+
+echo
+echo "== S2c — --force whose recreate the server refuses =="
+reset_to_m1
+deploy cumulus-214-m2-options "$M2_COMPOSE"
+wait_for_exit
+echo "## two identities without a handle: legal under the live sparse index"
+mongo 'printjson(db.identities.insertMany([
+  { _id: ObjectId(), name: "No Handle A", isAuthor: false, createdAt: new Date(), updatedAt: new Date() },
+  { _id: ObjectId(), name: "No Handle B", isAuthor: false, createdAt: new Date(), updatedAt: new Date() }
+]))'
+step compose run --rm app ./App db prepare --force
+indexes
+echo "## the deploy again"
+deploy cumulus-214-m2-options "$M2_COMPOSE"
+
+echo
+echo "== S3 — a unique index over duplicate data: users.email =="
+reset_to_m1
+echo "## two users with one email, before the M2 deploy"
+mongo 'printjson(db.users.insertMany([
+  { _id: ObjectId(), email: "dup@example.com", identityID: ObjectId(), passwordDigest: "x", role: "writer", createdAt: new Date(), updatedAt: new Date() },
+  { _id: ObjectId(), email: "dup@example.com", identityID: ObjectId(), passwordDigest: "x", role: "writer", createdAt: new Date(), updatedAt: new Date() }
+]))'
+deploy cumulus-214-m2 "$M2_COMPOSE"
+wait_for_exit
+indexes
+echo "## recovery: delete one duplicate, deploy again"
+mongo 'printjson(db.users.deleteOne({ email: "dup@example.com" }))'
+deploy cumulus-214-m2 "$M2_COMPOSE"
+
+echo
+echo "== S5 — closing state =="
+wait_for_up
+step compose exec -T app ./App db prepare --check
+indexes
+
+echo
+echo "probe: done"

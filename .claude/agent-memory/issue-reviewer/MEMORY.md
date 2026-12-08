@@ -40,4 +40,5 @@
 - [Scaffold generator probes](cumulus-scaffold-generator-probes.md) — #248 (#213) r1 one Blocking, r2 no Blocking: basename twins, odd-argument batch loop, reserved list misses AppTemplate types (`Response`, `Environment`); quote `?` in zsh.
 - [Auth port probes](cumulus-auth-port-probes.md) — #216 (prose-swift #10) no Blocking; baseline-regeneration diff, scratch mutant loop, write-on-GET breaks `App import`, seeded admin under --allow-production, Taxonomy flake.
 - [Admin layout port probes](cumulus-admin-layout-port-probes.md) — #217 (prose-swift #12) no Blocking; read-only scratch copy, filter-wiring mutant survives, `current_page?` slash and query facts for #218.
+- [Risk-probe transcript review](cumulus-risk-probe-transcript-review.md) — #259 (#214) no Blocking; no-Docker forensic checks (ObjectId timestamps, archive mtimes), `--wait` without healthcheck, attached-vs-detached README command.
 - [Admin posts port probes](cumulus-admin-posts-port-probes.md) — #218 (prose-swift #13) no Blocking; slug `new` 404s its edit page, layered-sanitize mutants survive together, Rails-oracle differential recipe.
