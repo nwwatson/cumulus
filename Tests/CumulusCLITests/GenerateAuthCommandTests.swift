@@ -7,7 +7,7 @@ import Testing
 @testable import cumulus_cli
 
 /// Every file `cumulus g auth` writes (ADR 0029 §5), relative to the app:
-/// nine Swift app files, five views and two test files. `templateMatchesTheFileList`
+/// ten Swift app files, five views and two test files. `templateMatchesTheFileList`
 /// checks it against `Sources/cumulus/AuthTemplate/**` both ways, so a
 /// template file added without an entry here fails.
 let generatedAuthFiles: [String] = [
@@ -15,6 +15,7 @@ let generatedAuthFiles: [String] = [
     "app/models/User.swift",
     "app/models/Session.swift",
     "app/models/Current.swift",
+    "app/models/Current+Authentication.swift",
     "app/controllers/Authentication.swift",
     "app/controllers/admin/Admin.swift",
     "app/controllers/admin/SessionsController.swift",
@@ -109,6 +110,104 @@ struct GenerateAuthCommandTests {
             try GeneratorTestSupport.runCommand(["g", "auth", app.path, "--force"])
             let template = try AuthGenerator.templateRoot().appendingPathComponent("app/models/User.swift")
             #expect(try Data(contentsOf: edited) == Data(contentsOf: template))
+        }
+    }
+
+    // ADR 0035 decision 2: an app's own `Current.swift` is kept under every
+    // policy, `--force` included, and is never a conflict.
+    @Test(
+        "keeps an app's own Current.swift and writes every other file",
+        arguments: [[], ["--skip"], ["--force"]])
+    func keepsAnAppsOwnCurrent(flags: [String]) throws {
+        try GeneratorTestSupport.withApp { app in
+            let mine = Data(
+                "import CumulusCore\n\nenum Current {\n    static let site = RequestLocal<String>()\n}\n".utf8
+            )
+            let current = app.appendingPathComponent("app/models/Current.swift")
+            try mine.write(to: current)
+
+            try GeneratorTestSupport.runCommand(["g", "auth", app.path] + flags)
+            #expect(try Data(contentsOf: current) == mine)
+            let root = try AuthGenerator.templateRoot()
+            for path in generatedAuthFiles where path != "app/models/Current.swift" {
+                let copied = try Data(contentsOf: app.appendingPathComponent(path))
+                #expect(
+                    copied == (try Data(contentsOf: root.appendingPathComponent(path))), "\(path) differs")
+            }
+
+            let policy = try #require(CumulusCLI.parseAsRoot(["g", "auth"] + flags) as? GenerateAuth).write
+                .policy()
+            let again = try AuthGenerator(app: app).generate(policy: policy)
+            for outcome in again {
+                #expect(
+                    outcome.action == (outcome.path == "app/models/Current.swift" ? .skip : .identical),
+                    "\(outcome)")
+            }
+            let paths = again.map(\.path)
+            let extensionIndex = try #require(paths.firstIndex(of: "app/models/Current+Authentication.swift"))
+            #expect(paths[extensionIndex + 1] == "app/models/Current.swift")
+            #expect(AuthGenerator.keptCurrent(in: again))
+        }
+    }
+
+    @Test("`--force` over an edited app overwrites User.swift and still keeps Current.swift")
+    func forceStillKeepsCurrent() throws {
+        try GeneratorTestSupport.withApp { app in
+            try GeneratorTestSupport.runCommand(["g", "auth", app.path])
+            let user = app.appendingPathComponent("app/models/User.swift")
+            let current = app.appendingPathComponent("app/models/Current.swift")
+            try Data("// my user\n".utf8).write(to: user)
+            try Data("// my current\n".utf8).write(to: current)
+
+            let forced = try AuthGenerator(app: app).generate(policy: .force)
+            #expect(forced.first { $0.path == "app/models/User.swift" }?.action == .force)
+            #expect(forced.first { $0.path == "app/models/Current.swift" }?.action == .skip)
+            #expect(try Data(contentsOf: current) == Data("// my current\n".utf8))
+        }
+    }
+
+    @Test("an app with Current.swift elsewhere under app/ is not refused")
+    func currentElsewhereIsNotRefused() throws {
+        try GeneratorTestSupport.withApp { app in
+            let elsewhere = app.appendingPathComponent("app/lib/Current.swift")
+            try FileManager.default.createDirectory(
+                at: elsewhere.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("enum Current {}\n".utf8).write(to: elsewhere)
+
+            try GeneratorTestSupport.runCommand(["g", "auth", app.path])
+            #expect(
+                !FileManager.default.fileExists(
+                    atPath: app.appendingPathComponent("app/models/Current.swift").path))
+            #expect(
+                FileManager.default.fileExists(
+                    atPath: app.appendingPathComponent("app/models/Current+Authentication.swift").path))
+        }
+    }
+
+    @Test("`g auth --help` says Current.swift is kept")
+    func helpSaysCurrentIsKept() {
+        let help = CumulusCLI.helpMessage(for: GenerateAuth.self, columns: 1000)
+        #expect(help.contains("app/models/Current.swift"), "\(help)")
+    }
+
+    // ADR 0035 decision 3.
+    @Test("prints the kept-Current step only when Current.swift is skipped")
+    func printsTheKeptCurrentStepOnlyOnSkip() throws {
+        let manifest = try GeneratorTestSupport.manifest(withTesting: true)
+        #expect(
+            AuthGenerator.instructions(manifest: manifest, keptCurrent: true).contains(
+                AuthGenerator.keptCurrentStep))
+        #expect(
+            !AuthGenerator.instructions(manifest: manifest, keptCurrent: false).contains(
+                AuthGenerator.keptCurrentStep))
+        #expect(AuthGenerator.keptCurrentStep.contains("delete any `session` or `user`"))
+
+        try GeneratorTestSupport.withApp { app in
+            let created = try AuthGenerator(app: app).generate(policy: .refuse)
+            #expect(!AuthGenerator.keptCurrent(in: created))
+            try Data("// mine\n".utf8).write(to: app.appendingPathComponent("app/models/Current.swift"))
+            let kept = try AuthGenerator(app: app).generate(policy: .refuse)
+            #expect(AuthGenerator.keptCurrent(in: kept))
         }
     }
 
@@ -276,6 +375,26 @@ struct GenerateAuthCommandTests {
                 #expect(
                     try GeneratorTestSupport.snapshot(app) == before, "an identical re-run changed a file")
 
+                // ADR 0035: an app `Current` with its own static is kept under
+                // `.refuse` and `.force`, and builds beside the extension.
+                try Self.plantOwnCurrent(in: app)
+                let mine = try GeneratorTestSupport.snapshot(app)
+                for policy in [WritePolicy.refuse, .force] {
+                    let kept = try AuthGenerator(app: app).generate(policy: policy)
+                    for outcome in kept {
+                        #expect(
+                            outcome.action
+                                == (outcome.path == AuthGenerator.currentPath ? .skip : .identical),
+                            "\(policy): \(outcome)")
+                    }
+                    #expect(try GeneratorTestSupport.snapshot(app) == mine, "\(policy) changed a file")
+                }
+                let rebuild = try GeneratorTestSupport.run([
+                    "swift", "build", "--build-tests", "--package-path", app.path,
+                ])
+                #expect(
+                    rebuild.status == 0, "swift build with the app's own Current failed:\n\(rebuild.output)")
+
                 guard databaseReachable else { return }
                 let test = try GeneratorTestSupport.run(
                     ["swift", "test", "--skip-build", "--package-path", app.path],
@@ -314,6 +433,32 @@ struct GenerateAuthCommandTests {
                 )
                 .replacingOccurrences(of: routes, with: AuthGenerator.configureSnippet + "\n\n" + routes)
         }
+    }
+
+    /// Replaces the generated `Current.swift` with one that has a static of
+    /// its own, and adds a file that reads it beside `session` and `user`.
+    private static func plantOwnCurrent(in app: URL) throws {
+        let current = """
+            import CumulusCore
+
+            /// The app's own request context.
+            enum Current {
+                /// The site being served.
+                static let site = RequestLocal<String>()
+            }
+
+            """
+        let reader = """
+            import CumulusCore
+
+            /// Every request local, the app's own and the ones `g auth` adds.
+            func requestLocals() -> (RequestLocal<String>, RequestLocal<Session>, RequestLocal<User>) {
+                (Current.site, Current.session, Current.user)
+            }
+
+            """
+        try Data(current.utf8).write(to: app.appendingPathComponent(AuthGenerator.currentPath))
+        try Data(reader.utf8).write(to: app.appendingPathComponent("app/models/RequestLocals.swift"))
     }
 
     // MARK: Helpers

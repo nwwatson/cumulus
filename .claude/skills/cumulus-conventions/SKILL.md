@@ -562,6 +562,19 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   app, through the shared write policy below: an unchanged re-run prints
   `identical`; a file with other bytes refuses the run unless `--skip` or
   `--force`.
+- `Current` is split (ADR 0035): `app/models/Current.swift` holds only
+  `enum Current {}` and is created only when missing — an app's own
+  `Current.swift` is kept as `skip` under every policy, `--force` included,
+  and never refuses the run. `Current.session` and `Current.user` live in
+  `app/models/Current+Authentication.swift` (`extension Current`), always
+  written, so an app's own statics (`Current.site`) sit beside them. When
+  `Current.swift` is kept, a printed step says to delete any `session` or
+  `user` it already declares (an app that ran `g auth` before has them; the
+  build fails with `ambiguous use of 'user'` at a reader until they go —
+  deleting the extension does not help, the next run writes it again). An
+  app that declares `Current` in a file with another name gets the empty
+  `Current.swift` and "invalid redeclaration of 'Current'": delete the
+  generated `Current.swift`.
 - It edits no existing file. It prints what to add by hand: the
   `Group(before: StartFormToken()) { adminSetup; adminSession;
   Group(before: RequireAuthentication()) { adminRoot } }` block in

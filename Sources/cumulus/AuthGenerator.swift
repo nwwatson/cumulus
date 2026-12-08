@@ -12,10 +12,21 @@ import Foundation
 /// instead; and it writes through ``GeneratedFileWriter`` (ADR 0033
 /// decision 2): a file with the same bytes is `identical`, and one with
 /// other bytes refuses the run unless `--skip` keeps it or `--force`
-/// overwrites it.
+/// overwrites it. The exception is `app/models/Current.swift`, created only
+/// when missing and otherwise kept under every policy (ADR 0035): the auth
+/// statics live in `Current+Authentication.swift`, an extension of the
+/// app's own `Current`.
 struct AuthGenerator {
     /// The app's root directory, already checked by `Dev.applicationDirectory`.
     let app: URL
+
+    /// The template files written only when the app lacks them, and never
+    /// overwritten, `--force` included (ADR 0035 decision 2).
+    static let createIfMissingPaths: Set<String> = [currentPath]
+
+    /// The app's `Current` declaration, which `g auth` creates only when
+    /// missing.
+    static let currentPath = "app/models/Current.swift"
 
     /// Locates the `AuthTemplate` resource bundled with the CLI executable.
     static func templateRoot() throws -> URL {
@@ -57,13 +68,22 @@ struct AuthGenerator {
     /// Writes every file under `root` into `app` through
     /// ``GeneratedFileWriter``, bytes verbatim, sorted by path. Under
     /// `.refuse` a file that exists with other bytes throws
-    /// `GeneratorError.filesExist` before anything is written. Taking `root`
-    /// is a test seam, as in `AppGenerator.generate(from:)`.
+    /// `GeneratorError.filesExist` before anything is written, except one of
+    /// ``createIfMissingPaths``, which is kept as `skip`. Taking `root` is a
+    /// test seam, as in `AppGenerator.generate(from:)`.
     func generate(policy: WritePolicy, from root: URL) throws -> [GeneratedFileWriter.Outcome] {
         let files = try Self.files(from: root).map { path in
-            GeneratedFile(path: path, contents: try Data(contentsOf: root.appendingPathComponent(path)))
+            GeneratedFile(
+                path: path, contents: try Data(contentsOf: root.appendingPathComponent(path)),
+                createIfMissing: Self.createIfMissingPaths.contains(path))
         }
         return try GeneratedFileWriter(app: app).write(files, policy: policy)
+    }
+
+    /// Whether the app's own `Current.swift` was kept, so the printed steps
+    /// need ``keptCurrentStep``.
+    static func keptCurrent(in outcomes: [GeneratedFileWriter.Outcome]) -> Bool {
+        outcomes.contains { $0.path == currentPath && $0.action == .skip }
     }
 
     // MARK: Printed steps
@@ -97,11 +117,19 @@ struct AuthGenerator {
     /// product lacks; the generated tests need it.
     static let testingProductLine = #"                .product(name: "CumulusTesting", package: "cumulus"),"#
 
+    /// The step printed when the app's `Current.swift` was kept (ADR 0035
+    /// decision 3): an app that ran `g auth` before has `session` and `user`
+    /// there, which the extension now declares too.
+    static let keptCurrentStep =
+        "In app/models/Current.swift (kept), delete any `session` or `user` your Current already declares: "
+        + "Current+Authentication.swift declares them now."
+
     /// The steps printed after the `create` lines: the code to add by hand,
     /// since the generator edits no existing file (ADR 0029 §5). `manifest`
     /// is the app's `Package.swift`; the CumulusTesting step is printed only
-    /// when it does not name the product.
-    static func instructions(manifest: String) -> String {
+    /// when it does not name the product. `keptCurrent` puts
+    /// ``keptCurrentStep`` first (ADR 0035 decision 3).
+    static func instructions(manifest: String, keptCurrent: Bool = false) -> String {
         var steps = [
             "In app/config/routes.swift, add inside `body`:\n\n\(routesSnippet)",
             "In app/config/configure.swift, add \(modelsLine) to `app.cumulus.models`.",
@@ -114,6 +142,7 @@ struct AuthGenerator {
             steps.append(
                 "In Package.swift, add to the AppTests target's dependencies:\n\n\(testingProductLine)")
         }
+        if keptCurrent { steps.insert(keptCurrentStep, at: 0) }
         let numbered = steps.enumerated().map { "\($0.offset + 1). \($0.element)" }
         return "\nNext steps:\n\n" + numbered.joined(separator: "\n\n") + "\n"
     }

@@ -123,7 +123,7 @@ code. #16, added later, is not in these counts and needs its own ADR.
   - [x] #249 — Gap: `cumulus new`'s Note.swift declares `Author`, so `g scaffold Author` writes a duplicate type (found in PR #248 review)
   - [ ] #253 — Gap: `g scaffold --skip` writes `{ post.bodyHTML }` in a `<textarea>`, which compiles and renders raw when the model's field is `SafeHTML` (found in #218)
 - [x] #216 — Port: admin authentication — User, Session, setup, sign in/out (via `cumulus g auth`)
-  - [ ] #245 — Gap: `cumulus g auth` refuses in an app that already has app/models/Current.swift (found in #216)
+  - [x] #245 — Gap: `cumulus g auth` refuses in an app that already has app/models/Current.swift (found in #216)
   - [ ] #246 — CLI: `g auth` follow-ups from the #216 port — error order, seed path, SECRET_KEY_BASE, tokenless sign-in test
 - [x] #217 — Port: admin layout, flash and dashboard stub
 - [x] #214 — Risk: index migrations in anger — new and changed indexes against a deployed M1 database (probe and transcript: `docs/demos/m2/index-migrations/`)
