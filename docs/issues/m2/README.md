@@ -115,7 +115,7 @@ code. #16, added later, is not in these counts and needs its own ADR.
 - [x] #210 — Core: CSRF protection — `form_token` cookie, `context.csrfTokenField`, verification on non-GET
 - [x] #211 — View: datetime-local helper and form round-trip tests (ADR 0028)
   - [x] ADR 0032 follow-up: round-trip tests use `TestBrowser`; no second token reader
-  - [ ] #242 — Testing: `TestBrowser.decodeReferences` misses a reference followed by a combining mark (found in #211 review)
+  - [x] #242 — Testing: `TestBrowser.decodeReferences` misses a reference followed by a combining mark (found in #211 review)
 - [x] #212 — CLI: `cumulus g auth` — User, Session, sessions controller, auth filters, setup-when-empty
   - [x] ADR 0032 follow-up: `cumulus new` layout emits `context.csrfMetaTags`; generated tests use `TestBrowser`
 - [x] #213 — CLI: `cumulus g model|controller|scaffold`
