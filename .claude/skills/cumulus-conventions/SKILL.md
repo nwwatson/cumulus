@@ -587,15 +587,17 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   Group(before: RequireAuthentication()) { adminRoot } }` block in
   `Routes.body`, `User.self, Session.self` in `app.cumulus.models`, the
   `secrets.configure()` and test bcrypt lines before `routes(_:)`, the
-  `SECRET_KEY_BASE` hint, `db prepare`, and the `AppTests` CumulusTesting
+  `SECRET_KEY_BASE` step (the `compose.yaml` line and `.env`), `db prepare`, and the `AppTests` CumulusTesting
   line when `Package.swift` lacks it.
 - A password a form typed lives in the model's own `password` and
   `passwordConfirmation: String?` fields, for the validations to check. Set
   them with `user.setPassword(plain, confirmation:, using: req.password.async)`
-  (seeds and tests: `app.password.async`), which also hashes, then `create`.
+  (tests: `app.password.async`), which also hashes, then `create`.
   `beforeSave` clears both, and a `nil` optional is not stored, so only the
-  bcrypt digest reaches Mongo. `insert(on:)` runs no hooks: never use it for
-  users. `setPassword` ignores an empty password, as Rails' `password=`
+  bcrypt digest reaches Mongo. `insert(on:)` runs no hooks: never `insert` a user whose
+  `password` is set. Seeds pass `passwordDigest: try app.password.hash(…)`
+  and an already-normalized email inside `firstOrInsert`, and leave
+  `password` nil. `setPassword` ignores an empty password, as Rails' `password=`
   ignores `""` (create reports "can't be blank", update keeps the digest),
   and `User.authenticate` refuses one before any lookup.
 - Email is trimmed and lowercased in `beforeValidation`, so the unique index

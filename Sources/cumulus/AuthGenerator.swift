@@ -139,9 +139,23 @@ struct AuthGenerator {
             if app.environment == .testing { app.passwords.use(.bcrypt(cost: 4)) }
         """
 
-    /// Where the signing key comes from outside development and testing.
-    static let secretHint =
-        "Outside development and testing, set SECRET_KEY_BASE (at least 32 bytes): openssl rand -hex 64"
+    /// The `compose.yaml` line that passes `SECRET_KEY_BASE` to the app. The
+    /// `cumulus new` template carries it commented out, behind `# `.
+    static let composeSecretLine =
+        "SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE (openssl rand -hex 64)}"
+
+    /// Where the signing key comes from outside development and testing. True
+    /// for an app with no `compose.yaml` and for one whose file already has
+    /// the line commented out, so it asserts neither.
+    static let secretHint = """
+        Outside development and testing the app refuses to boot without SECRET_KEY_BASE (at least 32 bytes).
+        In compose.yaml, under the app service's environment:, add this line (uncomment it if it is already there):
+
+              \(composeSecretLine)
+
+        Then set SECRET_KEY_BASE in the environment, or in the .env beside compose.yaml. \
+        `openssl rand -hex 64` makes one.
+        """
 
     /// The `AppTests` dependency an app made before CumulusTesting was a
     /// product lacks; the generated tests need it.

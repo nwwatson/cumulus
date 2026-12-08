@@ -125,7 +125,8 @@ code. #16, added later, is not in these counts and needs its own ADR.
   - [x] #274 — Gap: `SafeHTML` interpolated in a `<textarea>`, `<title>` or attribute value is written raw (found in #253; ADR 0038)
 - [x] #216 — Port: admin authentication — User, Session, setup, sign in/out (via `cumulus g auth`)
   - [x] #245 — Gap: `cumulus g auth` refuses in an app that already has app/models/Current.swift (found in #216)
-  - [ ] #246 — CLI: `g auth` follow-ups from the #216 port — error order, seed path, SECRET_KEY_BASE, tokenless sign-in test
+  - [x] #246 — CLI: `g auth` follow-ups from the #216 port — error order, seed path, SECRET_KEY_BASE, tokenless sign-in test
+    - [ ] #268 — Gap: `g scaffold` prints secrets.configure() but not the SECRET_KEY_BASE step (found planning #246)
 - [x] #217 — Port: admin layout, flash and dashboard stub
 - [x] #214 — Risk: index migrations in anger — new and changed indexes against a deployed M1 database (probe and transcript: `docs/demos/m2/index-migrations/`)
   - Session expiry decided 2026-12-07: lazy deletion only, as Prose does — no TTL index, no `Index` change in M2 (recorded on #212)

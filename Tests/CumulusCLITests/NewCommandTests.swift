@@ -183,6 +183,8 @@ struct NewCommandTests {
             let envExample = try String(
                 contentsOf: destination.appendingPathComponent(".env.example"), encoding: .utf8)
             #expect(envExample.contains("MONGO_URL=mongodb://localhost:27017/hello_development"))
+            #expect(envExample.contains("# SECRET_KEY_BASE="))
+            #expect(!envExample.split(separator: "\n").contains { $0.hasPrefix("SECRET_KEY_BASE=") })
             let gitignore = try String(
                 contentsOf: destination.appendingPathComponent(".gitignore"), encoding: .utf8)
             #expect(gitignore.contains("!.env.example"))
@@ -649,6 +651,13 @@ struct NewCommandTests {
             // The app's own build is the default: `image:` appears once, for mongo.
             #expect(compose.components(separatedBy: "image:").count == 2)
             #expect(compose.contains("build: ."))
+            // SECRET_KEY_BASE is there for the app to uncomment, never live: a live
+            // `${…:?}` makes every compose command fail until it is set.
+            #expect(compose.contains("      # " + AuthGenerator.composeSecretLine))
+            #expect(
+                !compose.split(separator: "\n").contains {
+                    $0.trimmingCharacters(in: .whitespaces).hasPrefix("SECRET_KEY_BASE:")
+                })
         }
     }
 
