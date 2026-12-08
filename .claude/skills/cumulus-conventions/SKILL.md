@@ -86,6 +86,12 @@ Rules that must hold in every template you write:
 - `{ expr }` is Swift, HTML-escaped unless the value is `SafeHTML`. There is
   no raw()/unsafe helper — if you need raw output, the value's type must be
   SafeHTML (sanitized upstream).
+- A `SafeHTML` (or `SafeHTML?`) in `<title>` or `<textarea>` content or in an
+  attribute value (`title="{ x }"`, `value={ x }`) is a compile error at the
+  template line (ADR 0038): trusted markup there would end the region it
+  sits in. Write `{ post.bodyHTML.value }` (`?.value` for an optional) to show
+  the markup as text. Element text and `<noscript>` content keep `SafeHTML`
+  raw.
 - Outside `<style>` (below), `{ }` accepts `String`, `SafeHTML`, anything
   `CustomStringConvertible` (`Int`, `Double`, `Bool`, `Date`, `UUID`, …), and
   optionals of those; `nil` renders nothing. Inside `<style>` only a
@@ -183,8 +189,8 @@ Rules that must hold in every template you write:
 - Forms are plain HTML (ADR 0028): put `{ context.csrfTokenField }` first,
   and type each `name` to match its `Draft` field. Every form needs a round-trip
   test, because a misspelt optional field erases its stored value. In a
-  `<textarea>`, write `{ post.bodyHTML.value }`, never the `SafeHTML` itself, and
-  put the value on the line after the tag. A select must offer the stored value.
+  `<textarea>`, write `{ post.bodyHTML.value }` — the `SafeHTML` itself does
+  not compile there (ADR 0038) — and put the value on the line after the tag. A select must offer the stored value.
   A date is `<input type="datetime-local" step="1" name="publishedAt"
   value={ post.publishedAt?.datetimeLocal }>` — UTC, with seconds, which
   `req.form` reads back. The round-trip test (CumulusTesting's

@@ -513,7 +513,7 @@ struct GenerateScaffoldCommandTests {
             "\(view):\(bodyLine):", "\(view):\(notesLine):",
             "cannot convert value of type 'SafeHTML' to type 'String' in coercion",
             "cannot convert value of type 'SafeHTML?' to type 'String?' in coercion",
-            "buffer.text(memo.body as String)", "buffer.text(memo.notes as String?)",
+            "buffer.escaped(memo.body as String)", "buffer.escaped(memo.notes as String?)",
         ] {
             #expect(output.contains(expected), "\(expected) missing from:\n\(output)")
         }

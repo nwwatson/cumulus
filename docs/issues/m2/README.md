@@ -122,14 +122,17 @@ code. #16, added later, is not in these counts and needs its own ADR.
   - [x] ADR 0032 follow-up: `cumulus routes` shows form-token opt-outs
   - [x] #249 — Gap: `cumulus new`'s Note.swift declares `Author`, so `g scaffold Author` writes a duplicate type (found in PR #248 review)
   - [x] #253 — Gap: `g scaffold --skip` writes `{ post.bodyHTML }` in a `<textarea>`, which compiles and renders raw when the model's field is `SafeHTML` (found in #218)
+  - [x] #274 — Gap: `SafeHTML` interpolated in a `<textarea>`, `<title>` or attribute value is written raw (found in #253; ADR 0038)
 - [x] #216 — Port: admin authentication — User, Session, setup, sign in/out (via `cumulus g auth`)
   - [x] #245 — Gap: `cumulus g auth` refuses in an app that already has app/models/Current.swift (found in #216)
   - [ ] #246 — CLI: `g auth` follow-ups from the #216 port — error order, seed path, SECRET_KEY_BASE, tokenless sign-in test
 - [x] #217 — Port: admin layout, flash and dashboard stub
 - [x] #214 — Risk: index migrations in anger — new and changed indexes against a deployed M1 database (probe and transcript: `docs/demos/m2/index-migrations/`)
   - Session expiry decided 2026-12-07: lazy deletion only, as Prose does — no TTL index, no `Index` change in M2 (recorded on #212)
-  - [ ] #257 — Gap: a failed db prepare at container start is silent to docker compose up -d, and the generated README says nothing about it (found in #214)
-  - [ ] #258 — Gap: db prepare --force drops before it creates; a refused rebuild leaves the collection with no index (found in #214)
+  - [x] #257 — Gap: a failed db prepare at container start is silent to docker compose up -d, and the generated README says nothing about it (found in #214)
+  - [ ] #275 — Gap: the generated app service has no healthcheck, so docker compose up -d --wait can pass a prepare that fails late (found in #272)
+  - [x] #258 — Gap: db prepare --force drops before it creates; a refused rebuild leaves the collection with no index (found in #214)
+  - [ ] #269 — Gap: db prepare --force cannot resolve two live indexes whose names are swapped (found in #265 review)
 - [x] #218 — Port: admin posts — index, new/create, edit/update, destroy; publishing makes a post live
   - [x] ADR 0032 follow-up: tests use `TestBrowser`
   - [x] From #217: sidebar "All Posts" link and the dashboard's edit links

@@ -16,11 +16,11 @@ struct LayoutNamedSlotFilled: Template {
 #sourceLocation()
             buffer.raw("\n  <meta name=\"description\" content=\"")
 #sourceLocation(file: "layout-named-slot-filled.html", line: 4)
-            buffer.text(post.title)
+            buffer.escaped(post.title)
 #sourceLocation()
             buffer.raw("\">\n  <script type=\"application/ld+json\">{\"@type\":\"Article\",\"headline\":\"static\"}</script>\n  <link rel=\"canonical\" href=\"")
 #sourceLocation(file: "layout-named-slot-filled.html", line: 6)
-            buffer.text(post.title)
+            buffer.escaped(post.title)
 #sourceLocation()
             buffer.raw("\">\n")
         }

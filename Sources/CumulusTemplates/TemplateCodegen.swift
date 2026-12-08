@@ -36,8 +36,11 @@
 /// (ADR 0021): `<style>` content is emitted as `buffer.css(expr)`, which takes
 /// only `SafeCSS` and numbers, because a browser never entity-decodes it; an
 /// interpolation in `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>` or
-/// `<plaintext>` content is `CodegenError.interpolationInRawText`; `<title>`,
-/// `<textarea>` and `<noscript>` content stays `buffer.text`. Three regions
+/// `<plaintext>` content is `CodegenError.interpolationInRawText`; `<title>`
+/// and `<textarea>` content is `buffer.escaped(expr)`, as is an attribute
+/// value, quoted in the template or by the compiler, because trusted markup
+/// would end the region it sits in and `escaped` refuses `SafeHTML` at the
+/// template line (ADR 0038); `<noscript>` content stays `buffer.text`. Three regions
 /// are recognised but never judged from inside, because a runtime value could
 /// finish their closer together with the literal text after it: an
 /// interpolation in a comment, bogus comment, `<!DOCTYPE>` or CDATA section is
@@ -833,8 +836,8 @@ public struct TemplateCodegen: Sendable {
                     continue
                 }
                 // A slot emits markup, not an escaped value, so `verdict`'s
-                // `.plain` — which a quoted value and a `<title>` also get — is
-                // not enough: every path has to be in element text.
+                // `.plain` — which `<noscript>` content also gets — is not
+                // enough: every path has to be in element text.
                 guard context.isElementText else {
                     errors.append(.childrenOutsideContent(position: node.position))
                     continue
@@ -894,8 +897,17 @@ public struct TemplateCodegen: Sendable {
                 lines.append(pragma(at: node.position))
                 // Inside `<style>` the call is `css`: overload resolution then
                 // accepts `SafeCSS` and numbers and reports anything else on
-                // this line (ADR 0021).
-                let method = verdict == .css ? "css" : "text"
+                // this line (ADR 0021). In `<title>`/`<textarea>` content and
+                // an attribute value it is `escaped`, which refuses `SafeHTML`
+                // on this line (ADR 0038); `XMLBuffer` has no `escaped`, so a
+                // value XML quotes stays `text`.
+                let method: String
+                switch verdict {
+                case .css: method = "css"
+                case .escaped: method = "escaped"
+                case .quoted where format.isHTML: method = "escaped"
+                default: method = "text"
+                }
                 lines.append("\(indentation(indent))buffer.\(method)(\(swift))")
                 lines.append("#sourceLocation()")
                 if quoted {
@@ -987,10 +999,10 @@ public struct TemplateCodegen: Sendable {
     /// it — and the fence that refuses the positions no quoting can rescue.
     ///
     /// - Returns: `quoted` is `true` when the interpolation is a whole unquoted attribute
-    ///   value on every path, which codegen quotes; `false` for element text,
-    ///   already-quoted values, the content of `<title>`, `<textarea>` and
-    ///   `<noscript>` with no end tag in progress, all of which are emitted
-    ///   exactly as they were before this rule existed, and `<style>` content,
+    ///   value on every path, which codegen quotes; `false` for element text
+    ///   and `<noscript>` content, emitted as `text`; already-quoted values
+    ///   and the content of `<title>` and `<textarea>` with no end tag in
+    ///   progress, emitted as `escaped` (ADR 0038); and `<style>` content,
     ///   which is emitted as `css` (ADR 0021). `refusal` is the error for a
     ///   position no quoting can rescue, in which case `quoted` is meaningless.
     private func needsQuotes(
@@ -998,7 +1010,7 @@ public struct TemplateCodegen: Sendable {
         at position: SourcePosition
     ) -> (quoted: Bool, refusal: CodegenError?) {
         switch verdict {
-        case .plain, .css:
+        case .plain, .escaped, .css:
             return (false, nil)
         case .quoted:
             return (true, nil)

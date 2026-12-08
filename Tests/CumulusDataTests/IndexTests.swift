@@ -107,6 +107,9 @@ struct IndexTests {
     func pruneHelpNamesTheDrainRule() {
         #expect(DatabasePrepareCommand.pruneHelp.contains("fully drained"))
         #expect(DatabasePrepareCommand.forceHelp.contains("Data-affecting"))
+        // A refused rebuild (#258): the proof name, and what --check cannot see.
+        #expect(DatabasePrepareCommand.forceHelp.contains("cumulus_prepare_"))
+        #expect(DatabasePrepareCommand.forceHelp.contains("--check cannot"))
     }
 
     // MARK: Text indexes (#108, ADR 0016 §1)
