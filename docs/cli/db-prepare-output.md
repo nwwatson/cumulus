@@ -23,10 +23,12 @@ stream, so a reader must not assume the lines below are the only ones.
 | `--prune` | Also drop live indexes no registered model declares. Run it by hand, only after every instance of the previous app version is fully drained — a running old version may still be using the index. |
 | `--force` | Resolve each conflict by replacing the live index with the declared one (see [How `--force` replaces an index](#how---force-replaces-an-index)). **Data-affecting**: queries can lose the index during the swap. A declared index that is neither sparse nor text is first built under a temporary name, so a rebuild the data refuses stops before any conflicting index is dropped, and a unique one is enforced throughout the swap; a sparse or text index is dropped first and is not enforced between its drop and its create. Does not resolve a declaration conflict. |
 
-Generated startup paths (`bin/setup`, and #119's container entrypoint) run
-plain `db prepare` only, so two app versions can share a database during a
-deploy; `NewCommandTests` "generated files never pass --prune or --force"
-scans every generated file for either flag.
+Both generated startup paths (`bin/setup` and the container entrypoint,
+#119) run plain `db prepare` only, so two app versions can share a database
+during a deploy. `NewCommandTests` "generated files never pass --prune or
+--force" scans every generated file for both flags, except the README's
+"When `db prepare` fails at start" section, which names `--force` for an
+operator to run by hand.
 
 ## How `--force` replaces an index
 
@@ -169,9 +171,33 @@ The command calls `exit(1)` itself rather than throwing: an error escaping
 the generated `Entrypoint.main` traps (`Fatal error: Error raised at top
 level`, exit 133 on macOS / 132 on Linux), which no gate can read.
 
-## Container start (#119)
+## Container start
 
-This issue ships the command and the `bin/setup` step. The generated
-`Dockerfile` has no entrypoint yet; #119 adds `bin/docker-entrypoint`, which
-runs plain `./App db prepare` before `exec "$@"`. The generator scan above
-covers that file as soon as it exists.
+`bin/docker-entrypoint` (#119) is `set -e`. When argv is exactly
+`./App serve …` it runs plain `./App db prepare`, then `exec "$@"`; any other
+command (`docker compose run --rm app ./App routes`) skips it. A prepare that
+exits 1 therefore ends the container, with status 1, before the server
+starts. The generated README's "When `db prepare` fails at start" section
+tells the operator the following.
+
+- `docker compose up -d` exits 0 whether or not prepare failed;
+  `docker compose ps` lists only `mongo`; `ps -a` shows `app  Exited (1)`;
+  `GET /up` gets no answer; `docker compose logs app` holds the `conflict` or
+  `error` lines. Evidence: `docs/demos/m2/index-migrations/transcript.txt`,
+  S2b (option conflict) and S3 (duplicate emails). Indexes created before the
+  failure stay (S2b: `created 2 indexes`).
+- `docker compose up -d --wait` exits 1 (`container ... exited (1)`) when
+  prepare fails at once, but exits 0 when it fails some seconds later, so it
+  is no substitute for the `/up` check. A healthcheck on `app` is what would
+  make `--wait` reliable; the generated compose file has none.
+- Attached `docker compose up` prints prepare's lines and `app-1 exited with
+  code 1`, and keeps running with `mongo`.
+- `docker compose run --rm app ./App db prepare --check` shows a conflict;
+  for duplicate data it shows only `would create` and cannot foresee the
+  refusal, so the duplicated value is read from the log. `--force` resolves a
+  conflict (by hand, see "How `--force` replaces an index"); duplicates need a
+  data fix (S3).
+
+Probed while planning #257, not from the app image: the attached form, and
+`--wait` on a service that exits 1 after 6 seconds (`Healthy`, exit 0; Docker
+29.8.2, compose v5.6.0, busybox services, no healthcheck).

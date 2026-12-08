@@ -104,3 +104,23 @@ sees; the missing tag and the scratch rules cost the most exploration.
   declared keys under another name: the deterministic way to stop with a proof outstanding.
 - Review-amendment habit that paid off: walk every refusal point of the new order in a table
   (state at refusal, put-back outcome), and give the implementer a mutant list per new test.
+
+**Compose visibility, completed (probed 2026-12-08 planning #257; Docker 29.8.2, compose v5.6.0, busybox services, no healthcheck):**
+- `up -d --wait` on a service that runs 6 s then exits 1: prints `Waiting`, `Healthy`,
+  **exits 0 after 1 s**. So `--wait` catches only an instant exit; without an `app`
+  healthcheck the reliable gate is `GET /up` (answers only after prepare and listen).
+  The runtime image has no curl, so a healthcheck is its own design question.
+- Attached `docker compose up` with a failing service beside a running one: the service's
+  lines print, then `app-1 exited with code 1`, and compose keeps running the other service.
+- `--check` cannot diagnose duplicate data (prints `would create`); the dup key is only in
+  the `error` line of the container log. A doc that sends operators to `--check` must say so.
+- `NewCommandTests.generatedFilesNeverPassPruneOrForce` scans the README too. #257's plan
+  narrows it: the README's "When `db prepare` fails at start" section is cut out before the
+  scan (operator instruction, not a startup path); `--prune` stays forbidden everywhere.
+  Check the test for what merged before planning any README text that names either flag.
+- The template README is token-substituted like every template file; tests pin the
+  generated copy (app `hello`), and `NewCommandTests` has a `#filePath` `repoRoot` for
+  reading repo docs.
+- zsh does not word-split `$P` holding `-p name`; set `COMPOSE_PROJECT_NAME` instead.
+- Read an issue's comments before planning: #257's owner comment overrode the body's
+  `--wait` suggestion.

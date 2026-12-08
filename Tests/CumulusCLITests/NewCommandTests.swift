@@ -230,10 +230,13 @@ struct NewCommandTests {
     }
 
     /// The zero-downtime rule (#106): a generated startup path — `bin/setup`
-    /// today, #119's container entrypoint tomorrow — runs plain `db
-    /// prepare`, because two app versions share the database during a
-    /// deploy. Scans every generated file, so a new one is covered the day
-    /// it is added.
+    /// and #119's container entrypoint — runs plain `db prepare`, because
+    /// two app versions share the database during a deploy. Scans every
+    /// generated file, so a new one is covered the day it is added. The one
+    /// exception is the README's "When `db prepare` fails at start" section
+    /// (#257): it names `--force` as an instruction for a person, not a
+    /// startup path, and is cut out of the README before the scan; the
+    /// README test pins that `--force` appears nowhere else in it.
     @Test("generated files never pass --prune or --force")
     func generatedFilesNeverPassPruneOrForce() throws {
         try Self.withTemporaryDirectory { directory in
@@ -250,7 +253,13 @@ struct NewCommandTests {
                 guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
                     !isDirectory.boolValue
                 else { continue }
-                let contents = try String(contentsOf: url, encoding: .utf8)
+                var contents = try String(contentsOf: url, encoding: .utf8)
+                if path == "README.md" {
+                    let heading = try #require(contents.range(of: Self.failureHeading + "\n"))
+                    let rest = contents[heading.upperBound...]
+                    let end = rest.range(of: "\n## ")?.lowerBound ?? rest.endIndex
+                    contents.removeSubrange(heading.lowerBound..<end)
+                }
                 #expect(!contents.contains("--prune"), "\(path) passes --prune")
                 #expect(!contents.contains("--force"), "\(path) passes --force")
                 scanned += 1
@@ -269,6 +278,67 @@ struct NewCommandTests {
                 contentsOf: destination.appendingPathComponent("app/config/configure.swift"), encoding: .utf8)
             #expect(configure.contains("app.cumulus.models = [Note.self]"))
         }
+    }
+
+    private static let failureHeading = "### When `db prepare` fails at start"
+
+    /// The README's account of a failed `db prepare` at container start
+    /// (#257): what happens, why a detached deploy hides it, how to check
+    /// and how to recover. Pinned by content, not by wording.
+    @Test("the README says what a failed db prepare at start looks like")
+    func readmeSaysWhatAFailedPrepareLooksLike() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            _ = try AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
+            ).generate()
+            let readme = try String(
+                contentsOf: destination.appendingPathComponent("README.md"), encoding: .utf8)
+
+            let heading = try #require(readme.range(of: Self.failureHeading + "\n"))
+            let deploy = try #require(readme.range(of: "\n## Deploy\n"))
+            let javascript = try #require(readme.range(of: "\n## JavaScript\n"))
+            #expect(deploy.upperBound <= heading.lowerBound)
+            #expect(heading.upperBound <= javascript.lowerBound)
+
+            let rest = readme[heading.upperBound...]
+            let end = rest.range(of: "\n## ")?.lowerBound ?? rest.endIndex
+            let section = String(readme[heading.lowerBound..<end])
+            let outside = String(readme[..<heading.lowerBound]) + String(readme[end...])
+
+            for pin in [
+                "docker compose up -d", "docker compose up -d --wait",
+                "docker compose ps -a", "docker compose logs app",
+                "docker compose run --rm app ./App db prepare --check",
+                "docker compose run --rm app ./App db prepare --force",
+                "/up", "set -e", "healthcheck", "docs/cli/db-prepare-output.md",
+                "How `--force` replaces an index", "hello_production",
+            ] {
+                #expect(section.contains(pin), "the section lacks \(pin)")
+            }
+            // Detached is pinned separately from the `--wait` form.
+            let detached = section.components(separatedBy: "docker compose up -d").count
+            let waiting = section.components(separatedBy: "docker compose up -d --wait").count
+            #expect(detached > waiting)
+
+            #expect(!section.contains("--prune"))
+            #expect(!section.contains("--force-recreate"))
+            #expect(!outside.contains("--force"))
+            #expect(readme.contains("never drops anything"))
+        }
+    }
+
+    /// The README points at a section of the CLI doc; the pointer must
+    /// not go stale.
+    @Test("the README's doc pointer names a section that exists")
+    func readmeDocPointerNamesASectionThatExists() throws {
+        let doc = try String(
+            contentsOf: Self.repoRoot.appendingPathComponent("docs/cli/db-prepare-output.md"),
+            encoding: .utf8)
+        let lines = Set(doc.split(separator: "\n", omittingEmptySubsequences: false).map(String.init))
+        #expect(lines.contains("## How `--force` replaces an index"))
+        #expect(lines.contains("## Container start"))
+        #expect(!doc.contains("has no entrypoint yet"))
     }
 
     /// Seeds (#127, ADR 0025 §5): `bin/setup` seeds after preparing, the
@@ -491,6 +561,16 @@ struct NewCommandTests {
             let other = try Self.run(["./bin/docker-entrypoint", "ls"], in: work)
             #expect(other.status == 0, "\(other.output)")
             #expect(recorded().isEmpty)
+
+            // A prepare that exits 1 ends the container before the server
+            // starts (`set -e`); the README's failure section relies on it.
+            try? FileManager.default.removeItem(at: argv)
+            try "#!/bin/sh\necho \"$@\" >> argv.txt\n[ \"$1 $2\" = \"db prepare\" ] && exit 1\nexit 0\n"
+                .write(to: stub, atomically: true, encoding: .utf8)
+            let failing = try Self.run(
+                ["./bin/docker-entrypoint", "./App", "serve", "--port", "1"], in: work)
+            #expect(failing.status == 1, "\(failing.output)")
+            #expect(recorded() == ["db prepare"])
         }
     }
 
