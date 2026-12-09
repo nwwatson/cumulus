@@ -231,6 +231,54 @@ private struct ForceBlocked {
     static var indexes: [Index<ForceBlocked>] { [Index(\.a)] }
 }
 
+// Live indexes named after each other's keys (#269).
+@Model("index_force_swap")
+private struct ForceSwap {
+    var id: ObjectID
+    var a: String
+    var b: String
+
+    static var indexes: [Index<ForceSwap>] { [Index(\.a), Index(\.b)] }
+}
+
+@Model("index_force_swap_cycle")
+private struct ForceSwapCycle {
+    var id: ObjectID
+    var a: String
+    var b: String
+    var c: String
+
+    static var indexes: [Index<ForceSwapCycle>] { [Index(\.a), Index(\.b), Index(\.c)] }
+}
+
+@Model("index_force_swap_chain")
+private struct ForceSwapChain {
+    var id: ObjectID
+    var a: String
+    var b: String
+    var c: String
+
+    static var indexes: [Index<ForceSwapChain>] { [Index(\.b), Index(\.a)] }
+}
+
+@Model("index_force_swap_restored")
+private struct ForceSwapRestored {
+    var id: ObjectID
+    var a: String
+    var b: String
+
+    static var indexes: [Index<ForceSwapRestored>] { [Index(\.a, unique: true, sparse: true), Index(\.b)] }
+}
+
+@Model("index_force_swap_lost")
+private struct ForceSwapLost {
+    var id: ObjectID
+    var a: String
+    var b: String
+
+    static var indexes: [Index<ForceSwapLost>] { [Index(\.a), Index(\.b, unique: true, sparse: true)] }
+}
+
 /// One listed index, flattened for comparison.
 private struct Listed: Equatable, CustomStringConvertible {
     var name: String
@@ -919,6 +967,191 @@ struct IndexIntegrationTests {
                     "drop       index_force_leftover.cumulus_prepare_slug_1  "
                         + "{ slug: 1 } unique with partialFilterExpression"), "\(forcedLines)")
             #expect(try await listed(ForceLeftover.collection, on: db)?.map(\.name) == ["_id_", "slug_1"])
+        }
+    }
+
+    // MARK: --force and live indexes named after each other's keys (#269)
+
+    @Test("--force resolves two live indexes named after each other's keys")
+    func forceResolvesTwoLiveIndexesNamedAfterEachOthersKeys() async throws {
+        try await withCollection(ForceSwap.collection) { db in
+            let name = ForceSwap.collection
+            let collection = db.mongo[name]
+            #expect(try await listed(name, on: db) == nil)
+            try await collection.createIndex(named: "a_1", keys: ["b": 1])
+            try await collection.createIndex(named: "b_1", keys: ["a": 1])
+            _ = try await collection.insert(["_id": ObjectID(), "a": "x", "b": "y"])
+            let before = try #require(try await rawIndexes(of: name, on: db))
+
+            let plain = try await IndexPreparer.prepare(models: [ForceSwap.self], on: db, options: .init())
+
+            let plainLines = plain.lines(check: false)
+            #expect(plain.exitStatus(check: false) == 1)
+            #expect(
+                plainLines.contains("conflict   \(name).a_1  declared { a: 1 }, live { b: 1 }"),
+                "\(plainLines)")
+            #expect(
+                plainLines.contains("conflict   \(name).b_1  declared { b: 1 }, live { a: 1 }"),
+                "\(plainLines)")
+            #expect(
+                plainLines.contains("2 conflicts; rerun with --force to drop and recreate (data-affecting)"),
+                "\(plainLines)")
+            #expect(try await rawIndexes(of: name, on: db) == before)
+
+            let forced = try await IndexPreparer.prepare(
+                models: [ForceSwap.self], on: db, options: .init(force: true))
+
+            let lines = forced.lines(check: false)
+            #expect(forced.exitStatus(check: false) == 0, "\(lines)")
+            #expect(lines.contains("drop       \(name).a_1  { b: 1 }"), "\(lines)")
+            #expect(lines.contains("drop       \(name).b_1  { a: 1 }"), "\(lines)")
+            #expect(lines.contains("create     \(name).a_1  { a: 1 }"), "\(lines)")
+            #expect(lines.contains("create     \(name).b_1  { b: 1 }"), "\(lines)")
+            #expect(
+                !lines.contains {
+                    $0.hasPrefix("error ") || $0.hasPrefix("restore") || $0.hasPrefix("lost ")
+                },
+                "\(lines)")
+            #expect(
+                try await listed(name, on: db) == [
+                    Listed(name: "_id_", keys: ["_id"], unique: nil, sparse: nil),
+                    Listed(name: "a_1", keys: ["a"], unique: nil, sparse: nil),
+                    Listed(name: "b_1", keys: ["b"], unique: nil, sparse: nil),
+                ])
+            #expect(try await !hasProofIndex(name, on: db))
+
+            let again = try await IndexPreparer.prepare(models: [ForceSwap.self], on: db, options: .init())
+            #expect(again.lines(check: false) == ["nothing to do"])
+        }
+    }
+
+    @Test("--force resolves three live indexes named in a cycle")
+    func forceResolvesThreeLiveIndexesNamedInACycle() async throws {
+        try await withCollection(ForceSwapCycle.collection) { db in
+            let name = ForceSwapCycle.collection
+            let collection = db.mongo[name]
+            #expect(try await listed(name, on: db) == nil)
+            try await collection.createIndex(named: "a_1", keys: ["b": 1])
+            try await collection.createIndex(named: "b_1", keys: ["c": 1])
+            try await collection.createIndex(named: "c_1", keys: ["a": 1])
+            _ = try await collection.insert(["_id": ObjectID(), "a": "x", "b": "y", "c": "z"])
+
+            let forced = try await IndexPreparer.prepare(
+                models: [ForceSwapCycle.self], on: db, options: .init(force: true))
+
+            let lines = forced.lines(check: false)
+            #expect(forced.exitStatus(check: false) == 0, "\(lines)")
+            #expect(
+                try await listed(name, on: db) == [
+                    Listed(name: "_id_", keys: ["_id"], unique: nil, sparse: nil),
+                    Listed(name: "a_1", keys: ["a"], unique: nil, sparse: nil),
+                    Listed(name: "b_1", keys: ["b"], unique: nil, sparse: nil),
+                    Listed(name: "c_1", keys: ["c"], unique: nil, sparse: nil),
+                ])
+            #expect(try await !hasProofIndex(name, on: db))
+        }
+    }
+
+    @Test("--force resolves a chain whose blocked index is declared first")
+    func forceResolvesAChainWhoseBlockedIndexIsDeclaredFirst() async throws {
+        try await withCollection(ForceSwapChain.collection) { db in
+            let name = ForceSwapChain.collection
+            let collection = db.mongo[name]
+            #expect(try await listed(name, on: db) == nil)
+            // `b_1 { b: 1 }`, declared first, is refused by `a_1 { b: 1 }`
+            // until that is dropped too.
+            try await collection.createIndex(named: "a_1", keys: ["b": 1])
+            try await collection.createIndex(named: "b_1", keys: ["c": 1])
+            _ = try await collection.insert(["_id": ObjectID(), "a": "x", "b": "y", "c": "z"])
+
+            let forced = try await IndexPreparer.prepare(
+                models: [ForceSwapChain.self], on: db, options: .init(force: true))
+
+            let lines = forced.lines(check: false)
+            #expect(forced.exitStatus(check: false) == 0, "\(lines)")
+            #expect(
+                try await listed(name, on: db) == [
+                    Listed(name: "_id_", keys: ["_id"], unique: nil, sparse: nil),
+                    Listed(name: "a_1", keys: ["a"], unique: nil, sparse: nil),
+                    Listed(name: "b_1", keys: ["b"], unique: nil, sparse: nil),
+                ])
+            #expect(try await !hasProofIndex(name, on: db))
+        }
+    }
+
+    @Test("a refused create puts back every index dropped for it")
+    func aRefusedCreatePutsBackEveryIndexDroppedForIt() async throws {
+        try await withCollection(ForceSwapRestored.collection) { db in
+            let name = ForceSwapRestored.collection
+            let collection = db.mongo[name]
+            #expect(try await listed(name, on: db) == nil)
+            try await collection.createIndex(named: "a_1", keys: ["b": 1])
+            try await collection.createIndex(named: "b_1", keys: ["a": 1])
+            // `a_1 { a: 1 } unique sparse` is refused; it is not proved.
+            _ = try await collection.insert(["_id": ObjectID(), "a": "same", "b": "x"])
+            _ = try await collection.insert(["_id": ObjectID(), "a": "same", "b": "y"])
+            let before = try #require(try await rawIndexes(of: name, on: db))
+
+            let report = try await IndexPreparer.prepare(
+                models: [ForceSwapRestored.self], on: db, options: .init(force: true))
+
+            let lines = report.lines(check: false)
+            #expect(report.exitStatus(check: false) == 1)
+            let error = try #require(lines.first { $0.hasPrefix("error ") }, "\(lines)")
+            #expect(error.contains("\(name).a_1"), "\(error)")
+            #expect(error.contains("E11000"), "\(error)")
+            #expect(lines.contains("restore    \(name).a_1  { b: 1 }"), "\(lines)")
+            #expect(lines.contains("restore    \(name).b_1  { a: 1 }"), "\(lines)")
+            #expect(!lines.contains { $0.hasPrefix("lost ") || $0.hasPrefix("create ") }, "\(lines)")
+            #expect(
+                lines.contains(
+                    "stopped at the error; dropped before it: \(name).a_1 (restored), \(name).b_1 (restored); "
+                        + "created before it: nothing"), "\(lines)")
+            #expect(lines.contains("restored 2 indexes"), "\(lines)")
+            // Also proves the proof of `b_1` was dropped.
+            #expect(try await rawIndexes(of: name, on: db) == before)
+        }
+    }
+
+    @Test("a replaced index is not put back when a later create is refused")
+    func aReplacedIndexIsNotPutBackWhenALaterCreateIsRefused() async throws {
+        try await withCollection(ForceSwapLost.collection) { db in
+            let name = ForceSwapLost.collection
+            let collection = db.mongo[name]
+            #expect(try await listed(name, on: db) == nil)
+            try await collection.createIndex(named: "a_1", keys: ["b": 1])
+            try await collection.createIndex(named: "b_1", keys: ["a": 1])
+            // `a_1 { a: 1 }` is created; `b_1 { b: 1 } unique sparse` is
+            // refused, and `b_1 { a: 1 }` cannot come back beside `a_1`.
+            _ = try await collection.insert(["_id": ObjectID(), "a": "x", "b": "same"])
+            _ = try await collection.insert(["_id": ObjectID(), "a": "y", "b": "same"])
+
+            let report = try await IndexPreparer.prepare(
+                models: [ForceSwapLost.self], on: db, options: .init(force: true))
+
+            let lines = report.lines(check: false)
+            #expect(report.exitStatus(check: false) == 1)
+            #expect(lines.contains("create     \(name).a_1  { a: 1 }"), "\(lines)")
+            let error = try #require(lines.first { $0.hasPrefix("error ") }, "\(lines)")
+            #expect(error.contains("\(name).b_1"), "\(error)")
+            #expect(error.contains("E11000"), "\(error)")
+            let lost = lines.filter { $0.hasPrefix("lost ") }
+            #expect(lost.count == 1, "\(lines)")
+            #expect(
+                lost.first?.hasPrefix(
+                    "lost       \(name).b_1  { a: 1 }; dropped, and the server refused to put it back: ")
+                    == true,
+                "\(lines)")
+            #expect(lost.first?.contains("code 85") == true, "\(lines)")
+            #expect(!lines.contains { $0.hasPrefix("restore") }, "\(lines)")
+            #expect(!lines.contains { $0.contains("code 86") }, "\(lines)")
+            #expect(
+                lines.contains(
+                    "stopped at the error; dropped before it: \(name).a_1, \(name).b_1; "
+                        + "created before it: \(name).a_1"), "\(lines)")
+            let after = try #require(try await listed(name, on: db))
+            #expect(after.map(\.name) == ["_id_", "a_1"])
+            #expect(after.first { $0.name == "a_1" }?.keys == ["a"])
         }
     }
 }

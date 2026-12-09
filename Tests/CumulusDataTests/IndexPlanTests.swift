@@ -393,6 +393,80 @@ struct IndexPlanTests {
         #expect(between.creates == [b, c, a])
     }
 
+    @Test("a replacement's blockers are the other replaced indexes holding its keys")
+    func blockersAreTheOtherReplacedIndexesHoldingItsKeys() {
+        // Two live indexes named after each other's keys (#269).
+        let a = declared("a_1", [key("a")])
+        let b = declared("b_1", [key("b")])
+        let c = declared("c_1", [key("c")])
+        let aOverB = live("a_1", [key("b")])
+        let bOverA = live("b_1", [key("a")])
+        let swap = IndexPlan.diff(
+            declared: [a, b], live: [idIndex, aOverB, bOverA], prune: false, force: true)
+        #expect(
+            swap.replacements == [
+                IndexPlan.Conflict(declared: a, live: aOverB), IndexPlan.Conflict(declared: b, live: bOverA),
+            ])
+        #expect(swap.blockers(of: swap.replacements[0]) == [bOverA])
+        #expect(swap.blockers(of: swap.replacements[1]) == [aOverB])
+        // `--check` output does not move.
+        #expect(swap.drops == [aOverB, bOverA])
+        #expect(swap.creates == [a, b])
+
+        // A cycle of three: each replacement has exactly one blocker.
+        let bOverC = live("b_1", [key("c")])
+        let cOverA = live("c_1", [key("a")])
+        let cycle = IndexPlan.diff(
+            declared: [a, b, c], live: [idIndex, aOverB, bOverC, cOverA], prune: false, force: true)
+        #expect(
+            cycle.replacements == [
+                IndexPlan.Conflict(declared: a, live: aOverB), IndexPlan.Conflict(declared: b, live: bOverC),
+                IndexPlan.Conflict(declared: c, live: cOverA),
+            ])
+        #expect(cycle.blockers(of: cycle.replacements[0]) == [cOverA])
+        #expect(cycle.blockers(of: cycle.replacements[1]) == [aOverB])
+        #expect(cycle.blockers(of: cycle.replacements[2]) == [bOverC])
+
+        // One live index shared by two declarations is each one's own
+        // live index, never a blocker.
+        let shared = IndexPlan.diff(declared: [a, b], live: [idIndex, bOverA], prune: false, force: true)
+        #expect(shared.replacements.count == 2)
+        for replacement in shared.replacements {
+            #expect(shared.blockers(of: replacement).isEmpty)
+        }
+
+        // A kept undeclared index holding the keys is not being replaced,
+        // so it is not a blocker.
+        let aOverX = live("a_1", [key("x")])
+        let other = live("other", [key("a")])
+        let kept = IndexPlan.diff(declared: [a], live: [idIndex, aOverX, other], prune: false, force: true)
+        #expect(kept.replacements == [IndexPlan.Conflict(declared: a, live: aOverX)])
+        #expect(kept.undeclared == [other])
+        #expect(kept.blockers(of: kept.replacements[0]).isEmpty)
+
+        // Another signature is still a blocker: the planner cannot tell
+        // which ones the server would refuse.
+        let bOverAUnique = live("b_1", [key("a")], unique: true)
+        let signature = IndexPlan.diff(
+            declared: [a, b], live: [idIndex, aOverB, bOverAUnique], prune: false, force: true)
+        #expect(signature.blockers(of: signature.replacements[0]) == [bOverAUnique])
+
+        // A text declaration whose name a non-text index holds, with the
+        // live text index under a declared ascending index's name.
+        let x = declared("x_1", [key("x")])
+        let textOverX = live("title_text_body_text", [key("x")])
+        let textAsX = liveText(name: "x_1")
+        let text = IndexPlan.diff(
+            declared: [titleBodyText, x], live: [idIndex, textOverX, textAsX], prune: false, force: true)
+        #expect(
+            text.replacements == [
+                IndexPlan.Conflict(declared: titleBodyText, live: textOverX),
+                IndexPlan.Conflict(declared: x, live: textAsX),
+            ])
+        #expect(text.blockers(of: text.replacements[0]) == [textAsX])
+        #expect(text.blockers(of: text.replacements[1]) == [textOverX])
+    }
+
     @Test("a proof name is the prefix and the declared name")
     func proofNames() {
         #expect(IndexPlan.proofPrefix == "cumulus_prepare_")
@@ -579,6 +653,14 @@ struct IndexPlanTests {
         let restoreRefused = IndexPrepareError.serverRefused(
             collection: "posts", index: "b_1", code: 85, codeName: "IndexOptionsConflict",
             message: "Index already exists with a different name: a_1")
+        let aOverB = live("a_1", [key("b")])
+        let bOverA = live("b_1", [key("a")])
+        let swapPlan = IndexPlan.diff(
+            declared: [aIndex, declared("b_1", [key("b")])], live: [idIndex, aOverB, bOverA], prune: false,
+            force: true)
+        let aRefused = IndexPrepareError.serverRefused(
+            collection: "posts", index: "a_1", code: 11000, codeName: "DuplicateKey",
+            message: "E11000 duplicate key error")
 
         return [
             ReportCase(
@@ -602,7 +684,7 @@ struct IndexPlanTests {
                 label: "server error, the dropped index restored",
                 report: IndexReport(
                     collections: [collection(forcedPlan, dropped: [replaced])], error: refused,
-                    restore: .restored(replaced)),
+                    restores: [.restored(replaced)]),
                 check: false,
                 contains: [
                     "drop       posts.slug_1  { slug: 1 } with expireAfterSeconds",
@@ -615,7 +697,7 @@ struct IndexPlanTests {
                 label: "server error, the dropped index lost",
                 report: IndexReport(
                     collections: [collection(forcedPlan, created: [aIndex], dropped: [sharedLive])],
-                    error: bRefused, restore: .lost(sharedLive, restoreRefused)),
+                    error: bRefused, restores: [.lost(sharedLive, restoreRefused)]),
                 check: false,
                 contains: [
                     "error      posts.b_1  E11000 duplicate key error (DuplicateKey, code 11000)",
@@ -623,6 +705,35 @@ struct IndexPlanTests {
                         + "Index already exists with a different name: a_1 (IndexOptionsConflict, code 85)",
                     "stopped at the error; dropped before it: posts.b_1; created before it: posts.a_1",
                 ], excludes: ["restore", "(restored)"], exit: 1),
+            ReportCase(
+                label: "server error, two dropped indexes restored",
+                report: IndexReport(
+                    collections: [collection(swapPlan, dropped: [aOverB, bOverA])], error: aRefused,
+                    restores: [.restored(aOverB), .restored(bOverA)]),
+                check: false,
+                contains: [
+                    "error      posts.a_1  E11000 duplicate key error (DuplicateKey, code 11000)",
+                    "restore    posts.a_1  { b: 1 }",
+                    "restore    posts.b_1  { a: 1 }",
+                    "stopped at the error; dropped before it: posts.a_1 (restored), posts.b_1 (restored); "
+                        + "created before it: nothing",
+                    "dropped 2 indexes",
+                    "restored 2 indexes",
+                ], excludes: ["lost", "restored 1 index", "nothing to do"], exit: 1),
+            ReportCase(
+                label: "server error, one dropped index restored and one lost",
+                report: IndexReport(
+                    collections: [collection(swapPlan, dropped: [aOverB, bOverA])],
+                    error: bRefused, restores: [.restored(aOverB), .lost(bOverA, restoreRefused)]),
+                check: false,
+                contains: [
+                    "restore    posts.a_1  { b: 1 }",
+                    "lost       posts.b_1  { a: 1 }; dropped, and the server refused to put it back: "
+                        + "Index already exists with a different name: a_1 (IndexOptionsConflict, code 85)",
+                    "stopped at the error; dropped before it: posts.a_1 (restored), posts.b_1; "
+                        + "created before it: nothing",
+                    "restored 1 index",
+                ], excludes: ["posts.b_1 (restored)", "restored 2"], exit: 1),
             ReportCase(
                 label: "no models", report: IndexReport(collections: []), check: false,
                 contains: ["no models registered in app.cumulus.models", "nothing to do"], excludes: [],

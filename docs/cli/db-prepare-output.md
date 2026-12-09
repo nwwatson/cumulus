@@ -57,19 +57,40 @@ it. So for each conflict, per collection, `--force` runs:
    declarations share one live index, the one that takes the live index's
    name is created last, so that if the other is refused the dropped index
    can go back under its own name — drops the live index (once, when two
-   declarations share it), creates the declared one beside the proof, then
-   drops the proof. While a unique proof stands, it enforces the declared
-   uniqueness — from before the drop to after the create (probed; a test
-   cannot write between two steps of one run).
-4. If the declared create is refused after its live index was dropped, the
-   dropped index is recreated from the document `listIndexes` gave for it,
-   every option and value included, and a `restore` line says so. If the
-   server refuses that too, a `lost` line says so and the collection is
-   left without it. That happens in two cases: (a) another declared index
-   over the same keys was created earlier in the run, so the keys are still
-   covered by it (code 85); (b) a write between the drop and the refused
-   create of a sparse or text index made the put-back fail as well, so
-   nothing covers the keys.
+   declarations share it), and also drops any other conflicting live index
+   that holds the declared keys under another name (see below), then
+   creates the declared one beside the proof, then drops the proof. While a
+   unique proof stands, it enforces the declared uniqueness — from before
+   the drop to after the create (probed; a test cannot write between two
+   steps of one run).
+4. If anything in step 3 is refused, every dropped index whose replacement
+   is not finished — whose declared index has not been created yet — is
+   recreated from the document `listIndexes` gave for it, every option and
+   value included, in drop order, with one `restore` line each. An index
+   whose replacement was created stays dropped: it was replaced. If the
+   server refuses a put-back too, a `lost` line says so and the collection
+   is left without that index; the next one is still tried. That happens in
+   two cases: (a) another declared index over the same keys was created
+   earlier in the run, so the keys are still covered by it (code 85) —
+   after a swap (below), the covering index is the declared one just
+   created; (b) a write between the drop and the refused create of a
+   sparse or text index made the put-back fail as well, so nothing covers
+   the keys.
+
+**Indexes named after each other's keys.** With live `a_1 { b: 1 }` and
+`b_1 { a: 1 }` and declared `Index(\.a)` and `Index(\.b)`, the create of
+`a_1 { a: 1 }` is refused (code 85) while `b_1 { a: 1 }` stands, and the
+create of `b_1 { b: 1 }` while `a_1 { b: 1 }` stands. A cycle of three —
+live `a_1 { b: 1 }`, `b_1 { c: 1 }`, `c_1 { a: 1 }` — and a chain in any
+declaration order are the same shape. So step 3 drops such a blocking
+index together with the live index, before the first create that it would
+refuse; every blocker is an index the run drops anyway. More than one index
+can therefore be down at a refusal, and step 4 puts back each one whose
+replacement is not finished. A run killed between those drops and the
+creates leaves more than one old index gone (proofs of proved declarations
+still stand); the next plain `db prepare` creates the declared indexes. A
+`--force` run before #269 stopped on this shape with code 85 and a `restore`
+line, on every rerun.
 
 A **sparse** declaration is not proved: the server refuses `sparse` with a
 `partialFilterExpression` (code 67), and imitating sparse with an `$exists`
@@ -101,7 +122,9 @@ the same point still has its proof, which enforces a unique declaration.)
 
 The coexistence rules above (which index shapes the server accepts beside
 one another) were probed against MongoDB 8.2.6, which is what the `mongo:8`
-image was on 2026-12-08, and on no older server. The generated
+image was on 2026-12-08, and on no older server. The sequences for
+indexes named after each other's keys (#269) were probed against MongoDB
+8.3.17, which is what `mongo:8` resolved to locally on 2026-12-08. The generated
 `compose.yaml` and the CI workflow pin that floating tag; the repo's own
 `docker-compose.yml` runs `mongodb-atlas-local:8.0`, which was not probed.
 A server that refused a proof for some other reason would stop `--force`
@@ -125,8 +148,8 @@ fourteen), then `<collection>.<index>`, two spaces, the detail.
 | `conflict   posts.title_text_body_text  declared text { body: 1, title: 10 } in english by Post, declared body_text text { body: 1 } in english by Draft (a collection has one text index)` | Two text indexes declared on one collection — by one model or two sharing it (ADR 0016 §2). The second declaration's name precedes its definition when it differs from the first's. Nothing is written; no flag resolves it. |
 | `undeclared posts.legacy_1  { legacy: 1 } (kept; --prune drops it)` | A live index no registered model declares. The `_id_` index is never reported. |
 | `error      posts.slug_1  <server message> (DuplicateKey, code 11000)` | The server refused to create or drop that index — for a unique index, because duplicates exist. The run stops here. Under `--force` the message can name `cumulus_prepare_slug_1`: the server refused the proof build, and no conflicting index had been dropped. |
-| `restore    posts.slug_1  { slug: 1 } with expireAfterSeconds` | `--force` dropped that live index, the server refused the declared one, and the dropped index was put back exactly as it was listed (every option and its value). Follows the `error` line. |
-| `lost       posts.b_1  { a: 1 }; dropped, and the server refused to put it back: <server message> (IndexOptionsConflict, code 85)` | As `restore`, but the server refused to recreate the dropped index too: the collection no longer has it. Either another declared index over the same keys was created earlier in the run, and the keys are still covered by it (this example, code 85), or a write between the drop and the refused create of a sparse or text index made the put-back fail as well, and nothing covers the keys. Recreate it by hand, or fix the data and rerun `--force`. |
+| `restore    posts.slug_1  { slug: 1 } with expireAfterSeconds` | `--force` dropped that live index, the server then refused a step of its unfinished replacement, and the index was put back exactly as it was listed (every option and its value). One line for each index put back, in drop order, after the `error` line. |
+| `lost       posts.b_1  { a: 1 }; dropped, and the server refused to put it back: <server message> (IndexOptionsConflict, code 85)` | As `restore`, but the server refused to recreate that index too: the collection no longer has it. One line for each such index, among the `restore` lines in drop order. Either another declared index over the same keys was created earlier in the run, and the keys are still covered by it (this example, code 85), or a write between the drop and the refused create of a sparse or text index made the put-back fail as well, and nothing covers the keys. Recreate it by hand, or fix the data and rerun `--force`. |
 
 A duplicate declaration — two models on one collection declaring the same
 index with the same options — is created once and reported once.
@@ -153,11 +176,11 @@ as `false`, so neither is a phantom conflict. A persisted `background`
 | --- | --- |
 | `no models registered in app.cumulus.models` | `app.cumulus.models` is empty. |
 | `created N index(es)` / `dropped N index(es)` | Something was created/dropped. |
-| `restored 1 index` | After `dropped N index(es)`: a dropped index was put back after a refused rebuild (see `restore`). |
+| `restored N index(es)` | After `dropped N index(es)`: dropped indexes were put back after a refused rebuild, one per `restore` line (`restored 1 index`, `restored 2 indexes`). |
 | `--check: N change(s) pending` | `--check` and anything would be created or dropped. |
 | `N conflict(s); rerun with --force to drop and recreate (data-affecting)` | Any conflict is unresolved. |
 | `N declaration conflict(s); fix the models (no flag resolves it); nothing was written` | Any declaration conflict. Nothing was planned against the server. |
-| `stopped at the error; dropped before it: posts.legacy_1, …; created before it: posts.a_1, …` (each list `nothing` when empty) | After an `error` line (and any `restore`/`lost` line). Every drop and create the run made before the error, across all collections; they stay — Mongo has no transaction for index builds. A dropped index that was put back is followed by ` (restored)`: `dropped before it: posts.slug_1 (restored)`. |
+| `stopped at the error; dropped before it: posts.legacy_1, …; created before it: posts.a_1, …` (each list `nothing` when empty) | After an `error` line (and any `restore`/`lost` line). Every drop and create the run made before the error, across all collections; they stay — Mongo has no transaction for index builds. Each dropped index that was put back is followed by ` (restored)`: `dropped before it: posts.slug_1 (restored)`, or after a swap `dropped before it: posts.a_1 (restored), posts.b_1 (restored)`. |
 | `nothing to do` | No collection has anything to create, drop, or resolve. Kept undeclared indexes do not count as a change. |
 
 ## Exit status
