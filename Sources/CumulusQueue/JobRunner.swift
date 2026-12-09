@@ -30,10 +30,21 @@ package struct JobRunner: Sendable {
     }
 
     /// Claims the oldest job claimable at `now` and runs it; `nil` when
-    /// nothing is claimable.
+    /// nothing is claimable. A claimed document that is not a job record at
+    /// all is failed by the claim and reported here as failed, so a worker
+    /// loop keeps draining.
     package func runNext(at now: Date) async throws -> JobOutcome? {
         let now = now.snappedToBSONMillisecond
-        guard let record = try await store.claim(at: now) else { return nil }
+        let record: JobRecord
+        do {
+            guard let claimed = try await store.claim(at: now) else { return nil }
+            record = claimed
+        } catch JobStore.ClaimError.undecodableRecord(let id, let lastError, let parked) {
+            var logger = application.logger
+            logger[metadataKey: "job.id"] = "\(id.hexString)"
+            logger.error("job failed: \(lastError)")
+            return parked ? .failed(lastError: lastError) : superseded(logger)
+        }
         return try await run(record, claimedAt: now)
     }
 

@@ -28,6 +28,18 @@ private func seconds(_ n: Double) -> Date {
     t0.addingTimeInterval(n)
 }
 
+/// Registered under the stored name `Shared`.
+private struct SharedNameJob: Job {
+    static var name: String { "Shared" }
+    func perform(_ job: JobContext) async throws {}
+}
+
+/// Never registered, but stored under the same name as ``SharedNameJob``.
+private struct ImpostorJob: Job {
+    static var name: String { "Shared" }
+    func perform(_ job: JobContext) async throws {}
+}
+
 @Suite(
     "Queue store and runner",
     .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() }
@@ -67,6 +79,16 @@ struct QueueIntegrationTests {
         try await withQueue(jobs: [RecordingJob.self]) { app, db async throws in
             await #expect(throws: QueueError.unregistered(name: "NotListedJob")) {
                 try await app.cumulus.queue.enqueue(NotListedJob())
+            }
+            #expect(try await JobRecord.count(on: db) == 0)
+        }
+    }
+
+    @Test("enqueue of an unregistered type sharing a registered type's stored name throws and writes nothing")
+    func sameNameDifferentTypeIsRefusedAtEnqueue() async throws {
+        try await withQueue(jobs: [SharedNameJob.self]) { app, db async throws in
+            await #expect(throws: QueueError.unregistered(name: "Shared")) {
+                try await app.cumulus.queue.enqueue(ImpostorJob())
             }
             #expect(try await JobRecord.count(on: db) == 0)
         }
@@ -241,6 +263,35 @@ struct QueueIntegrationTests {
             #expect(job.state == .failed)
             #expect(job.lastError?.contains("requiredField") == true)
             #expect(runs(token).isEmpty)
+        }
+    }
+
+    @Test("a claimed document that does not decode as a job record is failed, not claimed again")
+    func undecodableRecordIsFailedNotRelooped() async throws {
+        try await withQueue(jobs: [RecordingJob.self]) { app, db async throws in
+            // No `name`: claimable by the filter, but not a `JobRecord`.
+            let id = ObjectID()
+            let inserted: Document = [
+                "_id": id, "payload": [:] as Document, "state": "ready", "availableAt": seconds(-60),
+                "attempts": 0, "enqueuedAt": seconds(-600),
+            ]
+            try await db.mongo[JobRecord.collection].insert(inserted)
+            let runner = JobRunner(application: app, db: db)
+            guard case .failed(let message) = try await runner.runNext(at: t0) else {
+                Issue.record("expected a failure")
+                return
+            }
+            #expect(message.contains("does not decode"))
+
+            let raw = try await rawJob(db)
+            #expect(raw["_id"] as? ObjectID == id)
+            #expect(raw["state"] as? String == "failed")
+            #expect(raw["failedAt"] as? Date == t0)
+            #expect(raw.keys.contains("availableAt") == false)
+            #expect(raw.keys.contains("claim") == false)
+            #expect(raw["attempts"] as? Int == 1)
+            #expect((raw["lastError"] as? String)?.contains("does not decode") == true)
+            #expect(try await runner.runNext(at: seconds(JobStore.lease + 1)) == nil)
         }
     }
 

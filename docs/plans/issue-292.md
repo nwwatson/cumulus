@@ -558,3 +558,59 @@ filters on every later write), sixteen named tests whose isolation is easy
 to get wrong, a new seam across two targets (`db prepare`'s framework
 models), a wider boundary pin, and an API that #293, #294 and #300 all build
 on.
+
+## Amendment — review fixes (PR #319 review, approved by owner 2026-12-09)
+
+The review of PR #319 found no blocking issues. The owner chose to fix two
+non-blocking findings on this PR. The rest of the plan stands.
+
+### Fix 1 — a claimed document that does not decode as `JobRecord` must fail, not loop
+
+`JobStore.claim(at:)` (`Sources/CumulusQueue/JobStore.swift`) commits the
+claim and then `.decode(JobRecord.self)`. If the stored document does not
+decode (e.g. a future `JobRecord` adds a required field, or a document is
+hand-damaged), the throw carries no id, nothing marks the job failed, and it
+is re-claimed after every 60 s lease, forever.
+
+Change:
+- `claim(at:)` takes the claimed result as a raw `Document` first (same
+  single `findOneAndUpdate`; ADR 0040 §4's filter, sort and update unchanged),
+  then decodes it. When decoding fails, read `_id` and `claim` from the raw
+  document and park it with the existing `{ _id, claim }`-filtered fail write:
+  `state: failed`, `failedAt` = `now`, `$unset availableAt`, `lastError`
+  naming the decoding error (e.g. "stored job does not decode: …"). Log at
+  `.error` with the id. Do not report this as "nothing claimable": the
+  caller must see that a job was consumed, so `JobRunner.runNext(at:)`
+  reports it as a failed outcome and a worker loop (#293) keeps draining.
+  Pick the smallest shape that fits the existing `JobRunner`/`JobOutcome`
+  types; keep everything package-scoped (no public API change).
+- If the raw document lacks a usable `_id` or `claim`, throw a package error
+  naming the problem (cannot happen via this filter/update, since the update
+  sets `claim`; do not add speculative handling beyond that).
+
+Test (in `QueueIntegrationTests`, own scratch database as the others):
+`undecodableRecordIsFailedNotRelooped` — insert directly into `cumulus_jobs`
+a ready document with `availableAt` in the past that cannot decode as
+`JobRecord` (e.g. missing `name`, or `attempts` as a string); run the runner
+once; expect the document to be `state: failed` with `failedAt`, no
+`availableAt`, and a `lastError` mentioning decoding; a second run at a time
+past the lease claims nothing.
+
+### Fix 2 — pin the identity half of the enqueue check
+
+`JobQueue.enqueue(_:availableAt:on:)` refuses a job whose stored name is
+registered to a *different* type (`ObjectIdentifier` comparison). No test
+fails if that comparison is removed.
+
+Test (in `QueueIntegrationTests` or `QueueRegistryTests`, whichever already
+has a database):
+`sameNameDifferentTypeIsRefusedAtEnqueue` — register type `A` with
+`name = "Shared"`; enqueue an instance of an unregistered type `B` whose
+`name` is also `"Shared"`; expect `QueueError.unregistered(name: "Shared")`
+and zero documents in `cumulus_jobs`. Verify it fails with the
+`ObjectIdentifier` comparison removed, then restore it.
+
+### Out of scope for this amendment
+- Review finding 3 (a job's `job.queue.enqueue` writes to the application's
+  current database, not the runner's): recorded on #318, not changed here.
+- The review's nits.

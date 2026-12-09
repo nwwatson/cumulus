@@ -29,6 +29,21 @@ package struct JobStore: Sendable {
         try await record.insert(on: db)
     }
 
+    /// What ``claim(at:)`` throws when the document it claimed is not a job
+    /// it can hand back.
+    package enum ClaimError: Error, Equatable, Sendable {
+        /// The claimed document does not decode as a ``JobRecord``. The
+        /// claim parked it as failed with `lastError` — unless the fail
+        /// write matched nothing (`parked` is `false`), because the claim had
+        /// already been superseded. Either way a job was consumed: this is
+        /// not "nothing claimable".
+        case undecodableRecord(id: ObjectID, lastError: String, parked: Bool)
+        /// The claimed document has no `ObjectID` `_id` or `claim`, so it
+        /// cannot be parked. The claim's update sets `claim`, so this names
+        /// a server reply the claim never expects.
+        case unidentifiableClaim(String)
+    }
+
     /// Claims the claimable job with the oldest `availableAt` at `now`, or
     /// returns `nil` when none is claimable. One atomic `findAndModify`, as
     /// ADR 0040 §4 writes it: the update moves `availableAt` past `now`, so a
@@ -36,10 +51,15 @@ package struct JobStore: Sendable {
     /// returned record is the updated one — `running`, `attempts`
     /// incremented, a fresh `claim`, and `availableAt` at the lease's end.
     ///
+    /// A claimed document that does not decode as a ``JobRecord`` is parked
+    /// as failed at `now`, naming the decoding error, so it is not claimed
+    /// again after every lease; the claim then throws
+    /// ``ClaimError/undecodableRecord(id:lastError:parked:)``.
+    ///
     /// `now` should already be a whole BSON millisecond
     /// (`snappedToBSONMillisecond`), so the returned instants reload equal.
     package func claim(at now: Date) async throws -> JobRecord? {
-        try await collection.findOneAndUpdate(
+        let reply = try await collection.findOneAndUpdate(
             where: ["availableAt": ["$lte": now] as Document],
             to: [
                 "$set": [
@@ -52,7 +72,19 @@ package struct JobStore: Sendable {
             returnValue: .modified
         )
         .sort(["availableAt": 1] as Document)
-        .decode(JobRecord.self)
+        .execute()
+        guard let document = reply.value else { return nil }
+        do {
+            return try BSONDecoder().decode(JobRecord.self, from: document)
+        } catch {
+            guard let id = document["_id"] as? ObjectID, let claim = document["claim"] as? ObjectID else {
+                throw ClaimError.unidentifiableClaim(
+                    "claimed document has no ObjectID _id or claim; it does not decode either: \(error)")
+            }
+            let lastError = "stored job does not decode: \(error)"
+            let parked = try await fail(id: id, claim: claim, failedAt: now, lastError: lastError)
+            throw ClaimError.undecodableRecord(id: id, lastError: lastError, parked: parked)
+        }
     }
 
     /// Success: deletes the job. Returns whether `claim` still held it.
