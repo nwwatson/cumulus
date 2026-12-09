@@ -130,7 +130,8 @@ wait on one of the first three.
 - [x] #292 — Queue: store, enqueue, atomic claim, retries
 - [ ] #318 — CumulusTesting: `enqueued` and `performEnqueued`, ADR 0040 §9 (follow-up found planning #292; blocks #300 and #303)
 - [x] #293 — Queue: worker loop, graceful shutdown, stale-claim recovery
-- [ ] #294 — Queue: recurring jobs
+- [x] #294 — Queue: recurring jobs
+- [ ] #329 — Queue: a dropped Mongo connection mid-claim hangs shutdown and a #293 test forever (follow-up found building #294)
 - [ ] #305 — Risk: claiming and recurring enqueue under concurrent workers and crashes
 - [x] #296 — ODM: after-write hooks, or the verdict against them (verdict: explicit call, ADR 0040 §8; closes with ADR 0040's PR)
 - [x] #297 — Mail: mailers, HTML and text parts, headers, absolute URLs

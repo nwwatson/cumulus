@@ -4,7 +4,8 @@ import MongoKitten
 import Synchronization
 import Vapor
 
-/// The worker's fixed real-time durations (ADR 0040 §4, §7). Package-scoped:
+/// The worker's and the scheduler's fixed real-time durations (ADR 0040 §4,
+/// §6, §7). Package-scoped:
 /// tests shorten them; an app cannot.
 package struct WorkerTimings: Sendable, Equatable {
     /// How often a running job's lease is renewed. ADR 0040 §4: every 20 s,
@@ -14,10 +15,18 @@ package struct WorkerTimings: Sendable, Equatable {
     /// cancelled and their claims released. ADR 0040 §7: 8 s, under
     /// Docker's default 10-second stop timeout.
     package var shutdownGrace: Duration
+    /// The longest the recurring scheduler sleeps before reading the clock
+    /// again while it waits for the next tick: 30 s, so a wall-clock jump
+    /// during a month-long wait is noticed within half a minute.
+    package var schedulerSlice: Duration
 
-    package init(heartbeatInterval: Duration = .seconds(20), shutdownGrace: Duration = .seconds(8)) {
+    package init(
+        heartbeatInterval: Duration = .seconds(20), shutdownGrace: Duration = .seconds(8),
+        schedulerSlice: Duration = .seconds(30)
+    ) {
         self.heartbeatInterval = heartbeatInterval
         self.shutdownGrace = shutdownGrace
+        self.schedulerSlice = schedulerSlice
     }
 }
 
@@ -57,7 +66,7 @@ package final class QueueWorker: Sendable {
         guard var db = application.cumulus.database.current else {
             application.logger.warning(
                 """
-                queue: not running jobs: app.cumulus.queue.jobs is set but no database is connected; \
+                queue: not running jobs: app.cumulus.queue.jobs or recurring is set but no database is connected; \
                 call app.cumulus.database.connect() in configure(_:)
                 """)
             return nil
@@ -72,7 +81,6 @@ package final class QueueWorker: Sendable {
         application.logger.info(
             "queue: running jobs in this process, concurrency \(loop.concurrency), polling every \(loop.pollInterval)"
         )
-        // #294: the scheduler starts and stops beside this worker.
         return QueueWorker(loop: loop)
     }
 
