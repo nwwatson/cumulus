@@ -182,11 +182,14 @@ To run the bare image against your own MongoDB:
 
 ```
 docker build -t __APP_NAME__ .
-docker run --rm -p 8080:8080 -e MONGO_URL=mongodb://host:27017/<database> __APP_NAME__
+docker run --rm -p 8080:8080 -e MONGO_URL=mongodb://host:27017/<database> \
+  -e APP_URL=https://example.com __APP_NAME__
 ```
 
 Without `MONGO_URL` the container logs `MONGO_URL is not set; the production
-environment requires it` and exits 1.
+environment requires it` and exits 1. Without `APP_URL` boot fails with an
+error naming `app.cumulus.baseURL`: production needs the origin it builds
+absolute URLs from.
 
 If `Package.swift` points Cumulus at a local checkout (`cumulus new --path`),
 the checkout is outside the build context. Pass it as a named context, and
