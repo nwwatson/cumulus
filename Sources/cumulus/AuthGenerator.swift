@@ -146,7 +146,8 @@ struct AuthGenerator {
 
     /// Where the signing key comes from outside development and testing. True
     /// for an app with no `compose.yaml` and for one whose file already has
-    /// the line commented out, so it asserts neither.
+    /// the line commented out, so it asserts neither. `cumulus g scaffold`
+    /// prints this same string, so edit it knowing both readers.
     static let secretHint = """
         Outside development and testing the app refuses to boot without SECRET_KEY_BASE (at least 32 bytes).
         In compose.yaml, under the app service's environment:, add this line (uncomment it if it is already there):

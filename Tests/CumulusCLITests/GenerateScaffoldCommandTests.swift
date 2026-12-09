@@ -246,7 +246,7 @@ struct GenerateScaffoldCommandTests {
         }
     }
 
-    @Test("the secrets step is printed when configure only has it commented out")
+    @Test("the secrets and SECRET_KEY_BASE steps are printed when configure only has the call commented out")
     func commentedSecretsStillPrintTheStep() throws {
         let names = try GeneratorNames.model("Post")
         let configure = try GeneratorTestSupport.configureSource().replacingOccurrences(
@@ -256,6 +256,86 @@ struct GenerateScaffoldCommandTests {
         let steps = GenerateScaffold.steps(
             names, configure: configure, manifest: try GeneratorTestSupport.manifest(withTesting: true))
         #expect(steps.contains { $0.contains(GenerateScaffold.secretsSnippet) })
+        #expect(steps.contains(AuthGenerator.secretHint))
+    }
+
+    @Test(
+        "the steps are printed when the call is only in a block comment or after code on a // line",
+        arguments: [
+            "    /* try app.cumulus.secrets.configure() */",
+            "    /*\n    try app.cumulus.secrets.configure()\n    */",
+            "    let x = 1 // secrets.configure() later",
+        ])
+    func commentedOutCallsStillPrintTheSteps(inserted: String) throws {
+        let names = try GeneratorNames.model("Post")
+        let configure = try GeneratorTestSupport.configureSource().replacingOccurrences(
+            of: "    try app.cumulus.routes(Routes.self)",
+            with: inserted + "\n    try app.cumulus.routes(Routes.self)")
+        let steps = GenerateScaffold.steps(
+            names, configure: configure, manifest: try GeneratorTestSupport.manifest(withTesting: true))
+        #expect(steps.contains { $0.contains(GenerateScaffold.secretsSnippet) })
+        #expect(steps.contains(AuthGenerator.secretHint))
+    }
+
+    @Test(
+        "secrets.configure() counts as the call only in code, not in comments or strings",
+        arguments: [
+            ("    try app.cumulus.secrets.configure()", true),
+            ("    // try app.cumulus.secrets.configure()", false),
+            ("    /* try app.cumulus.secrets.configure() */", false),
+            ("/*\n    try app.cumulus.secrets.configure()\n*/\nlet x = 1", false),
+            ("    let x = 1 // secrets.configure() later", false),
+            ("/* a /* b */ try app.cumulus.secrets.configure() */", false),
+            ("    print(\"call secrets.configure() later\")", false),
+            ("let s = \"\"\"\n    try app.cumulus.secrets.configure()\n\"\"\"", false),
+            ("/* note */ try app.cumulus.secrets.configure()", true),
+            ("try app.cumulus.secrets.configure() // signed cookies", true),
+            ("/* one\n   two */\ntry app.cumulus.secrets.configure()", true),
+            ("let u = \"mongodb://h\"; try app.cumulus.secrets.configure()", true),
+            ("let g = \"public/*\"\ntry app.cumulus.secrets.configure()", true),
+            ("let q = \"a\\\"b // c\"\ntry app.cumulus.secrets.configure()", true),
+            ("let s = \"\"\"\nx\n\"\"\"\ntry app.cumulus.secrets.configure()", true),
+            ("// note\r\ntry app.cumulus.secrets.configure()", true),
+            ("let s = \"unterminated \\", false),
+        ] as [(String, Bool)])
+    func secretsCallIsFoundOnlyInCode(source: String, expected: Bool) {
+        #expect(GenerateScaffold.callsSecretsConfigure(source) == expected, "\(source)")
+    }
+
+    @Test("the stock configure.swift lacks the call; with g auth's snippet spliced in it has it")
+    func stockConfigureCallTable() throws {
+        let stock = try GeneratorTestSupport.configureSource()
+        #expect(!GenerateScaffold.callsSecretsConfigure(stock))
+        let spliced = stock.replacingOccurrences(
+            of: "    try app.cumulus.routes(Routes.self)",
+            with: AuthGenerator.configureSnippet + "\n    try app.cumulus.routes(Routes.self)")
+        #expect(spliced != stock)
+        #expect(GenerateScaffold.callsSecretsConfigure(spliced))
+    }
+
+    @Test("the command hands the app's own configure.swift and Package.swift to steps")
+    func theCommandReadsTheAppsConfigure() throws {
+        try GeneratorTestSupport.withApp { app in
+            let first = try Self.command(["Widget", "name:string", "--directory", app.path]).report()
+            #expect(first.contains("3. In app/config/configure.swift, before"), "\(first)")
+            #expect(first.contains("\n4. " + AuthGenerator.secretHint + "\n"), "\(first)")
+            #expect(first.contains("5. " + GenerateModel.prepareStep), "\(first)")
+            #expect(!first.contains("CumulusTesting"), "\(first)")
+
+            let configureURL = app.appendingPathComponent("app/config/configure.swift")
+            let anchor = "    try app.cumulus.routes(Routes.self)"
+            let original = try String(contentsOf: configureURL, encoding: .utf8)
+            try #require(original.contains(anchor))
+            try original.replacingOccurrences(
+                of: anchor, with: GenerateScaffold.secretsSnippet + "\n" + anchor
+            ).write(to: configureURL, atomically: true, encoding: .utf8)
+
+            let second = try Self.command(["Gizmo", "name:string", "--directory", app.path]).report()
+            #expect(!second.contains("SECRET_KEY_BASE"), "\(second)")
+            #expect(!second.contains("secrets.configure()"), "\(second)")
+            #expect(second.contains("3. " + GenerateModel.prepareStep), "\(second)")
+            #expect(!second.contains("CumulusTesting"), "\(second)")
+        }
     }
 
     @Test(
@@ -266,17 +346,18 @@ struct GenerateScaffoldCommandTests {
         #expect(help.contains("In zsh, quote a spec that ends in ?: 'published_at:datetime?'."), "\(help)")
     }
 
-    @Test("prints the routes group; the secrets and CumulusTesting steps only when missing")
+    @Test("prints the routes group; the secrets, SECRET_KEY_BASE and CumulusTesting steps only when missing")
     func printedSteps() throws {
         let names = try GeneratorNames.model("Post", namespace: "admin")
         let configure = try GeneratorTestSupport.configureSource()
         let fresh = GenerateScaffold.steps(
             names, configure: configure, manifest: try GeneratorTestSupport.manifest(withTesting: true))
-        #expect(fresh.count == 4)
+        #expect(fresh.count == 5)
         #expect(fresh[0].contains("        Group(before: StartFormToken()) { adminPosts }"))
         #expect(fresh[1] == "In app/config/configure.swift, add Post.self to `app.cumulus.models`.")
         #expect(fresh[2].contains(GenerateScaffold.secretsSnippet))
-        #expect(fresh[3] == GenerateModel.prepareStep)
+        #expect(fresh[3] == AuthGenerator.secretHint)
+        #expect(fresh[4] == GenerateModel.prepareStep)
 
         let configured = configure.replacingOccurrences(
             of: "    try app.cumulus.routes(Routes.self)",
@@ -285,6 +366,8 @@ struct GenerateScaffoldCommandTests {
             names, configure: configured, manifest: try GeneratorTestSupport.manifest(withTesting: true))
         #expect(withSecrets.count == 3)
         #expect(!withSecrets.contains { $0.contains("secrets.configure()") })
+        #expect(!withSecrets.contains(AuthGenerator.secretHint))
+        #expect(!withSecrets.contains { $0.contains("SECRET_KEY_BASE") })
 
         let older = GenerateScaffold.steps(
             names, configure: configured, manifest: try GeneratorTestSupport.manifest(withTesting: false))
@@ -568,13 +651,17 @@ struct GenerateScaffoldCommandTests {
                 )
                 .replacingOccurrences(of: routes, with: AuthGenerator.configureSnippet + "\n\n" + routes)
             // `g auth`'s lines include the secrets call, so the scaffold no
-            // longer prints its own.
+            // longer prints its own, nor the SECRET_KEY_BASE step that goes
+            // with it (`g auth` printed that one itself).
             let manifest = try String(
                 contentsOf: app.appendingPathComponent("Package.swift"), encoding: .utf8)
             #expect(
                 !GenerateScaffold.steps(stockItems, configure: edited, manifest: manifest).contains {
                     $0.contains("secrets.configure()")
                 })
+            #expect(
+                !GenerateScaffold.steps(stockItems, configure: edited, manifest: manifest)
+                    .contains(AuthGenerator.secretHint))
             return edited
         }
     }

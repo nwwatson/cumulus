@@ -44,6 +44,13 @@ struct GenerateScaffold: ParsableCommand {
     }
 
     func run() throws {
+        print(try report(), terminator: "")
+    }
+
+    /// Writes the files and returns the text `run()` prints: the status
+    /// lines, then the steps for what the app's own `configure.swift` and
+    /// `Package.swift` lack.
+    func report() throws -> String {
         let app = try Dev.applicationDirectory(directory)
         let (names, specs) = try parsed()
         let outcomes = try GeneratedFileWriter(app: app).write(
@@ -55,7 +62,7 @@ struct GenerateScaffold: ParsableCommand {
         let manifest =
             (try? String(contentsOf: app.appendingPathComponent("Package.swift"), encoding: .utf8)) ?? ""
         let steps = Self.steps(names, configure: configure, manifest: manifest)
-        print(GeneratedFileWriter.report(outcomes, steps: steps), terminator: "")
+        return GeneratedFileWriter.report(outcomes, steps: steps)
     }
 
     /// The names and fields, or a usage error naming what is wrong. A
@@ -112,23 +119,23 @@ struct GenerateScaffold: ParsableCommand {
     static let secretsSnippet = "    try app.cumulus.secrets.configure()"
 
     /// The steps printed after the status lines (ADR 0033): the routes
-    /// entry, the model registration, the secrets call only when
-    /// `configure` lacks it outside a `//` comment, `db prepare`, and the
-    /// CumulusTesting product only when `manifest` lacks it.
+    /// entry, the model registration, the secrets call and the
+    /// `SECRET_KEY_BASE` step (`AuthGenerator.secretHint`, the text `g auth`
+    /// prints) only when `configure` does not call `secrets.configure()` in
+    /// code (comments and string literals do not count; see
+    /// ``callsSecretsConfigure(_:)``), `db prepare`, and the CumulusTesting
+    /// product only when `manifest` lacks it.
     static func steps(_ names: GeneratorNames, configure: String, manifest: String) -> [String] {
         var steps = [
             "In app/config/routes.swift, add inside `body` (or put `\(names.routeStatic)` in\n"
                 + "   the group `cumulus g auth` printed, to require sign-in):\n\n" + routesSnippet(names),
             GenerateModel.modelsStep(names),
         ]
-        let configured = configure.split(separator: "\n").contains { line in
-            let code = line.trimmingCharacters(in: .whitespaces)
-            return !code.hasPrefix("//") && code.contains("secrets.configure()")
-        }
-        if !configured {
+        if !callsSecretsConfigure(configure) {
             steps.append(
                 "In app/config/configure.swift, before `try app.cumulus.routes(Routes.self)`, add:\n\n"
                     + secretsSnippet)
+            steps.append(AuthGenerator.secretHint)
         }
         steps.append(GenerateModel.prepareStep)
         if !manifest.contains("CumulusTesting") {
@@ -137,5 +144,72 @@ struct GenerateScaffold: ParsableCommand {
                     + AuthGenerator.testingProductLine)
         }
         return steps
+    }
+
+    /// Whether `configure` calls `secrets.configure()` in code. Comments and
+    /// string literals do not count (see ``swiftCode(_:)``). Still blind to a
+    /// call split across lines or made from another file.
+    static func callsSecretsConfigure(_ configure: String) -> Bool {
+        swiftCode(configure).contains("secrets.configure()")
+    }
+
+    /// `source` with comments and string-literal contents removed. One pass
+    /// over the unicode scalars (`\r\n` is one `Character`, so not over
+    /// characters):
+    ///
+    /// - a line comment is dropped up to its newline, which is kept;
+    /// - a block comment is dropped, nesting as Swift's do, and leaves one
+    ///   space so the text either side does not join;
+    /// - a string drops its contents and keeps its two `"` (a `\` skips the
+    ///   next scalar), so a `//` or `/*` inside one hides nothing;
+    /// - everything else is kept.
+    ///
+    /// Not a Swift lexer (the CLI must not link swift-syntax, ADR 0013). It
+    /// can misread a raw string whose body ends in a backslash, a lone `"`
+    /// inside a `"""` string and a bare regex literal holding `"` or `//`;
+    /// none is likely in `configure.swift`.
+    static func swiftCode(_ source: String) -> String {
+        var code = String.UnicodeScalarView()
+        var depth = 0
+        var inLineComment = false
+        var inString = false
+        var scalars = source.unicodeScalars[...]
+        while let scalar = scalars.popFirst() {
+            let next = scalars.first
+            if inLineComment {
+                if scalar == "\n" || scalar == "\r" {
+                    inLineComment = false
+                    code.append(scalar)
+                }
+            } else if depth > 0 {
+                if scalar == "/", next == "*" {
+                    scalars.removeFirst()
+                    depth += 1
+                } else if scalar == "*", next == "/" {
+                    scalars.removeFirst()
+                    depth -= 1
+                    if depth == 0 { code.append(" ") }
+                }
+            } else if inString {
+                if scalar == "\\" {
+                    _ = scalars.popFirst()  // a `\` at the end of input skips nothing
+                } else if scalar == "\"" {
+                    inString = false
+                    code.append(scalar)
+                }
+            } else if scalar == "\"" {
+                inString = true
+                code.append(scalar)
+            } else if scalar == "/", next == "/" {
+                scalars.removeFirst()
+                inLineComment = true
+            } else if scalar == "/", next == "*" {
+                scalars.removeFirst()
+                depth = 1
+            } else {
+                code.append(scalar)
+            }
+        }
+        return String(code)
     }
 }

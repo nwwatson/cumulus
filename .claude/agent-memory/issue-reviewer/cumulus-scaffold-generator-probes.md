@@ -107,3 +107,22 @@ Related: [[cumulus-auth-generator-probes]], [[cumulus-generator-probes]],
   file and `diff` against `git show origin/master:<file>`.
 - Recurred: planner memory left unstaged; Linux run of the new gated phase
   not done (it matches build output by line prefix).
+
+**PR #282 (#268, `g scaffold` prints `AuthGenerator.secretHint`,
+2026-12-08): no Blocking.**
+
+- The scaffold `stdout.txt` goldens are built from `steps()` on the stock
+  `configure.swift`, never from `run()`. The 20-second proof of the wiring
+  is the built binary: `cumulus new`, `g scaffold` (five steps), python
+  splice of the secrets call at the `routes(Routes.self)` anchor,
+  `g scaffold` again (three steps), and `g auth` in a copy of the app with
+  a regex compare of the "Outside development … makes one." block.
+- The `configured` scan only knows `//` at line start. A one-line
+  `/* try app.cumulus.secrets.configure() */` or a trailing `// …` mention
+  counts as configured and now hides both steps (probed, pre-existing).
+- A PR-body "possible follow-up" can be false: #282 said `g controller`
+  generates non-GET actions; `GenerateController.writeActions` refuses
+  `create`/`update`/`destroy`. Read the named generator before asking for
+  the follow-up to be filed.
+- `secretHint` continuation lines sit at column 0 under a numbered step,
+  while the scaffold's own steps indent by three. Same in `g auth`; a nit.

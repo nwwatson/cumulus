@@ -645,7 +645,8 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   record `record`, so a model named `Flag` or `Form` never clashes). Apply
   assigns `self.title = draft.title`. It prints the
   `Group(before: StartFormToken()) { adminPosts }` line, the models line,
-  the secrets call when `configure` lacks it, and `db prepare`. #218 runs it
+  the secrets call and the `SECRET_KEY_BASE` step (the `compose.yaml` line and
+  `.env`; both only when `configure` lacks the call), and `db prepare`. #218 runs it
   with `--skip` over the existing `Post`; the compile errors are the edits.
 - `cumulus g controller Admin::Reports index show about` (or
   `admin/reports`) writes the namespace enum (as the scaffold does), a
