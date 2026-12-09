@@ -112,9 +112,11 @@ struct GenerateScaffold: ParsableCommand {
     static let secretsSnippet = "    try app.cumulus.secrets.configure()"
 
     /// The steps printed after the status lines (ADR 0033): the routes
-    /// entry, the model registration, the secrets call only when
-    /// `configure` lacks it outside a `//` comment, `db prepare`, and the
-    /// CumulusTesting product only when `manifest` lacks it.
+    /// entry, the model registration, the secrets call and the
+    /// `SECRET_KEY_BASE` step (`AuthGenerator.secretHint`, the text `g auth`
+    /// prints) only when `configure` lacks the call outside a `//` comment,
+    /// `db prepare`, and the CumulusTesting product only when `manifest`
+    /// lacks it.
     static func steps(_ names: GeneratorNames, configure: String, manifest: String) -> [String] {
         var steps = [
             "In app/config/routes.swift, add inside `body` (or put `\(names.routeStatic)` in\n"
@@ -129,6 +131,7 @@ struct GenerateScaffold: ParsableCommand {
             steps.append(
                 "In app/config/configure.swift, before `try app.cumulus.routes(Routes.self)`, add:\n\n"
                     + secretsSnippet)
+            steps.append(AuthGenerator.secretHint)
         }
         steps.append(GenerateModel.prepareStep)
         if !manifest.contains("CumulusTesting") {
