@@ -830,6 +830,37 @@ struct NewCommandTests {
         }
     }
 
+    /// Development mail goes to `tmp/mail/` (#298, ADR 0042 decision 7), and
+    /// the directory is git- and docker-ignored: the files may hold live
+    /// sign-in links, and `COPY . .` would put them in the build stage.
+    @Test("the app writes development mail to tmp/mail and ignores it")
+    func appWritesDevelopmentMailToTmpMail() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            _ = try AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
+            ).generate()
+            func read(_ path: String) throws -> String {
+                try String(contentsOf: destination.appendingPathComponent(path), encoding: .utf8)
+            }
+
+            let configure = try read("app/config/configure.swift")
+            #expect(configure.contains("import CumulusMail\n"))
+            let guarded = try #require(
+                configure.range(
+                    of: """
+                        if app.environment == .development {
+                                app.cumulus.mail.delivery = .file(directory: "tmp/mail")
+                            }
+                        """))
+            let routes = try #require(configure.range(of: "try app.cumulus.routes(Routes.self)"))
+            #expect(guarded.upperBound <= routes.lowerBound)
+
+            #expect(try read(".gitignore").split(separator: "\n").contains("tmp/mail/"))
+            #expect(try read(".dockerignore").split(separator: "\n").contains("tmp/"))
+        }
+    }
+
     /// ADR 0042 decision 4: a production boot refuses without
     /// `app.cumulus.baseURL`, so the app reads `APP_URL` when it is set and
     /// never defaults it (a default would set it in production too), and
@@ -1180,6 +1211,7 @@ struct NewCommandTests {
                     destination: destination, appName: "hello", cumulusDependency: dependency)
                 _ = try generator.generate()
                 try Self.plantRenderedFormProbe(in: destination)
+                try Self.plantOutboxProbe(in: destination)
 
                 let build = try Self.run(
                     ["swift", "build", "--build-tests", "--package-path", destination.path])
@@ -1233,6 +1265,50 @@ struct NewCommandTests {
 
         """.write(
             to: app.appendingPathComponent("Tests/AppTests/RenderedFormProbeTests.swift"), atomically: true,
+            encoding: .utf8)
+    }
+
+    /// Writes a test into the generated app that records mail with
+    /// `app.cumulus.mail.recording()` (#298, ADR 0042 decision 8), so the build
+    /// proves an app can spell `Outbox`, `SentMail` and `recording()`.
+    private static func plantOutboxProbe(in app: URL) throws {
+        try """
+        import CumulusCore
+        import CumulusMail
+        import CumulusTesting
+        import CumulusView
+        import Testing
+        import Vapor
+        import VaporTesting
+
+        private struct ProbeMail: Template {
+            func render(into buffer: inout HTMLBuffer, context: RenderContext) {
+                buffer.raw("<a href=\\"http://localhost:8080/welcome?a=1&amp;b=2\\">Go</a>")
+            }
+        }
+
+        private struct ProbeMailText: TextTemplate {
+            func render(into buffer: inout TextBuffer, context: RenderContext) {
+                buffer.raw("Go")
+            }
+        }
+
+        @Test func outboxIsUsableFromAnApp() async throws {
+            try await withApp { app in
+                app.cumulus.mail.defaultFrom = EmailAddress("noreply@example.com")
+                let outbox = app.cumulus.mail.recording()
+                try await Mail(
+                    to: EmailAddress("reader@example.com"), subject: "Probe", html: ProbeMail(),
+                    text: ProbeMailText()
+                ).deliverNow(on: app.cumulus.mail)
+                let sent: SentMail = try #require(outbox.last(to: "reader@example.com"))
+                #expect(sent.linkPaths == ["/welcome?a=1&b=2"])
+                #expect(outbox.all.count == 1)
+            }
+        }
+
+        """.write(
+            to: app.appendingPathComponent("Tests/AppTests/OutboxProbeTests.swift"), atomically: true,
             encoding: .utf8)
     }
 

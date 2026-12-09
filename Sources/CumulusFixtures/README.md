@@ -87,6 +87,9 @@ engine ships so its own test suite has something real to boot.
   only the real plugin proves that a mail's two parts compile under ADR
   0042's names and render with absolute links. None of these views reads
   `Current.site`, because a `RequestLocal` read outside a request traps.
+  `MailRoundTripTests` (#298) sends it through `app.cumulus.mail.recording()`
+  and follows the mailed link with `TestBrowser`; its routes are the test's
+  own, not the fixture's.
 
 `CumulusFixtures.configure(_:)` wires the controllers into an `Application`
 with `app.cumulus.routes(Routes.self)`, the way a dummy app's

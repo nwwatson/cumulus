@@ -1,5 +1,6 @@
 import CumulusMail
 import CumulusView
+import Synchronization
 import Vapor
 
 /// A hand-written mail layout: what `layouts/mailer.html` compiles to,
@@ -91,7 +92,8 @@ actor DeliveryLog {
 }
 
 /// A delivery that records each mail and its sender, or throws `failure`.
-/// The framework's recording outbox is #298's; this is the test's own.
+/// The framework's recording outbox is `Outbox`; this is the test's own, with
+/// `failure:` to inject.
 struct RecordingDelivery: MailDelivery {
     let log = DeliveryLog()
     var failure: MailDeliveryError?
@@ -117,6 +119,94 @@ func withMailApp(
         app.cumulus.mail.delivery = delivery
         app.cumulus.mail.defaultFrom = defaultFrom
         try await test(app, delivery.log)
+    } catch {
+        try? await app.asyncShutdown()
+        throw error
+    }
+    try await app.asyncShutdown()
+}
+
+/// A mail whose HTML part is `html`, as the test wrote it.
+struct LinkMail: Template {
+    var html: String
+
+    func render(into buffer: inout HTMLBuffer, context: RenderContext) {
+        buffer.raw(SafeHTML(trusted: html))
+    }
+}
+
+/// A mail to `address` whose HTML part is `html` and whose text part is `text`.
+func linkMail(
+    html: String, text: String = "text part", to address: String = "reader@example.com",
+    subject: String = "Links", listUnsubscribe: String? = nil
+) -> Mail {
+    Mail(
+        to: EmailAddress(address), subject: subject, html: LinkMail(html: html),
+        text: TextOnly(text: text),
+        listUnsubscribe: listUnsubscribe)
+}
+
+/// A text part that is `text`.
+struct TextOnly: TextTemplate {
+    var text: String
+
+    func render(into buffer: inout TextBuffer, context: RenderContext) {
+        buffer.text(text)
+    }
+}
+
+/// Every message logged through a ``CapturingLogHandler``.
+final class LogRecorder: Sendable {
+    private let recorded = Mutex<[(level: Logger.Level, message: String)]>([])
+
+    func append(_ level: Logger.Level, _ message: String) {
+        recorded.withLock { $0.append((level, message)) }
+    }
+
+    /// Every record, in order.
+    var records: [(level: Logger.Level, message: String)] {
+        recorded.withLock { $0 }
+    }
+}
+
+/// A `LogHandler` that records into a ``LogRecorder``.
+struct CapturingLogHandler: LogHandler {
+    let recorder: LogRecorder
+    var metadata: Logger.Metadata = [:]
+    var metadataProvider: Logger.MetadataProvider?
+    var logLevel: Logger.Level = .trace
+
+    subscript(metadataKey key: String) -> Logger.Metadata.Value? {
+        get { metadata[key] }
+        set { metadata[key] = newValue }
+    }
+
+    func log(event: LogEvent) {
+        recorder.append(event.level, event.message.description)
+    }
+}
+
+/// A fresh temporary directory path (not created), removed afterwards along
+/// with whatever the test put there.
+func withTemporaryPath(_ body: (URL) async throws -> Void) async throws {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("cumulus-mail-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: url) }
+    try await body(url)
+}
+
+/// A bare application with a sender and the default (log) delivery, handed
+/// to `test` and shut down afterwards.
+func withBareMailApp(
+    defaultFrom: EmailAddress? = EmailAddress("news@example.com", name: "Example News"),
+    logger: Logger? = nil,
+    _ test: (Application) async throws -> Void
+) async throws {
+    let app = try await Application.make(.testing)
+    if let logger { app.logger = logger }
+    do {
+        app.cumulus.mail.defaultFrom = defaultFrom
+        try await test(app)
     } catch {
         try? await app.asyncShutdown()
         throw error
