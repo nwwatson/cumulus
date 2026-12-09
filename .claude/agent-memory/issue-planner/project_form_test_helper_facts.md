@@ -41,6 +41,14 @@ Probed 2026-12-06 while planning #211 on a patched scratch copy of master b1af43
   `FixtureAppTests` pins the route table rows; a non-GET fixture route needs
   `secrets.configure()` in `CumulusFixtures.configure`; `ObjectID("hex")` is a failable init;
   `Resources`' param type must be `LosslessStringConvertible`, so an id route takes a `String`.
+- **CumulusTesting's own tests live in `Tests/CumulusCoreTests/`** (`TestBrowserTests`,
+  `RenderedFormTests`) and use no `@testable import`: an internal helper such as
+  `TestBrowser.decodeReferences` is pinned through `absorb` (meta tag) and `RenderedForm`
+  (attribute/textarea), its only two callers. Compare `Array(x.utf8)`, never `String ==`.
+- **`Character` scans left in `TestBrowser` after #242** (probed **both**): any grapheme
+  extender after a reference (U+0301, U+200D, U+FE0F) broke the old decoder; `metaToken`'s
+  `range(of: metaOpening)` still misses a token that *starts* with a combining mark, and
+  `absorb`'s cookie parsing is `Character`-based too. Neither is filed as an issue.
 - **Shell:** in zsh `grep --include=*.swift` dies with "no matches found" (quote it or drop it);
   `${pipestatus[1]}` not `PIPESTATUS`. `COPYFILE_DISABLE=1 tar --exclude .build -cf - . |
   docker run --rm -i --name <n> swift:6.2-noble bash -c 'mkdir … && tar -xf - && find . -name
