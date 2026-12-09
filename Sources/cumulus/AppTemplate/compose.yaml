@@ -5,9 +5,10 @@
 #   docker compose up
 #   docker compose up -d --wait
 #
-# The app healthcheck asks GET /up, so `up -d --wait` exits 1 when the
-# entrypoint's `db prepare` fails, however long it ran first, and exits 0
-# once /up answers. See the README's "Deploy".
+# The app healthcheck asks GET /up, so `up -d --wait` exits 0 once /up
+# answers and exits 1 when the entrypoint's `db prepare` fails. Both hold
+# within the healthcheck's start_period; past it `--wait` exits 1 with
+# `is unhealthy` whatever happens next. See the README's "Deploy".
 #
 # The mongo healthcheck exists because `db prepare` (run by the app's
 # entrypoint) makes one connection attempt and never retries.

@@ -163,9 +163,13 @@ docker compose up -d --wait
 The `app` service has a `healthcheck` (`bin/docker-healthcheck`, a bash
 script: the image has no `curl`) that asks `GET /up` every 5 seconds, so
 `--wait` returns once `/up` answers 200. It exits 1 with `exited (1)` when
-the entrypoint's prepare fails, and with `is unhealthy` when `/up` has not
-answered 200 within `start_period` (10 minutes, the budget for prepare) plus
-three failed probes, or answers 503 because MongoDB is down. `unhealthy` does not stop the container: a prepare that is
+the entrypoint's prepare fails within `start_period` (10 minutes, the budget
+for prepare). It exits 1 with `is unhealthy` when `/up` has not answered 200
+by the end of `start_period` plus three failed probes. That covers a prepare
+that is still running, a prepare that fails later, and a server that answers
+503 from the start because MongoDB is down: failed probes do not count
+before `start_period` ends, so none of these is reported sooner.
+`unhealthy` does not stop the container: a prepare that is
 still building a large index carries on and the server starts after it. If
 your builds take longer than ten minutes, raise `start_period` for `app` in
 `compose.override.yaml` (the file below), and pass `--wait-timeout <seconds>`
@@ -229,10 +233,15 @@ docker compose logs app
 succeeded and the server is listening, so it is the check to rely on. The
 log holds the `conflict` or `error` line.
 
-`docker compose up -d --wait` exits 1 with `container ... exited (1)` when
-prepare fails, however long prepare ran first: the `app` service has a
-`healthcheck` (`bin/docker-healthcheck`), so `--wait` does not accept the
-container until `/up` answers. The commands above show why it failed.
+`docker compose up -d --wait` exits 1 when prepare fails: the `app`
+service has a `healthcheck` (`bin/docker-healthcheck`), so `--wait`
+does not accept the container until `/up` answers. Within the
+healthcheck's `start_period` it says `container ... exited (1)`, and
+the commands above show why. Past `start_period` it has already said
+`container ... is unhealthy` while prepare was still running (see
+"Deploy" above). At that moment `ps -a` shows `app` up and unhealthy
+and the log has no `conflict` or `error` line yet; run the commands
+above again once the container has exited.
 
 To see what is pending, without writing anything:
 

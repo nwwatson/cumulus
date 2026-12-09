@@ -440,12 +440,14 @@ struct NewCommandTests {
                 "docker compose run --rm app ./App db prepare --force",
                 "/up", "set -e", "healthcheck", "docs/cli/db-prepare-output.md",
                 "How `--force` replaces an index", "hello_production",
-                "exited (1)", "bin/docker-healthcheck",
+                "exited (1)", "bin/docker-healthcheck", "is unhealthy", "start_period",
             ] {
                 #expect(section.contains(pin), "the section lacks \(pin)")
             }
             // The caveat's words (#275): `--wait` is reliable now.
-            for gone in ["has no `healthcheck`", "not instead of it", "passes `--wait`"] {
+            for gone in [
+                "has no `healthcheck`", "not instead of it", "passes `--wait`", "however long",
+            ] {
                 #expect(!readme.contains(gone), "the README still says \(gone)")
             }
             // Detached is pinned separately from the `--wait` form.
@@ -466,9 +468,17 @@ struct NewCommandTests {
             for pin in [
                 "docker build --build-context cumulus=", "compose.override.yaml",
                 "does not terminate TLS", "docker compose up -d --wait", "start_period",
-                "is unhealthy", "--wait-timeout",
+                "is unhealthy", "--wait-timeout", "503 from the start", "do not count",
             ] {
                 #expect(outside.contains(pin), "outside the section lacks \(pin)")
+            }
+            // The lines that state the `--wait` budget stay wrapped at 78.
+            let deployText = String(readme[deploy.upperBound..<javascript.lowerBound])
+            for line in deployText.split(separator: "\n", omittingEmptySubsequences: false)
+            where line.contains("start_period") || line.contains("is unhealthy")
+                || line.contains("MongoDB is down")
+            {
+                #expect(line.count <= 78, "over 78 columns: \(line)")
             }
             #expect(readme.contains("never drops anything"))
         }
@@ -808,6 +818,11 @@ struct NewCommandTests {
             #expect(compose.components(separatedBy: "healthcheck:").count == 3)
             #expect(!compose.contains("restart:"))
             #expect(!compose.contains("start_interval"))
+            // The header says when `--wait` reports what (review of #280).
+            let header = String(compose[..<(try #require(compose.range(of: "\nservices:\n"))).lowerBound])
+            #expect(header.contains("is unhealthy"))
+            #expect(header.contains("start_period"))
+            #expect(!compose.contains("however long"))
 
             // One port, three places: the script's default, the CMD, compose.
             let script = try String(

@@ -500,3 +500,166 @@ No golden files change. No Mongo-backed test is added.
 medium — the change itself is one small script, one YAML block and prose,
 all on established patterns, but it carries a socket-backed test that must
 pass on two platforms and a real-image probe with a recorded transcript.
+
+## Amendment 1 (PR #280 review)
+
+Appended 2026-12-08 after `docs/reviews/pr-280.md`. It plans fixes for
+Non-blocking 1 and 2 and the first Nit, and nothing else. The plan above is
+unchanged. Line numbers below are from branch `issue-275-app-healthcheck`
+with master (including PR #266) merged in; re-check them before editing.
+
+### What is wrong
+
+Two texts say `--wait` reports `exited (1)` for a failed prepare "however
+long" prepare ran. That holds only while the healthcheck's budget lasts
+(`start_period` 10 minutes plus three failed probes). Past it `--wait` has
+already exited 1 with `is unhealthy`, the container is still up, and the
+log has no `conflict` or `error` line yet. The exit status is non-zero in
+both cases, so the acceptance criterion holds; only the message and the
+moment are misdescribed.
+
+A third text lists "answers 503 because MongoDB is down" as a cause of
+`is unhealthy` without saying when. Docker does not count failed probes
+until one probe has passed or `start_period` has ended. So a 503 from the
+first probe on is reported only after the full ten minutes. This rests on
+Docker's documented rule and on busybox scenario D above; the real-image
+probe has no 503 scenario.
+
+### Files to touch
+
+- `Sources/cumulus/AppTemplate/README.md` — two paragraphs.
+- `Sources/cumulus/AppTemplate/compose.yaml` — the header comment at lines
+  8–10 only.
+- `Tests/CumulusCLITests/NewCommandTests.swift` — pins in
+  `readmeSaysWhatAFailedPrepareLooksLike` and
+  `composeWaitsForTheAppThroughUp`.
+
+No other file changes. In `compose.yaml`, lines 21–26 (PR #266's
+`SECRET_KEY_BASE` comment) and everything from `services:` down stay
+byte-identical.
+
+### Wording
+
+Wrap every changed README paragraph at 78 columns. The wording below is
+the content to land; rewrap freely, but keep each pinned phrase (listed
+under "Pins") on one line.
+
+1. **README "Deploy", the healthcheck paragraph (now lines 163–172).**
+   Replace from "It exits 1 with `exited (1)`" up to and including "or
+   answers 503 because MongoDB is down." with:
+
+   > It exits 1 with `exited (1)` when the entrypoint's prepare fails
+   > within `start_period` (10 minutes, the budget for prepare). It exits 1
+   > with `is unhealthy` when `/up` has not answered 200 by the end of
+   > `start_period` plus three failed probes. That covers a prepare that is
+   > still running, a prepare that fails later, and a server that answers
+   > 503 from the start because MongoDB is down: failed probes do not count
+   > before `start_period` ends, so none of these is reported sooner.
+
+   The sentences before it ("The `app` service has a `healthcheck` …
+   returns once `/up` answers 200.") and after it ("`unhealthy` does not
+   stop the container …" to the end) stay as they are. This rewrite also
+   removes the 119-column line (now line 168), which is the Nit.
+
+2. **README "When `db prepare` fails at start", the `--wait` paragraph
+   (now lines 232–235).** Replace the whole paragraph with:
+
+   > `docker compose up -d --wait` exits 1 when prepare fails: the `app`
+   > service has a `healthcheck` (`bin/docker-healthcheck`), so `--wait`
+   > does not accept the container until `/up` answers. Within the
+   > healthcheck's `start_period` it says `container ... exited (1)`, and
+   > the commands above show why. Past `start_period` it has already said
+   > `container ... is unhealthy` while prepare was still running (see
+   > "Deploy" above). At that moment `ps -a` shows `app` up and unhealthy
+   > and the log has no `conflict` or `error` line yet; run the commands
+   > above again once the container has exited.
+
+   Do not add `--force`, `--prune`, `docker build`, `-f compose.yaml` or
+   `TLS` to this section; the existing test refuses them there.
+
+3. **`compose.yaml` header comment (now lines 8–10).** Replace the three
+   lines with:
+
+   ```
+   # The app healthcheck asks GET /up, so `up -d --wait` exits 0 once /up
+   # answers and exits 1 when the entrypoint's `db prepare` fails. Both hold
+   # within the healthcheck's start_period; past it `--wait` exits 1 with
+   # `is unhealthy` whatever happens next. See the README's "Deploy".
+   ```
+
+   The comment must not contain the string `healthcheck:` (with the
+   colon): the test counts that string and expects exactly two.
+
+### Pins
+
+In `readmeSaysWhatAFailedPrepareLooksLike`:
+
+- Add `"is unhealthy"` and `"start_period"` to the list of pins the
+  **section** must contain. Both are already required outside the section;
+  that stays.
+- Add `"however long"` to the `gone` list (absent from the whole README).
+- Add to the pins **outside** the section: `"503 from the start"` and
+  `"do not count"`. These are the qualifier for finding 2.
+- Add one line-length check over the "Deploy" section (from `\n## Deploy\n`
+  to `\n## JavaScript\n`): the paragraphs this amendment touches must
+  fit, but six older lines there are longer than 78 and are not this
+  amendment's to fix (two command lines, 178 and 192, and prose lines 147,
+  213, 217 and 244, as numbered on the branch today; none of them holds a
+  phrase named below). So do not assert a blanket limit. Assert instead that no line containing `start_period`,
+  `is unhealthy` or `MongoDB is down` is longer than 78 characters. That
+  pins the Nit without rewrapping text outside the findings.
+
+In `composeWaitsForTheAppThroughUp`:
+
+- Take the header as the text before `\nservices:\n`. Assert it contains
+  `is unhealthy` and `start_period`, and that the whole file does not
+  contain `however long`.
+- Assert the #266 line is still present and commented:
+  the file contains `# SECRET_KEY_BASE: ${SECRET_KEY_BASE:?`. Skip this
+  one if a pin for that line already exists elsewhere in the file (grep
+  `SECRET_KEY_BASE` in `NewCommandTests.swift` first).
+- The existing pins (`healthcheck:` counted twice, no `restart:`, no
+  `start_interval`, the timing values, the port) are unchanged and must
+  still pass.
+
+What each new pin catches: reverting either README paragraph or the
+compose comment brings back `however long`; dropping the qualifier from
+the failure section loses `is unhealthy` or `start_period` there; dropping
+the 503 sentence loses `503 from the start`; a paragraph left unwrapped
+fails the length check.
+
+### Order
+
+1. Edit the two README paragraphs and the compose comment.
+2. Check the wrap by hand: `awk 'length > 78 { print FILENAME": "FNR": "length }'
+   Sources/cumulus/AppTemplate/README.md` must list only lines that were
+   already there before this amendment.
+3. Add the pins. Run `swift test --filter NewCommandTests`.
+4. Generate an app into a scratch directory and run
+   `docker compose -f <scratch>/compose.yaml config >/dev/null` (exit 0;
+   needs no image), then
+   `git diff master -- Sources/cumulus/AppTemplate/compose.yaml` and
+   confirm the only changed lines since the last commit are in the header
+   comment.
+5. Gates: `bin/check`, then
+   `CUMULUS_GENERATOR_BUILD=1 swift test --filter CumulusCLITests`. State
+   both results in the PR body, and say there that the review's
+   Non-blocking 1 and 2 and the line-length Nit are fixed by this commit.
+
+No image build, no probe re-run and no `bin/check-docker` run: only a
+comment and README prose change, and neither file is in the runtime image
+(`compose.yaml` is in `.dockerignore`; the runtime stage copies `App`,
+the two `bin/` scripts and `public/`). No Linux container run either: no
+test added here runs a process or touches file modes.
+
+### Not in this amendment
+
+- `docs/cli/db-prepare-output.md:189–195` also says "however long prepare
+  ran first", followed at once by the `start_period` limit. The review
+  reads it as correct. Leave it.
+- Non-blocking 3 (the unfiled prose-swift follow-up) and the other two
+  Nits (`read -t` in the script, the PR body's pre-merge results). They
+  were not approved for this change.
+- The demo README and transcript under
+  `docs/demos/m2/compose-wait-healthcheck/`.
+- Any healthcheck value, and any line of `compose.yaml` below the header.
