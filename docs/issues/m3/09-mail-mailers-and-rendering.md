@@ -10,7 +10,7 @@ headers. `Sources/CumulusMail/Mail.swift` has a message value with no
 headers and nothing that fills it from a template.
 
 ## App-developer API
-As the mail ADR (draft 02) settles it. Its sketch:
+As ADR 0042 (the mail ADR) (draft 02) settles it — ADR 0042 supersedes the sketch below. Its sketch:
 ```swift
 struct SubscriberMailer: Mailer {
   func confirmation(_ subscriber: Subscriber) -> Mail {
