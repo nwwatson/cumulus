@@ -27,8 +27,11 @@ struct EmbeddedMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    self.headingFont = try c.decodeIfPresent(String.self, forKey: .headingFont) ?? "Playfair Display"
-                    self.headingFontSize = try c.decodeIfPresent(Double.self, forKey: .headingFontSize) ?? 2.25
+                    func optional<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_? {
+                        try c.decodeIfPresent(__macro_local_1TfMu_.self, forKey: key)
+                    }
+                    self.headingFont = try optional(.headingFont) ?? self.headingFont
+                    self.headingFontSize = try optional(.headingFontSize) ?? self.headingFontSize
                 }
 
                 func encode(to encoder: any Encoder) throws {
@@ -85,7 +88,10 @@ struct EmbeddedMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    self.id = try c.decodeIfPresent(String.self, forKey: .id)
+                    func optional<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_? {
+                        try c.decodeIfPresent(__macro_local_1TfMu_.self, forKey: key)
+                    }
+                    self.id = try optional(.id)
                 }
 
                 func encode(to encoder: any Encoder) throws {
@@ -127,7 +133,10 @@ struct EmbeddedMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    self.x = try c.decodeIfPresent(Int.self, forKey: .x) ?? 1
+                    func optional<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_? {
+                        try c.decodeIfPresent(__macro_local_1TfMu_.self, forKey: key)
+                    }
+                    self.x = try optional(.x) ?? self.x
                 }
 
                 func encode(to encoder: any Encoder) throws {
@@ -176,7 +185,10 @@ struct EmbeddedMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    self.id = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
+                    func optional<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_? {
+                        try c.decodeIfPresent(__macro_local_1TfMu_.self, forKey: key)
+                    }
+                    self.id = try optional(.id) ?? self.id
                 }
 
                 func encode(to encoder: any Encoder) throws {
@@ -203,7 +215,9 @@ struct EmbeddedMacroExpansionTests {
             """)
     }
 
-    @Test func staticNamedLikeTheContainerIsQualifiedNotRenamed() {
+    /// A static spelled like the container `c` needs neither `Self.` nor a
+    /// rename: the default is not copied into `init(from:)`.
+    @Test func staticNamedLikeTheContainerIsNotCopied() {
         expandsTo(
             """
             @Embedded
@@ -225,7 +239,10 @@ struct EmbeddedMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    self.x = try c.decodeIfPresent(Int.self, forKey: .x) ?? Self.c
+                    func optional<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_? {
+                        try c.decodeIfPresent(__macro_local_1TfMu_.self, forKey: key)
+                    }
+                    self.x = try optional(.x) ?? self.x
                 }
 
                 func encode(to encoder: any Encoder) throws {
@@ -252,56 +269,163 @@ struct EmbeddedMacroExpansionTests {
             """)
     }
 
-    @Test func onlyTheNamedLocalIsRenamed() {
+    /// #191: a struct nested in another type may name the enclosing type's
+    /// members bare. The extension is `Outer.Inner`, which cannot see `Kind`
+    /// or `o`, so the expansion must spell neither: no type is named in
+    /// `init(from:)` and no default is copied into it.
+    @Test func nestedStructNamesNoTypeOrDefault() {
         expandsTo(
             """
-            @Embedded
-            struct Pair {
-                var x: Int = decoder
-                var y: Int = 1
+            struct Outer {
+                enum Kind: String, Codable {
+                    case a
+                    case b
+                }
+                static let o = 3
+
+                @Embedded
+                struct Inner {
+                    var k: Kind = .a
+                    var x: Int = o
+                    var maybe: Kind?
+                    let fixed: [Kind]
+                }
             }
             """,
             """
-            struct Pair {
-                var x: Int = decoder
-                var y: Int = 1
+            struct Outer {
+                enum Kind: String, Codable {
+                    case a
+                    case b
+                }
+                static let o = 3
+                struct Inner {
+                    var k: Kind = .a
+                    var x: Int = o
+                    var maybe: Kind?
+                    let fixed: [Kind]
+                }
             }
 
-            extension Pair: CumulusData.Embedded {
+            extension Outer.Inner: CumulusData.Embedded {
                 enum CodingKeys: String, CodingKey {
-                    case x, y
+                    case k, x, maybe, fixed
                 }
 
-                init(from __macro_local_7decoderfMu_: any Decoder) throws {
-                    let c = try __macro_local_7decoderfMu_.container(keyedBy: CodingKeys.self)
-                    self.x = try c.decodeIfPresent(Int.self, forKey: .x) ?? decoder
-                    self.y = try c.decodeIfPresent(Int.self, forKey: .y) ?? 1
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: CodingKeys.self)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
+                    }
+                    func optional<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_? {
+                        try c.decodeIfPresent(__macro_local_1TfMu_.self, forKey: key)
+                    }
+                    self.k = try optional(.k) ?? self.k
+                    self.x = try optional(.x) ?? self.x
+                    self.maybe = try optional(.maybe)
+                    self.fixed = try required(.fixed)
                 }
 
                 func encode(to encoder: any Encoder) throws {
                     var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(self.k, forKey: .k)
                     try c.encode(self.x, forKey: .x)
-                    try c.encode(self.y, forKey: .y)
+                    try c.encodeIfPresent(self.maybe, forKey: .maybe)
+                    try c.encode(self.fixed, forKey: .fixed)
                 }
 
-                static var fieldKeyPaths: [PartialKeyPath<Pair>] {
-                    var paths: [PartialKeyPath<Pair>] = [\\Pair.x, \\Pair.y]
-                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Pair.x)
-                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Pair.y)
+                static var fieldKeyPaths: [PartialKeyPath<Outer.Inner>] {
+                    var paths: [PartialKeyPath<Outer.Inner>] = [\\Outer.Inner.k, \\Outer.Inner.x, \\Outer.Inner.maybe, \\Outer.Inner.fixed]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Outer.Inner.k)
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Outer.Inner.x)
                     return paths
                 }
 
-                static func fieldPath(_ keyPath: PartialKeyPath<Pair>) -> CumulusData.FieldPath? {
-                    if keyPath == \\Pair.x {
+                static func fieldPath(_ keyPath: PartialKeyPath<Outer.Inner>) -> CumulusData.FieldPath? {
+                    if keyPath == \\Outer.Inner.k {
+                        return "k"
+                    }
+                    if keyPath == \\Outer.Inner.x {
                         return "x"
                     }
-                    if keyPath == \\Pair.y {
-                        return "y"
+                    if keyPath == \\Outer.Inner.maybe {
+                        return "maybe"
                     }
-                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Pair.x, prefix: "x") {
+                    if keyPath == \\Outer.Inner.fixed {
+                        return "fixed"
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Outer.Inner.k, prefix: "k") {
                         return path
                     }
-                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Pair.y, prefix: "y") {
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Outer.Inner.x, prefix: "x") {
+                        return path
+                    }
+                    return nil
+                }
+            }
+            """)
+    }
+
+    /// #191 review: on a generic struct whose parameter is `T`, the helpers'
+    /// generic parameter must not be `T` too, or it shadows the struct's own
+    /// and the expansion does not compile. It is a `makeUniqueName` name.
+    @Test func genericParameterNamedTIsNotShadowed() {
+        expandsTo(
+            """
+            @Embedded
+            struct Box<T: Codable & Sendable> {
+                var value: T
+                var n: Int = 1
+            }
+            """,
+            """
+
+            struct Box<T: Codable & Sendable> {
+                var value: T
+                var n: Int = 1
+            }
+
+            extension Box: CumulusData.Embedded {
+                enum CodingKeys: String, CodingKey {
+                    case value, n
+                }
+
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: CodingKeys.self)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
+                    }
+                    func optional<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_? {
+                        try c.decodeIfPresent(__macro_local_1TfMu_.self, forKey: key)
+                    }
+                    self.value = try required(.value)
+                    self.n = try optional(.n) ?? self.n
+                }
+
+                func encode(to encoder: any Encoder) throws {
+                    var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(self.value, forKey: .value)
+                    try c.encode(self.n, forKey: .n)
+                }
+
+                static var fieldKeyPaths: [PartialKeyPath<Box>] {
+                    var paths: [PartialKeyPath<Box>] = [\\Box.value, \\Box.n]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Box.value)
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Box.n)
+                    return paths
+                }
+
+                static func fieldPath(_ keyPath: PartialKeyPath<Box>) -> CumulusData.FieldPath? {
+                    if keyPath == \\Box.value {
+                        return "value"
+                    }
+                    if keyPath == \\Box.n {
+                        return "n"
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Box.value, prefix: "value") {
+                        return path
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Box.n, prefix: "n") {
                         return path
                     }
                     return nil

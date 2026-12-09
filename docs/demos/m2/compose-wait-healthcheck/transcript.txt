@@ -1,0 +1,277 @@
+== cumulus #275 probe: compose --wait with an app healthcheck ==
+docker:        29.8.2
+compose:       5.6.0
+host:          Darwin arm64
+cumulus index: 7718b0cfb80c2d9ff7b21909b57a8f78f8f2cc7d (HEAD 729ce1b)
+PROBE_PORT=8275 PROBE_TIMEOUT=180 PROBE_DOCS=10000000 PROBE_REUSE_IMAGE=0
+project:       cumulus-275-probe-5759   image: cumulus-275-hello
+
+== building the cumulus CLI ==
+Build complete! (8.80 sec)
+
+== the one edit to the generated app: Note's index becomes unique ==
+--- Note.swift.orig	2026-12-08 17:16:41
++++ hello/app/models/Note.swift	2026-12-08 17:16:41
+@@ -32,5 +32,5 @@
+     var pinned: Bool = false
+     var author: Author
+ 
+-    static var indexes: [Index<Note>] { [Index(\.title)] }
++    static var indexes: [Index<Note>] { [Index(\.title, unique: true)] }
+ }
+
+== docker build ==
+docker build took 10s
+
+== the generated healthcheck, as compose sees it ==
+    healthcheck:
+      test:
+        - CMD
+        - ./bin/docker-healthcheck
+      timeout: 15s
+      interval: 5s
+      retries: 3
+      start_period: 10m0s
+
+== S1: empty database (positive control) ==
+
+$ docker compose -p cumulus-275-probe-5759 -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/hello/compose.yaml -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/override.yaml up -d --no-build --wait
+ Network cumulus-275-probe-5759_default Creating 
+ Volume cumulus-275-probe-5759_mongo-data Creating 
+ Volume cumulus-275-probe-5759_mongo-data Creating 
+ Network cumulus-275-probe-5759_default Creating 
+ Volume cumulus-275-probe-5759_mongo-data Created 
+ Volume cumulus-275-probe-5759_mongo-data Created 
+ Network cumulus-275-probe-5759_default Created 
+ Network cumulus-275-probe-5759_default Created 
+ Container cumulus-275-probe-5759-mongo-1 Creating 
+ Container cumulus-275-probe-5759-mongo-1 Created 
+ Container cumulus-275-probe-5759-app-1 Creating 
+ Container cumulus-275-probe-5759-app-1 Created 
+ Container cumulus-275-probe-5759-mongo-1 Starting 
+ Container cumulus-275-probe-5759-mongo-1 Started 
+ Container cumulus-275-probe-5759-mongo-1 Waiting 
+ Container cumulus-275-probe-5759-mongo-1 Healthy 
+ Container cumulus-275-probe-5759-app-1 Starting 
+ Container cumulus-275-probe-5759-app-1 Started 
+ Container cumulus-275-probe-5759-mongo-1 Waiting 
+ Container cumulus-275-probe-5759-app-1 Waiting 
+ Container cumulus-275-probe-5759-mongo-1 Healthy 
+ Container cumulus-275-probe-5759-app-1 Healthy 
+[exit status 0]
+
+$ curl -fsS http://localhost:8275/up
+ok[exit status 0]
+
+$ docker compose -p cumulus-275-probe-5759 -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/hello/compose.yaml -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/override.yaml ps app
+NAME                           IMAGE               COMMAND                  SERVICE   CREATED          STATUS                   PORTS
+cumulus-275-probe-5759-app-1   cumulus-275-hello   "./bin/docker-entryp…"   app       12 seconds ago   Up 5 seconds (healthy)   0.0.0.0:8275->8080/tcp, [::]:8275->8080/tcp
+[exit status 0]
+
+$ docker compose logs app | grep -E 'create|Server started'
+app-1  | create     notes.title_1  { title: 1 } unique
+app-1  | created 1 index
+app-1  | [ NOTICE ] Server started on http://0.0.0.0:8080
+
+$ docker compose -p cumulus-275-probe-5759 -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/hello/compose.yaml -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/override.yaml down -v
+ Container cumulus-275-probe-5759-app-1 Stopping 
+ Container cumulus-275-probe-5759-app-1 Stopped 
+ Container cumulus-275-probe-5759-app-1 Removing 
+ Container cumulus-275-probe-5759-app-1 Removed 
+ Container cumulus-275-probe-5759-mongo-1 Stopping 
+ Container cumulus-275-probe-5759-mongo-1 Stopped 
+ Container cumulus-275-probe-5759-mongo-1 Removing 
+ Container cumulus-275-probe-5759-mongo-1 Removed 
+ Volume cumulus-275-probe-5759_mongo-data Removing 
+ Network cumulus-275-probe-5759_default Removing 
+ Volume cumulus-275-probe-5759_mongo-data Removed 
+ Network cumulus-275-probe-5759_default Removed 
+[exit status 0]
+
+== seed: 10000000 notes with distinct titles ==
+
+$ docker compose -p cumulus-275-probe-5759 -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/hello/compose.yaml -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/override.yaml up -d --wait mongo
+ Network cumulus-275-probe-5759_default Creating 
+ Network cumulus-275-probe-5759_default Creating 
+ Volume cumulus-275-probe-5759_mongo-data Creating 
+ Volume cumulus-275-probe-5759_mongo-data Creating 
+ Volume cumulus-275-probe-5759_mongo-data Created 
+ Volume cumulus-275-probe-5759_mongo-data Created 
+ Network cumulus-275-probe-5759_default Created 
+ Network cumulus-275-probe-5759_default Created 
+ Container cumulus-275-probe-5759-mongo-1 Creating 
+ Container cumulus-275-probe-5759-mongo-1 Created 
+ Container cumulus-275-probe-5759-mongo-1 Starting 
+ Container cumulus-275-probe-5759-mongo-1 Started 
+ Container cumulus-275-probe-5759-mongo-1 Waiting 
+ Container cumulus-275-probe-5759-mongo-1 Healthy 
+[exit status 0]
+
+$ mongosh const total = 10000000; for (let at = 0; at < total; at += 10000) { const docs = []; for (let i = at; i < Math.min(at + 10000, total); i++) docs.push({ title: 't' + i }); db.notes.insertMany(docs, { ordered: false }); } print(db.notes.countDocuments())
+10000000
+[exit status 0]
+seeded in 39s
+
+== S2: slow success (prepare builds the unique index over 10000000 documents) ==
+
+$ docker compose -p cumulus-275-probe-5759 -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/hello/compose.yaml -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/override.yaml up -d --no-build --wait
+ Container cumulus-275-probe-5759-mongo-1 Running 
+ Container cumulus-275-probe-5759-app-1 Creating 
+ Container cumulus-275-probe-5759-app-1 Created 
+ Container cumulus-275-probe-5759-mongo-1 Waiting 
+ Container cumulus-275-probe-5759-mongo-1 Healthy 
+ Container cumulus-275-probe-5759-app-1 Starting 
+ Container cumulus-275-probe-5759-app-1 Started 
+ Container cumulus-275-probe-5759-mongo-1 Waiting 
+ Container cumulus-275-probe-5759-app-1 Waiting 
+ Container cumulus-275-probe-5759-mongo-1 Healthy 
+ Container cumulus-275-probe-5759-app-1 Healthy 
+[exit status 0]
+up -d --wait took 16s
+
+$ curl -fsS --max-time 5 http://localhost:8275/up
+ok[exit status 0]
+
+$ docker inspect: StartedAt and the health log
+2026-12-08T22:17:52.230673256Z
+2026-12-08 22:17:57.362310383 +0000 UTC exit 1
+2026-12-08 22:18:02.504734927 +0000 UTC exit 1
+2026-12-08 22:18:07.594062305 +0000 UTC exit 0
+
+
+$ docker compose -p cumulus-275-probe-5759 -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/hello/compose.yaml -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/override.yaml logs app
+app-1  | create     notes.title_1  { title: 1 } unique
+app-1  | created 1 index
+app-1  | [ NOTICE ] Server started on http://0.0.0.0:8080
+[exit status 0]
+
+== make it fail: drop notes.title_1, add a duplicate title ==
+
+$ docker compose -p cumulus-275-probe-5759 -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/hello/compose.yaml -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/override.yaml rm -sf app
+ Container cumulus-275-probe-5759-app-1 Stopping 
+ Container cumulus-275-probe-5759-app-1 Stopped 
+Going to remove cumulus-275-probe-5759-app-1
+ Container cumulus-275-probe-5759-app-1 Removing 
+ Container cumulus-275-probe-5759-app-1 Removed 
+[exit status 0]
+
+$ mongosh db.notes.dropIndex("title_1"); db.notes.insertOne({ title: "t0" }); print(db.notes.countDocuments())
+10000001
+[exit status 0]
+
+== S3-control: the same deploy with the healthcheck disabled (the bug as it was) ==
+$ docker compose config (app healthcheck)
+    healthcheck:
+      test:
+        - CMD
+        - ./bin/docker-healthcheck
+      timeout: 15s
+      interval: 5s
+      retries: 3
+      start_period: 10m0s
+      disable: true
+
+$ docker compose -p cumulus-275-probe-5759 -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/hello/compose.yaml -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/override.yaml -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/no-healthcheck.yaml up -d --no-build --wait
+ Container cumulus-275-probe-5759-mongo-1 Running 
+ Container cumulus-275-probe-5759-app-1 Creating 
+ Container cumulus-275-probe-5759-app-1 Created 
+ Container cumulus-275-probe-5759-mongo-1 Waiting 
+ Container cumulus-275-probe-5759-mongo-1 Healthy 
+ Container cumulus-275-probe-5759-app-1 Starting 
+ Container cumulus-275-probe-5759-app-1 Started 
+ Container cumulus-275-probe-5759-mongo-1 Waiting 
+ Container cumulus-275-probe-5759-app-1 Waiting 
+ Container cumulus-275-probe-5759-mongo-1 Healthy 
+ Container cumulus-275-probe-5759-app-1 Healthy 
+[exit status 0]
+up -d --wait took 1s
+app exited 12s after the deploy command was issued
+
+$ docker inspect: exit code, StartedAt, FinishedAt
+1 2026-12-08T22:18:13.120381085Z 2026-12-08T22:18:23.90743884Z
+ran for 10.8s before exiting
+
+$ docker compose -p cumulus-275-probe-5759 -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/hello/compose.yaml -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/override.yaml ps -a app
+NAME                           IMAGE               COMMAND                  SERVICE   CREATED          STATUS                    PORTS
+cumulus-275-probe-5759-app-1   cumulus-275-hello   "./bin/docker-entryp…"   app       13 seconds ago   Exited (1) 1 second ago   
+[exit status 0]
+
+$ docker compose logs app | grep -E 'error|create'
+app-1  | error      notes.title_1  Index build failed: 4d6b5fa4-e89c-4139-be04-cad8ea87a053: Collection hello_production.notes ( b54a947f-fe3a-4270-9d8d-2c4e29c27e0c ) :: caused by :: E11000 duplicate key error collection: hello_production.notes index: title_1 dup key: { title: "t0" } (DuplicateKey, code 11000)
+app-1  | stopped at the error; dropped before it: nothing; created before it: nothing
+
+== S3: the late failure with the generated healthcheck ==
+
+$ docker compose -p cumulus-275-probe-5759 -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/hello/compose.yaml -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/override.yaml rm -sf app
+ Container cumulus-275-probe-5759-app-1 Stopping 
+ Container cumulus-275-probe-5759-app-1 Stopped 
+Going to remove cumulus-275-probe-5759-app-1
+ Container cumulus-275-probe-5759-app-1 Removing 
+ Container cumulus-275-probe-5759-app-1 Removed 
+[exit status 0]
+
+$ docker compose -p cumulus-275-probe-5759 -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/hello/compose.yaml -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/override.yaml up -d --no-build --wait
+ Container cumulus-275-probe-5759-mongo-1 Running 
+ Container cumulus-275-probe-5759-app-1 Creating 
+ Container cumulus-275-probe-5759-app-1 Created 
+ Container cumulus-275-probe-5759-mongo-1 Waiting 
+ Container cumulus-275-probe-5759-mongo-1 Healthy 
+ Container cumulus-275-probe-5759-app-1 Starting 
+ Container cumulus-275-probe-5759-app-1 Started 
+ Container cumulus-275-probe-5759-mongo-1 Waiting 
+ Container cumulus-275-probe-5759-app-1 Waiting 
+ Container cumulus-275-probe-5759-mongo-1 Healthy 
+container cumulus-275-probe-5759-app-1 exited (1)
+[exit status 1]
+up -d --wait took 12s
+
+$ docker compose -p cumulus-275-probe-5759 -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/hello/compose.yaml -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/override.yaml ps -a app
+NAME                           IMAGE               COMMAND                  SERVICE   CREATED          STATUS                              PORTS
+cumulus-275-probe-5759-app-1   cumulus-275-hello   "./bin/docker-entryp…"   app       12 seconds ago   Exited (1) Less than a second ago   
+[exit status 0]
+
+$ curl -fsS --max-time 5 http://localhost:8275/up
+curl: (7) Failed to connect to localhost port 8275 after 0 ms: Couldn't connect to server
+[exit status 7]
+
+== S4: the budget exceeded (start_period 0s, interval 1s, retries 1) ==
+
+$ mongosh db.notes.deleteOne({ title: "t0" }); print(db.notes.countDocuments())
+10000000
+[exit status 0]
+
+$ docker compose -p cumulus-275-probe-5759 -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/hello/compose.yaml -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/override.yaml rm -sf app
+ Container cumulus-275-probe-5759-app-1 Stopping 
+ Container cumulus-275-probe-5759-app-1 Stopped 
+Going to remove cumulus-275-probe-5759-app-1
+ Container cumulus-275-probe-5759-app-1 Removing 
+ Container cumulus-275-probe-5759-app-1 Removed 
+[exit status 0]
+
+$ docker compose -p cumulus-275-probe-5759 -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/hello/compose.yaml -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/override.yaml -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/short-budget.yaml up -d --no-build --wait
+ Container cumulus-275-probe-5759-mongo-1 Running 
+ Container cumulus-275-probe-5759-app-1 Creating 
+ Container cumulus-275-probe-5759-app-1 Created 
+ Container cumulus-275-probe-5759-mongo-1 Waiting 
+ Container cumulus-275-probe-5759-mongo-1 Healthy 
+ Container cumulus-275-probe-5759-app-1 Starting 
+ Container cumulus-275-probe-5759-app-1 Started 
+ Container cumulus-275-probe-5759-app-1 Waiting 
+ Container cumulus-275-probe-5759-mongo-1 Waiting 
+ Container cumulus-275-probe-5759-mongo-1 Healthy 
+container cumulus-275-probe-5759-app-1 is unhealthy
+[exit status 1]
+up -d --wait took 2s
+
+$ docker compose -p cumulus-275-probe-5759 -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/hello/compose.yaml -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/override.yaml -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/short-budget.yaml ps app
+NAME                           IMAGE               COMMAND                  SERVICE   CREATED         STATUS                    PORTS
+cumulus-275-probe-5759-app-1   cumulus-275-hello   "./bin/docker-entryp…"   app       2 seconds ago   Up 1 second (unhealthy)   0.0.0.0:8275->8080/tcp, [::]:8275->8080/tcp
+[exit status 0]
+/up answered ok 10s after --wait gave up
+
+$ docker compose -p cumulus-275-probe-5759 -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/hello/compose.yaml -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/override.yaml -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-275-probe.PT6stv/short-budget.yaml ps app
+NAME                           IMAGE               COMMAND                  SERVICE   CREATED          STATUS                    PORTS
+cumulus-275-probe-5759-app-1   cumulus-275-hello   "./bin/docker-entryp…"   app       12 seconds ago   Up 11 seconds (healthy)   0.0.0.0:8275->8080/tcp, [::]:8275->8080/tcp
+[exit status 0]
+
+bin probe: done

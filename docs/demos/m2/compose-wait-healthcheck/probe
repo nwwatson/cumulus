@@ -1,0 +1,299 @@
+#!/usr/bin/env bash
+# The compose --wait probe (cumulus #275, M2): does `docker compose up -d
+# --wait` on a generated app exit non-zero when `db prepare` fails late, and
+# exit 0 only once GET /up answers? One generated app, one image, one
+# mongo:8, a million-document `notes` collection and a unique index on
+# `title` that a duplicate makes the entrypoint's prepare refuse after
+# seconds of building. Its output, unedited, is transcript.txt beside this
+# file; README.md reads it. NOT part of bin/check: it needs a Docker daemon
+# and an image build.
+#
+# Portable to macOS's bash 3.2 — no `timeout(1)`, no `sed -i`. Modelled on
+# docs/demos/m2/index-migrations/probe and bin/check-docker.
+#
+# Sources are scratch copies under one mktemp directory: the repository is
+# `git archive`d from the index (stage template edits first: what the next
+# commit would contain), `cumulus new` generates the app from the freshly
+# built CLI, and the compile happens inside `docker build`. The one edit to
+# the generated app (Note's index made unique) exists only in the scratch
+# copy and is printed as a diff.
+#
+# Knobs (env vars, all optional; every value is printed in the header):
+#   PROBE_PORT          host port for the app (default 8275)
+#   PROBE_TIMEOUT       seconds to wait for /up or an exit (default 180)
+#   PROBE_DOCS          documents seeded into notes (default 1000000)
+#   PROBE_REUSE_IMAGE=1 reuse cumulus-275-hello if it exists and keep it
+#
+# Names: compose project cumulus-275-probe-<pid>, image cumulus-275-hello,
+# database hello_production on the project's own mongo:8 (no published
+# port). Cleanup is `docker compose -p <project> down -v` and `docker rmi`,
+# run by the EXIT trap; nothing is removed by pattern, and the shared build
+# cache is never pruned.
+set -uo pipefail
+cd "$(dirname "$0")"
+REPO="$(git rev-parse --show-toplevel)"
+
+for tool in docker curl git diff tar python3; do
+  command -v "$tool" >/dev/null 2>&1 || {
+    echo "error: $tool not found on PATH" >&2
+    exit 1
+  }
+done
+docker compose version >/dev/null 2>&1 || {
+  echo "error: 'docker compose' is not available" >&2
+  exit 1
+}
+
+PORT="${PROBE_PORT:-8275}"
+TIMEOUT="${PROBE_TIMEOUT:-180}"
+DOCS="${PROBE_DOCS:-1000000}"
+REUSE="${PROBE_REUSE_IMAGE:-0}"
+for value in "$PORT" "$TIMEOUT" "$DOCS"; do
+  case "$value" in
+    '' | *[!0-9]*)
+      echo "error: PROBE_PORT, PROBE_TIMEOUT and PROBE_DOCS must be positive integers; got '$value'" >&2
+      exit 1
+      ;;
+  esac
+done
+if curl -s -o /dev/null "http://localhost:$PORT/" 2>/dev/null; then
+  echo "error: something is already listening on port $PORT (set PROBE_PORT)" >&2
+  exit 1
+fi
+
+IMAGE="cumulus-275-hello"
+PROJECT="cumulus-275-probe-$$"
+SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/cumulus-275-probe.XXXXXX")"
+BUILT_IMAGE=0
+COMPOSE_STARTED=0
+APP="$SCRATCH/hello"
+BASE=(docker compose -p "$PROJECT" -f "$APP/compose.yaml" -f "$SCRATCH/override.yaml")
+
+cleanup() {
+  status=$?
+  set +e
+  if [ "$COMPOSE_STARTED" = 1 ]; then
+    "${BASE[@]}" down -v >/dev/null 2>&1
+  fi
+  if [ "$BUILT_IMAGE" = 1 ] && [ "$REUSE" != 1 ]; then
+    docker rmi "$IMAGE" >/dev/null 2>&1
+  fi
+  rm -rf "$SCRATCH"
+  exit "$status"
+}
+trap cleanup EXIT
+
+fail() {
+  echo "FAIL: $*" >&2
+  exit 1
+}
+
+# Prints `$ command`, its output and `[exit status N]`; the status is left
+# in $RC.
+step() {
+  echo
+  echo "\$ $*"
+  "$@" 2>&1
+  RC=$?
+  echo "[exit status $RC]"
+}
+
+mongosh() {
+  "${BASE[@]}" exec -T mongo mongosh --quiet hello_production --eval "$1"
+}
+
+# The app container's id, running or not.
+app_id() {
+  "${BASE[@]}" ps -a -q app
+}
+
+# Polls until the app container has exited; fails after TIMEOUT seconds.
+wait_for_exit() {
+  waited=0
+  until [ "$(docker inspect --format '{{.State.Status}}' "$(app_id)")" = "exited" ]; do
+    waited=$((waited + 1))
+    [ "$waited" -le "$TIMEOUT" ] || fail "the app container did not exit within ${TIMEOUT}s"
+    sleep 1
+  done
+}
+
+# Seconds between two docker timestamps (RFC 3339, nanosecond precision).
+seconds_between() {
+  python3 -I - "$1" "$2" <<'PY'
+import sys
+from datetime import datetime
+
+def parse(value):
+    value = value.rstrip("Z")
+    head, _, frac = value.partition(".")
+    return datetime.strptime(head + "." + (frac + "000000")[:6], "%Y-%m-%dT%H:%M:%S.%f")
+
+print("%.1f" % (parse(sys.argv[2]) - parse(sys.argv[1])).total_seconds())
+PY
+}
+
+echo "== cumulus #275 probe: compose --wait with an app healthcheck =="
+echo "docker:        $(docker version --format '{{.Server.Version}}' 2>&1)"
+echo "compose:       $(docker compose version --short 2>&1)"
+echo "host:          $(uname -sm)"
+echo "cumulus index: $(git -C "$REPO" write-tree) (HEAD $(git -C "$REPO" rev-parse --short HEAD))"
+echo "PROBE_PORT=$PORT PROBE_TIMEOUT=$TIMEOUT PROBE_DOCS=$DOCS PROBE_REUSE_IMAGE=$REUSE"
+echo "project:       $PROJECT   image: $IMAGE"
+
+echo
+echo "== building the cumulus CLI =="
+(cd "$REPO" && swift build --product cumulus 2>&1 | tail -1) || fail "swift build failed"
+CLI="$(cd "$REPO" && swift build --show-bin-path)/cumulus"
+
+CHECKOUT="checkout-copy"
+mkdir "$SCRATCH/$CHECKOUT"
+(cd "$REPO" && git archive --format=tar "$(git write-tree)") | tar -x -C "$SCRATCH/$CHECKOUT"
+"$CLI" new "$APP" --path "$SCRATCH/$CHECKOUT" >/dev/null || fail "cumulus new failed"
+
+echo
+echo "== the one edit to the generated app: Note's index becomes unique =="
+cp "$APP/app/models/Note.swift" "$SCRATCH/Note.swift.orig"
+python3 -I - "$APP/app/models/Note.swift" <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+old = "[Index(\\.title)]"
+assert old in text, "Note.swift no longer declares Index(\\.title)"
+open(path, "w").write(text.replace(old, "[Index(\\.title, unique: true)]", 1))
+PY
+diff -u "$SCRATCH/Note.swift.orig" "$APP/app/models/Note.swift" | sed 's#'"$SCRATCH"'/##'
+
+if [ "$REUSE" = 1 ] && docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  echo
+  echo "== reusing image $IMAGE =="
+else
+  echo
+  echo "== docker build =="
+  SECONDS=0
+  BUILT_IMAGE=1
+  docker build --build-context "cumulus=$SCRATCH/$CHECKOUT" --build-arg "CUMULUS_PATH=../$CHECKOUT" \
+    -t "$IMAGE" "$APP" >"$SCRATCH/build.log" 2>&1 \
+    || { tail -30 "$SCRATCH/build.log" >&2; fail "docker build failed"; }
+  echo "docker build took ${SECONDS}s"
+fi
+
+cat >"$SCRATCH/override.yaml" <<YAML
+services:
+  app:
+    image: $IMAGE
+    ports: !override
+      - "$PORT:8080"
+YAML
+cat >"$SCRATCH/no-healthcheck.yaml" <<YAML
+services:
+  app:
+    healthcheck:
+      disable: true
+YAML
+cat >"$SCRATCH/short-budget.yaml" <<YAML
+services:
+  app:
+    healthcheck:
+      start_period: 0s
+      interval: 1s
+      retries: 1
+YAML
+echo
+echo "== the generated healthcheck, as compose sees it =="
+"${BASE[@]}" config | awk '/^  app:/{f=1} /^  mongo:/{f=0} f && /healthcheck:/{p=1} p{print} /start_period/{p=0}'
+COMPOSE_STARTED=1
+
+echo
+echo "== S1: empty database (positive control) =="
+step "${BASE[@]}" up -d --no-build --wait
+[ "$RC" = 0 ] || fail "S1: up -d --wait exited $RC on an empty database"
+step curl -fsS "http://localhost:$PORT/up"
+step "${BASE[@]}" ps app
+echo
+echo "\$ docker compose logs app | grep -E 'create|Server started'"
+"${BASE[@]}" logs app 2>&1 | grep -E 'create|Server started'
+step "${BASE[@]}" down -v
+
+echo
+echo "== seed: $DOCS notes with distinct titles =="
+step "${BASE[@]}" up -d --wait mongo
+SECONDS=0
+step mongosh "const total = $DOCS; for (let at = 0; at < total; at += 10000) { const docs = []; for (let i = at; i < Math.min(at + 10000, total); i++) docs.push({ title: 't' + i }); db.notes.insertMany(docs, { ordered: false }); } print(db.notes.countDocuments())"
+echo "seeded in ${SECONDS}s"
+
+echo
+echo "== S2: slow success (prepare builds the unique index over $DOCS documents) =="
+SECONDS=0
+step "${BASE[@]}" up -d --no-build --wait
+S2_RC=$RC
+echo "up -d --wait took ${SECONDS}s"
+[ "$S2_RC" = 0 ] || fail "S2: up -d --wait exited $S2_RC with a good build"
+step curl -fsS --max-time 5 "http://localhost:$PORT/up"
+[ "$RC" = 0 ] || fail "S2: --wait returned before /up answered"
+echo
+echo "\$ docker inspect: StartedAt and the health log"
+docker inspect --format '{{.State.StartedAt}}' "$(app_id)"
+docker inspect --format '{{range .State.Health.Log}}{{.Start}} exit {{.ExitCode}}{{"\n"}}{{end}}' "$(app_id)"
+step "${BASE[@]}" logs app
+
+echo
+echo "== make it fail: drop notes.title_1, add a duplicate title =="
+step "${BASE[@]}" rm -sf app
+step mongosh 'db.notes.dropIndex("title_1"); db.notes.insertOne({ title: "t0" }); print(db.notes.countDocuments())'
+
+echo
+echo "== S3-control: the same deploy with the healthcheck disabled (the bug as it was) =="
+SC=("${BASE[@]}" -f "$SCRATCH/no-healthcheck.yaml")
+echo "\$ docker compose config (app healthcheck)"
+"${SC[@]}" config | awk '/^  app:/{f=1} /^  mongo:/{f=0} f && /healthcheck:/{p=1} p{print} /disable/{p=0}'
+SECONDS=0
+step "${SC[@]}" up -d --no-build --wait
+CONTROL_RC=$RC
+echo "up -d --wait took ${SECONDS}s"
+[ "$CONTROL_RC" = 0 ] || fail "S3-control: --wait exited $CONTROL_RC, so the failure was not late enough: raise PROBE_DOCS"
+wait_for_exit
+echo "app exited ${SECONDS}s after the deploy command was issued"
+echo
+echo "\$ docker inspect: exit code, StartedAt, FinishedAt"
+docker inspect --format '{{.State.ExitCode}} {{.State.StartedAt}} {{.State.FinishedAt}}' "$(app_id)"
+STARTED="$(docker inspect --format '{{.State.StartedAt}}' "$(app_id)")"
+FINISHED="$(docker inspect --format '{{.State.FinishedAt}}' "$(app_id)")"
+echo "ran for $(seconds_between "$STARTED" "$FINISHED")s before exiting"
+step "${BASE[@]}" ps -a app
+echo
+echo "\$ docker compose logs app | grep -E 'error|create'"
+"${BASE[@]}" logs app 2>&1 | grep -E 'error|create'
+
+echo
+echo "== S3: the late failure with the generated healthcheck =="
+step "${BASE[@]}" rm -sf app
+SECONDS=0
+step "${BASE[@]}" up -d --no-build --wait
+S3_RC=$RC
+echo "up -d --wait took ${SECONDS}s"
+[ "$S3_RC" = 1 ] || fail "S3: up -d --wait exited $S3_RC; expected 1"
+step "${BASE[@]}" ps -a app
+step curl -fsS --max-time 5 "http://localhost:$PORT/up"
+[ "$RC" != 0 ] || fail "S3: /up answered after a failed prepare"
+
+echo
+echo "== S4: the budget exceeded (start_period 0s, interval 1s, retries 1) =="
+step mongosh 'db.notes.deleteOne({ title: "t0" }); print(db.notes.countDocuments())'
+step "${BASE[@]}" rm -sf app
+SB=("${BASE[@]}" -f "$SCRATCH/short-budget.yaml")
+SECONDS=0
+step "${SB[@]}" up -d --no-build --wait
+S4_RC=$RC
+echo "up -d --wait took ${SECONDS}s"
+[ "$S4_RC" = 1 ] || fail "S4: up -d --wait exited $S4_RC; expected 1 (is unhealthy). If 0, the build beat the shortened budget: raise PROBE_DOCS"
+step "${SB[@]}" ps app
+SECONDS=0
+until [ "$(curl -s --max-time 5 "http://localhost:$PORT/up" || true)" = "ok" ]; do
+  [ "$SECONDS" -le "$TIMEOUT" ] || fail "S4: /up never answered ok"
+  sleep 1
+done
+echo "/up answered ok ${SECONDS}s after --wait gave up"
+step "${SB[@]}" ps app
+
+echo
+echo "bin probe: done"

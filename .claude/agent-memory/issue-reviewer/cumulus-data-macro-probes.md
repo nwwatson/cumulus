@@ -48,6 +48,27 @@ carrying into the next macro review:
   that is part of the same fix (a local `var c` shadows the property in
   `c.encode(c, …)`), not an unexplained hunk.
 
+- **#279 (#191, 2026-12-08), one Blocking:** `init(from:)` stopped
+  spelling types and copying defaults (`self.x = try optional(.x) ??
+  self.x` through local generic `required<T>`/`optional<T>`), which retires
+  the #186 `Self.`/`makeUniqueName` items above. The local `<T>` made a
+  generic struct whose own parameter is `T` fail in the expansion
+  ("generic parameter 'T' shadows generic parameter from outer scope", an
+  error in Swift 6 mode); a parameter named `Value` compiled, and the
+  hand-written master-shape extension compiled, so it was a regression.
+  **Any generated generic helper needs a generic-struct probe with the
+  same parameter name.** Probes that passed: default declared before a
+  required property, properties named `required`/`optional`/`T`/`c`/
+  `decoder`, nesting in a generic outer, two-deep nesting declared in an
+  extension. Known residuals: `stampTimestamps` still spells `Date`
+  (enclosing type with its own `Date` fails in the expansion; reproduced);
+  `lazy var` never worked (key-path errors, pre-existing).
+- **Probe loop that worked on #279:** `Tests/CumulusDataTests/ZZScratchProbe.swift`
+  in the worktree, `swift build --build-tests` (about 10 s incremental),
+  grep `error` and `cut -c1-260` (the failing swift-frontend command line
+  is one enormous line), then `rm` and `git status`. One expected-fail
+  shape per build, or errors mix.
+
 **Why:** the first three are places where a green macro suite says less
 than it appears to. **How to apply:** on any CumulusDataMacros PR, read
 the CumulusDataTests fixtures as the primary evidence and the expansion
