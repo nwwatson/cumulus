@@ -443,10 +443,13 @@ struct DriverBoundaryTests {
             #"\b(Mongo\w*|BSON\w*|"# + names.sorted().joined(separator: "|") + #")\b"#)
 
         // CumulusQueue imports the driver too (ADR 0015) and must keep it
-        // out of its public API as well (ADR 0040 §4).
-        let files = ["Sources/CumulusData", "Sources/CumulusQueue"].flatMap(Self.swiftFiles(under:))
+        // out of its public API as well (ADR 0040 §4). CumulusTesting wraps
+        // the queue's test calls and must not leak it either (ADR 0040 §9).
+        let files = ["Sources/CumulusData", "Sources/CumulusQueue", "Sources/CumulusTesting"]
+            .flatMap(Self.swiftFiles(under:))
         #expect(files.contains("Sources/CumulusData/Database.swift"))
         #expect(files.contains("Sources/CumulusQueue/JobQueue.swift"))
+        #expect(files.contains("Sources/CumulusTesting/JobQueue+PerformEnqueued.swift"))
 
         var hits: Set<Hit> = []
         for file in files {

@@ -442,6 +442,11 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   and cadence twice is refused at boot. In tests, `try await
   app.cumulus.queue.runRecurring(at:)` does a scheduler pass at that
   instant — its first call on an empty database runs every schedule.
+  `try await app.cumulus.queue.enqueued(J.self)` lists the ready jobs of one
+  type, and `performEnqueued(at:)` runs every job claimable at the instant,
+  including those they enqueue, then rethrows the first failure (what
+  `perform` threw, or `JobNotPerformed` for a job failed without running;
+  ADR 0047).
 - There is no aggregation builder in M1 — rank in
   Swift or use `count(groupedBy:)`; if a page truly needs a pipeline, file
   the gap.
