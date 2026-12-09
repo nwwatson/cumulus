@@ -66,7 +66,9 @@ public struct SignedCookies: Sendable {
     /// The verified value of `name` as the browser sent it, ignoring this
     /// request's writes.
     func incoming(_ name: String) -> String? {
-        guard case .ready(let key, let secure) = request.application.cumulus.secrets.state else { return nil }
+        guard case .ready(let key, let secure, _) = request.application.cumulus.secrets.state else {
+            return nil
+        }
         let wireName = Self.wireName(name, secure: secure)
         guard let raw = request.cookies[wireName]?.string else { return nil }
         return Self.verify(raw, wireName: wireName, key: key)

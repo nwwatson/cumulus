@@ -255,7 +255,7 @@ private func formTokenSetCookies(_ response: TestingHTTPResponse) -> [String] {
 
 /// The token a signed `form_token` value carries, in testing.
 private func verifiedToken(_ signed: String, on app: Application) throws -> String? {
-    guard case .ready(let key, let secure) = try #require(app.cumulus.secrets.state) else { return nil }
+    guard case .ready(let key, let secure, _) = try #require(app.cumulus.secrets.state) else { return nil }
     return SignedCookies.verify(
         signed, wireName: SignedCookies.wireName("form_token", secure: secure), key: key)
 }

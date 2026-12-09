@@ -51,3 +51,4 @@
 - [Reference decoder probes](cumulus-reference-decoder-probes.md) — #270 (#242) no Blocking; stale-master diff trap, old-decoder scratch run, scalar-reference fuzz, Character code left in CumulusTesting.
 - [Queue store probes](cumulus-queue-store-probes.md) — #319 (#292, ADR 0040) no Blocking; ZZScratchProbe recipe, undecodable JobRecord re-claimed forever, unpinned enqueue identity check, job.queue uses current db.
 - [Queue worker probes](cumulus-queue-worker-probes.md) — #320 (#293) no Blocking; TCP-forwarder recipe for refused/hung Mongo (hung = 30 s stop), shutdown-race stress probe, future `t0` trap.
+- [Signed message probes](cumulus-signed-message-probes.md) — #321 (#301, ADR 0041 d1) no Blocking; stale master again, ADR-wins unconfigured AC, sub-second lifetime = dead token, unfiled queue flake.
