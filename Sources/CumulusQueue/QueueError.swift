@@ -1,4 +1,5 @@
-/// A queue registry mistake, found at enqueue or at boot (ADR 0040 §1).
+/// A queue registry or schedule mistake, found at enqueue or at boot (ADR
+/// 0040 §1, §6).
 ///
 /// Rails analogue: none — ActiveJob constantizes a stored class name in the
 /// worker and fails there. Cumulus checks the registry before a job is
@@ -16,6 +17,12 @@ public enum QueueError: Error, Hashable, Sendable, CustomStringConvertible {
     /// short name read differently.
     case duplicateName(name: String, first: String, second: String)
 
+    /// Two entries of `app.cumulus.queue.recurring` share the key `key` —
+    /// one job type at one cadence, whatever their arguments; the app is
+    /// refused at boot. `first` and `second` name the two entries by index
+    /// and fully qualified type (`recurring[2] App.SendDigestsJob`).
+    case duplicateSchedule(key: String, first: String, second: String)
+
     public var description: String {
         switch self {
         case .unregistered(let name):
@@ -23,6 +30,9 @@ public enum QueueError: Error, Hashable, Sendable, CustomStringConvertible {
         case .duplicateName(let name, let first, let second):
             return "two job types are stored under the name \(name): \(first) and \(second). "
                 + "Override `static var name` on one of them"
+        case .duplicateSchedule(let key, let first, let second):
+            return "two recurring schedules share the key \(key): \(first) and \(second). "
+                + "Remove one, or give them different cadences"
         }
     }
 }

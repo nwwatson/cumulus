@@ -52,9 +52,11 @@ public struct JobQueue: Sendable {
     /// ```
     ///
     /// Swift cannot turn a stored name back into a type at runtime, so a
-    /// worker finds a job's type here by its ``Job/name``. ``enqueue(_:)``
-    /// refuses a type that is not listed, and the app refuses to boot when
-    /// two listed types share a stored name, naming both. Setting it also
+    /// worker finds a job's type here by its ``Job/name``. A type scheduled
+    /// in ``recurring`` is registered by being scheduled and need not be
+    /// listed too. ``enqueue(_:)`` refuses a type that is neither listed nor
+    /// scheduled, and the app refuses to boot when two registered types
+    /// share a stored name, naming both. Setting it also
     /// registers `cumulus_jobs` with `db prepare`, which creates the
     /// collection's index.
     ///
@@ -65,6 +67,45 @@ public struct JobQueue: Sendable {
         get { application.storage[JobsKey.self] ?? [] }
         nonmutating set {
             application.storage[JobsKey.self] = newValue
+            application.cumulus.registerFrameworkModel(JobRecord.self)
+            installOnce()
+        }
+    }
+
+    /// The schedules the app runs (ADR 0040 §6). Set it once in
+    /// `configure(_:)`:
+    ///
+    /// ```swift
+    /// app.cumulus.queue.recurring = [
+    ///     .everyMinute(PublishScheduledPostsJob()),
+    ///     .weekly(on: .monday, hour: 8, SendDigestsJob(frequency: .weekly)),
+    ///     .monthly(on: 1, hour: 8, SendDigestsJob(frequency: .monthly)),
+    /// ]
+    /// ```
+    ///
+    /// A scheduled job type is registered by being scheduled; it need not be
+    /// in ``jobs``. Every process running `App serve` runs a scheduler that
+    /// enqueues each schedule's job once per tick between all of them; no
+    /// other command runs one, and neither do tests (which call
+    /// `runRecurring(at:)` from CumulusTesting). All schedules are in UTC.
+    ///
+    /// - A tick missed while the app was down runs once, late: ten missed
+    ///   minutes enqueue an every-minute job once, not ten times.
+    /// - A schedule seen for the first time does not run its past tick: it
+    ///   records it and runs from the next one.
+    /// - Two schedules with the same key — the job's stored name and the
+    ///   cadence, not its arguments — are refused at boot, naming both. One
+    ///   job type under two cadences is fine.
+    /// - A schedule's record in `cumulus_recurring` outlives the schedule:
+    ///   removing a schedule leaves it behind, harmlessly, and renaming a
+    ///   job's stored name makes a new schedule, whose past tick is not run.
+    ///
+    /// Setting it also registers `cumulus_jobs` with `db prepare`. Rails
+    /// analogue: Solid Queue's `config/recurring.yml`. Defaults to empty.
+    public var recurring: [Recurring] {
+        get { application.storage[RecurringKey.self] ?? [] }
+        nonmutating set {
+            application.storage[RecurringKey.self] = newValue
             application.cumulus.registerFrameworkModel(JobRecord.self)
             installOnce()
         }
@@ -91,6 +132,14 @@ public struct JobQueue: Sendable {
     package internal(set) var worker: QueueWorker? {
         get { application.storage[WorkerKey.self] }
         nonmutating set { application.storage[WorkerKey.self] = newValue }
+    }
+
+    /// The recurring scheduler `App serve` started beside the worker; `nil`
+    /// when there are no schedules, under any other command, in a
+    /// test-booted app, and before `serve` runs.
+    package internal(set) var scheduler: RecurringScheduler? {
+        get { application.storage[SchedulerKey.self] }
+        nonmutating set { application.storage[SchedulerKey.self] = newValue }
     }
 
     /// How many jobs this process runs at once. Set it in `configure(_:)`:
@@ -153,12 +202,12 @@ public struct JobQueue: Sendable {
         nonmutating set { application.storage[ClockKey.self] = newValue }
     }
 
-    /// Every job type a stored name can resolve to: today ``jobs``. The one
-    /// list ``enqueue(_:)``, the boot check and the runner consult, so a
-    /// later source of types (scheduled jobs, the framework's own) is added
-    /// here once.
+    /// Every job type a stored name can resolve to: ``jobs``, then each
+    /// scheduled type in ``recurring``. The one list ``enqueue(_:)``, the
+    /// boot check and the runner consult, so a later source of types (the
+    /// framework's own) is added here once.
     package var registeredTypes: [any Job.Type] {
-        jobs
+        jobs + recurring.map(\.jobType)
     }
 
     /// The first registered type stored under `name` — how a worker turns
@@ -174,7 +223,7 @@ public struct JobQueue: Sendable {
     /// ```
     ///
     /// Throws ``QueueError/unregistered(name:)``, writing nothing, when
-    /// `J` is not in ``jobs``. Calling it before
+    /// `J` is neither in ``jobs`` nor scheduled in ``recurring``. Calling it before
     /// `app.cumulus.database.connect()` is a programmer error and traps, as
     /// `req.db` does. Rails analogue: `perform_later`.
     public func enqueue<J: Job>(_ job: J) async throws {
@@ -217,10 +266,32 @@ public struct JobQueue: Sendable {
             seen[type.name] = type
         }
     }
+
+    /// Throws ``QueueError/duplicateSchedule(key:first:second:)`` for the
+    /// first two entries of ``recurring`` with the same key. The entries are
+    /// named by index and type, never by their job value, whose arguments
+    /// may hold data that should not reach a log.
+    package func checkSchedules() throws(QueueError) {
+        let schedules = recurring
+        var seen: [String: Int] = [:]
+        for (index, schedule) in schedules.enumerated() {
+            if let earlier = seen[schedule.key] {
+                throw .duplicateSchedule(
+                    key: schedule.key,
+                    first: "recurring[\(earlier)] \(String(reflecting: schedules[earlier].jobType))",
+                    second: "recurring[\(index)] \(String(reflecting: schedule.jobType))")
+            }
+            seen[schedule.key] = index
+        }
+    }
 }
 
 private struct JobsKey: StorageKey {
     typealias Value = [any Job.Type]
+}
+
+private struct RecurringKey: StorageKey {
+    typealias Value = [Recurring]
 }
 
 /// Whether ``JobQueue/installOnce()`` has run.
@@ -246,4 +317,8 @@ private struct ClockKey: StorageKey {
 
 private struct WorkerKey: StorageKey {
     typealias Value = QueueWorker
+}
+
+private struct SchedulerKey: StorageKey {
+    typealias Value = RecurringScheduler
 }

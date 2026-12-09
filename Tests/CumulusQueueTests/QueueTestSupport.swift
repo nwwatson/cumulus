@@ -3,6 +3,7 @@ import CumulusData
 import CumulusQueue
 import CumulusTesting
 import Foundation
+import MongoKitten
 import Synchronization
 import Testing
 import Vapor
@@ -35,15 +36,19 @@ func scratchDatabaseURL() throws -> String {
     return try #require(components.string)
 }
 
-/// Runs `body` with an app connected to a scratch database and `jobs`
-/// registered, then drops the database — on the failure path too.
+/// Runs `body` with an app connected to a scratch database, `jobs`
+/// registered and `recurring` scheduled (when not empty), then drops the
+/// database — on the failure path too.
 func withQueue(
-    jobs: [any Job.Type], _ body: (Application, Database) async throws -> Void
+    jobs: [any Job.Type], recurring: [Recurring] = [], _ body: (Application, Database) async throws -> Void
 ) async throws {
     let url = try scratchDatabaseURL()
     try await withApp { app in
         let db = try await app.cumulus.database.connect(to: url)
         app.cumulus.queue.jobs = jobs
+        if !recurring.isEmpty {
+            app.cumulus.queue.recurring = recurring
+        }
         do {
             try await body(app, db)
         } catch {
@@ -72,8 +77,9 @@ struct ServingApp {
 /// Makes `count` apps on one scratch database — "two `Application`s in one
 /// test process stand in for two containers" — each with `arguments` as its
 /// command line, bound to an ephemeral port on 127.0.0.1, connected, with
-/// `jobs` registered and the suite's short timings (poll 20 ms, heartbeat
-/// 50 ms, grace 200 ms); `configure` then adjusts each. The apps are handed
+/// `jobs` registered, `recurring` scheduled (when not empty) and the suite's
+/// short timings (poll 20 ms, heartbeat 50 ms, grace 200 ms, scheduler
+/// slice 10 ms); `configure` then adjusts each. The apps are handed
 /// to `body` not yet started: the body calls `try await app.startup()`.
 ///
 /// `body` also gets a separate connection to the same database, which
@@ -84,7 +90,7 @@ struct ServingApp {
 /// them ignored).
 func withServingApps(
     _ count: Int = 1, arguments: [String] = ["App", "serve"], jobs: [any Job.Type],
-    configure: (Application) async throws -> Void = { _ in },
+    recurring: [Recurring] = [], configure: (Application) async throws -> Void = { _ in },
     _ body: ([ServingApp], Database) async throws -> Void
 ) async throws {
     let url = try scratchDatabaseURL()
@@ -113,9 +119,13 @@ func withServingApps(
             app.console = CapturingConsole()
             try await app.cumulus.database.connect(to: url)
             app.cumulus.queue.jobs = jobs
+            if !recurring.isEmpty {
+                app.cumulus.queue.recurring = recurring
+            }
             app.cumulus.queue.pollInterval = .milliseconds(20)
             app.cumulus.queue.timings = WorkerTimings(
-                heartbeatInterval: .milliseconds(50), shutdownGrace: .milliseconds(200))
+                heartbeatInterval: .milliseconds(50), shutdownGrace: .milliseconds(200),
+                schedulerSlice: .milliseconds(10))
             try await configure(app)
         }
         try await body(apps, inspector)
@@ -124,6 +134,18 @@ func withServingApps(
         throw error
     }
     await cleanUp()
+}
+
+// MARK: Recurring
+
+/// The raw `cumulus_recurring` document stored under `key`, or `nil`.
+func recurringDocument(_ key: String, on db: Database) async throws -> Document? {
+    try await db.mongo[RecurringStore.collection].findOne("_id" == key)
+}
+
+/// The stored `lastRunAt` of the schedule under `key`, or `nil`.
+func lastRunAt(_ key: String, on db: Database) async throws -> Date? {
+    try await recurringDocument(key, on: db)?["lastRunAt"] as? Date
 }
 
 // MARK: Clock and waiting

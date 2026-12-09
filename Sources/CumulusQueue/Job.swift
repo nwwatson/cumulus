@@ -27,7 +27,9 @@
 /// arguments are typed fields, encoded to BSON with the job, not
 /// GlobalID-serialised positional arguments; and Swift cannot turn a stored
 /// name back into a type at runtime, so the app lists every job type in
-/// `app.cumulus.queue.jobs`, checked at boot and at enqueue.
+/// `app.cumulus.queue.jobs`, checked at boot and at enqueue. A type
+/// scheduled in `app.cumulus.queue.recurring` is registered by being
+/// scheduled and need not be listed.
 ///
 /// **Delivery is at-least-once: every job must be idempotent.** A job runs
 /// again when its worker dies or stalls past its lease, and when `perform`
@@ -58,7 +60,7 @@
 /// cannot be found.
 public protocol Job: Codable, Sendable {
     /// The name the job is stored under, which a worker looks up in
-    /// `app.cumulus.queue.jobs` to find the type again. Defaults to the
+    /// `app.cumulus.queue.jobs` and `recurring` to find the type again. Defaults to the
     /// type's name (`String(describing: Self.self)`).
     ///
     /// Override it when renaming the type, so jobs enqueued under the old

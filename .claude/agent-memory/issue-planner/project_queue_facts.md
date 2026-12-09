@@ -116,5 +116,22 @@ review, macOS 6.4.2)**
   `swift build --build-tests` took 78 s, and a mutant rebuild plus three
   cases about 30 s.
 
+**Recurring jobs (found 2026-12-09 planning #294; read from source, not run)**
+- `Model` requires `var id: ObjectID`, so ADR 0040 §3's `cumulus_recurring`
+  (`_id: <string key>`) cannot be a `@Model`; the plan uses a raw-document
+  store. Check an ADR's "is a Model" claims against `Model.swift`.
+- ADR 0040 §6 (a first-seen schedule enqueues nothing) contradicts §9's
+  sample (`runRecurring` on an empty test database enqueues on the first
+  call). Planned as a package-level mode; needs the owner's word.
+- A raw `collection.insert(doc)` with a duplicate `_id` does not throw: it
+  is a `writeErrors` entry, code 11000, on an `ok: 1` reply.
+- Cancelling a task that awaits an `AsyncStream` ends the stream, so a
+  per-wait stop-waiter child is wrong; keep one long-lived waiter.
+- `CumulusTesting` did not depend on `CumulusQueue`; #318 and #294 both add
+  that one line to `Package.swift`.
+- `t0` is Friday 2027-01-15 08:00:00 UTC (whole minute and hour).
+- Two ADR files share number 0021; "ADR 0021's rule for programmer errors"
+  is `0021-optional-embedded-is-enforced-at-runtime.md`.
+
 Related: [[cumulus-odm-write-facts]], [[cumulus-fixture-and-test-facts]],
 [[cumulus-public-type-naming-facts]].

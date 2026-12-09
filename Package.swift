@@ -143,9 +143,14 @@ let package = Package(
         // directly, for `RenderedForm`'s use of the `req.form` decoder;
         // `Vapor` for `TestBrowser`'s `HTTPHeaders` and `ByteBuffer` (ADR
         // 0032 decision 1); the package already depends on both.
+        // `CumulusQueue` for the queue's test calls, `runRecurring(at:)`
+        // (ADR 0040 §9).
         .target(
             name: "CumulusTesting",
-            dependencies: ["CumulusCore", "CumulusData", .product(name: "Vapor", package: "vapor")],
+            dependencies: [
+                "CumulusCore", "CumulusData", "CumulusQueue",
+                .product(name: "Vapor", package: "vapor"),
+            ],
             swiftSettings: strictWarnings
         ),
 
