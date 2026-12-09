@@ -401,6 +401,14 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   the `_id` is not stored — it never upserts); `post.delete(on: db)` is
   silent when the document is gone. `insert(on:)` writes verbatim, no
   stamping and no validations (imports, seeds).
+- Bulk writes and walks (ADR 0046): `Query.updateAll(.set(\.x, to: v), …,
+  on: db)` sends one `updateMany` and returns the **matched** count, so a
+  conditional update is the claim idiom (`if claimed == 1`). It skips
+  validations, hooks and timestamps (set `\.updatedAt` yourself); `nil`
+  unsets the field; `skip`/`limit` on the query trap. `batches(of:on:)`
+  (`[M]` per batch) and `each(batchSize:on:)` (one `M` at a time) walk by
+  `_id` ascending, replacing the query's sort, one fresh query per batch —
+  use them in jobs instead of `all(on:)` over an audience.
 - Validations (ADR 0030): `static var validations: [ValidationRule<Post>] {
   [.presence(\.title), .length(\.metaDescription, max: 160), .format(\.slug,
   Slug.format), .unique(\.slug), .custom { post, errors, write in … }] }`.
@@ -413,7 +421,7 @@ about a conflicting `#fileID` for every pair of views sharing a file name
 - There are no after-save hooks (ADR 0026 decision 5, ADR 0040 §8). Work
   that follows a write — enqueueing a job, notifying — is an explicit call
   the caller makes after `create`/`save`, written so a second call is
-  harmless (claim a field with a conditional update before enqueueing).
+  harmless (claim a field with a conditional `updateAll` before enqueueing).
 - Jobs (ADR 0040): a `Codable` struct conforming to `Job`, listed in
   `app.cumulus.queue.jobs` (scheduled ones are listed by being in
   `app.cumulus.queue.recurring`), enqueued with
