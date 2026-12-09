@@ -122,6 +122,42 @@ struct ImportmapTests {
             logicalPaths: ["a.js", "lib/b.js", "lib/c.css", "other/d.js"], servedPath: plain)
         #expect(resolution.imports.map(\.name) == ["vendor/a", "vendor/lib/b", "vendor/other/d", "lib/b"])
     }
+
+    @Test("an index.js names its directory at any depth")
+    func nestedIndex() {
+        let map: Importmap = [.pinAll(from: "app/javascript/controllers", under: "controllers")]
+        let resolution = map.resolve(
+            logicalPaths: [
+                "controllers/index.js", "controllers/nested/index.js", "controllers/nested/deep/index.js",
+                "controllers/nested/x_controller.js", "controllers/reindex.js",
+                "controllers/nested/reindex.js", "controllers/index/y.js",
+            ], servedPath: plain)
+        #expect(
+            resolution.imports.map(\.name) == [
+                "controllers", "controllers/index/y", "controllers/nested", "controllers/nested/deep",
+                "controllers/nested/reindex", "controllers/nested/x_controller", "controllers/reindex",
+            ])
+        #expect(
+            resolution.imports.first { $0.name == "controllers/nested" }?.path
+                == "/assets/controllers/nested/index.js")
+        #expect(
+            resolution.imports.first { $0.name == "controllers/nested/deep" }?.path
+                == "/assets/controllers/nested/deep/index.js")
+        #expect(resolution.problems.isEmpty)
+    }
+
+    /// Eight pairs, because `resolve` iterates a `Set` whose order changes per
+    /// process: with one pair a missing tie-break passes half the time.
+    @Test("nested/index.js wins over nested.js, as in importmap-rails")
+    func indexBeatsSibling() {
+        let map: Importmap = [.pinAll(from: "app/javascript/controllers", under: "controllers")]
+        let letters = ["a", "b", "c", "d", "e", "f", "g", "h"]
+        let resolution = map.resolve(
+            logicalPaths: letters.flatMap { ["controllers/\($0).js", "controllers/\($0)/index.js"] },
+            servedPath: plain)
+        #expect(resolution.imports.map(\.name) == letters.map { "controllers/\($0)" })
+        #expect(resolution.imports.map(\.path) == letters.map { "/assets/controllers/\($0)/index.js" })
+    }
 }
 
 @Suite("Importmap tags")

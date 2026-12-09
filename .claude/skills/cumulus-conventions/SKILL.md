@@ -86,6 +86,12 @@ Rules that must hold in every template you write:
 - `{ expr }` is Swift, HTML-escaped unless the value is `SafeHTML`. There is
   no raw()/unsafe helper — if you need raw output, the value's type must be
   SafeHTML (sanitized upstream).
+- A `SafeHTML` (or `SafeHTML?`) in `<title>` or `<textarea>` content or in an
+  attribute value (`title="{ x }"`, `value={ x }`) is a compile error at the
+  template line (ADR 0038): trusted markup there would end the region it
+  sits in. Write `{ post.bodyHTML.value }` (`?.value` for an optional) to show
+  the markup as text. Element text and `<noscript>` content keep `SafeHTML`
+  raw.
 - Outside `<style>` (below), `{ }` accepts `String`, `SafeHTML`, anything
   `CustomStringConvertible` (`Int`, `Double`, `Bool`, `Date`, `UUID`, …), and
   optionals of those; `nil` renders nothing. Inside `<style>` only a
@@ -183,8 +189,8 @@ Rules that must hold in every template you write:
 - Forms are plain HTML (ADR 0028): put `{ context.csrfTokenField }` first,
   and type each `name` to match its `Draft` field. Every form needs a round-trip
   test, because a misspelt optional field erases its stored value. In a
-  `<textarea>`, write `{ post.bodyHTML.value }`, never the `SafeHTML` itself, and
-  put the value on the line after the tag. A select must offer the stored value.
+  `<textarea>`, write `{ post.bodyHTML.value }` — the `SafeHTML` itself does
+  not compile there (ADR 0038) — and put the value on the line after the tag. A select must offer the stored value.
   A date is `<input type="datetime-local" step="1" name="publishedAt"
   value={ post.publishedAt?.datetimeLocal }>` — UTC, with seconds, which
   `req.form` reads back. The round-trip test (CumulusTesting's
@@ -563,20 +569,35 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   app, through the shared write policy below: an unchanged re-run prints
   `identical`; a file with other bytes refuses the run unless `--skip` or
   `--force`.
+- `Current` is split (ADR 0035): `app/models/Current.swift` holds only
+  `enum Current {}` and is created only when missing — an app's own
+  `Current.swift` is kept as `skip` under every policy, `--force` included,
+  and never refuses the run. `Current.session` and `Current.user` live in
+  `app/models/Current+Authentication.swift` (`extension Current`), always
+  written, so an app's own statics (`Current.site`) sit beside them. When
+  `Current.swift` is kept, a printed step says to delete any `session` or
+  `user` it already declares (an app that ran `g auth` before has them; the
+  build fails with `ambiguous use of 'user'` at a reader until they go —
+  deleting the extension does not help, the next run writes it again). An
+  app that declares `Current` in a file with another name gets the empty
+  `Current.swift` and "invalid redeclaration of 'Current'": delete the
+  generated `Current.swift`.
 - It edits no existing file. It prints what to add by hand: the
   `Group(before: StartFormToken()) { adminSetup; adminSession;
   Group(before: RequireAuthentication()) { adminRoot } }` block in
   `Routes.body`, `User.self, Session.self` in `app.cumulus.models`, the
   `secrets.configure()` and test bcrypt lines before `routes(_:)`, the
-  `SECRET_KEY_BASE` hint, `db prepare`, and the `AppTests` CumulusTesting
+  `SECRET_KEY_BASE` step (the `compose.yaml` line and `.env`), `db prepare`, and the `AppTests` CumulusTesting
   line when `Package.swift` lacks it.
 - A password a form typed lives in the model's own `password` and
   `passwordConfirmation: String?` fields, for the validations to check. Set
   them with `user.setPassword(plain, confirmation:, using: req.password.async)`
-  (seeds and tests: `app.password.async`), which also hashes, then `create`.
+  (tests: `app.password.async`), which also hashes, then `create`.
   `beforeSave` clears both, and a `nil` optional is not stored, so only the
-  bcrypt digest reaches Mongo. `insert(on:)` runs no hooks: never use it for
-  users. `setPassword` ignores an empty password, as Rails' `password=`
+  bcrypt digest reaches Mongo. `insert(on:)` runs no hooks: never `insert` a user whose
+  `password` is set. Seeds pass `passwordDigest: try app.password.hash(…)`
+  and an already-normalized email inside `firstOrInsert`, and leave
+  `password` nil. `setPassword` ignores an empty password, as Rails' `password=`
   ignores `""` (create reports "can't be blank", update keeps the digest),
   and `User.authenticate` refuses one before any lookup.
 - Email is trimmed and lowercased in `beforeValidation`, so the unique index

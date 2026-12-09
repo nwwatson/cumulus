@@ -130,7 +130,7 @@ real cost is visible.
 - [x] #142 — Bug: `cumulus new` copies untracked `.build/` from `AppTemplate` into generated apps (follow-up from #120)
 - [x] #149 — Chore: document the harmless swift-syntax 602.0.0 "Internal Error … Corrupted JSON" build line; keep the prebuilt pin → ADR 0017
 - [ ] #156 — ADR: decide the asset subsystem namespace, `app.assets` vs `app.cumulus.assets` (follow-up from #116)
-- [ ] #158 — Chore: importmap/vendoring review nits (follow-up from #117)
+- [x] #158 — Chore: importmap/vendoring review nits (follow-up from #117)
 - [x] #161 — Gap: insert(on:) per ADR 0013 §11 (follow-up from #121)
 - [x] #165 — Gap: `{ expr }` inside `<style>` is HTML-escaped but RAWTEXT is never entity-decoded — via `/design-api` (follow-up from #123)
 - [ ] #166 — Gap: compiled templates can't name Foundation/CumulusData types (`ObjectID`, `Calendar`, `Date`) — via `/design-api`; prose-swift works around it with `PostPageCard` and `Today` (follow-up from #123)
@@ -140,7 +140,7 @@ real cost is visible.
 - [x] #179 — Gap: `XMLBuffer` passes XML-forbidden control characters through, so one bad title makes the feed ill-formed (Builder substitutes U+FFFD) — found reviewing #126
 - [x] #180 — Chore: pin the unresolvable-KeyPath trap with an exit test (follow-up from #134)
 - [x] #186 — Chore: macro diagnostics for defaults naming a static member or a generated local, and a backticked `id` (follow-up from #136)
-- [ ] #187 — Chore: qualify the remaining "traps naming the model" doc comments as debug-only (follow-up from #180, found reviewing #185)
+- [x] #187 — Chore: qualify the remaining "traps naming the model" doc comments as debug-only (follow-up from #180, found reviewing #185)
 - [x] #190 — Chore: audit public type names against Foundation and Vapor (ADR 0023 Decision 4; follow-up from #139)
 - [x] #191 — Gap: a nested `@Model`/`@Embedded` struct can't name its enclosing type's members bare, in property types or defaults (found planning #186, confirmed reviewing #188)
 - [x] #194 — Bug: release build of a some-returning Resources route hangs swift-frontend on swift:6.2-noble (WMO; blocks #127)

@@ -41,5 +41,7 @@ sessions append here before implementation begins.
 - [0032 — Form tokens: the test browser, the failure page and the opt-out type](0032-form-token-test-browser-and-failure-page.md)
 - [0033 — Generators: `cumulus g model|controller|scaffold`, and form-token opt-outs in `cumulus routes`](0033-generators-model-controller-scaffold.md)
 - [0034 — Generators: controller file names, sparse unique indexes, refused model names](0034-generator-file-names-and-sparse-unique-indexes.md)
+- [0035 — `cumulus g auth` extends the app's `Current` instead of owning it](0035-g-auth-extends-an-existing-current.md)
 - [0036 — Scaffold form controls state their type: `as String` on `string` and `text` controls](0036-scaffold-form-controls-state-their-type.md)
 - [0037 — `Resources` serves `GET <base>/new/edit` as `edit("new")`](0037-resources-new-edit-alias.md)
+- [0038 — `SafeHTML` is refused in text-only positions (`<textarea>`, `<title>`, attribute values)](0038-safehtml-is-refused-in-text-only-positions.md)

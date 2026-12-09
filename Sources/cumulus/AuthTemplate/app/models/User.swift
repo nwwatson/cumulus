@@ -20,8 +20,15 @@ import Vapor
 /// create it is "can't be blank", on update the stored digest is kept, and
 /// it never signs in.
 ///
-/// `insert(on:)` runs no hooks, so it would store a `password` that is
-/// set. Use `create(on:)` for users.
+/// `insert(on:)` runs no hooks and no validations, so it would store a
+/// `password` that is set. Use `create(on:)` for users from a form. A seed
+/// writes through `firstOrInsert`, which inserts and whose closure is
+/// synchronous: it passes a ready digest to the initializer, from
+/// `app.password.hash`, and leaves `password` `nil`. Because nothing
+/// normalizes on `insert`, a seed passes the email as it is stored
+/// (`User.normalize`: trimmed, lowercase); a mixed-case email inserts
+/// cleanly and can never sign in, as `authenticate` looks up the
+/// normalized form.
 ///
 /// The email is trimmed and lowercased before it is checked, so the unique
 /// index on the stored value makes it unique in any letter case.
@@ -73,17 +80,20 @@ struct User {
 }
 
 extension User {
-    /// A new user with no password yet; call `setPassword` before `create`.
-    init(displayName: String, email: String, role: Role) {
+    /// A new user. With no `passwordDigest` it has no password yet: call
+    /// `setPassword` before `create`. A seed passes a ready digest from
+    /// `app.password.hash` instead.
+    init(displayName: String, email: String, role: Role, passwordDigest: String = "") {
         let now = Date()
         self.init(
-            id: ObjectID(), email: email, displayName: displayName, passwordDigest: "", role: role,
+            id: ObjectID(), email: email, displayName: displayName, passwordDigest: passwordDigest,
+            role: role,
             password: nil, passwordConfirmation: nil, createdAt: now, updatedAt: now)
     }
 
     /// Sets the typed password and confirmation for the validations, and
     /// the digest from `hasher`: `req.password.async` in a controller,
-    /// `app.password.async` in seeds and tests. Rails analogue:
+    /// `app.password.async` in tests. Rails analogue:
     /// `user.password = …` with `has_secure_password`.
     ///
     /// An empty `plain` changes nothing, as Rails' `password=` ignores
@@ -122,7 +132,8 @@ extension User {
 
     /// Prose's password rules and the three `has_secure_password` adds:
     /// required on create, at most 72 bytes (bcrypt ignores the rest), and
-    /// matching its confirmation. The complexity rules apply only when a
+    /// matching its confirmation. As in Rails, those three come before the
+    /// complexity errors. The complexity rules apply only when a
     /// password is given, so a `save` without one keeps the digest.
     /// `setPassword` ignores an empty password, so one is "can't be blank"
     /// on create and keeps the digest on update.
@@ -130,6 +141,12 @@ extension User {
         guard let password = user.password, !password.isEmpty else {
             if write.operation == .create { errors.add(\.password, "can't be blank") }
             return
+        }
+        if password.utf8.count > 72 {
+            errors.add(\.password, "is too long (maximum is 72 bytes)")
+        }
+        if let confirmation = user.passwordConfirmation, confirmation != password {
+            errors.add(\.passwordConfirmation, "doesn't match Password")
         }
         let scalars = password.unicodeScalars
         let upper: ClosedRange<Unicode.Scalar> = "A"..."Z"
@@ -149,12 +166,6 @@ extension User {
         }
         if !scalars.contains(where: { !upper.contains($0) && !lower.contains($0) && !digit.contains($0) }) {
             errors.add(\.password, "must include a symbol")
-        }
-        if password.utf8.count > 72 {
-            errors.add(\.password, "is too long (maximum is 72 bytes)")
-        }
-        if let confirmation = user.passwordConfirmation, confirmation != password {
-            errors.add(\.passwordConfirmation, "doesn't match Password")
         }
     }
 

@@ -64,8 +64,13 @@ public struct Importmap: Sendable, Equatable, ExpressibleByArrayLiteral {
             Pin(name: name, preload: preload, target: .url(url))
         }
 
-        /// Pins every `.js` file under `directory` as `<under>/<path>` (a
-        /// file named `index.js` directly in it is `<under>` itself).
+        /// Pins every `.js` file under `directory` as `<under>/<path>`, where
+        /// `<path>` is the file's path below `directory` without `.js`. An
+        /// `index.js` names its directory at any depth: directly in
+        /// `directory` it is `<under>` itself, and `nested/index.js` is
+        /// `<under>/nested`. When both `nested.js` and `nested/index.js`
+        /// exist, `nested/index.js` is the one pinned. Both rules are
+        /// importmap-rails' (`pin_all_from`).
         ///
         /// Rails analogue: `pin_all_from "dir", under: "name"`. `directory`
         /// must be a load path or inside one (`app/assets/<sub>`,
@@ -139,18 +144,32 @@ public struct Importmap: Sendable, Equatable, ExpressibleByArrayLiteral {
                     problems.append(.pinAllOutsideLoadPaths(directory: directory))
                     continue
                 }
-                var matches: [Resolution.Entry] = []
+                var matches: [(entry: Resolution.Entry, logicalPath: String)] = []
                 for logicalPath in candidates
                 where logicalPath.hasPrefix(prefix) && logicalPath.hasSuffix(".js") {
                     let relative = String(logicalPath.dropFirst(prefix.count).dropLast(3))
                     guard !relative.isEmpty else { continue }
-                    let name = relative == "index" ? pin.name : pin.name + "/" + relative
-                    matches.append(.init(name: name, path: servedPath(logicalPath), preload: pin.preload))
+                    let name: String
+                    if relative == "index" {
+                        name = pin.name
+                    } else if relative.hasSuffix("/index") {
+                        name = pin.name + "/" + relative.dropLast(6)
+                    } else {
+                        name = pin.name + "/" + relative
+                    }
+                    let entry = Resolution.Entry(
+                        name: name, path: servedPath(logicalPath), preload: pin.preload)
+                    matches.append((entry, logicalPath))
                 }
                 if matches.isEmpty {
                     problems.append(.unresolvedDirectory(directory: directory))
                 }
-                for entry in matches.sorted(by: { $0.name < $1.name }) { add(entry) }
+                // Same name (`nested.js`, `nested/index.js`): the greater logical
+                // path is added last and wins, as in importmap-rails.
+                let sorted = matches.sorted {
+                    ($0.entry.name, $0.logicalPath) < ($1.entry.name, $1.logicalPath)
+                }
+                for match in sorted { add(match.entry) }
             }
         }
         return Resolution(imports: imports, problems: problems)

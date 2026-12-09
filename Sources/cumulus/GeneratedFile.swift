@@ -8,21 +8,29 @@ struct GeneratedFile: Equatable {
     let path: String
     /// The file's bytes, written verbatim.
     let contents: Data
+    /// Written only when the target is missing (ADR 0035 decision 2): a
+    /// target with other bytes is kept as `skip` under every policy,
+    /// `--force` included, and is never a conflict; a `.swift` file with its
+    /// basename elsewhere under `app/` makes it `skip`, not a refusal.
+    let createIfMissing: Bool
 
-    init(path: String, contents: Data) {
+    init(path: String, contents: Data, createIfMissing: Bool = false) {
         self.path = path
         self.contents = contents
+        self.createIfMissing = createIfMissing
     }
 
     /// A file whose contents are `text`, UTF-8 encoded.
-    init(path: String, text: String) {
-        self.init(path: path, contents: Data(text.utf8))
+    init(path: String, text: String, createIfMissing: Bool = false) {
+        self.init(path: path, contents: Data(text.utf8), createIfMissing: createIfMissing)
     }
 }
 
 /// What a generator does with a target that exists with other bytes (ADR
 /// 0033 decision 2). A missing target is always created, and one with the
-/// same bytes is always left alone.
+/// same bytes is always left alone. A create-if-missing file
+/// (``GeneratedFile/createIfMissing``) ignores the policy: other bytes are
+/// always kept (ADR 0035 decision 2).
 enum WritePolicy: Equatable {
     /// Refuse the whole run and write nothing (the default).
     case refuse
@@ -52,7 +60,10 @@ struct GeneratedFileWriter {
             case create
             /// The target held the same bytes; it was left untouched.
             case identical
-            /// The target held other bytes and `--skip` kept them.
+            /// The target held other bytes and `--skip` kept them; or the file
+            /// is create-if-missing and the target held other bytes, or its
+            /// basename is on another `.swift` file under `app/` (ADR 0035
+            /// decision 2), under every policy.
             case skip
             /// The target held other bytes and `--force` replaced them.
             case force
@@ -66,7 +77,8 @@ struct GeneratedFileWriter {
         /// The Rails-style status line: `create  <path>`, `identical  <path>`,
         /// `skip    <path>` or `force   <path>`. `create` and `force` keep the
         /// eight columns `cumulus new` and `g auth` print; `identical` is one
-        /// column wider than its word.
+        /// column wider than its word. A kept create-if-missing file prints
+        /// `skip`, as `--skip` does.
         var line: String {
             let status =
                 switch action {
@@ -91,23 +103,32 @@ struct GeneratedFileWriter {
     /// every conflicting path, in input order. Second, the directories are
     /// created and each `create` or `force` file is written atomically.
     /// Returns one outcome per file, in input order.
+    ///
+    /// A create-if-missing file (ADR 0035 decision 2) is never a conflict:
+    /// with other bytes at its target it is `skip` under every policy; with
+    /// its target absent and its basename on a `.swift` file present
+    /// elsewhere under `app/`, it is `skip` rather than `basenameTaken`. A
+    /// basename it shares with another *planned* file is still refused.
     func write(_ files: [GeneratedFile], policy: WritePolicy) throws -> [Outcome] {
         let fileManager = FileManager.default
         let blocked = files.map(\.path).filter(isBlocked)
         if !blocked.isEmpty { throw GeneratorError.pathBlocked(blocked) }
-        let collisions = basenameCollisions(files.map(\.path))
+        let (collisions, twinned) = basenameCollisions(files)
         if !collisions.isEmpty { throw GeneratorError.basenameTaken(collisions) }
+        var conflicts: [String] = []
         let outcomes = files.map { file -> Outcome in
             let target = app.appendingPathComponent(file.path)
             guard fileManager.fileExists(atPath: target.path) else {
-                return Outcome(path: file.path, action: .create)
+                let kept = file.createIfMissing && twinned.contains(Self.normalized(file.path))
+                return Outcome(path: file.path, action: kept ? .skip : .create)
             }
             if let existing = try? Data(contentsOf: target), existing == file.contents {
                 return Outcome(path: file.path, action: .identical)
             }
+            if file.createIfMissing { return Outcome(path: file.path, action: .skip) }
+            conflicts.append(file.path)
             return Outcome(path: file.path, action: policy == .force ? .force : .skip)
         }
-        let conflicts = outcomes.filter { $0.action == .skip || $0.action == .force }.map(\.path)
         if policy == .refuse, !conflicts.isEmpty {
             throw GeneratorError.filesExist(conflicts)
         }
@@ -144,11 +165,16 @@ struct GeneratedFileWriter {
 
     /// Each planned `.swift` file under `app/` paired with the first other
     /// `.swift` file under `app/`, planned earlier or present, that has its
-    /// basename at another path. Paths are compared after the same
-    /// normalization, so a re-run is never its own twin.
-    private func basenameCollisions(_ paths: [String]) -> [GeneratorError.BasenameCollision] {
-        let planned = paths.map(Self.normalized).filter(Self.isAppSwiftFile)
-        guard !planned.isEmpty else { return [] }
+    /// basename at another path; and, apart, the normalized paths of the
+    /// create-if-missing files whose only twin is a present file, which are
+    /// not collisions (ADR 0035 decision 2). Paths are compared after the
+    /// same normalization, so a re-run is never its own twin.
+    private func basenameCollisions(
+        _ files: [GeneratedFile]
+    ) -> (collisions: [GeneratorError.BasenameCollision], twinned: Set<String>) {
+        let marked = Set(files.filter(\.createIfMissing).map { Self.normalized($0.path) })
+        let planned = files.map { Self.normalized($0.path) }.filter(Self.isAppSwiftFile)
+        guard !planned.isEmpty else { return ([], []) }
         var others: [String] = []
         if let enumerator = FileManager.default.enumerator(atPath: app.appendingPathComponent("app").path) {
             for case let relative as String in enumerator {
@@ -158,29 +184,36 @@ struct GeneratedFileWriter {
         }
         others.sort()
         var collisions: [GeneratorError.BasenameCollision] = []
+        var twinned: Set<String> = []
         var seen: [String] = []
         for path in planned where !seen.contains(path) {
             let basename = Self.components(path).last
-            if let other = (seen + others).first(where: { Self.components($0).last == basename }) {
+            if let other = seen.first(where: { Self.components($0).last == basename }) {
                 collisions.append(.init(path: path, other: other))
+            } else if let other = others.first(where: { Self.components($0).last == basename }) {
+                if marked.contains(path) {
+                    twinned.insert(path)
+                } else {
+                    collisions.append(.init(path: path, other: other))
+                }
             }
             seen.append(path)
         }
-        return collisions
+        return (collisions, twinned)
     }
 
     /// `path`'s components, without empty or `.` ones.
-    private static func components(_ path: String) -> [String] {
+    static func components(_ path: String) -> [String] {
         path.split(separator: "/").map(String.init).filter { $0 != "." }
     }
 
     /// `path` with its components joined by single slashes.
-    private static func normalized(_ path: String) -> String {
+    static func normalized(_ path: String) -> String {
         components(path).joined(separator: "/")
     }
 
     /// A `.swift` file under `app/`.
-    private static func isAppSwiftFile(_ path: String) -> Bool {
+    static func isAppSwiftFile(_ path: String) -> Bool {
         path.hasPrefix("app/") && path.hasSuffix(".swift")
     }
 }

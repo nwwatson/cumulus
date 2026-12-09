@@ -10,12 +10,15 @@ import Foundation
 /// it edits no existing file — routes, models and the secrets call are
 /// printed, because Swift source has no safe place to insert them; a file
 /// that exists with other bytes refuses the run unless `--skip` keeps it or
-/// `--force` overwrites it (ADR 0033 decision 2), where Rails prompts; and
-/// passwords are Vapor's bcrypt rather than `has_secure_password`.
+/// `--force` overwrites it (ADR 0033 decision 2), where Rails prompts —
+/// except `app/models/Current.swift`, created only when missing and kept
+/// under every policy (ADR 0035); and passwords are Vapor's bcrypt rather
+/// than `has_secure_password`.
 struct GenerateAuth: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "auth",
-        abstract: "Generate sign-in, sign-out and first-user setup into the application."
+        abstract: "Generate sign-in, sign-out and first-user setup into the application.",
+        discussion: "An existing app/models/Current.swift is kept, even with --force."
     )
 
     @Argument(help: "Application directory; defaults to the current directory.")
@@ -29,11 +32,10 @@ struct GenerateAuth: ParsableCommand {
 
     func run() throws {
         let app = try Dev.applicationDirectory(directory)
-        for outcome in try AuthGenerator(app: app).generate(policy: write.policy()) {
-            print(outcome.line)
-        }
+        let generator = AuthGenerator(app: app)
+        let outcomes = try generator.generate(policy: write.policy())
         let manifest =
             (try? String(contentsOf: app.appendingPathComponent("Package.swift"), encoding: .utf8)) ?? ""
-        print(AuthGenerator.instructions(manifest: manifest))
+        print(generator.report(outcomes: outcomes, manifest: manifest))
     }
 }

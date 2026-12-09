@@ -183,6 +183,8 @@ struct NewCommandTests {
             let envExample = try String(
                 contentsOf: destination.appendingPathComponent(".env.example"), encoding: .utf8)
             #expect(envExample.contains("MONGO_URL=mongodb://localhost:27017/hello_development"))
+            #expect(envExample.contains("# SECRET_KEY_BASE="))
+            #expect(!envExample.split(separator: "\n").contains { $0.hasPrefix("SECRET_KEY_BASE=") })
             let gitignore = try String(
                 contentsOf: destination.appendingPathComponent(".gitignore"), encoding: .utf8)
             #expect(gitignore.contains("!.env.example"))
@@ -450,6 +452,21 @@ struct NewCommandTests {
         }
     }
 
+    /// Ties the README's trailing-newline claim to the bytes generated apps
+    /// receive (the test above proves those equal the template's).
+    @Test("vendored JavaScript ends with one newline, as vendor/README.md says")
+    func vendoredJavaScriptEndsWithOneNewline() throws {
+        let root = try AppGenerator.templateRoot()
+        for file in ["turbo.min.js", "stimulus.min.js", "stimulus-loading.js"] {
+            let bytes = Array(try Data(contentsOf: root.appendingPathComponent("vendor/javascript/" + file)))
+            #expect(bytes.count >= 2, "\(file)")
+            #expect(bytes.last == 0x0A, "\(file)")
+            #expect(bytes.dropLast().last != 0x0A, "\(file)")
+        }
+        let readme = try String(contentsOf: root.appendingPathComponent("vendor/README.md"), encoding: .utf8)
+        #expect(readme.contains("exactly one newline"))
+    }
+
     /// The image must carry `public/assets/` or production refuses to boot
     /// (ADR 0011): the build stage runs `App assets build` after the release
     /// build and before the runtime stage copies `public/` out. No MongoDB
@@ -649,6 +666,13 @@ struct NewCommandTests {
             // The app's own build is the default: `image:` appears once, for mongo.
             #expect(compose.components(separatedBy: "image:").count == 2)
             #expect(compose.contains("build: ."))
+            // SECRET_KEY_BASE is there for the app to uncomment, never live: a live
+            // `${…:?}` makes every compose command fail until it is set.
+            #expect(compose.contains("      # " + AuthGenerator.composeSecretLine))
+            #expect(
+                !compose.split(separator: "\n").contains {
+                    $0.trimmingCharacters(in: .whitespaces).hasPrefix("SECRET_KEY_BASE:")
+                })
         }
     }
 

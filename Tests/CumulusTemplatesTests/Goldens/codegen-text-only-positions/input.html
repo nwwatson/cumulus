@@ -1,0 +1,9 @@
+<!-- props: post: Post — ADR 0038: escaped in text-only positions, text in element text and noscript -->
+@template(post: Post)
+<title>{ post.title }</title>
+<textarea name="body">
+{ post.body.value }</textarea>
+<input type="hidden" name="body" value={ post.body.value }>
+<p title="{ post.title }">{ post.title }</p>
+<div class="body">{ post.body }</div>
+<noscript>{ post.body }</noscript>

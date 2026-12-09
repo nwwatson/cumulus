@@ -31,4 +31,10 @@ Then strip what the app does not serve:
   trailing `//# sourceMappingURL=…` line.
 - `stimulus-loading.js`: nothing.
 
+Delete those lines whole and change nothing else. Each file then ends with
+exactly one newline: the one that ended the line before the removed
+`sourceMappingURL` line. Check with `tail -c 1 <file> | xxd -p`, which
+prints `0a`. At the versions in the table, this reproduces the committed
+files byte for byte.
+
 Finally bump the versions in the table above and run `App assets build`.

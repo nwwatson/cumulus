@@ -296,6 +296,71 @@ struct SourceLocationTests {
         #expect(result.status == 0, "\(result.stderr)")
     }
 
+    // MARK: Text-only positions (ADR 0038)
+    //
+    // `<title>`/`<textarea>` content and attribute values compile to
+    // `buffer.escaped`, whose `SafeHTML` overloads are unavailable. These pin
+    // that swiftc reports the refusal on the template's line — the line only,
+    // never the column. The real module's overloads are pinned by
+    // `CompileFailTests` (the `view-escaped-` fixtures).
+
+    @Test(
+        "a SafeHTML in a text-only position is unavailable, reported at the template's line",
+        .enabled(if: swiftcRuns, "swiftc is not available"),
+        arguments: [
+            "<textarea name=\"b\">{ body }</textarea>",
+            "<title>{ body }</title>",
+            "<input value={ body }>",
+            "<p title=\"{ body }\">x</p>",
+        ]
+    )
+    func aSafeHTMLInATextOnlyPositionIsUnavailableAtTheTemplateLine(markup: String) throws {
+        try Self.expectTypeError(
+            in: "@template(body: SafeHTML)\n<p>x</p>\n\(markup)",
+            reportedAt: "posts/show.html:3:",
+            naming: "'escaped' is unavailable"
+        )
+    }
+
+    @Test(
+        "an optional SafeHTML in a textarea is unavailable, reported at the template's line",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func anOptionalSafeHTMLInATextareaIsUnavailableAtTheTemplateLine() throws {
+        try Self.expectTypeError(
+            in: "@template(body: SafeHTML?)\n<p>x</p>\n<textarea name=\"b\">{ body }</textarea>",
+            reportedAt: "posts/show.html:3:",
+            naming: "'escaped' is unavailable"
+        )
+    }
+
+    @Test(
+        "the refusal of a SafeHTML in a textarea names the fix",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func theRefusalOfASafeHTMLNamesTheFix() throws {
+        try Self.expectTypeError(
+            in: "@template(body: SafeHTML)\n<p>x</p>\n<textarea name=\"b\">{ body }</textarea>",
+            reportedAt: "posts/show.html:3:",
+            naming: "write `.value`"
+        )
+    }
+
+    @Test(
+        "a SafeHTML's value in a textarea, and a SafeHTML in element text or noscript, typecheck",
+        .enabled(if: swiftcRuns, "swiftc is not available"),
+        arguments: [
+            "<textarea name=\"b\">{ body.value }</textarea>",
+            "<div>{ body }</div>",
+            "<noscript>{ body }</noscript>",
+        ]
+    )
+    func aSafeHTMLOutsideATextOnlyPositionTypechecks(markup: String) throws {
+        let result = try Self.typecheck("@template(body: SafeHTML)\n<p>x</p>\n\(markup)")
+        #expect(result.status == 0, "\(result.stderr)")
+        #expect(!result.stderr.contains("warning:"), "\(result.stderr)")
+    }
+
     // MARK: Named slots (#29, ADR 0009, ADR 0014)
     //
     // The template compiler cannot see a layout's header, so filling a slot
@@ -543,6 +608,12 @@ struct SourceLocationTests {
             public init() {}
             public mutating func raw(_ literal: StaticString) {}
             public mutating func text(_ value: String) {}
+            public mutating func text(_ value: SafeHTML) {}
+            public mutating func escaped(_ value: String) {}
+            @available(*, unavailable, message: "SafeHTML is written raw, which could end this <textarea>, <title> or attribute value — write `.value` to show the markup as text")
+            public mutating func escaped(_ value: SafeHTML) {}
+            @available(*, unavailable, message: "SafeHTML is written raw, which could end this <textarea>, <title> or attribute value — write `?.value` to show the markup as text")
+            public mutating func escaped(_ value: SafeHTML?) {}
             public mutating func css(_ value: SafeCSS) {}
             public mutating func css(_ value: SafeCSS?) {}
             public mutating func css(_ value: some BinaryInteger) {}
@@ -553,6 +624,11 @@ struct SourceLocationTests {
             public mutating func css(_ value: Substring) {}
             @available(*, unavailable, message: "only SafeCSS and numbers are written inside <style> — validate the value and wrap it in SafeCSS(trusted:), or move it to a style=\\\"…\\\" attribute")
             public mutating func css(_ value: some CustomStringConvertible) {}
+        }
+
+        public struct SafeHTML: Sendable, Hashable {
+            public let value: String
+            public init(trusted value: String) { self.value = value }
         }
 
         public struct SafeCSS: Sendable, Hashable, CustomStringConvertible {

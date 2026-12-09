@@ -23,7 +23,7 @@ struct AssetsBuildCommand: AsyncCommand {
     let help =
         "Build Tailwind (if app/assets/tailwind/application.css exists), then digest app/assets/*, app/javascript and vendor/javascript into public/assets/ and write its .manifest.json."
 
-    /// Where to look for `tailwindcss` after `bin/tailwindcss`; tests scrub it.
+    /// Where to look for `tailwindcss` after `bin/tailwindcss`; tests override it.
     var path = ProcessInfo.processInfo.environment["PATH"] ?? ""
 
     func run(using context: CommandContext, signature: Signature) async throws {

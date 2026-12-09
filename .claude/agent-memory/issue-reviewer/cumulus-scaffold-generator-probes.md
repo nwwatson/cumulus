@@ -86,3 +86,24 @@ in generated tests).
 
 Related: [[cumulus-auth-generator-probes]], [[cumulus-generator-probes]],
 [[cumulus-review-workflow]].
+
+**PR #273 (#253, ADR 0036, `as String` on `string`/`text` controls,
+2026-12-08): no Blocking.**
+
+- Cheapest independent proof of a "must fail to compile" generator AC: fresh
+  `cumulus new`, hand-write the differing model, `g scaffold … --skip`,
+  plain `swift build` (no `--build-tests`), strip ANSI, `grep ': error: '`.
+  One cold build (~4 min). Make every spec'd field differ (here `string`,
+  `string?`, `text`, `text?` all `SafeHTML`) so the probe covers what the
+  committed must-fail phase leaves out (it used `title: String`).
+- Error waves are not fixed: the raw `--skip` result printed only the four
+  view errors, no `Draft` errors, although the planner saw them together.
+- Then apply the fix the ADR names (`.value`) and rebuild: exit 0 proves the
+  documented remedy.
+- The implementer's mutant logs sit in the session scratchpad
+  (`mutant*.log`, `gated*.log`); read them before re-running a 5-minute
+  gated test to check a "mutant killed" claim.
+- Golden check for an added-token change: `sed -E` the token out of the new
+  file and `diff` against `git show origin/master:<file>`.
+- Recurred: planner memory left unstaged; Linux run of the new gated phase
+  not done (it matches build output by line prefix).
