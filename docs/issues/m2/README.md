@@ -144,4 +144,4 @@ code. #16, added later, is not in these counts and needs its own ADR.
   - [x] #262 — Gap: an unpublished or unknown public URL answers 404 with `application/json`, not an HTML page (found in #219) — ADR 0039: `app.cumulus.errorPages(in:)` serves `public/<status>.html`
     - [x] prose-swift: add the `errorPages(in:)` line to `configure.swift` once it builds against a cumulus with ADR 0039 — nwwatson/prose-swift#17, with Prose's public/400, 404, 422 and 500 pages
 - [x] Tick epic #19 and close it (closed 2026-12-08; #166 carried open on purpose)
-- [ ] Expand M3 (`/expand-milestone 3`)
+- [x] Expand M3 (`/expand-milestone 3`) — filed 2026-12-09 as #289–#314; ledger: `docs/issues/m3/README.md`
