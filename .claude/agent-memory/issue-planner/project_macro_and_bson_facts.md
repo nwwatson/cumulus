@@ -275,3 +275,21 @@ Vapor's `Environment ==` compares `name` only.
   its probe shapes.
 - Container timing this run: tree piped by `tar` (no `.build`), cold
   `swift build --build-tests` 140 s.
+
+**#295 (planned 2026-12-09) — ObjectID and AsyncSequence facts, verified**
+- BSON 8's `ObjectId()` is a 4-byte seconds timestamp + 8 **random** bytes,
+  no counter: two ids made in the same second order randomly. A "fresh id
+  sorts after the cursor" claim only holds across seconds; tests seed fixed
+  old ids (`ObjectID("6500…01")!`) and insert a fresh `ObjectID()` as the
+  "later" one.
+- BSON's `ObjectId <` is **broken**: equal timestamps return
+  `lhs._random == rhs._random`. Never `sorted()` ObjectIDs in tests or
+  code; sort by `.hexString` (byte order, what Mongo uses).
+- A public `AsyncSequence, Sendable` with `typealias Failure = any Error`
+  and Sendable struct iterators (`mutating func next() async throws`)
+  compiles under Swift 6 + `-warnings-as-errors` on 6.4 and 6.2-noble and
+  iterates from `@MainActor`/actors. Inside the nested `AsyncIterator`,
+  bare `min(…)` resolves to AsyncSequence's instance method (error): use
+  `Swift.min`.
+- `f(_ first: T, _ rest: T..., on:)` called as `f(on: x)` fails with
+  `missing argument for parameter #1 in call` on both toolchains.
