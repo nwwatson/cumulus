@@ -15,7 +15,9 @@ struct DatabaseCommandGroup: AsyncCommandGroup {
 }
 
 /// `App db prepare [--check] [--prune] [--force]` — creates every index the
-/// models in `app.cumulus.models` declare and the database lacks. Rails
+/// models in `app.cumulus.models` declare and the database lacks, together
+/// with the indexes of the collections the framework owns (`cumulus_jobs`,
+/// ADR 0040 §3, once `app.cumulus.queue.jobs` is set). Rails
 /// analogue: `bin/rails db:prepare`, restricted to indexes (ADR 0013 §8):
 /// idempotent, safe at every deploy, never drops without a flag.
 /// `--force` proves each rebuild before dropping, where the server allows
@@ -53,8 +55,8 @@ struct DatabasePrepareCommand: AsyncCommand {
     }
 
     var help: String {
-        "Create the indexes the models in app.cumulus.models declare. Idempotent; drops nothing without "
-            + "--prune or --force."
+        "Create the indexes the models in app.cumulus.models (and the framework's own collections, such as "
+            + "cumulus_jobs) declare. Idempotent; drops nothing without --prune or --force."
     }
 
     func run(using context: CommandContext, signature: Signature) async throws {
@@ -77,7 +79,8 @@ struct DatabasePrepareCommand: AsyncCommand {
         let report: IndexReport
         do {
             report = try await IndexPreparer.prepare(
-                models: context.application.cumulus.models, on: db, options: options)
+                models: context.application.cumulus.models + context.application.cumulus.frameworkModels,
+                on: db, options: options)
         } catch {
             context.console.error("error: \(error)")
             await db.close()

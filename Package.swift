@@ -89,8 +89,17 @@ let package = Package(
             name: "cumulus-template-compiler", dependencies: ["CumulusTemplates"],
             swiftSettings: strictWarnings
         ),
+        // MongoKitten for the claim's `findOneAndUpdate` and the outcome
+        // writes (ADR 0040 §4; ADR 0015 permits the import here); Vapor for
+        // `Application`, `Request` and the boot handler. Both packages are
+        // already in the graph.
         .target(
-            name: "CumulusQueue", dependencies: ["CumulusCore", "CumulusData"],
+            name: "CumulusQueue",
+            dependencies: [
+                "CumulusCore", "CumulusData",
+                .product(name: "MongoKitten", package: "MongoKitten"),
+                .product(name: "Vapor", package: "vapor"),
+            ],
             swiftSettings: strictWarnings
         ),
         .target(
@@ -192,6 +201,15 @@ let package = Package(
             // Compile-fail fixtures are handed to swiftc by CompileFailTests;
             // compiling them into the target would fail the build on purpose.
             exclude: ["CompileFail"],
+            swiftSettings: strictWarnings
+        ),
+        .testTarget(
+            name: "CumulusQueueTests",
+            dependencies: [
+                "CumulusQueue", "CumulusData", "CumulusCore", "CumulusTesting",
+                .product(name: "VaporTesting", package: "vapor"),
+                .product(name: "MongoKitten", package: "MongoKitten"),
+            ],
             swiftSettings: strictWarnings
         ),
         .testTarget(

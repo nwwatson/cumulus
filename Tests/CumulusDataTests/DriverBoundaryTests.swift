@@ -442,8 +442,11 @@ struct DriverBoundaryTests {
         let driverIdentifier = Self.regex(
             #"\b(Mongo\w*|BSON\w*|"# + names.sorted().joined(separator: "|") + #")\b"#)
 
-        let files = Self.swiftFiles(under: "Sources/CumulusData")
+        // CumulusQueue imports the driver too (ADR 0015) and must keep it
+        // out of its public API as well (ADR 0040 §4).
+        let files = ["Sources/CumulusData", "Sources/CumulusQueue"].flatMap(Self.swiftFiles(under:))
         #expect(files.contains("Sources/CumulusData/Database.swift"))
+        #expect(files.contains("Sources/CumulusQueue/JobQueue.swift"))
 
         var hits: Set<Hit> = []
         for file in files {

@@ -182,7 +182,7 @@ extension Date {
     /// earlier than the millisecond BSON would store for this instant (so
     /// under 3 ms earlier than the instant), and can be later only by the
     /// encoder's own rounding of `t * 1000` (under 1 µs).
-    var snappedToBSONMillisecond: Date {
+    package var snappedToBSONMillisecond: Date {
         func encodedAndDecoded(_ date: Date) -> Date {
             Date(timeIntervalSince1970: Double(Int(date.timeIntervalSince1970 * 1000)) / 1000)
         }
