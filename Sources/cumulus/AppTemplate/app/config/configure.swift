@@ -34,5 +34,11 @@ func configure(_ app: Application) async throws {
     // asks for JSON (ADR 0039). Rails analogue: ActionDispatch::PublicExceptions.
     app.cumulus.errorPages(in: app.directory.workingDirectory + "public/")
 
+    // The origin absolute URLs (mail links) are built from: APP_URL, such as
+    // https://example.com (see .env.example). Development and testing
+    // default to http://localhost:8080; every other environment refuses to
+    // boot without it. Rails analogue: default_url_options.
+    if let url = Environment.get("APP_URL") { app.cumulus.baseURL = try BaseURL(url) }
+
     try app.cumulus.routes(Routes.self)
 }

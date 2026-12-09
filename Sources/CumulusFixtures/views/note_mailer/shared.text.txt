@@ -1,0 +1,4 @@
+@template(note: Note, link: String)
+{ note.author.name } shared "{ note.title }" with you.
+
+Read the note: { link }

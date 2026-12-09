@@ -142,8 +142,11 @@ docker compose up
 It builds the `Dockerfile` (a release build, `App assets build`, a runtime
 image with no Swift toolchain, running as uid 1000 with `public/` read-only
 to it), starts `mongo:8` on the `mongo-data` volume, and starts the app with
-`MONGO_URL=mongodb://mongo:27017/__DATABASE_NAME___production`. Open
-http://localhost:8080. `GET /up` answers `200 ok` while MongoDB answers a
+`MONGO_URL=mongodb://mongo:27017/__DATABASE_NAME___production` and
+`APP_URL=http://localhost:8080`. Open
+http://localhost:8080. `APP_URL` is the origin absolute URLs (mail links)
+are built from; production refuses to boot without it, so set it to the
+public origin (`https://example.com`) when you deploy. `GET /up` answers `200 ok` while MongoDB answers a
 ping and `503 unavailable` when it does not (`app/controllers/HealthController.swift`),
 which is the route to point a host's health probe at.
 

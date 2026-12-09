@@ -796,6 +796,38 @@ struct NewCommandTests {
         }
     }
 
+    /// ADR 0042 decision 4: a production boot refuses without
+    /// `app.cumulus.baseURL`, so the app reads `APP_URL` when it is set and
+    /// never defaults it (a default would set it in production too), and
+    /// compose, `.env.example` and the README name it.
+    @Test("the app reads APP_URL into app.cumulus.baseURL, and compose sets it")
+    func appReadsAppURL() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            _ = try AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
+            ).generate()
+            func read(_ path: String) throws -> String {
+                try String(contentsOf: destination.appendingPathComponent(path), encoding: .utf8)
+            }
+
+            let configure = try read("app/config/configure.swift")
+            let baseURL = try #require(
+                configure.range(
+                    of: #"if let url = Environment.get("APP_URL") { app.cumulus.baseURL = try BaseURL(url) }"#
+                ))
+            let routes = try #require(configure.range(of: "try app.cumulus.routes(Routes.self)"))
+            #expect(baseURL.upperBound <= routes.lowerBound)
+            #expect(!configure.contains(#"?? "http://localhost:8080""#))
+
+            #expect(try read("compose.yaml").contains("      APP_URL: http://localhost:8080\n"))
+            let envExample = try read(".env.example")
+            #expect(envExample.contains("# APP_URL=https://example.com"))
+            #expect(!envExample.split(separator: "\n").contains { $0.hasPrefix("APP_URL=") })
+            #expect(try read("README.md").contains("`APP_URL=http://localhost:8080`"))
+        }
+    }
+
     /// The `app` service's healthcheck (#275) is what makes
     /// `docker compose up -d --wait` fail when `db prepare` fails late.
     @Test("compose waits for the app through /up")
@@ -1256,8 +1288,10 @@ struct NewCommandTests {
         try FileManager.default.moveItem(at: tailwindAside, to: tailwind)
         #expect(assets.status == 0, "App assets build failed:\n\(assets.output)")
 
+        // A production boot also needs a base URL (ADR 0042 decision 4).
+        let production = environment.merging(["APP_URL": "https://example.test"]) { $1 }
         let refused = try run(
-            [appBinary, "db", "seed", "--env", "production"], in: app, environment: environment)
+            [appBinary, "db", "seed", "--env", "production"], in: app, environment: production)
         #expect(refused.status == 1, "expected exit 1:\n\(refused.output)")
         #expect(
             refused.output.contains(
@@ -1267,7 +1301,7 @@ struct NewCommandTests {
 
         let allowed = try run(
             [appBinary, "db", "seed", "--env", "production", "--allow-production"], in: app,
-            environment: environment)
+            environment: production)
         #expect(allowed.status == 0, "db seed --allow-production failed:\n\(allowed.output)")
         #expect(allowed.output.contains("seeded: notes 0"), "\(allowed.output)")
 

@@ -1,0 +1,4 @@
+@template(note: Note, link: String)
+@layout(Layouts.Mailer(siteName: "Cumulus Fixture"))
+<p>{ note.author.name } shared <strong>{ note.title }</strong> with you.</p>
+<MailerCtaButton url={ link } label="Read the note" />
