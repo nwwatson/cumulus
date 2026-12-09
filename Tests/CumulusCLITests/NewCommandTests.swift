@@ -893,6 +893,65 @@ struct NewCommandTests {
         }
     }
 
+    /// The SendGrid block of the generated `configure.swift`, as generated
+    /// (commented) and as an app enables it (ADR 0042's sample, #299).
+    private static let sendGridBlockCommented = """
+            // app.cumulus.mail.defaultFrom = EmailAddress(Environment.get("MAIL_FROM") ?? "noreply@localhost")
+            // if app.environment == .production {
+            //     guard let key = Environment.get("SENDGRID_API_KEY"), !key.isEmpty else {
+            //         throw ConfigurationMissing(name: "SENDGRID_API_KEY")
+            //     }
+            //     app.cumulus.mail.delivery = .sendGrid(apiKey: key)
+            // }
+
+        """
+    private static let sendGridBlockUncommented = """
+            app.cumulus.mail.defaultFrom = EmailAddress(Environment.get("MAIL_FROM") ?? "noreply@localhost")
+            if app.environment == .production {
+                guard let key = Environment.get("SENDGRID_API_KEY"), !key.isEmpty else {
+                    throw ConfigurationMissing(name: "SENDGRID_API_KEY")
+                }
+                app.cumulus.mail.delivery = .sendGrid(apiKey: key)
+            }
+
+        """
+
+    /// #299: a generated app carries ADR 0042's SendGrid block for the app
+    /// to uncomment, never live, so a default app sends no mail and needs no
+    /// key; `.env.example` and compose name the key the same way.
+    @Test("the app carries the SendGrid block commented")
+    func appCarriesTheSendGridBlockCommented() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            _ = try AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
+            ).generate()
+            func read(_ path: String) throws -> String {
+                try String(contentsOf: destination.appendingPathComponent(path), encoding: .utf8)
+            }
+
+            let configure = try read("app/config/configure.swift")
+            let block = try #require(configure.range(of: Self.sendGridBlockCommented))
+            let routes = try #require(configure.range(of: "try app.cumulus.routes(Routes.self)"))
+            #expect(block.upperBound <= routes.lowerBound)
+            #expect(configure.contains("import CumulusMail\n"))
+            #expect(configure.contains("struct ConfigurationMissing: Error, CustomStringConvertible {"))
+            let live = configure.split(separator: "\n").filter {
+                !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//")
+            }
+            #expect(!live.contains { $0.contains(".sendGrid(") || $0.contains("SENDGRID_API_KEY") })
+
+            let envExample = try read(".env.example")
+            #expect(envExample.contains("# SENDGRID_API_KEY=\n"))
+            #expect(envExample.contains("# MAIL_FROM=newsletter@example.com\n"))
+            #expect(!envExample.split(separator: "\n").contains { $0.hasPrefix("SENDGRID_API_KEY=") })
+            #expect(
+                !(try read("compose.yaml")).split(separator: "\n").contains {
+                    $0.trimmingCharacters(in: .whitespaces).hasPrefix("SENDGRID_API_KEY:")
+                })
+        }
+    }
+
     /// The `app` service's healthcheck (#275) is what makes
     /// `docker compose up -d --wait` fail when `db prepare` fails late.
     @Test("compose waits for the app through /up")
@@ -1226,6 +1285,7 @@ struct NewCommandTests {
 
                 try Self.prepareGeneratedDatabase(app: destination, url: generatedDatabase)
                 try Self.seedGeneratedDatabase(app: destination, url: generatedDatabase)
+                try Self.sendGridBootInGeneratedApp(app: destination, url: generatedDatabase)
                 try Self.routesInGeneratedApp(app: destination, url: generatedDatabase)
             }
         } catch {
@@ -1441,6 +1501,56 @@ struct NewCommandTests {
         try original.write(to: seedsFile, atomically: true, encoding: .utf8)
         let restored = try run(["swift", "build", "--package-path", app.path])
         #expect(restored.status == 0, "rebuild with the generated seeds function failed:\n\(restored.output)")
+    }
+
+    /// The generated app with its SendGrid block uncommented (#299, ADR 0042
+    /// decision 7): a production boot without `SENDGRID_API_KEY`, or with it
+    /// empty, exits 1 naming it, with a key it boots (a boot sends nothing), and
+    /// development boots without one. Needs the asset manifest
+    /// `seedGeneratedDatabase` built. Runs before `routesInGeneratedApp`,
+    /// which leaves the app's routes file broken; the configure file is
+    /// restored and the app rebuilt afterwards.
+    private static func sendGridBootInGeneratedApp(app: URL, url: String) throws {
+        let configureFile = app.appendingPathComponent("app/config/configure.swift")
+        let original = try String(contentsOf: configureFile, encoding: .utf8)
+        defer { try? original.write(to: configureFile, atomically: true, encoding: .utf8) }
+        let enabled = original.replacingOccurrences(
+            of: sendGridBlockCommented, with: sendGridBlockUncommented)
+        try #require(enabled != original, "the SendGrid block is not in configure.swift")
+        try enabled.write(to: configureFile, atomically: true, encoding: .utf8)
+
+        let rebuild = try run(["swift", "build", "--package-path", app.path])
+        #expect(rebuild.status == 0, "rebuild with the SendGrid block failed:\n\(rebuild.output)")
+        let bin = try run(["swift", "build", "--show-bin-path", "--package-path", app.path])
+        let binPath = bin.output.split(separator: "\n").last.map(String.init) ?? ""
+        let binary = binPath.trimmingCharacters(in: .whitespaces) + "/App"
+        let production = ["MONGO_URL": url, "APP_URL": "https://example.test"]
+
+        let missing = try run(
+            [binary, "routes", "--env", "production"], in: app, environment: production,
+            unsetting: ["SENDGRID_API_KEY"])
+        #expect(missing.status == 1, "expected exit 1:\n\(missing.output)")
+        #expect(missing.output.contains("SENDGRID_API_KEY is not set"), "\(missing.output)")
+        #expect(!missing.output.contains("Fatal error"), "\(missing.output)")
+
+        let empty = try run(
+            [binary, "routes", "--env", "production"], in: app,
+            environment: production.merging(["SENDGRID_API_KEY": ""]) { $1 })
+        #expect(empty.status == 1, "expected exit 1 for an empty key:\n\(empty.output)")
+        #expect(empty.output.contains("SENDGRID_API_KEY is not set"), "\(empty.output)")
+
+        let withKey = try run(
+            [binary, "routes", "--env", "production"], in: app,
+            environment: production.merging(["SENDGRID_API_KEY": "SG.not-a-real-key"]) { $1 })
+        #expect(withKey.status == 0, "production boot with a key failed:\n\(withKey.output)")
+
+        let development = try run(
+            [binary, "routes"], in: app, environment: ["MONGO_URL": url], unsetting: ["SENDGRID_API_KEY"])
+        #expect(development.status == 0, "development boot without a key failed:\n\(development.output)")
+
+        try original.write(to: configureFile, atomically: true, encoding: .utf8)
+        let restored = try run(["swift", "build", "--package-path", app.path])
+        #expect(restored.status == 0, "rebuild with the generated configure failed:\n\(restored.output)")
     }
 
     /// `App routes` and `cumulus routes` in the generated app (#114): the
