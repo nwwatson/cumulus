@@ -36,6 +36,23 @@ struct Outer {
     }
 }
 
+// #191 review: an enclosing type that declares its own `Date`. In `M`'s body
+// `createdAt: Date` means `DateOuter.Date`, which is not a timestamp (ADR 0026
+// §8) — the generated stamper must compile and leave it alone, while
+// `updatedAt: Foundation.Date` is still stamped.
+struct DateOuter {
+    struct Date: Codable, Sendable, Equatable {
+        var raw: String
+    }
+
+    @Model("nested_dates")
+    struct M {
+        var id: ObjectID
+        var createdAt: Date
+        var updatedAt: Foundation.Date
+    }
+}
+
 @Suite("@Model and @Embedded nested in another type")
 struct NestedModelMacroTests {
     @Test func enclosingTypeNamesResolve() throws {
@@ -74,5 +91,13 @@ struct NestedModelMacroTests {
         let model = Outer.M(id: ObjectID(), k: .a)
         #expect(model.x == 3)
         #expect(Outer.M.fieldPath(\Outer.M.inner.x) == "inner.x")
+    }
+
+    @Test func enclosingTypeDateIsNotStamped() {
+        var model = DateOuter.M(
+            id: ObjectID(), createdAt: DateOuter.Date(raw: "r"), updatedAt: .distantPast)
+        model.stampTimestamps(at: Foundation.Date(timeIntervalSince1970: 5), creating: true)
+        #expect(model.createdAt == DateOuter.Date(raw: "r"))
+        #expect(model.updatedAt.timeIntervalSince1970 == 5)
     }
 }

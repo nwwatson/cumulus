@@ -243,3 +243,35 @@ Vapor's `Environment ==` compares `name` only.
   of #191); diagnostics tests are unaffected. Budget "medium" for it.
 - Probe output hygiene: a failed `swift build` prints multi-kilobyte
   frontend command lines; always pipe through `cut -c1-300`.
+
+**Generic structs, generated generic locals, local overloads (probed
+2026-12-08 on a patched scratch copy, review of #279; 6.4.2 macOS and
+6.2.4 `swift:6.2-noble`)**
+- `@Model`/`@Embedded` on a **generic struct** (`struct Box<T: Codable &
+  Sendable>`) compiles, decodes, encodes and answers `collection`,
+  `fieldPath`, `fieldKeyPaths`. No fixture existed before #279's review,
+  which is how a regression there shipped.
+- A generic function emitted into `extension Box` whose parameter has the
+  struct's parameter name is an **error**: `generic parameter 'T' shadows
+  generic parameter from outer scope with the same name`. Any generated
+  named generic parameter must come from `context.makeUniqueName`
+  (test-context spelling `__macro_local_1TfMu_`, same across pins when
+  called once per expansion; a second call or a second macro'd struct in
+  one source gets another suffix). Where the type need not be named, use
+  `some Any` / `inout some Any` and avoid the name.
+- **Local function overloads work as compile-time type branches**:
+  `func stamp(_ p: inout Date) { p = now }` beside
+  `func stamp(_ p: inout some Any) {}` picks the non-generic one on an
+  exact match and the no-op otherwise, clean under warnings-as-errors (no
+  unused-local-function warning). A way to branch on a type inside one
+  generated body with no public helper.
+- In `extension Outer.M`, `Date` is the file-scope (Foundation) `Date`
+  even when `Outer` declares its own; the struct body's `Date` is
+  `Outer.Date`. Any emitter that decides by spelling (`Date`, `ObjectID`)
+  and then assigns across that boundary fails in the expansion. An outer
+  `ObjectID` gives a correct `does not conform to protocol 'Model'`.
+- A new-generation plan that changes generated code must list generic
+  structs and "enclosing type shadows a name the emitter spells" among
+  its probe shapes.
+- Container timing this run: tree piped by `tar` (no `.build`), cold
+  `swift build --build-tests` 140 s.

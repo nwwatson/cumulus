@@ -224,8 +224,11 @@ struct StoredProperties {
     /// assignment target. A defaulted property already holds its initial
     /// value when the initializer starts, so a missing key keeps it:
     /// `self.x = try optional(.x) ?? self.x`. Each function is emitted only
-    /// when some property uses it.
-    func initFromDecoder(idKey: String?) -> String {
+    /// when some property uses it. Their generic parameter is one
+    /// `makeUniqueName` name shared by both, so a generic struct's own
+    /// parameter (say `T`) is not shadowed (#191 review).
+    func initFromDecoder(idKey: String?, in context: some MacroExpansionContext) -> String {
+        let decoded = context.makeUniqueName("T").text
         var lines = ["let c = try decoder.container(keyedBy: CodingKeys.self)"]
         var body: [String] = []
         var needsRequired = false
@@ -245,14 +248,14 @@ struct StoredProperties {
         }
         if needsRequired {
             lines += [
-                "func required<T: Decodable>(_ key: CodingKeys) throws -> T {",
-                "    try c.decode(T.self, forKey: key)", "}",
+                "func required<\(decoded): Decodable>(_ key: CodingKeys) throws -> \(decoded) {",
+                "    try c.decode(\(decoded).self, forKey: key)", "}",
             ]
         }
         if needsOptional {
             lines += [
-                "func optional<T: Decodable>(_ key: CodingKeys) throws -> T? {",
-                "    try c.decodeIfPresent(T.self, forKey: key)", "}",
+                "func optional<\(decoded): Decodable>(_ key: CodingKeys) throws -> \(decoded)? {",
+                "    try c.decodeIfPresent(\(decoded).self, forKey: key)", "}",
             ]
         }
         return block("\(access)init(from decoder: any Decoder) throws", lines + body)
@@ -322,6 +325,14 @@ struct StoredProperties {
     /// as `hasObjectID` compares). The parameter is spelled as the first
     /// stamped property's type is, so the expansion names nothing the
     /// struct's own file does not already resolve.
+    ///
+    /// Assignment goes through two local `stamp` overloads: `inout` the
+    /// parameter's type, which sets it, and `inout some Any`, a no-op. The
+    /// macro decides by spelling, and in a struct nested in a type that
+    /// declares its own `Date`, `createdAt: Date` is that type while the
+    /// extension's `Date` is Foundation's. Overload ranking picks the setter
+    /// whenever the property's type is the parameter's, and the no-op only
+    /// when it is not — the case ADR 0026 §8 leaves unstamped (#191 review).
     var stampTimestamps: String? {
         func stampable(_ key: String) -> StoredProperty? {
             properties.first { property in
@@ -332,12 +343,15 @@ struct StoredProperties {
         let createdAt = stampable("createdAt")
         let updatedAt = stampable("updatedAt")
         guard let dateType = (createdAt ?? updatedAt)?.decodedType else { return nil }
-        var lines: [String] = []
+        var lines = [
+            "func stamp(_ property: inout \(dateType)) {", "    property = now", "}",
+            "func stamp(_ property: inout some Any) {", "}",
+        ]
         if let createdAt {
-            lines += ["if creating {", "    self.\(createdAt.name) = now", "}"]
+            lines += ["if creating {", "    stamp(&self.\(createdAt.name))", "}"]
         }
         if let updatedAt {
-            lines.append("self.\(updatedAt.name) = now")
+            lines.append("stamp(&self.\(updatedAt.name))")
         }
         return block("\(access)mutating func stampTimestamps(at now: \(dateType), creating: Bool)", lines)
     }

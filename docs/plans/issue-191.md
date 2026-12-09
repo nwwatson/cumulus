@@ -247,6 +247,27 @@ had: valid model declarations whose errors point into generated code.
   the two newly working shapes.
 - `docs/issues/m1/README.md` — tick the #191 box in the same PR.
 
+**Amendment 1 adds to this list** (review of PR #279; see § Amendment 1
+for what and why):
+
+- `Sources/CumulusDataMacros/StoredProperties.swift` — `initFromDecoder`
+  takes `context` back and names the helpers' generic parameter with
+  `makeUniqueName`; `stampTimestamps` assigns through two local `stamp`
+  overloads. Doc comments on both.
+- `Sources/CumulusDataMacros/ModelMacro.swift`,
+  `Sources/CumulusDataMacros/EmbeddedMacro.swift` — pass `in: context`
+  again.
+- `Sources/CumulusData/Macros.swift` — narrow one sentence, add one,
+  reflow the paragraph.
+- `Tests/CumulusDataMacrosTests/ModelMacroTests.swift`,
+  `Tests/CumulusDataMacrosTests/EmbeddedMacroTests.swift` — re-pin the
+  helper lines in all 21 expansion pins and the stamper block in four; two
+  new pins.
+- `Tests/CumulusDataTests/NestedModelMacroTests.swift` — an enclosing
+  type with its own `Date`.
+- `Tests/CumulusDataTests/GenericModelMacroTests.swift` — **new file.**
+  Generic `@Embedded` and `@Model` structs whose parameter is named `T`.
+
 Not touched: `Package.swift`, `MacroDiagnostic.swift` (no new or changed
 diagnostic), `MacroTesting.swift`, `Sources/CumulusData/Embedded.swift`,
 `docs/adr/*`, the conventions skill, `Sources/cumulus/AppTemplate`.
@@ -296,7 +317,15 @@ diagnostic), `MacroTesting.swift`, `Sources/CumulusData/Embedded.swift`,
     `CUMULUS_GENERATOR_BUILD=1 swift test --filter CumulusCLITests` and
     state the result. The generator itself is not edited.
 
+11. **Amendment 1** (review of PR #279): steps A1–A8 in § Amendment 1.
+    They run on top of the commit PR #279 already holds.
+
 ## Test Strategy
+
+**Amendment 1 changes this section**: every expansion pin's helper lines
+change again, four stamper blocks change, and `stampTimestamps` is no
+longer byte-identical. § Amendment 1 lists the new tests, mutants and
+count.
 
 All Swift Testing. No goldens (no template-compiler change), no new Mongo
 test (the runtime tests use `BSONDecoder` directly, as the existing
@@ -446,10 +475,13 @@ passed. The Linux run covered the same set minus `inner`, `inners` and
 - **Allowing a `let` with a default.** It still cannot be assigned in
   `init(from:)`; the diagnostic stays.
 - **Touching `encode(to:)`, `fieldPath`, `fieldKeyPaths` or
-  `stampTimestamps`.**
+  `stampTimestamps`.** (Amendment 1 lifts this for `stampTimestamps`
+  only.)
 - **A struct declared inside a function.** Not probed, not in the issue.
 - **Generic enclosing types** (`struct Outer<T> { @Embedded struct Inner
-  }`). Not probed, not in the issue.
+  }`). Not probed, not in the issue. (The reviewer of PR #279 probed one
+  and it compiled. A generic `@Model`/`@Embedded` struct itself is now in
+  scope; see § Amendment 1.)
 - **Editing ADR 0013**, or anything in #134 or #139.
 - **Rebuilding prose-swift against the branch.** Its models are top-level
   structs of the shapes the fixture app and the generated app already
@@ -466,7 +498,8 @@ passed. The Linux run covered the same set minus `inner`, `inners` and
   `createdAt: Date` mean that member while the extension's `Date` means
   Foundation's. This is a remaining, far narrower case of the same gap. It
   was not probed. Do not fix it here; if the reviewer wants it tracked,
-  file a follow-up and add its box to the M1 ledger. The same textual
+  file a follow-up and add its box to the M1 ledger. (Superseded:
+  Amendment 1 probes it and fixes it in this PR.) The same textual
   caveat applies to `id: ObjectID`.
 - **Macro tests do not run on Linux.** The nested case is proved there
   only by `NestedModelMacroTests.swift` compiling and passing. Step 9 is
@@ -495,3 +528,419 @@ removed in one file, no new API, dependency, diagnostic or ADR), but it
 replaces the body of every generated `init(from:)`, retires #186's
 mechanism, and re-pins all 21 expansion tests, which is more than the
 issue's `complexity:low` implies.
+
+(Amendment 1 does not change this: still medium. See the end of
+§ Amendment 1.)
+
+## Amendment 1 — review of PR #279
+
+PR #279 implements everything above. Its review
+(`gh pr view 279 --comments`) found one blocking defect, one residual
+case and one overstated doc sentence. This section plans all three. Where
+it disagrees with a section above, this section wins.
+
+Everything marked "observed" was run on 2026-12-08 on a scratch copy of
+the PR's commit (adc2543), on Swift 6.4.2 (macOS) and on 6.2.4 in a
+`swift:6.2-noble` container on its native filesystem. The container
+build was clean under warnings-as-errors and
+`swift test --filter "ZZProbe|ModelMacro|NestedModel|Timestamp"` passed,
+26 tests in 10 suites.
+
+### Decisions
+
+| finding | decision |
+|---|---|
+| Blocking 1: a generic struct whose parameter is `T` | Fix. Name the helpers' generic parameter with `context.makeUniqueName("T")`. |
+| Should Fix 1: `stampTimestamps` and an enclosing type's own `Date` | Fix in this PR. No follow-up issue. No new API. |
+| Should Fix 2: the doc sentence | Narrow it to `init(from:)`, add one sentence on the `Date` case, reflow. |
+
+### A. The generic parameter name (Blocking 1)
+
+**Baseline, observed.** Both of these fail on the PR's commit, with one
+error per helper:
+
+```swift
+@Embedded
+struct BoxT<T: Codable & Sendable> { var value: T; var n: Int = 1; var maybe: T? }
+
+@Model("generic_models")
+struct ModelT<T: Codable & Sendable> { var id: ObjectID; var value: T; var n: Int = 1 }
+```
+
+```
+macro expansion @Embedded:8:23: error: generic parameter 'T' shadows generic parameter from outer scope with the same name
+macro expansion @Model:12:23: error: generic parameter 'T' shadows generic parameter from outer scope with the same name
+```
+
+**The fix, observed.** One `makeUniqueName("T")` call per expansion,
+shared by both helpers:
+
+```swift
+func initFromDecoder(idKey: String?, in context: some MacroExpansionContext) -> String {
+    let decoded = context.makeUniqueName("T").text
+    …
+    "func required<\(decoded): Decodable>(_ key: CodingKeys) throws -> \(decoded) {",
+    "    try c.decode(\(decoded).self, forKey: key)", "}",
+    …
+    "func optional<\(decoded): Decodable>(_ key: CodingKeys) throws -> \(decoded)? {",
+    "    try c.decodeIfPresent(\(decoded).self, forKey: key)", "}",
+```
+
+With it, both structs above compile on both toolchains. They decode
+(`value`, the default `n == 1`, `maybe == nil`, stored values winning),
+encode, and answer `collection`, `fieldPath` and `fieldKeyPaths`. So a
+generic `@Model` is feasible as a fixture, not only a generic `@Embedded`.
+
+**The name is stable in pins.** In the test harness the name prints as
+`__macro_local_1TfMu_`. Observed: all 15 pins of the `@Model expansion`
+suite and three scratch pins (generic `@Embedded`, generic `@Model`,
+nested `Date`) carried that one spelling. The `@Embedded expansion` suite
+was not re-run; expect the same there. Two rules keep it stable:
+
+- Call `makeUniqueName` once per expansion. A second call in the same
+  expansion gets a different suffix.
+- No existing pin puts two macro-attached structs in one source string.
+  If a new pin does, the second struct's name differs; take it from the
+  tool's diff.
+
+**Why not a fixed unusual name** (`__CumulusDecoded`). It keeps the pins
+readable, but any fixed identifier can be a user's generic parameter, so
+it only makes the defect rarer. `makeUniqueName` removes it.
+
+**The helper names `required` and `optional` are sound as they are.**
+Nothing user-written is spliced into the body any more. The body names a
+property only as `self.<name>` and `.<name>`, never bare, and a local
+function shadows anything outside. Checked shapes, all compiling and
+decoding: properties named `required`, `optional`, `T`, `c`, `decoder`
+(the reviewer's run); a struct with its own `required`/`optional`
+methods and a struct named `T` (this plan's first probe). Do not rename
+the helpers.
+
+### B. `stampTimestamps` and an enclosing type's `Date` (Should Fix 1)
+
+**Baseline, observed.**
+
+```swift
+struct DateOuter {
+    struct Date: Codable, Sendable, Equatable { var raw: String }
+
+    @Model("m")
+    struct M { var id: ObjectID; var createdAt: Date }
+}
+```
+
+```
+macro expansion @Model:40:30: error: cannot assign value of type 'Date' to type 'DateOuter.Date'
+```
+
+The macro decides by spelling. In the struct's body `Date` is
+`DateOuter.Date`. In `extension DateOuter.M` the parameter's `Date` is
+Foundation's, so `self.createdAt = now` does not type-check.
+
+This case is squarely inside the issue (a nested struct naming its
+enclosing type's member bare, failing in the expansion buffer), and
+ADR 0026 §8 already says what should happen: "A property with either
+name but a type other than `Date` … is not stamped. That case is left
+alone rather than diagnosed." The property here is not a Foundation
+`Date`. It should compile and not be stamped.
+
+**The fix, observed.** Assign through two local overloads. The
+non-generic one wins when the property's type is the parameter's type;
+anything else falls to the no-op:
+
+```swift
+mutating func stampTimestamps(at now: Date, creating: Bool) {
+    func stamp(_ property: inout Date) {
+        property = now
+    }
+    func stamp(_ property: inout some Any) {
+    }
+    if creating {
+        stamp(&self.createdAt)
+    }
+    stamp(&self.updatedAt)
+}
+```
+
+- The first overload's parameter type is spelled exactly as the method's
+  `now` parameter is (`dateType`, so `Foundation.Date` when the struct
+  writes that).
+- `some Any` is used so no generic parameter needs a name (see A).
+- The method's signature does not change, so it still witnesses the
+  `Model` requirement.
+
+What was run with this shape, both toolchains:
+
+| shape | result |
+|---|---|
+| `DateOuter.M` above | compiles; `createdAt` unchanged after `stampTimestamps` |
+| nested, `createdAt: Date` (outer's) and `updatedAt: Foundation.Date` | compiles; only `updatedAt` stamped |
+| nested, `createdAt: DateOuter.Date` (qualified) | compiles; not stamped (the macro emits no stamper for that spelling) |
+| nested, both `Foundation.Date` | both stamped |
+| generic `@Model` with `Date` timestamps | compiles; stamped |
+| every model in `TimestampStampingTests.swift` | unchanged; all pass, including "a generic caller reaches the macro's method, not the default" |
+
+**Why this cannot turn a working model into a silently unstamped one.**
+The no-op is chosen only when the property's type differs from the
+parameter's type. Every such struct fails to compile today. For every
+struct that compiles today the two types are equal and the non-generic
+overload is the better match. The mutant that removes the non-generic
+overload fails four tests in `TimestampStampingTests` (observed).
+
+**Why not a follow-up issue.** The emitter change is about seven lines.
+Amendment A already re-pins every expansion test, so the four stamper
+blocks ride along. Deferring would cost a doc sentence naming an
+exception, an issue, a ledger box and a second re-pin.
+
+**No new API.** Both functions are locals. Nothing is added to
+`CumulusData`. A public `_cumulusStamp` helper would work too and is not
+planned: it is public surface for no gain.
+
+**Not covered, and not a gap.** An enclosing type that declares its own
+`ObjectID`, with `var id: ObjectID` in the nested `@Model`, fails with
+`type 'IDOuter.M' does not conform to protocol 'Model'` and the note
+`candidate has non-matching type 'IDOuter.ObjectID'` (observed, macOS).
+That error is correct: the struct has no `CumulusData.ObjectID` id. A
+module that declares its own top-level `Date` was not probed; say nothing
+about it in docs.
+
+**If the approval gate declines the stamper change**, do A and C only,
+with these differences:
+
+- In C, replace the added sentence with: "The macro reads `Date` by its
+  spelling. In a struct nested in a type that declares its own `Date`,
+  write `Foundation.Date` for a timestamp, or `Outer.Date` for a property
+  that is not one." Both spellings compile with the PR's stamper
+  (observed).
+- Drop `DateOuter` from the tests.
+- The orchestrator files this follow-up after user approval and adds its
+  box under "Follow-ups filed during M1" in `docs/issues/m1/README.md`:
+
+  > **Title:** Gap: a nested `@Model` whose enclosing type declares its
+  > own `Date` fails in the expansion on `createdAt`/`updatedAt`
+  >
+  > **Labels:** `kind:gap`, `area:odm`, `complexity:low`
+  >
+  > **Body:** Found reviewing #279 (#191). `stampTimestamps` decides by
+  > the spelling `Date` and emits `self.createdAt = now` with a
+  > Foundation `Date` parameter. When the struct is nested in a type that
+  > declares its own `Date`, the property is that type and the expansion
+  > fails: `macro expansion @Model:40:30: error: cannot assign value of
+  > type 'Date' to type 'Outer.Date'`. No Prose model nests a type.
+  > Workaround: write `Outer.Date` or `Foundation.Date`. Verified fix (in
+  > `docs/plans/issue-191.md` § Amendment 1 B): assign through a local
+  > `stamp(_: inout Date)` overload beside a no-op
+  > `stamp(_: inout some Any)`, so a non-Foundation `Date` is left
+  > unstamped as ADR 0026 §8 says. Acceptance: the shape compiles, is
+  > pinned in `CumulusDataMacrosTests` and compiled in `CumulusDataTests`;
+  > `TimestampStampingTests` passes unchanged.
+
+### C. The doc comment (Should Fix 2 and the nit)
+
+`Sources/CumulusData/Macros.swift`, the `@Model` doc comment. swift-format
+does not reflow comments; wrap by hand like the rest of the file (under
+80 columns).
+
+Replace the paragraph that starts "A default is never copied" with:
+
+```swift
+/// A default is never copied into generated code: it runs as the property's
+/// own initial value, and a missing key keeps it. So a default may name
+/// anything the struct's own body can — a `static` declared in the body or in
+/// an extension (`var x: Int = limit + 1`), or, when the struct is nested in
+/// another type, that type's members (`var kind: Kind = .draft`). The
+/// generated `init(from:)` does not spell property types either, so a nested
+/// struct may name its enclosing type's members bare in annotations too.
+```
+
+Append to the timestamp paragraph, after "… and a struct with neither
+gets no method.":
+
+```swift
+/// The macro reads `Date` by its spelling: when a nested struct's `Date` is
+/// its enclosing type's own member, that property is not stamped either.
+```
+
+Truth check for the two claims:
+
+- "`init(from:)` does not spell property types": true by construction.
+  The claim is no longer about all generated code; `stampTimestamps`
+  spells `Date`.
+- "not stamped either": the second and first rows of the table in B.
+
+The `@Embedded` doc comment's sentence stays. `@Embedded` emits no
+stamper.
+
+Also update two doc comments in `StoredProperties.swift`:
+
+- `initFromDecoder`: say the helpers' generic parameter is a
+  `makeUniqueName` name so a generic struct's own parameter cannot
+  collide (#191 review).
+- `stampTimestamps`: say assignment goes through the `stamp` overloads
+  and why.
+
+### Order of operations
+
+A1. `StoredProperties.swift`: give `initFromDecoder` its `in context:`
+    parameter back and emit the unique name (A). Update the two call
+    sites. `swift build --build-tests`.
+A2. Add `Tests/CumulusDataTests/GenericModelMacroTests.swift` (below).
+    It must compile. Before A1 it does not; check that by reverting A1
+    once (mutant 1).
+A3. `StoredProperties.swift`: emit the `stamp` overloads (B). Build.
+    `swift test --filter TimestampStamping` must pass with no test file
+    edited.
+A4. Add `DateOuter` to `NestedModelMacroTests.swift` (below).
+A5. Re-pin. Take every block from the tool's diff.
+    - All 21 expansion pins: the `required`/`optional` helper lines only
+      (16 `required` and 11 `optional` signatures and their bodies).
+    - `stampsBothTimestamps`, `stampsCreatedAtAlone`,
+      `stampsUpdatedAtAlone`,
+      `publicStructWithQualifiedDateGetsPublicStamper`: the stamper
+      block. The public one keeps `public` on the method only; the local
+      functions carry no access modifier.
+    - Nothing else in any pin may move.
+A6. Add the two new pins (below).
+A7. Doc comments (C). `swift format --in-place` on touched files.
+A8. Mutants (below), `bin/check`, the Linux container run of step 9 with
+    the filter `"ModelMacro|NestedModel|GenericModel|Timestamp"`, and
+    `CUMULUS_GENERATOR_BUILD=1 swift test --filter CumulusCLITests`.
+    Update the PR body: the "Not done: `stampTimestamps`" bullet is now
+    false, and the sample `init(from:)` shows `<T: Decodable>`; say the
+    real name is a unique one.
+
+### Tests
+
+**`Tests/CumulusDataTests/GenericModelMacroTests.swift` — new**, both
+platforms. The build is the proof.
+
+```swift
+@Embedded
+struct GenericBox<T: Codable & Sendable> {
+    var value: T
+    var n: Int = 1
+    var maybe: T?
+}
+
+@Model("generic_models")
+struct GenericModel<T: Codable & Sendable> {
+    var id: ObjectID
+    var value: T
+    var n: Int = 1
+}
+```
+
+`@Suite("@Model and @Embedded on a generic struct")`, one test,
+`parameterNamedTDecodes`:
+
+- `GenericBox<String>` from `["value": "v"]`: `value == "v"`, `n == 1`,
+  `maybe == nil`.
+- `GenericBox<Int>` from `["value": 4, "n": 9, "maybe": 2]`: stored
+  values win.
+- `GenericModel<String>` from `["_id": id, "value": "x"]`: `id`, `value`,
+  `n == 1`.
+- `GenericModel<String>.fieldPath(\GenericModel<String>.value) ==
+  "value"`.
+
+Use `BSONDecoder` directly as `NestedModelMacroTests` does. No database.
+The parameter must be named `T`; say so in the file's header comment.
+
+**`Tests/CumulusDataTests/NestedModelMacroTests.swift` — added.** A
+second outer type (the file's `Outer` stays as it is):
+
+```swift
+struct DateOuter {
+    struct Date: Codable, Sendable, Equatable {
+        var raw: String
+    }
+
+    @Model("nested_dates")
+    struct M {
+        var id: ObjectID
+        var createdAt: Date
+        var updatedAt: Foundation.Date
+    }
+}
+```
+
+New test `enclosingTypeDateIsNotStamped`: build an `M`, call
+`stampTimestamps(at: Foundation.Date(timeIntervalSince1970: 5),
+creating: true)`, expect `createdAt` unchanged and
+`updatedAt.timeIntervalSince1970 == 5`.
+
+**`CumulusDataMacrosTests` — new pins.**
+
+- `@Embedded expansion`, `genericParameterNamedTIsNotShadowed`. Source:
+  `struct Box<T: Codable & Sendable>` with `var value: T`,
+  `var n: Int = 1`. Expect `extension Box: CumulusData.Embedded` and both
+  helpers written with `__macro_local_1TfMu_`. Comment: the helper's
+  parameter must not be `T`.
+- `@Model expansion`, `enclosingTypeDateGoesThroughTheStampOverloads`.
+  Source: the `DateOuter` shape under the name `Outer`. Observed stamper:
+
+  ```
+      mutating func stampTimestamps(at now: Date, creating: Bool) {
+          func stamp(_ property: inout Date) {
+              property = now
+          }
+          func stamp(_ property: inout some Any) {
+          }
+          if creating {
+              stamp(&self.createdAt)
+          }
+          stamp(&self.updatedAt)
+      }
+  ```
+
+  Write the fixture's nested `struct Date` over several lines.
+
+`CumulusDataMacrosTests` goes from 39 tests to 41.
+
+**Mutants**, each run and named in the PR body:
+
+1. Helper parameter back to `T`: `GenericModelMacroTests.swift` stops
+   compiling with `generic parameter 'T' shadows generic parameter from
+   outer scope with the same name`.
+2. `stamp(&self.x)` back to `self.x = now`:
+   `NestedModelMacroTests.swift` stops compiling with `cannot assign
+   value of type 'Date' to type 'DateOuter.Date'`.
+3. Remove the non-generic `stamp` overload: four tests in
+   `TimestampStampingTests` fail (first: "creating sets both timestamps",
+   `model.createdAt == now`), and so does
+   `enclosingTypeDateIsNotStamped` on `updatedAt`.
+
+Also re-run the four mutants of § Test Strategy. The review notes nobody
+but the implementer has run them.
+
+### Non-goals of the amendment
+
+- Renaming `required`/`optional`, or giving `c`/`decoder` unique names.
+- A fixed "unlikely" generic parameter name.
+- A public helper in `CumulusData` for stamping, or any change to the
+  `Model` protocol or the `@attached` declarations.
+- A diagnostic for a non-Foundation `Date`. ADR 0026 §8 leaves that case
+  alone.
+- Making `hasObjectID` or the `Date` check type-aware. A macro cannot.
+- Editing ADR 0013 or 0026.
+- A database-backed test for a generic `@Model`. Decode and path
+  assertions only.
+- Filing a follow-up issue, unless the approval gate declines B.
+
+### Risks of the amendment
+
+- **Pins get harder to read.** `__macro_local_1TfMu_` appears in every
+  pin. That is the price of a sound name.
+- **A third re-bless of the same pins.** Check each hunk: only helper
+  lines and stamper blocks may differ.
+- **Overload ranking carries the stamper.** It is plain Swift
+  (non-generic beats generic) and observed on both toolchains;
+  `TimestampStampingTests` is the standing guard and runs on Linux.
+- **Real-compiler spelling of the unique name differs from the pin.**
+  Expected: the pin shows the test context's spelling, the compiler
+  mangles its own. Only the fixtures prove the real one.
+
+### Complexity after the amendment
+
+Still medium. The source change is two small emitter edits in one file
+and no new API, ADR, dependency or diagnostic. The weight remains the
+re-pin of all 21 expansion tests.

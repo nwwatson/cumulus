@@ -44,11 +44,11 @@ struct ModelMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func required<T: Decodable>(_ key: CodingKeys) throws -> T {
-                        try c.decode(T.self, forKey: key)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
                     }
-                    func optional<T: Decodable>(_ key: CodingKeys) throws -> T? {
-                        try c.decodeIfPresent(T.self, forKey: key)
+                    func optional<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_? {
+                        try c.decodeIfPresent(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.id = try required(.id)
                     self.name = try required(.name)
@@ -123,8 +123,8 @@ struct ModelMacroExpansionTests {
 
                 public init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func required<T: Decodable>(_ key: CodingKeys) throws -> T {
-                        try c.decode(T.self, forKey: key)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.id = try required(.id)
                 }
@@ -170,8 +170,8 @@ struct ModelMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func required<T: Decodable>(_ key: CodingKeys) throws -> T {
-                        try c.decode(T.self, forKey: key)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.id = try required(.id)
                     self.value = try required(.value)
@@ -233,11 +233,11 @@ struct ModelMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func required<T: Decodable>(_ key: CodingKeys) throws -> T {
-                        try c.decode(T.self, forKey: key)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
                     }
-                    func optional<T: Decodable>(_ key: CodingKeys) throws -> T? {
-                        try c.decodeIfPresent(T.self, forKey: key)
+                    func optional<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_? {
+                        try c.decodeIfPresent(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.id = try required(.id)
                     self.subtitle = try optional(.subtitle) ?? self.subtitle
@@ -316,8 +316,8 @@ struct ModelMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func required<T: Decodable>(_ key: CodingKeys) throws -> T {
-                        try c.decode(T.self, forKey: key)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.id = try required(.id)
                     self.title = try required(.title)
@@ -376,8 +376,8 @@ struct ModelMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func required<T: Decodable>(_ key: CodingKeys) throws -> T {
-                        try c.decode(T.self, forKey: key)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.id = try required(.id)
                     self.c = try required(.c)
@@ -444,11 +444,11 @@ struct ModelMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func required<T: Decodable>(_ key: CodingKeys) throws -> T {
-                        try c.decode(T.self, forKey: key)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
                     }
-                    func optional<T: Decodable>(_ key: CodingKeys) throws -> T? {
-                        try c.decodeIfPresent(T.self, forKey: key)
+                    func optional<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_? {
+                        try c.decodeIfPresent(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.id = try required(.id)
                     self.x = try optional(.x) ?? self.x
@@ -527,11 +527,11 @@ struct ModelMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func required<T: Decodable>(_ key: CodingKeys) throws -> T {
-                        try c.decode(T.self, forKey: key)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
                     }
-                    func optional<T: Decodable>(_ key: CodingKeys) throws -> T? {
-                        try c.decodeIfPresent(T.self, forKey: key)
+                    func optional<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_? {
+                        try c.decodeIfPresent(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.id = try required(.id)
                     self.x = try optional(.x) ?? self.x
@@ -612,8 +612,8 @@ struct ModelMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func required<T: Decodable>(_ key: CodingKeys) throws -> T {
-                        try c.decode(T.self, forKey: key)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.id = try required(.id)
                     self.k = try required(.k)
@@ -673,8 +673,8 @@ struct ModelMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func required<T: Decodable>(_ key: CodingKeys) throws -> T {
-                        try c.decode(T.self, forKey: key)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.id = try required(.id)
                     self.createdAt = try required(.createdAt)
@@ -708,10 +708,15 @@ struct ModelMacroExpansionTests {
                 }
 
                 mutating func stampTimestamps(at now: Date, creating: Bool) {
-                    if creating {
-                        self.createdAt = now
+                    func stamp(_ property: inout Date) {
+                        property = now
                     }
-                    self.updatedAt = now
+                    func stamp(_ property: inout some Any) {
+                    }
+                    if creating {
+                        stamp(&self.createdAt)
+                    }
+                    stamp(&self.updatedAt)
                 }
             }
             """)
@@ -743,8 +748,8 @@ struct ModelMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func required<T: Decodable>(_ key: CodingKeys) throws -> T {
-                        try c.decode(T.self, forKey: key)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.id = try required(.id)
                     self.createdAt = try required(.createdAt)
@@ -770,8 +775,13 @@ struct ModelMacroExpansionTests {
                 }
 
                 mutating func stampTimestamps(at now: Date, creating: Bool) {
+                    func stamp(_ property: inout Date) {
+                        property = now
+                    }
+                    func stamp(_ property: inout some Any) {
+                    }
                     if creating {
-                        self.createdAt = now
+                        stamp(&self.createdAt)
                     }
                 }
             }
@@ -804,8 +814,8 @@ struct ModelMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func required<T: Decodable>(_ key: CodingKeys) throws -> T {
-                        try c.decode(T.self, forKey: key)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.id = try required(.id)
                     self.updatedAt = try required(.updatedAt)
@@ -831,7 +841,12 @@ struct ModelMacroExpansionTests {
                 }
 
                 mutating func stampTimestamps(at now: Date, creating: Bool) {
-                    self.updatedAt = now
+                    func stamp(_ property: inout Date) {
+                        property = now
+                    }
+                    func stamp(_ property: inout some Any) {
+                    }
+                    stamp(&self.updatedAt)
                 }
             }
             """)
@@ -865,8 +880,8 @@ struct ModelMacroExpansionTests {
 
                 public init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func required<T: Decodable>(_ key: CodingKeys) throws -> T {
-                        try c.decode(T.self, forKey: key)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.id = try required(.id)
                     self.updatedAt = try required(.updatedAt)
@@ -892,7 +907,12 @@ struct ModelMacroExpansionTests {
                 }
 
                 public mutating func stampTimestamps(at now: Foundation.Date, creating: Bool) {
-                    self.updatedAt = now
+                    func stamp(_ property: inout Foundation.Date) {
+                        property = now
+                    }
+                    func stamp(_ property: inout some Any) {
+                    }
+                    stamp(&self.updatedAt)
                 }
             }
             """)
@@ -929,11 +949,11 @@ struct ModelMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func required<T: Decodable>(_ key: CodingKeys) throws -> T {
-                        try c.decode(T.self, forKey: key)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
                     }
-                    func optional<T: Decodable>(_ key: CodingKeys) throws -> T? {
-                        try c.decodeIfPresent(T.self, forKey: key)
+                    func optional<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_? {
+                        try c.decodeIfPresent(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.id = try required(.id)
                     self.createdAt = try optional(.createdAt)
@@ -992,8 +1012,8 @@ struct ModelMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func required<T: Decodable>(_ key: CodingKeys) throws -> T {
-                        try c.decode(T.self, forKey: key)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.id = try required(.id)
                     self.createdAt = try required(.createdAt)
@@ -1016,6 +1036,100 @@ struct ModelMacroExpansionTests {
                         return path
                     }
                     return nil
+                }
+            }
+            """)
+    }
+
+    /// #191 review: when the enclosing type declares its own `Date`, the
+    /// nested struct's `createdAt: Date` is that type, not Foundation's. The
+    /// stamper spells `Date` in an extension, where it means Foundation's, so
+    /// it assigns through two local `stamp` overloads: the `inout Date` one
+    /// for a Foundation `Date`, the no-op `inout some Any` one for anything
+    /// else, which is left unstamped (ADR 0026 §8).
+    @Test func enclosingTypeDateGoesThroughTheStampOverloads() {
+        expandsTo(
+            """
+            struct Outer {
+                struct Date: Codable, Sendable, Equatable {
+                    var raw: String
+                }
+
+                @Model("nested_dates")
+                struct M {
+                    var id: ObjectID
+                    var createdAt: Date
+                    var updatedAt: Foundation.Date
+                }
+            }
+            """,
+            """
+            struct Outer {
+                struct Date: Codable, Sendable, Equatable {
+                    var raw: String
+                }
+                struct M {
+                    var id: ObjectID
+                    var createdAt: Date
+                    var updatedAt: Foundation.Date
+                }
+            }
+
+            extension Outer.M: CumulusData.Model {
+                static var collection: String {
+                    "nested_dates"
+                }
+
+                enum CodingKeys: String, CodingKey {
+                    case id = "_id", createdAt, updatedAt
+                }
+
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: CodingKeys.self)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
+                    }
+                    self.id = try required(.id)
+                    self.createdAt = try required(.createdAt)
+                    self.updatedAt = try required(.updatedAt)
+                }
+
+                func encode(to encoder: any Encoder) throws {
+                    var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(self.id, forKey: .id)
+                    try c.encode(self.createdAt, forKey: .createdAt)
+                    try c.encode(self.updatedAt, forKey: .updatedAt)
+                }
+
+                static func fieldPath(_ keyPath: PartialKeyPath<Outer.M>) -> CumulusData.FieldPath? {
+                    if keyPath == \\Outer.M.id {
+                        return "_id"
+                    }
+                    if keyPath == \\Outer.M.createdAt {
+                        return "createdAt"
+                    }
+                    if keyPath == \\Outer.M.updatedAt {
+                        return "updatedAt"
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Outer.M.createdAt, prefix: "createdAt") {
+                        return path
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Outer.M.updatedAt, prefix: "updatedAt") {
+                        return path
+                    }
+                    return nil
+                }
+
+                mutating func stampTimestamps(at now: Date, creating: Bool) {
+                    func stamp(_ property: inout Date) {
+                        property = now
+                    }
+                    func stamp(_ property: inout some Any) {
+                    }
+                    if creating {
+                        stamp(&self.createdAt)
+                    }
+                    stamp(&self.updatedAt)
                 }
             }
             """)

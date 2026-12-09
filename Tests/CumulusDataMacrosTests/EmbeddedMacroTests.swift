@@ -27,8 +27,8 @@ struct EmbeddedMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func optional<T: Decodable>(_ key: CodingKeys) throws -> T? {
-                        try c.decodeIfPresent(T.self, forKey: key)
+                    func optional<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_? {
+                        try c.decodeIfPresent(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.headingFont = try optional(.headingFont) ?? self.headingFont
                     self.headingFontSize = try optional(.headingFontSize) ?? self.headingFontSize
@@ -88,8 +88,8 @@ struct EmbeddedMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func optional<T: Decodable>(_ key: CodingKeys) throws -> T? {
-                        try c.decodeIfPresent(T.self, forKey: key)
+                    func optional<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_? {
+                        try c.decodeIfPresent(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.id = try optional(.id)
                 }
@@ -133,8 +133,8 @@ struct EmbeddedMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func optional<T: Decodable>(_ key: CodingKeys) throws -> T? {
-                        try c.decodeIfPresent(T.self, forKey: key)
+                    func optional<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_? {
+                        try c.decodeIfPresent(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.x = try optional(.x) ?? self.x
                 }
@@ -185,8 +185,8 @@ struct EmbeddedMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func optional<T: Decodable>(_ key: CodingKeys) throws -> T? {
-                        try c.decodeIfPresent(T.self, forKey: key)
+                    func optional<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_? {
+                        try c.decodeIfPresent(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.id = try optional(.id) ?? self.id
                 }
@@ -239,8 +239,8 @@ struct EmbeddedMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func optional<T: Decodable>(_ key: CodingKeys) throws -> T? {
-                        try c.decodeIfPresent(T.self, forKey: key)
+                    func optional<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_? {
+                        try c.decodeIfPresent(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.x = try optional(.x) ?? self.x
                 }
@@ -314,11 +314,11 @@ struct EmbeddedMacroExpansionTests {
 
                 init(from decoder: any Decoder) throws {
                     let c = try decoder.container(keyedBy: CodingKeys.self)
-                    func required<T: Decodable>(_ key: CodingKeys) throws -> T {
-                        try c.decode(T.self, forKey: key)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
                     }
-                    func optional<T: Decodable>(_ key: CodingKeys) throws -> T? {
-                        try c.decodeIfPresent(T.self, forKey: key)
+                    func optional<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_? {
+                        try c.decodeIfPresent(__macro_local_1TfMu_.self, forKey: key)
                     }
                     self.k = try optional(.k) ?? self.k
                     self.x = try optional(.x) ?? self.x
@@ -358,6 +358,74 @@ struct EmbeddedMacroExpansionTests {
                         return path
                     }
                     if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Outer.Inner.x, prefix: "x") {
+                        return path
+                    }
+                    return nil
+                }
+            }
+            """)
+    }
+
+    /// #191 review: on a generic struct whose parameter is `T`, the helpers'
+    /// generic parameter must not be `T` too, or it shadows the struct's own
+    /// and the expansion does not compile. It is a `makeUniqueName` name.
+    @Test func genericParameterNamedTIsNotShadowed() {
+        expandsTo(
+            """
+            @Embedded
+            struct Box<T: Codable & Sendable> {
+                var value: T
+                var n: Int = 1
+            }
+            """,
+            """
+
+            struct Box<T: Codable & Sendable> {
+                var value: T
+                var n: Int = 1
+            }
+
+            extension Box: CumulusData.Embedded {
+                enum CodingKeys: String, CodingKey {
+                    case value, n
+                }
+
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: CodingKeys.self)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
+                    }
+                    func optional<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_? {
+                        try c.decodeIfPresent(__macro_local_1TfMu_.self, forKey: key)
+                    }
+                    self.value = try required(.value)
+                    self.n = try optional(.n) ?? self.n
+                }
+
+                func encode(to encoder: any Encoder) throws {
+                    var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(self.value, forKey: .value)
+                    try c.encode(self.n, forKey: .n)
+                }
+
+                static var fieldKeyPaths: [PartialKeyPath<Box>] {
+                    var paths: [PartialKeyPath<Box>] = [\\Box.value, \\Box.n]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Box.value)
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Box.n)
+                    return paths
+                }
+
+                static func fieldPath(_ keyPath: PartialKeyPath<Box>) -> CumulusData.FieldPath? {
+                    if keyPath == \\Box.value {
+                        return "value"
+                    }
+                    if keyPath == \\Box.n {
+                        return "n"
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Box.value, prefix: "value") {
+                        return path
+                    }
+                    if let path = CumulusData._cumulusEmbeddedFieldPath(keyPath, through: \\Box.n, prefix: "n") {
                         return path
                     }
                     return nil

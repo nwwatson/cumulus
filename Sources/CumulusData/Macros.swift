@@ -37,15 +37,16 @@ public typealias ObjectID = ObjectId
 /// own initial value, and a missing key keeps it. So a default may name
 /// anything the struct's own body can — a `static` declared in the body or in
 /// an extension (`var x: Int = limit + 1`), or, when the struct is nested in
-/// another type, that type's members (`var kind: Kind = .draft`). Generated
-/// code does not spell property types
-/// either, so a nested struct may name its enclosing type's members bare in
-/// annotations too.
+/// another type, that type's members (`var kind: Kind = .draft`). The
+/// generated `init(from:)` does not spell property types either, so a nested
+/// struct may name its enclosing type's members bare in annotations too.
 ///
 /// When the struct declares `var createdAt: Date` or `var updatedAt: Date`
 /// (either or both), the macro also emits `stampTimestamps(at:creating:)`,
 /// which `create(on:)` and `save(on:)` call to set them; a `let` or a `Date?`
 /// of either name is not stamped, and a struct with neither gets no method.
+/// The macro reads `Date` by its spelling: when a nested struct's `Date` is
+/// its enclosing type's own member, that property is not stamped either.
 @attached(
     extension, conformances: Model,
     names: named(collection), named(CodingKeys), named(init(from:)), named(encode(to:)),
