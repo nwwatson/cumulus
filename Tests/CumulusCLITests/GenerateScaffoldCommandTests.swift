@@ -260,6 +260,85 @@ struct GenerateScaffoldCommandTests {
     }
 
     @Test(
+        "the steps are printed when the call is only in a block comment or after code on a // line",
+        arguments: [
+            "    /* try app.cumulus.secrets.configure() */",
+            "    /*\n    try app.cumulus.secrets.configure()\n    */",
+            "    let x = 1 // secrets.configure() later",
+        ])
+    func commentedOutCallsStillPrintTheSteps(inserted: String) throws {
+        let names = try GeneratorNames.model("Post")
+        let configure = try GeneratorTestSupport.configureSource().replacingOccurrences(
+            of: "    try app.cumulus.routes(Routes.self)",
+            with: inserted + "\n    try app.cumulus.routes(Routes.self)")
+        let steps = GenerateScaffold.steps(
+            names, configure: configure, manifest: try GeneratorTestSupport.manifest(withTesting: true))
+        #expect(steps.contains { $0.contains(GenerateScaffold.secretsSnippet) })
+        #expect(steps.contains(AuthGenerator.secretHint))
+    }
+
+    @Test(
+        "secrets.configure() counts as the call only in code, not in comments or strings",
+        arguments: [
+            ("    try app.cumulus.secrets.configure()", true),
+            ("    // try app.cumulus.secrets.configure()", false),
+            ("    /* try app.cumulus.secrets.configure() */", false),
+            ("/*\n    try app.cumulus.secrets.configure()\n*/\nlet x = 1", false),
+            ("    let x = 1 // secrets.configure() later", false),
+            ("/* a /* b */ try app.cumulus.secrets.configure() */", false),
+            ("    print(\"call secrets.configure() later\")", false),
+            ("let s = \"\"\"\n    try app.cumulus.secrets.configure()\n\"\"\"", false),
+            ("/* note */ try app.cumulus.secrets.configure()", true),
+            ("try app.cumulus.secrets.configure() // signed cookies", true),
+            ("/* one\n   two */\ntry app.cumulus.secrets.configure()", true),
+            ("let u = \"mongodb://h\"; try app.cumulus.secrets.configure()", true),
+            ("let g = \"public/*\"\ntry app.cumulus.secrets.configure()", true),
+            ("let q = \"a\\\"b // c\"\ntry app.cumulus.secrets.configure()", true),
+            ("let s = \"\"\"\nx\n\"\"\"\ntry app.cumulus.secrets.configure()", true),
+            ("// note\r\ntry app.cumulus.secrets.configure()", true),
+            ("let s = \"unterminated \\", false),
+        ] as [(String, Bool)])
+    func secretsCallIsFoundOnlyInCode(source: String, expected: Bool) {
+        #expect(GenerateScaffold.callsSecretsConfigure(source) == expected, "\(source)")
+    }
+
+    @Test("the stock configure.swift lacks the call; with g auth's snippet spliced in it has it")
+    func stockConfigureCallTable() throws {
+        let stock = try GeneratorTestSupport.configureSource()
+        #expect(!GenerateScaffold.callsSecretsConfigure(stock))
+        let spliced = stock.replacingOccurrences(
+            of: "    try app.cumulus.routes(Routes.self)",
+            with: AuthGenerator.configureSnippet + "\n    try app.cumulus.routes(Routes.self)")
+        #expect(spliced != stock)
+        #expect(GenerateScaffold.callsSecretsConfigure(spliced))
+    }
+
+    @Test("the command hands the app's own configure.swift and Package.swift to steps")
+    func theCommandReadsTheAppsConfigure() throws {
+        try GeneratorTestSupport.withApp { app in
+            let first = try Self.command(["Widget", "name:string", "--directory", app.path]).report()
+            #expect(first.contains("3. In app/config/configure.swift, before"), "\(first)")
+            #expect(first.contains("\n4. " + AuthGenerator.secretHint + "\n"), "\(first)")
+            #expect(first.contains("5. " + GenerateModel.prepareStep), "\(first)")
+            #expect(!first.contains("CumulusTesting"), "\(first)")
+
+            let configureURL = app.appendingPathComponent("app/config/configure.swift")
+            let anchor = "    try app.cumulus.routes(Routes.self)"
+            let original = try String(contentsOf: configureURL, encoding: .utf8)
+            try #require(original.contains(anchor))
+            try original.replacingOccurrences(
+                of: anchor, with: GenerateScaffold.secretsSnippet + "\n" + anchor
+            ).write(to: configureURL, atomically: true, encoding: .utf8)
+
+            let second = try Self.command(["Gizmo", "name:string", "--directory", app.path]).report()
+            #expect(!second.contains("SECRET_KEY_BASE"), "\(second)")
+            #expect(!second.contains("secrets.configure()"), "\(second)")
+            #expect(second.contains("3. " + GenerateModel.prepareStep), "\(second)")
+            #expect(!second.contains("CumulusTesting"), "\(second)")
+        }
+    }
+
+    @Test(
         "g scaffold and g model say to quote a spec ending in ? in zsh",
         arguments: [GenerateScaffold.self, GenerateModel.self] as [ParsableCommand.Type])
     func helpSaysToQuote(command: ParsableCommand.Type) {
