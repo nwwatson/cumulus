@@ -55,4 +55,4 @@
 - [Public form token probes](cumulus-public-form-token-probes.md) — #325 (#302, ADR 0041 d3-6) no Blocking; tests+docs only, unfiled #308 FormOutcome-200 gap, Origin never read, stale master a third time.
 - [Mail delivery probes](cumulus-mail-delivery-probes.md) — #326 (#298, ADR 0042 d7/d8) no Blocking; `.dockerignore` lacks `tmp/`, PR-body decisions without an ADR, gated run with Mongo (196 s).
 - [SendGrid delivery probes](cumulus-sendgrid-delivery-probes.md) — #327 (#299, SendGrid, ADR 0042 d7) no Blocking; which AC overrides the mail ADRs back; MAIL_FROM/empty-key/stub-shutdown gaps fixed in the PR; #300 notes posted on #300.
-- [Queue recurring probes](cumulus-queue-recurring-probes.md) — #330 (#294) no Blocking; integer tick oracle, validator recipe for refused enqueue (tick lost), held-clock probe, unpinned waits.
+- [Queue recurring probes](cumulus-queue-recurring-probes.md) — #330 (#294) no Blocking; tick oracle, refused-enqueue validator, held clock; 036a308 release: head-of-line blocking, three surviving mutants, APFS-clone mutant recipe.
