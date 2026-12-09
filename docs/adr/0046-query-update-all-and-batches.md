@@ -231,11 +231,14 @@ extension Query {
 **What a document changed mid-walk does.** This is documented on
 `batches` and pinned by a test:
 - A document inserted mid-walk is yielded if its `_id` sorts after the
-  last one yielded, and missed otherwise. A fresh `ObjectID` begins with
-  the current second, so on one clock a document inserted during the
-  walk is normally seen. The test `batchesSeeAnInsertPastTheCursor`
-  inserts such a document after the first batch and expects it in a
-  later batch.
+  last one yielded, and missed otherwise. *Corrected at implementation
+  (#295):* a fresh `ObjectID` from MongoKitten is a seconds timestamp
+  followed by random bytes, with no counter. A document inserted in a
+  later second than the last yielded `_id` is always seen; one inserted
+  in the same second is seen or missed at random. The test
+  `batchesSeeAnInsertPastTheCursor` seeds fixed, earlier ids, so a fresh
+  id is deterministically past the cursor, and also inserts an id before
+  the cursor that must be missed.
 - A document deleted before the walk reaches it is not yielded.
 - A document changed so that it no longer matches the filter is not
   yielded, if the walk has not reached it.
@@ -280,8 +283,11 @@ deliberate:
   values is what the digest job iterates. A relation-per-batch would
   need the relation to carry an `_id` range, for no Prose use.
 - **Batches are an `AsyncSequence`** consumed with `for try await`, not
-  a block. That gives cancellation and `throws` through the loop for
-  free.
+  a block, so `throws` propagates through the loop. *Corrected at
+  implementation (#295):* cancellation is not free, because MongoKitten
+  does not stop a running command when its task is cancelled. Each batch
+  calls `Task.checkCancellation()` before its query, and
+  `cancellingStopsTheWalkBeforeTheNextBatch` pins it.
 - **`skip`/`limit` on a write or a walk trap** rather than being
   silently dropped.
 
@@ -322,8 +328,11 @@ deliberate:
   - `batchesSeeAnInsertPastTheCursor`;
   - `emptyResultYieldsNoBatches`.
 
-  The `skip`/`limit` and repeated-path traps are preconditions. They
-  are documented, not tested, as ADR 0021's traps are.
+  The traps are preconditions. *Corrected at implementation (#295):*
+  they are tested, as ADR 0021's KeyPath trap is (`ConditionTrapTests`),
+  with `#expect(processExitsWith:)` in `UpdateAllTrapTests`: `skip` and
+  `limit` on `updateAll`, `limit` on `batches`, a batch size of 0,
+  setting `\.id`, and a repeated or overlapping path.
 - **`DriverBoundaryTests`** stays green unchanged. No new public
   declaration names a driver type.
 - **#310, #312 and #313** use these APIs as written above. #292's claim
