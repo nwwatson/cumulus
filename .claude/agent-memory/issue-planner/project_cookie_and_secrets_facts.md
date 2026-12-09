@@ -54,3 +54,18 @@ decodes (`YR==` gives `[97]`, same as `YQ==`): 3 aliases for a 2-mod-3 byte coun
 `encode(decode(text)) != text`, and its tamper tests must alter the **final** character of each
 half, using values of length 1 and 2 mod 3 — a 12-byte test value cannot show the fault. A tamper
 test that flips only the first character proves nothing about this. Applies to #210's form token.
+
+**Signed-message planning facts (#301, ADR 0041, 2026-12-09):**
+- `SecretsError.notConfigured`'s description did not contain `SECRET_KEY_BASE` and said "needs signed
+  cookies"; any new feature throwing it must check the text is true for that feature.
+- `SecretsState.ready` is pattern-matched with full binding lists in two sources and
+  `FormTokenTests.swift`; adding an associated value is a compile break at each (`case .ready =` sites
+  are unaffected).
+- `Mutex` (Synchronization) inside a `final class: Sendable` is the house lock idiom
+  (`RequestScope.Box`); `Mutex` is non-copyable so it cannot be an enum payload.
+- `CumulusCoreTests` has no CumulusData dependency: a core feature exercised with `ObjectID` is
+  tested in `CumulusFixturesTests` (precedent `FormObjectIDTests.swift`).
+- Probed on macOS 6.4: `JSONEncoder` emitted `{"exp":…,"m":…}` for a struct declared `m, exp` (key
+  order is not declaration order — never slice a signed JSON body by position); a Codable struct with
+  no stored properties decodes from any JSON object; `Int64(exactly: Double(Int64.max))` is nil;
+  `Duration.milliseconds(500).components.seconds == 0`.

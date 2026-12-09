@@ -138,7 +138,7 @@ wait on one of the first three.
 - [ ] #299 — Mail: SendGrid HTTP delivery
 - [ ] #306 — Risk: SendGrid account, verified sender, secrets (needs the owner; start early, DNS takes time)
 - [ ] #300 — Mail: deliverLater through the queue
-- [ ] #301 — Core: signed, expiring, purpose-scoped tokens
+- [x] #301 — Core: signed, expiring, purpose-scoped tokens
 - [ ] #302 — Core: form tokens on public forms
 - [ ] #304 — CLI: jobs under `cumulus dev` and in the generated app (workers run inside `serve`, ADR 0040 §7)
 - [ ] #307 — Port: subscriber signup, magic link, session

@@ -542,6 +542,16 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   development/testing — never set cookie attributes by hand.
 - Tokens: `SecureToken.urlSafe(bytes: 32)` (Rails:
   `SecureRandom.urlsafe_base64`). Never `UUID()` or `Int.random` for secrets.
+- Signed, expiring links (Rails: `message_verifier(purpose).generate(id,
+  expires_in:)`, ADR 0041): declare one type per purpose,
+  `struct UnsubscribeLink: SignedMessage { static let purpose = "unsubscribe";
+  static let lifetime: Duration = .seconds(30 * 24 * 60 * 60); let subscriberID: ObjectID }`,
+  sign with `try link.sign(with: app.cumulus.secrets)` (a job uses
+  `context.application`, a controller `req.application`) and read with
+  `req.application.cumulus.secrets.verify(token, as: UnsubscribeLink.self)`
+  (`nil` for expired, altered or wrong-purpose tokens). Signed, not
+  encrypted: the holder can read the payload, so never put a secret in it.
+  Never rename `purpose`: that voids every link already sent.
 - Flash (Rails: `flash` / `flash.now`), `notice` and `alert` only:
   - next page: `.redirect(to: Routes.adminRoot.path(), notice: "…")`, or
     `req.flash.alert = "…"` in a filter before throwing a redirect;

@@ -12,7 +12,7 @@ import Vapor
 struct SignedCookiesMiddleware: AsyncMiddleware {
     func respond(to request: Request, chainingTo next: any AsyncResponder) async throws -> Response {
         let response = try await next.respond(to: request)
-        guard case .ready(let key, let secure) = request.application.cumulus.secrets.state else {
+        guard case .ready(let key, let secure, _) = request.application.cumulus.secrets.state else {
             return response
         }
         var pending = request.pendingCookies
