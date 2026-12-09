@@ -48,6 +48,40 @@ private func runCommand(_ command: Document, on db: Database) async throws {
     ).assertOK()
 }
 
+/// Makes the server refuse every job insert: a validator on `cumulus_jobs`
+/// that no job matches (no job's `name` is an int). Not `db.close()`: an
+/// operation on a closed connection can hang (#329).
+private func refuseJobInserts(on db: Database) async throws {
+    try await runCommand(
+        [
+            "create": JobRecord.collection,
+            "validator": ["name": ["$type": "int"] as Document] as Document,
+        ], on: db)
+}
+
+/// Removes ``refuseJobInserts(on:)``'s validator.
+private func acceptJobInserts(on db: Database) async throws {
+    try await runCommand(["collMod": JobRecord.collection, "validator": [:] as Document], on: db)
+}
+
+/// What ``AlwaysFailsToEncodeJob`` throws.
+private struct EncodeRefused: Error {}
+
+/// A job whose payload never encodes, so every enqueue of it fails before
+/// anything is written — a schedule that fails every pass, beside schedules
+/// that work.
+private struct AlwaysFailsToEncodeJob: Job {
+    init() {}
+
+    init(from decoder: any Decoder) throws {}
+
+    func encode(to encoder: any Encoder) throws {
+        throw EncodeRefused()
+    }
+
+    func perform(_ job: JobContext) async throws {}
+}
+
 @Suite(
     "Queue recurring ticks",
     .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() },
@@ -111,8 +145,8 @@ struct QueueRecurringTests {
         }
     }
 
-    @Test("lastRunAt never moves back: an earlier instant after a later tick enqueues nothing")
-    func lastRunAtNeverMovesBack() async throws {
+    @Test("a claim never moves lastRunAt back: an earlier instant after a later tick enqueues nothing")
+    func claimNeverMovesLastRunAtBack() async throws {
         let schedule = Recurring.everyMinute(RecordingJob(token: newToken()))
         try await withQueue(jobs: [], recurring: [schedule]) { app, db async throws in
             let queue = app.cumulus.queue
@@ -182,28 +216,105 @@ struct QueueRecurringTests {
             let queue = app.cumulus.queue
             try await queue.runDueSchedules(at: t0, unseen: .recordOnly, on: db)
 
-            // The server refuses every job insert: no job's `name` is an int.
-            // Not `db.close()`: an operation on a closed connection can hang.
-            try await runCommand(
-                [
-                    "create": JobRecord.collection,
-                    "validator": ["name": ["$type": "int"] as Document] as Document,
-                ], on: db)
+            try await refuseJobInserts(on: db)
             await #expect(throws: (any Error).self) {
                 try await queue.runDueSchedules(at: seconds(60), unseen: .recordOnly, on: db)
             }
             #expect(try await JobRecord.count(on: db) == 0)
-            let released = try #require(try await lastRunAt(schedule.key, on: db))
-            #expect(released < seconds(60))
+            #expect(try await lastRunAt(schedule.key, on: db) == t0)
 
-            try await runCommand(
-                ["collMod": JobRecord.collection, "validator": [:] as Document], on: db)
+            try await acceptJobInserts(on: db)
             try await queue.runDueSchedules(at: seconds(60), unseen: .recordOnly, on: db)
             #expect(try await JobRecord.count(on: db) == 1)
             #expect(try await lastRunAt(schedule.key, on: db) == seconds(60))
 
             try await queue.runDueSchedules(at: seconds(60), unseen: .recordOnly, on: db)
             #expect(try await JobRecord.count(on: db) == 1)
+        }
+    }
+
+    @Test("a failed enqueue after missed ticks releases to the tick before the claimed one, not further")
+    func failedEnqueueReleasesToThePreviousTickAfterMissedTicks() async throws {
+        let schedule = Recurring.everyMinute(RecordingJob(token: newToken()))
+        try await withQueue(jobs: [], recurring: [schedule]) { app, db async throws in
+            let queue = app.cumulus.queue
+            try await queue.runDueSchedules(at: seconds(-60), unseen: .recordOnly, on: db)
+            #expect(try await lastRunAt(schedule.key, on: db) == seconds(-60))
+
+            // Eleven minutes stale; the claim at t0+600 fails to enqueue.
+            try await refuseJobInserts(on: db)
+            await #expect(throws: (any Error).self) {
+                try await queue.runDueSchedules(at: seconds(600), unseen: .recordOnly, on: db)
+            }
+            #expect(try await JobRecord.count(on: db) == 0)
+            #expect(try await lastRunAt(schedule.key, on: db) == seconds(540))
+
+            try await acceptJobInserts(on: db)
+            try await queue.runDueSchedules(at: seconds(600), unseen: .recordOnly, on: db)
+            #expect(try await JobRecord.count(on: db) == 1)
+            #expect(try await lastRunAt(schedule.key, on: db) == seconds(600))
+        }
+    }
+
+    @Test("a schedule that always fails to enqueue does not stop the schedules after it")
+    func failingScheduleDoesNotStarveTheRest() async throws {
+        let failing = Recurring.everyMinute(AlwaysFailsToEncodeJob())
+        let recording = Recurring.everyMinute(RecordingJob(token: newToken()))
+        try await withQueue(jobs: [], recurring: [failing, recording]) { app, db async throws in
+            let queue = app.cumulus.queue
+            try await queue.runDueSchedules(at: t0, unseen: .recordOnly, on: db)
+
+            // One failure: its own error, unchanged.
+            await #expect(throws: EncodeRefused.self) {
+                try await queue.runDueSchedules(at: seconds(60), unseen: .recordOnly, on: db)
+            }
+            #expect(try await JobRecord.count(on: db) == 1)
+            #expect(try await storedJobs(db).map(\.name) == ["RecordingJob"])
+            #expect(try await lastRunAt(recording.key, on: db) == seconds(60))
+            #expect(try await lastRunAt(failing.key, on: db) == t0)
+
+            await #expect(throws: EncodeRefused.self) {
+                try await queue.runDueSchedules(at: seconds(60), unseen: .recordOnly, on: db)
+            }
+            #expect(try await storedJobs(db).map(\.name) == ["RecordingJob"])
+            #expect(try await lastRunAt(failing.key, on: db) == t0)
+        }
+    }
+
+    @Test("a pass where two schedules fail throws one error naming both keys")
+    func twoFailingSchedulesAreBothNamed() async throws {
+        let everyMinute = Recurring.everyMinute(AlwaysFailsToEncodeJob())
+        let weekly = Recurring.weekly(on: .friday, hour: 8, AlwaysFailsToEncodeJob())
+        try await withQueue(jobs: [], recurring: [everyMinute, weekly]) { app, db async throws in
+            let queue = app.cumulus.queue
+            // `t0` is Friday 08:00, the weekly tick.
+            try await queue.runDueSchedules(at: seconds(-1), unseen: .recordOnly, on: db)
+
+            let error = await #expect(throws: RecurringPassFailed.self) {
+                try await queue.runDueSchedules(at: t0, unseen: .recordOnly, on: db)
+            }
+            let failed = try #require(error)
+            #expect(failed.failures.map(\.key) == [everyMinute.key, weekly.key])
+            #expect(failed.failures.allSatisfy { $0.error is EncodeRefused })
+            #expect(failed.description.contains(everyMinute.key))
+            #expect(failed.description.contains(weekly.key))
+            #expect(try await JobRecord.count(on: db) == 0)
+            #expect(try await lastRunAt(everyMinute.key, on: db) == seconds(-60))
+            #expect(try await lastRunAt(weekly.key, on: db) == seconds(-7 * 86_400))
+        }
+    }
+
+    @Test("a release conditioned on an earlier tick does not undo a later claim")
+    func releaseDoesNotUndoALaterClaim() async throws {
+        try await withQueue(jobs: []) { _, db async throws in
+            let store = RecurringStore(db: db)
+            let key = "RecordingJob everyMinute"
+            #expect(try await store.insertIfAbsent(key: key, lastRunAt: t0))
+            #expect(try await store.claim(key: key, tick: seconds(60)))
+            #expect(try await store.claim(key: key, tick: seconds(120)))
+
+            #expect(try await store.release(key: key, tick: seconds(60), back: t0) == false)
+            #expect(try await lastRunAt(key, on: db) == seconds(120))
         }
     }
 
@@ -303,6 +414,26 @@ struct QueueRecurringTests {
             }
             #expect(try await JobRecord.count(on: db) == 1)
             #expect(try await recurringDocuments(db).count == 1)
+        }
+    }
+
+    @Test(
+        "runRecurring on first sight releases the tick when its enqueue fails, and the next call enqueues it")
+    func runRecurringReleasesOnFirstSightFailure() async throws {
+        let schedule = Recurring.everyMinute(RecordingJob(token: newToken()))
+        try await withQueue(jobs: [], recurring: [schedule]) { app, db async throws in
+            let queue = app.cumulus.queue
+            try await refuseJobInserts(on: db)
+            await #expect(throws: (any Error).self) {
+                try await queue.runRecurring(at: t0)
+            }
+            #expect(try await JobRecord.count(on: db) == 0)
+            #expect(try await lastRunAt(schedule.key, on: db) == seconds(-60))
+
+            try await acceptJobInserts(on: db)
+            try await queue.runRecurring(at: t0)
+            #expect(try await JobRecord.count(on: db) == 1)
+            #expect(try await lastRunAt(schedule.key, on: db) == t0)
         }
     }
 

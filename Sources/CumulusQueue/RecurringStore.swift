@@ -55,8 +55,9 @@ package struct RecurringStore: Sendable {
     /// `{ _id: key, lastRunAt: tick } → { $set: { lastRunAt: back } }`,
     /// with `back` earlier than `tick`, so the next pass can claim `tick`
     /// again. Returns whether it matched; `false` means `lastRunAt` no
-    /// longer equals `tick` — another process has claimed a later tick —
-    /// and the condition keeps this from undoing that claim.
+    /// longer equals `tick` — another process has claimed a later tick, and
+    /// the condition keeps this from undoing that claim — or the document
+    /// is gone.
     package func release(key: String, tick: Date, back: Date) async throws -> Bool {
         let reply = try await collection.updateOne(
             where: ["_id": key, "lastRunAt": tick],
