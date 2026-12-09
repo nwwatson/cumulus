@@ -1,6 +1,6 @@
 ---
 name: cumulus-queue-facts
-description: Verified facts for planning CumulusQueue work (ADR 0040) — the claim through MongoKitten, @Model on a package struct with a Document field, payload coding through an existential, the stdlib `Job` name, test isolation per database, #318 owning ADR 0040 §9's helpers, and running `serve` in-process (wrapper command, signals, shutdown order, closed-pool stand-in for a dead server)
+description: Verified facts for planning CumulusQueue work (ADR 0040) — the claim through MongoKitten, @Model on a package struct with a Document field, payload coding through an existential, the stdlib `Job` name, test isolation per database, #318 owning ADR 0040 §9's helpers, running `serve` in-process (wrapper command, signals, shutdown order, closed-pool stand-in for a dead server), and pinning worker wiring with a stepping clock and mutant tables
 metadata:
   type: project
 ---
@@ -94,6 +94,27 @@ Linux unprobed)**
   that must ignore cancellation waits via `Task.detached { … }.value`.
 - `t0` in QueueTestSupport is 2027-01-15: a job enqueued with the wall clock
   stops being claimable by a `t0`-clocked worker after that date.
+
+**Pinning worker wiring (probed 2026-12-09 amending #293 after PR #320's
+review, macOS 6.4.2)**
+- Trace a reviewer's suggested test against the mutant before planning it.
+  "Advance the clock while the job is held" cannot catch a value read once
+  before `perform`; a clock that steps on every reading can
+  (`SteppingClock` in QueueTestSupport). The independent witness for the
+  claim instant is the stored lease minus `JobStore.lease`, with the
+  heartbeat interval raised so nothing overwrites it.
+- "Claims again at once" is pinned with a `pollInterval` longer than the
+  `eventually` limit, not with a sleep; shutdown cancels the poll timer, so
+  the passing case stays fast.
+- A mutant that leaves a binding unused does not build (warnings are
+  errors): give the full edit, including `let x` → `_`, in the mutant table.
+- `swift test --filter "Queue worker"` matches nothing: the filter matches
+  identifiers (`QueueWorkerTests`), not a suite's display name.
+- `guard try await eventually(…) { … } else` does not parse; bind the
+  result first.
+- With the worktree's build cache warm, the archive-copy
+  `swift build --build-tests` took 78 s, and a mutant rebuild plus three
+  cases about 30 s.
 
 Related: [[cumulus-odm-write-facts]], [[cumulus-fixture-and-test-facts]],
 [[cumulus-public-type-naming-facts]].

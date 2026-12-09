@@ -391,6 +391,10 @@ struct QueueWorkerTests {
             let served = apps[0]
             let (token, childToken) = (newToken(), newToken())
             try await served.app.cumulus.queue.enqueue(EnqueuingJob(token: token, childToken: childToken))
+            // Public `enqueue` stamps with the queue's clock, not the wall clock.
+            let parent = try #require(try await storedJob(db))
+            #expect(parent.enqueuedAt == t0)
+            #expect(parent.availableAt == t0)
             try await served.app.startup()
 
             try await eventually("the enqueued child ran") { runs(childToken).count == 1 }
@@ -400,7 +404,90 @@ struct QueueWorkerTests {
         }
     }
 
+    @Test("perform's now is the instant the claim was made at, though the clock has moved on since")
+    func nowIsTheClaimInstantNotALaterReading() async throws {
+        let clock = SteppingClock()
+        try await withServingApps(
+            jobs: [GatedJob.self],
+            configure: {
+                $0.cumulus.queue.clock = clock.now
+                // No heartbeat during the case: the stored lease stays the claim's own write.
+                $0.cumulus.queue.timings = WorkerTimings(
+                    heartbeatInterval: .seconds(60), shutdownGrace: .milliseconds(200))
+            }
+        ) { apps, db in
+            let served = apps[0]
+            let token = newToken()
+            try await served.app.cumulus.queue.enqueue(GatedJob(token: token))
+            try await served.app.startup()
+            try await eventually("the job started") { gate(token).started == 1 }
+
+            let held = try #require(try await storedJob(db))
+            #expect(held.state == .running)
+            let claimedAt = try #require(held.availableAt).addingTimeInterval(-JobStore.lease)
+            #expect(claimedAt > held.enqueuedAt)
+
+            openGateForAll(token)
+            try await eventually("the job ran") { runs(token).count == 1 }
+            #expect(runs(token) == [Run(attempt: 1, now: claimedAt, jobsCounted: 1)])
+        }
+    }
+
     // MARK: Failures
+
+    @Test(
+        "a claimed document that is not a job record is parked and logged, and the worker claims again at once"
+    )
+    func undecodableRecordIsParkedAndWorkerCarriesOn() async throws {
+        let clock = TestClock()
+        clock.set(seconds(10))
+        try await withServingApps(
+            jobs: [RecordingJob.self],
+            configure: {
+                $0.cumulus.queue.clock = clock.now
+                $0.cumulus.queue.concurrency = 1
+                // Longer than every wait below: a worker that slept after the
+                // bad document would not reach the next job in time.
+                $0.cumulus.queue.pollInterval = .seconds(60)
+            }
+        ) { apps, db in
+            let served = apps[0]
+            // No `name`: claimable by the filter, but not a `JobRecord`.
+            let badID = ObjectID()
+            let bad: Document = [
+                "_id": badID, "payload": [:] as Document, "state": "ready", "availableAt": t0,
+                "attempts": 0, "enqueuedAt": t0,
+            ]
+            try await db.mongo[JobRecord.collection].insert(bad)
+            let next = newToken()
+            try await served.app.cumulus.queue.enqueue(
+                RecordingJob(token: next), availableAt: seconds(1), on: db)
+            try await served.app.startup()
+            let worker = try #require(served.worker)
+
+            // Stop at the first timeout: the waits below would each time out too.
+            let ran = try await eventually("the next job ran") { runs(next).count == 1 }
+            guard ran else { return }
+            try await eventually("the next job was deleted") { try await JobRecord.count(on: db) == 1 }
+            // The bad document, the next job, and the claim that found nothing.
+            try await eventually("the worker went idle") { worker.claimsIssued == 3 }
+
+            let raw = try #require(try await db.mongo[JobRecord.collection].findOne(["_id": badID]))
+            #expect(raw["state"] as? String == "failed")
+            #expect(raw["failedAt"] as? Date == seconds(10))
+            #expect(raw.keys.contains("availableAt") == false)
+            #expect(raw.keys.contains("claim") == false)
+            #expect(raw["attempts"] as? Int == 1)
+            #expect((raw["lastError"] as? String)?.contains("stored job does not decode") == true)
+
+            let errors = served.logs.entries.filter { $0.level == .error }
+            #expect(errors.count == 1)
+            #expect(errors.first?.metadata["job.id"] == badID.hexString)
+            #expect(errors.first?.message.contains("job failed: stored job does not decode") == true)
+            #expect(served.logs.entries(.error, containing: "job claim failed").isEmpty)
+            #expect(served.logs.entries(.warning, containing: "superseded").isEmpty)
+        }
+    }
 
     @Test("a throwing job is logged at error with its id, name and attempt, and the worker carries on")
     func throwingJobIsLoggedAndWorkerCarriesOn() async throws {

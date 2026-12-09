@@ -610,3 +610,313 @@ cancelling its jobs, a heartbeat that must not race the outcome write, a
 release that must land before an uncooperative job returns, and eleven
 acceptance criteria whose tests run real workers against real time and
 MongoDB without flaking.
+
+## Amendment 1 — review findings (PR #320)
+
+Written 2026-12-09 against the branch `issue-293-queue-worker-loop` at
+`36eb7e7` (PR #320). The review of PR #320 found nothing blocking and six
+non-blocking findings. The owner approved closing findings 2, 3 and 4 in
+this PR. All three are missing test pins; no behaviour changes.
+
+Everything above this heading stands, with one exception: the last row of
+the "Mutants (step 9)" table ("Public `enqueue` ignores the queue clock …
+after 2027-01-15") is superseded by step A1 below, which kills that mutant
+today.
+
+### What changes
+
+**No source change is needed.** No file under `Sources/` is touched. Finding
+3 needs no new seam: the existing package-scoped `JobQueue.clock`
+(`Sources/CumulusQueue/JobQueue.swift:151`) accepts any
+`@Sendable () -> Date`, which is enough (see A2).
+
+- `Tests/CumulusQueueTests/QueueWorkerTests.swift` — two assertions added to
+  `jobCanEnqueue`; two new cases, `nowIsTheClaimInstantNotALaterReading` and
+  `undecodableRecordIsParkedAndWorkerCarriesOn`.
+- `Tests/CumulusQueueTests/QueueTestSupport.swift` — one new helper,
+  `SteppingClock`, beside `TestClock`.
+
+Line references, checked against `36eb7e7`:
+
+| Review reference | Current code |
+|---|---|
+| `jobCanEnqueue`, `QueueWorkerTests.swift:386-401` | `@Test` at `:385`, body `:386-401`. Correct. |
+| `start(record, claimedAt: …)`, `QueueWorker.swift:194` | `:194`, inside `case .claimed(.success(let record?), let now):` at `:189`. The claim instant is read at `:163` (`let now = clock().snappedToBSONMillisecond`). Correct. |
+| Undecodable branch, `QueueWorker.swift:200-211` | `:200-211`. Correct. |
+| Public `enqueue` and the queue clock | `JobQueue.swift:185`: `on: clock.map { db.withClock($0) } ?? db`. |
+
+### The three changes, as probed
+
+All three were written into a `git archive HEAD` copy of the branch, built,
+and run against local MongoDB on macOS (Swift 6.4): the three cases pass,
+`swift test --filter CumulusQueueTests` passes (45 tests in 4 suites),
+and `swift test --skip-build --filter QueueWorkerTests` passed 20 times out
+of 20. `swift format lint --strict` is clean on the text below. Linux was
+not probed.
+
+**A1 — finding 2, `jobCanEnqueue`.** Between the public `enqueue` call and
+`startup()`, insert:
+
+```swift
+// Public `enqueue` stamps with the queue's clock, not the wall clock.
+let parent = try #require(try await storedJob(db))
+#expect(parent.enqueuedAt == t0)
+#expect(parent.availableAt == t0)
+```
+
+`storedJob` is the file's existing private helper. Nothing else in the case
+changes.
+
+**A2 — finding 3, new case `nowIsTheClaimInstantNotALaterReading`.** The
+review suggested advancing a `TestClock` while a `GatedJob` is held and then
+asserting `now`. That does not kill the mutant: `start(record, claimedAt:
+clock(), …)` reads the clock once, when the claim's result is handled,
+before `perform` begins. Anything the test does to the clock while the job
+is held comes after that reading. The two readings that must differ are the
+one at `QueueWorker.swift:163` and the one the mutant would make at `:194`,
+and a test cannot step in between them.
+
+So the clock must differ on every reading. Add to `QueueTestSupport.swift`,
+after `TestClock`:
+
+```swift
+/// A clock for `app.cumulus.queue.clock` that moves on one second at every
+/// reading, starting at `t0`: no two readings are equal, so a value read at
+/// the wrong moment is a different instant.
+final class SteppingClock: Sendable {
+    private let readings = Mutex(0)
+
+    var now: @Sendable () -> Date {
+        {
+            self.readings.withLock { count in
+                defer { count += 1 }
+                return t0.addingTimeInterval(TimeInterval(count))
+            }
+        }
+    }
+}
+```
+
+The witness for the claim instant is the lease the claim itself wrote:
+`JobStore.claim(at: now)` stores `availableAt = now + JobStore.lease`
+(`JobStore.swift:68`). The case must stop the heartbeat from overwriting
+that value, so it sets a 60-second heartbeat interval. Add under
+`// MARK: The job's context`, after `jobCanEnqueue`:
+
+```swift
+@Test("perform's now is the instant the claim was made at, though the clock has moved on since")
+func nowIsTheClaimInstantNotALaterReading() async throws {
+    let clock = SteppingClock()
+    try await withServingApps(
+        jobs: [GatedJob.self],
+        configure: {
+            $0.cumulus.queue.clock = clock.now
+            // No heartbeat during the case: the stored lease stays the claim's own write.
+            $0.cumulus.queue.timings = WorkerTimings(
+                heartbeatInterval: .seconds(60), shutdownGrace: .milliseconds(200))
+        }
+    ) { apps, db in
+        let served = apps[0]
+        let token = newToken()
+        try await served.app.cumulus.queue.enqueue(GatedJob(token: token))
+        try await served.app.startup()
+        try await eventually("the job started") { gate(token).started == 1 }
+
+        let held = try #require(try await storedJob(db))
+        #expect(held.state == .running)
+        let claimedAt = try #require(held.availableAt).addingTimeInterval(-JobStore.lease)
+        #expect(claimedAt > held.enqueuedAt)
+
+        openGateForAll(token)
+        try await eventually("the job ran") { runs(token).count == 1 }
+        #expect(runs(token) == [Run(attempt: 1, now: claimedAt, jobsCounted: 1)])
+    }
+}
+```
+
+`withServingApps` calls `configure` after it sets its own timings, so the
+override holds. The case asserts no absolute instant, only that `job.now`
+equals the stored lease minus 60 s, so it does not depend on how many times
+the worker has read the clock.
+
+**A3 — finding 4, new case `undecodableRecordIsParkedAndWorkerCarriesOn`.**
+Add under `// MARK: Failures`, before
+`throwingJobIsLoggedAndWorkerCarriesOn`:
+
+```swift
+@Test(
+    "a claimed document that is not a job record is parked and logged, and the worker claims again at once"
+)
+func undecodableRecordIsParkedAndWorkerCarriesOn() async throws {
+    let clock = TestClock()
+    clock.set(seconds(10))
+    try await withServingApps(
+        jobs: [RecordingJob.self],
+        configure: {
+            $0.cumulus.queue.clock = clock.now
+            $0.cumulus.queue.concurrency = 1
+            // Longer than every wait below: a worker that slept after the
+            // bad document would not reach the next job in time.
+            $0.cumulus.queue.pollInterval = .seconds(60)
+        }
+    ) { apps, db in
+        let served = apps[0]
+        // No `name`: claimable by the filter, but not a `JobRecord`.
+        let badID = ObjectID()
+        let bad: Document = [
+            "_id": badID, "payload": [:] as Document, "state": "ready", "availableAt": t0,
+            "attempts": 0, "enqueuedAt": t0,
+        ]
+        try await db.mongo[JobRecord.collection].insert(bad)
+        let next = newToken()
+        try await served.app.cumulus.queue.enqueue(
+            RecordingJob(token: next), availableAt: seconds(1), on: db)
+        try await served.app.startup()
+        let worker = try #require(served.worker)
+
+        // Stop at the first timeout: the waits below would each time out too.
+        let ran = try await eventually("the next job ran") { runs(next).count == 1 }
+        guard ran else { return }
+        try await eventually("the next job was deleted") { try await JobRecord.count(on: db) == 1 }
+        // The bad document, the next job, and the claim that found nothing.
+        try await eventually("the worker went idle") { worker.claimsIssued == 3 }
+
+        let raw = try #require(try await db.mongo[JobRecord.collection].findOne(["_id": badID]))
+        #expect(raw["state"] as? String == "failed")
+        #expect(raw["failedAt"] as? Date == seconds(10))
+        #expect(raw.keys.contains("availableAt") == false)
+        #expect(raw.keys.contains("claim") == false)
+        #expect(raw["attempts"] as? Int == 1)
+        #expect((raw["lastError"] as? String)?.contains("stored job does not decode") == true)
+
+        let errors = served.logs.entries.filter { $0.level == .error }
+        #expect(errors.count == 1)
+        #expect(errors.first?.metadata["job.id"] == badID.hexString)
+        #expect(errors.first?.message.contains("job failed: stored job does not decode") == true)
+        #expect(served.logs.entries(.error, containing: "job claim failed").isEmpty)
+        #expect(served.logs.entries(.warning, containing: "superseded").isEmpty)
+    }
+}
+```
+
+The 60-second `pollInterval` is what pins "claims again at once": the bad
+document has the older `availableAt`, so it is claimed first, and the
+`RecordingJob` runs only if the worker claims again without a poll wait.
+With a job finished and the queue empty, the worker's third claim finds
+nothing and it sleeps; shutdown cancels that sleep, so the case still ends
+in well under a second. `guard try await eventually(…) { … } else` does not
+parse (a trailing closure in a `guard` condition), hence the `let ran`.
+
+### Order of Operations
+
+Run each mutant in the working tree, confirm the named failure, and restore
+the source with `git checkout -- Sources/CumulusQueue` before the next. Use
+`swift test --filter '<case name>'`; the filter matches test function names,
+not the suite's display name ("Queue worker" matches nothing — use
+`QueueWorkerTests`).
+
+1. **Before any test change**, confirm the starting point: apply mutant M1
+   (below) and run `swift test --filter jobCanEnqueue`. It passes. That is
+   the surviving mutant. Restore.
+2. **A1.** Add the two assertions to `jobCanEnqueue`. Run it: passes. Apply
+   M1: it must fail on both new assertions. Restore.
+3. **A2.** Add `SteppingClock` and `nowIsTheClaimInstantNotALaterReading`.
+   Run it: passes. Apply M2: it must fail on the final `runs(token) == …`
+   assertion. Restore.
+4. **A3.** Add `undecodableRecordIsParkedAndWorkerCarriesOn`. Run it:
+   passes. Apply M3, M4, M5 and M6 in turn; each must fail as the table
+   says. Restore after each.
+5. `git diff --stat -- Sources` is empty.
+6. `swift test --filter CumulusQueueTests` passes: 45 tests in 4 suites (43
+   before this amendment).
+7. Run `swift test --skip-build --filter QueueWorkerTests` at least ten
+   times in a loop. Any failure is a defect in a wait, not noise.
+8. Linux: repeat the original plan's step 11 for `CumulusQueueTests` in a
+   `swift:6.2-noble` container. The new code uses only `Mutex` and helpers
+   the suite already uses there, but it has not been run on Linux. If Docker
+   is not reachable in the session, say so in the PR body rather than
+   claiming it.
+9. `bin/check`. Add the mutant table's results and the three review findings
+   closed to the PR body. The `docs/issues/m3/README.md` box for #293 is
+   already ticked; no ledger change. The CLI generator does not change.
+
+Mutants, with the exact edit and the result observed in the probe:
+
+| | Edit | Must fail | Observed |
+|---|---|---|---|
+| M1 | `JobQueue.swift:185`: `on: clock.map { db.withClock($0) } ?? db` → `on: db` | `jobCanEnqueue`: `parent.enqueuedAt == t0` and `parent.availableAt == t0` | Both failed; the rest of the case still passed, as before. |
+| M2 | `QueueWorker.swift:194`: `claimedAt: now` → `claimedAt: clock().snappedToBSONMillisecond`, **and** `:189`: `let now` → `_` | `nowIsTheClaimInstantNotALaterReading`: `runs(token) == [Run(attempt: 1, now: claimedAt, …)]` | Failed in 0.05 s. |
+| M3 | Delete `QueueWorker.swift:200-211` (the whole `undecodableRecord` case, so the error reaches the generic claim failure at `:212`) | `undecodableRecordIsParkedAndWorkerCarriesOn`: "the next job ran" times out | Failed after 10 s. |
+| M4 | Add `startPollTimer(&group)` after `:207` | the same wait times out | Failed after 10 s. |
+| M5 | Replace `:207` `logger.error("job failed: \(lastError)")` with `_ = lastError` | `errors.count == 1` and the two `errors.first` assertions | Failed. |
+| M6 | `:206`: metadata key `"job.id"` → `"job.ident"` | `errors.first?.metadata["job.id"] == badID.hexString` | Failed. |
+
+M2 needs both edits. With only the first, the build fails under
+warnings-as-errors (`immutable value 'now' was never used`), which is a
+build failure, not a killed mutant.
+
+### Test Strategy
+
+Swift Testing, in the existing Mongo-gated suite `QueueWorkerTests`
+("Queue worker"), against real MongoDB through `withServingApps` — a real
+`App serve` on an ephemeral port with its own scratch database. No mocked
+driver. Every wait is an `eventually`.
+
+| Case | What it now pins |
+|---|---|
+| `jobCanEnqueue` (changed) | Additionally: a job stored by public `enqueue(_:)` has `enqueuedAt` and `availableAt` equal to the queue clock's `t0`, not the wall clock. |
+| `nowIsTheClaimInstantNotALaterReading` (new) | Under a clock that differs on every reading, `job.now` equals the instant the claim was made at — the stored lease minus `JobStore.lease` — and that instant is later than `enqueuedAt`. |
+| `undecodableRecordIsParkedAndWorkerCarriesOn` (new) | Under a live worker, a claimed document that is not a `JobRecord` ends `failed` with `failedAt` at the claim instant, no `availableAt`, no `claim`, `attempts == 1` and a `lastError` naming the decode failure; exactly one `.error` line, carrying `job.id` in metadata and `job failed: stored job does not decode` in its message; no `job claim failed` line and no `superseded` warning; the next job runs without a poll wait; the worker issues exactly three claims. |
+
+No existing assertion changes or is removed, so nothing here can be a
+regression in what the suite already pinned. `jobCanEnqueue` gains
+assertions only. No golden file, generator or template is involved.
+
+Not pinned, and not reachable deterministically: the `!parked` arm at
+`QueueWorker.swift:208-211` (the fail write matched nothing because another
+worker took the document between the claim and the park). `runNext`'s copy
+of that arm is equally unpinned. Leave it.
+
+### Non-Goals
+
+- **Finding 1** — a hung MongoDB holds `stop()` for the driver's 30-second
+  timeout. Out of scope; it goes to #305. Do not add a timeout wrapper and
+  do not edit `stop()`'s doc comment here.
+- **Finding 5** — recovery after MongoDB returns is neither tested nor
+  probed. Out of scope; #305.
+- **Finding 6** — a claim in flight when the grace expires can leave an
+  orphaned claim until its lease ends. Out of scope; #305. Do not add the
+  code comment the review suggests.
+- **No source change of any kind**, including comments and doc comments. If
+  a new case fails without a mutant applied, the case is wrong or the code
+  has a defect: stop and report it; do not adjust `QueueWorker`.
+- **Do not merge the worker's undecodable branch with `JobRunner.runNext`'s**
+  now that both are pinned. The original plan's Non-Goals already say so.
+- **Do not replace `TestClock` with `SteppingClock`** in other cases. The
+  other cases assert absolute instants and need a clock that holds still.
+- **Do not change `t0`** or add a dated reminder for 2027-01-15. With A1 in
+  place the suite no longer depends on that date to catch M1.
+- **The review's two nits** (Darwin-only signal restore; id, name and
+  attempt in metadata versus message text) need no change.
+
+### Risks
+
+- **`SteppingClock` moves a second per reading, and an idle worker reads it
+  every 20 ms.** Over the case's life the clock runs far ahead of real time.
+  Nothing in the case depends on an absolute instant, and the 60-second
+  heartbeat interval is real time, so no heartbeat lands. If a later change
+  makes the worker read the clock inside `store.claim` or between the claim
+  and the lease write, the witness (lease minus 60 s) stops being the claim
+  instant and the case needs rethinking.
+- **A3's mutant failures take 10 s each** (one `eventually` timeout). That
+  is the cost of pinning "at once" without a fixed sleep; the passing case
+  takes about 40 ms.
+- **`errors.count == 1` in A3 counts every `.error` line the app logs.** If
+  a later change makes `serve` or the worker log another error in a healthy
+  run, this assertion fails first. That is intended.
+- **Linux is unprobed for the three additions** (step 8).
+
+### Complexity of the amendment
+
+**low** — about ninety lines of test code and one test helper, already
+written and run against six mutants; no source file changes.

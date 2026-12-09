@@ -141,6 +141,22 @@ final class TestClock: Sendable {
     }
 }
 
+/// A clock for `app.cumulus.queue.clock` that moves on one second at every
+/// reading, starting at `t0`: no two readings are equal, so a value read at
+/// the wrong moment is a different instant.
+final class SteppingClock: Sendable {
+    private let readings = Mutex(0)
+
+    var now: @Sendable () -> Date {
+        {
+            self.readings.withLock { count in
+                defer { count += 1 }
+                return t0.addingTimeInterval(TimeInterval(count))
+            }
+        }
+    }
+}
+
 /// Polls `condition` every 10 ms until it holds, recording an issue and
 /// returning `false` when `within` passes first. Every wait in the worker
 /// suite is one of these.
