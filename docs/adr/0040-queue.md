@@ -324,6 +324,22 @@ enqueue** — no leader election, no timing assumption.
 - **A crash between the claim and the enqueue loses that tick.** Accepted:
   the every-minute jobs catch up a minute later, and the digests move a
   cursor, so the next run covers the gap.
+- **A failed enqueue releases its claim; it does not lose the tick.** If the
+  enqueue after a claim throws, the scheduler sets the claim back to the
+  schedule's previous tick, but only while `lastRunAt` still equals this tick:
+  `{ _id: <key>, lastRunAt: <tick> } → { $set: { lastRunAt: <previous tick> } }`.
+  The condition means a release never undoes a later claim by another process.
+  It then rethrows, and the next pass claims the tick again. If the insert
+  landed but its reply was lost, the tick is enqueued twice. That is accepted,
+  because jobs are idempotent (decision 4). If the release itself fails, the
+  tick may be lost, as in a crash.
+- **One failing schedule does not stop the others.** A pass attempts every
+  schedule and throws after the last one if any failed. Without this, a
+  schedule whose enqueue always fails (a payload that will not encode) would
+  re-claim, fail and release on every pass, and starve the schedules declared
+  after it.
+
+  *Added 2026-12-09 while implementing #294 (PR #330), from its review.*
 
 *Rejected:* cron strings. A five-field parser, with day-of-week and month-end
 cases, to serve two lines the typed constructors express and the compiler

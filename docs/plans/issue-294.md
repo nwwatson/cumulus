@@ -619,4 +619,4 @@ two ADR conflicts that must be settled before the build.
   - Kills "`.run` path without release".
 - Rename `lastRunAtNeverMovesBack` to say what it pins: a claim never moves `lastRunAt` back.
 
-No ADR change in this PR. The release rule and its duplicate window go into ADR 0040 §6 as a one-bullet amendment if the owner asks.
+ADR 0040 §6 records the release rule and the every-schedule pass (owner asked, 2026-12-09).
