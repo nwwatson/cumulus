@@ -145,10 +145,13 @@ let package = Package(
         // can link: it sends no requests and asserts nothing. `CumulusCore`
         // directly, for `RenderedForm`'s use of the `req.form` decoder;
         // `Vapor` for `TestBrowser`'s `HTTPHeaders` and `ByteBuffer` (ADR
-        // 0032 decision 1); the package already depends on both.
+        // 0032 decision 1); the package already depends on both. `CumulusMail`
+        // for `Outbox`, the recording delivery (ADR 0042 decision 8).
         .target(
             name: "CumulusTesting",
-            dependencies: ["CumulusCore", "CumulusData", .product(name: "Vapor", package: "vapor")],
+            dependencies: [
+                "CumulusCore", "CumulusData", "CumulusMail", .product(name: "Vapor", package: "vapor"),
+            ],
             swiftSettings: strictWarnings
         ),
 
@@ -218,7 +221,7 @@ let package = Package(
         .testTarget(
             name: "CumulusMailTests",
             dependencies: [
-                "CumulusMail", "CumulusCore", "CumulusView",
+                "CumulusMail", "CumulusCore", "CumulusView", "CumulusTesting",
                 .product(name: "VaporTesting", package: "vapor"),
             ],
             swiftSettings: strictWarnings

@@ -780,9 +780,9 @@ release build. Mount it with `try app.assets.configure(importmap: importmap)`
 
 ## Mail (CumulusMail, ADR 0042 and ADR 0043)
 
-#297 landed `Mail`, `BaseURL` and `deliverNow`; the file and SendGrid
-adapters (#298, #299), `deliverLater` (#300) and `cumulus g mailer` (#303)
-follow. A mailer is a plain struct — no `Mailer` protocol, no base class —
+#297 landed `Mail`, `BaseURL` and `deliverNow`, #298 the file delivery and
+the test outbox; the SendGrid adapter (#299), `deliverLater` (#300) and
+`cumulus g mailer` (#303) follow. A mailer is a plain struct — no `Mailer` protocol, no base class —
 whose methods return `Mail`, or `Mail?` to decline (Rails' early `return`):
 
 ```swift
@@ -821,6 +821,16 @@ try await mailer.digest(subscriber, posts: posts)?.deliverNow(on: req.mail)   //
   delivery with `.unsafeHeaderValue(field:)`, naming the field, never the
   value.
 - `app.cumulus.mail.delivery` defaults to `.log` (logs, sends nothing).
+  `.file(directory:)` writes one `.eml` per mail (`<UTC timestamp>-<recipient>.eml`,
+  text then HTML part, bodies 8-bit); `cumulus new` selects
+  `.file(directory: "tmp/mail")` in development and git-ignores `tmp/mail/`.
+  Rails: `delivery_method :file`.
+- In tests, `let outbox = app.cumulus.mail.recording()` swaps in an in-memory
+  `Outbox` (CumulusTesting; Rails: `ActionMailer::Base.deliveries`).
+  `outbox.last(to: "a@example.com")` is a `SentMail` (`mail`, `from`,
+  `linkPaths`); `outbox.all` is in delivery order. `sent.linkPaths` are the
+  HTML part's `href`s on `app.cumulus.baseURL` as path and query, for
+  `TestBrowser` to follow. It does not read the text part.
 - **Mail templates get the empty `RenderContext()`**: `context.flash`, the
   CSRF members and `importmapTags` are empty, and `context.assetPath` is
   relative — don't use it in a mail. Use absolute URLs for images.

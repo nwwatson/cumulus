@@ -1,5 +1,6 @@
 import CumulusCore
 import CumulusData
+import CumulusMail
 import Vapor
 
 /// App-wide configuration. Rails analogue: `config/application.rb`.
@@ -39,6 +40,15 @@ func configure(_ app: Application) async throws {
     // default to http://localhost:8080; every other environment refuses to
     // boot without it. Rails analogue: default_url_options.
     if let url = Environment.get("APP_URL") { app.cumulus.baseURL = try BaseURL(url) }
+
+    // Development mail is written to tmp/mail/ (git-ignored), one .eml file
+    // per mail, and not sent; open a file to read its links. Tests record mail
+    // with `app.cumulus.mail.recording()`. Other environments keep the
+    // default, `.log`, until the app sets a delivery. Rails analogue:
+    // delivery_method :file.
+    if app.environment == .development {
+        app.cumulus.mail.delivery = .file(directory: "tmp/mail")
+    }
 
     try app.cumulus.routes(Routes.self)
 }

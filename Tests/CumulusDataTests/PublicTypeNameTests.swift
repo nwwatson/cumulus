@@ -228,11 +228,12 @@ struct PublicTypeNameTests {
 
     // MARK: CumulusTesting (ADR 0028 decision 2)
 
-    @Test("the scanner finds exactly CumulusTesting's two public types")
+    @Test("the scanner finds exactly CumulusTesting's four public types")
     func scannerFindsCumulusTestingsSurface() throws {
         // `TestDatabase` is `package`: making it public again fails here.
         #expect(
-            try Self.publicTopLevelTypeNames(in: Self.testingDirectories) == ["RenderedForm", "TestBrowser"])
+            try Self.publicTopLevelTypeNames(in: Self.testingDirectories)
+                == ["Outbox", "RenderedForm", "SentMail", "TestBrowser"])
     }
 
     @Test(
@@ -279,7 +280,7 @@ struct PublicTypeNameTests {
         .enabled(if: CompileFailTests.swiftcRuns, "swiftc is not available"))
     func testDatabaseIsOutOfReach() throws {
         let reachable = try Self.typecheckProbe(
-            imports: ["CumulusTesting"], names: ["RenderedForm", "TestBrowser"])
+            imports: ["CumulusTesting"], names: ["Outbox", "RenderedForm", "SentMail", "TestBrowser"])
         #expect(reachable.status == 0, "has the .build layout moved?\n\(reachable.stderr)")
         let result = try Self.typecheckProbe(imports: ["CumulusTesting"], names: ["TestDatabase"])
         #expect(result.status != 0, "TestDatabase is visible to an app (ADR 0028 decision 2)")
