@@ -46,3 +46,4 @@
 - [Milestone demo review](cumulus-milestone-demo-review.md) — #263 (#219) no Blocking; mtime/stamp authenticity, seeded draft defeats page-wide badge grep, fixed-tag rmi, gaps hidden in linux-tests.txt.
 - [Text-only position probes](cumulus-text-only-position-probes.md) — #276 (#274, ADR 0038 buffer.escaped) no Blocking; built template-compiler probe loop, overload shape list, prose-swift static corroboration, stale sibling doc comment.
 - [Deploy README probes](cumulus-deploy-readme-probes.md) — #272 (#257) one Blocking: atomic rewrite drops +x on Linux (stub tests); busybox compose probes; `###` exemption overshoot.
+- [App healthcheck probes](cumulus-app-healthcheck-probes.md) — #280 (#275) no Blocking; grade "however long" in two halves, second-mention overclaim, probed-tree diff, 2-second Linux socket-helper probe.

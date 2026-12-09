@@ -8,7 +8,8 @@
 # directory is deliberately NOT named `cumulus`, builds its image with that
 # checkout as the `cumulus` build context and CUMULUS_PATH naming it, asserts on the image (digested
 # Tailwind CSS and manifest, uid 1000, public/ read-only, a missing MONGO_URL
-# fails with the #103 message), then runs the generated compose.yaml: the
+# fails with the #103 message), then runs the generated compose.yaml with
+# `up -d --wait` (the app reports healthy through its healthcheck, #275): the
 # entrypoint's `db prepare` is idempotent, GET / serves the home page, GET /up
 # answers 200, and stopping mongo makes /up answer 503 without crashing the
 # app. Prints the image size two ways (see below); the PR records them.
@@ -233,7 +234,10 @@ services:
 YAML
 "${COMPOSE[@]}" config >/dev/null
 COMPOSE_STARTED=1
-"${COMPOSE[@]}" up -d --no-build
+# --wait is the deploy check (#275): it returns 0 only once the app's
+# healthcheck (bin/docker-healthcheck, GET /up) passes.
+"${COMPOSE[@]}" up -d --no-build --wait
+[ "$("${COMPOSE[@]}" ps --format '{{.Health}}' app)" = "healthy" ] || fail "the app container is not healthy after up --wait"
 wait_for_up
 curl -s "http://localhost:$PORT/" | grep -q '<p class="greeting">Hello, world!</p>' \
   || fail "GET / does not contain the greeting"

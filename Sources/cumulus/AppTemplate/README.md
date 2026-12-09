@@ -154,6 +154,27 @@ container before the server starts (see "When `db prepare` fails at start"
 below). Any other command
 (`docker compose run --rm app ./App routes`) skips it.
 
+To deploy detached and have the command report the result, use:
+
+```
+docker compose up -d --wait
+```
+
+The `app` service has a `healthcheck` (`bin/docker-healthcheck`, a bash
+script: the image has no `curl`) that asks `GET /up` every 5 seconds, so
+`--wait` returns once `/up` answers 200. It exits 1 with `exited (1)` when
+the entrypoint's prepare fails within `start_period` (10 minutes, the budget
+for prepare). It exits 1 with `is unhealthy` when `/up` has not answered 200
+by the end of `start_period` plus three failed probes. That covers a prepare
+that is still running, a prepare that fails later, and a server that answers
+503 from the start because MongoDB is down: failed probes do not count
+before `start_period` ends, so none of these is reported sooner.
+`unhealthy` does not stop the container: a prepare that is
+still building a large index carries on and the server starts after it. If
+your builds take longer than ten minutes, raise `start_period` for `app` in
+`compose.override.yaml` (the file below), and pass `--wait-timeout <seconds>`
+to bound how long the command waits.
+
 To run the bare image against your own MongoDB:
 
 ```
@@ -197,7 +218,7 @@ that differs from the declared one, for example in `unique` or `sparse`), for an
 server refuses to build (a unique index over duplicate values), and when it
 cannot reach MongoDB. Indexes created before the failure stay.
 
-`docker compose up -d` hides this: it exits 0 either way, `docker compose ps`
+Plain `docker compose up -d` hides this: it exits 0 either way, `docker compose ps`
 leaves the exited container out, and `/up` gets no answer. The attached
 `docker compose up` prints prepare's lines and `app-1 exited with code 1`,
 and keeps running with MongoDB alone. After a detached deploy, check:
@@ -212,10 +233,15 @@ docker compose logs app
 succeeded and the server is listening, so it is the check to rely on. The
 log holds the `conflict` or `error` line.
 
-`docker compose up -d --wait` exits 1 with `container ... exited (1)` when
-prepare fails at once. The `app` service has no `healthcheck`, so a prepare
-that fails after some seconds passes `--wait`: use it with the `/up` check,
-not instead of it.
+`docker compose up -d --wait` exits 1 when prepare fails: the `app`
+service has a `healthcheck` (`bin/docker-healthcheck`), so `--wait`
+does not accept the container until `/up` answers. Within the
+healthcheck's `start_period` it says `container ... exited (1)`, and
+the commands above show why. Past `start_period` it has already said
+`container ... is unhealthy` while prepare was still running (see
+"Deploy" above). At that moment `ps -a` shows `app` up and unhealthy
+and the log has no `conflict` or `error` line yet; run the commands
+above again once the container has exited.
 
 To see what is pending, without writing anything:
 
@@ -228,7 +254,7 @@ time: it prepares only for `./App serve`. It prints a conflict. It does not fore
 a refused build: for duplicates it prints `would create`, and the duplicated
 value is in the `error` line of the log.
 
-Then fix the cause and redeploy with `docker compose up -d`:
+Then fix the cause and redeploy with `docker compose up -d --wait`:
 
 - A conflict: prepare's output has a summary line that says which kind.
   - `rerun with --force`: run

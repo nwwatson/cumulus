@@ -187,9 +187,12 @@ tells the operator the following.
   S2b (option conflict) and S3 (duplicate emails). Indexes created before the
   failure stay (S2b: `created 2 indexes`).
 - `docker compose up -d --wait` exits 1 (`container ... exited (1)`) when
-  prepare fails at once, but exits 0 when it fails some seconds later, so it
-  is no substitute for the `/up` check. A healthcheck on `app` is what would
-  make `--wait` reliable; the generated compose file has none.
+  prepare fails, however long prepare ran first (#275): the generated compose
+  file gives `app` a healthcheck, `bin/docker-healthcheck`, which asks
+  `GET /up`, so `--wait` returns 0 only once `/up` answers 200. A prepare
+  that outlasts the healthcheck's `start_period` (10 minutes) makes `--wait`
+  exit 1 with `is unhealthy` while the container carries on; the README says
+  how to raise it. Evidence: `docs/demos/m2/compose-wait-healthcheck/`.
 - Attached `docker compose up` prints prepare's lines and `app-1 exited with
   code 1`, and keeps running with `mongo`.
 - `docker compose run --rm app ./App db prepare --check` shows a conflict;
@@ -198,6 +201,7 @@ tells the operator the following.
   conflict with a live index (by hand, see "How `--force` replaces an index"),
   a declaration conflict needs a model fix; duplicates need a data fix (S3).
 
-Probed while planning #257, not from the app image: the attached form, and
-`--wait` on a service that exits 1 after 6 seconds (`Healthy`, exit 0; Docker
-29.8.2, compose v5.6.0, busybox services, no healthcheck).
+Probed for #275 against the real image: `docs/demos/m2/compose-wait-healthcheck/`
+(the transcript is the source; its README reads it). Without a healthcheck,
+`--wait` accepted a container that then exited 1 (#257's busybox run: `Healthy`,
+exit 0); with the generated healthcheck it exits 1.
