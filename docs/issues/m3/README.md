@@ -65,7 +65,7 @@ Fenced out of M3 on purpose:
   list, memberships. **Outbound webhooks and ActivityPub** are proposed
   for M5: the M2 ledger named M3, but PRD §2 and §5 do not mention
   either. Owner's call; on a yes, `file` mode adds a line to epic #22.
-- **Never (recorded in the ADR from #290):** an SMTP adapter, until something
+- **Never (recorded in ADR 0042 decision 7):** an SMTP adapter, until something
   needs it and an ADR adds the dependency.
 
 Standing risks pulled in because this is their milestone: PLAN.md lists
@@ -77,8 +77,10 @@ Already filed, so skipped as drafts (no duplicates):
 - **#166:** templates can't name Foundation/CumulusData types.
   `needs-adr`, carried from M1 and M2. Mail templates will name `Date`;
   the ADR from #290 says whether it must close first. In the checklist below.
-- **#195:** host authorisation. `needs-adr`, no milestone. The ADR from #290's
-  base-URL setting may answer it; the ADR from #290 decides whether M3 pulls it.
+- **#195:** host authorisation. `needs-adr`, no milestone. Answered by ADR 0042
+  decision 4: `app.cumulus.baseURL` replaces `Host`-derived URLs (one line of
+  prose-swift, made by #307); `config.hosts`-style refusal is not built. Closes
+  with ADR 0042's PR.
 - **#254:** `parameterized` differs from Rails. Touched by mailing-list
   slugs (#312); not pulled.
 - **#255, #251, #230, #156, #141:** not M3.
@@ -122,8 +124,8 @@ wait on one of the first three.
 
 - [x] #289 — Design: CumulusQueue — `/design-api` (ADR 0040, 2026-12-09)
 - [x] #291 — Design: subscriber sessions, signed tokens, public form tokens — `/design-api` (ADR 0041, 2026-12-09)
-- [ ] #290 — Design: CumulusMail — `/design-api` (decides #166 and #195 for M3)
-- [ ] #166 — Gap: templates can't name Foundation/CumulusData types (carried from M2; `/design-api`; before #297 if the ADR from #290 says so)
+- [x] #290 — Design: CumulusMail — `/design-api` (ADR 0042, 2026-12-09; #166 does not block mail, #195 closes on decision 4)
+- [ ] #166 — Gap: templates can't name Foundation/CumulusData types (carried from M2; `/design-api`; not needed before #297, ADR 0042 decision 11)
 - [ ] #295 — ODM: conditional atomic updates and batches — `/design-api`
 - [ ] #292 — Queue: store, enqueue, atomic claim, retries
 - [ ] #293 — Queue: worker loop, graceful shutdown, stale-claim recovery

@@ -16,7 +16,7 @@ Vapor's HTTP client, which is already in the graph. That is the plan,
 not a missing dependency.
 
 ## App-developer API
-As the mail ADR settles it. Its sketch:
+As ADR 0042 (the mail ADR) settles it — ADR 0042 supersedes the sketch below. Its sketch:
 ```swift
 app.cumulus.mail.delivery = .sendGrid(apiKey: try Environment.require("SENDGRID_API_KEY"))
 ```

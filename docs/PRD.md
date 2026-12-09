@@ -41,7 +41,7 @@ One repository, one `Package.swift`, focused targets:
 | `CumulusTemplates` | The template compiler: lexer, parser, Swift codegen, diagnostics | (none — ERB is runtime) |
 | `CumulusTemplatePlugin` | SwiftPM build-tool plugin invoking the compiler | — |
 | `CumulusQueue` | Mongo-backed job queue: atomic claiming, retries, scheduled + recurring jobs, worker lifecycle | ActiveJob + Solid Queue |
-| `CumulusMail` | Mailer classes rendering templates; pluggable delivery (SendGrid HTTP first, file/log for dev) | ActionMailer |
+| `CumulusMail` | Mailers (structs returning `Mail` values) rendering templates; pluggable delivery (SendGrid HTTP first, file/log for dev) | ActionMailer |
 | `CumulusAssets` | Digest/fingerprint pipeline, importmap pinning, Tailwind CLI integration, vendored Turbo/Stimulus | Propshaft + importmap-rails |
 | `cumulus` (executable) | CLI: `new`, `generate`, `db`, `routes`, `dev`, `test` wrappers | rails CLI + generators |
 | `CumulusFixtures` | A miniature app used by integration tests | dummy app |
@@ -165,7 +165,7 @@ Adopted wholesale (locked): vendored Turbo + Stimulus served through importmap-s
 
 ### 4.5 CumulusQueue, cache, CumulusMail
 
-Locked: Mongo-backed, no Redis. Jobs are Codable structs claimed via atomic `findAndModify` under a lease, with configurable retries/backoff, and typed recurring schedules (`.everyMinute`, `.weekly`, `.monthly`, in UTC) replacing Prose's `publish_scheduled_posts` and `send_scheduled_newsletters` (`prune_post_versions` is enqueued per post, not recurring). Delayed execution is internal (retries) until a caller needs it. Workers run inside `serve`, as Prose's run inside Puma; a dedicated worker container arrives with a second server (ADR 0040). The cache store uses a TTL-indexed collection behind an ActiveSupport-style `cache.fetch(key, expiresIn:)`. Mailers are classes rendering the same HTML templates (plus text parts), delivering through a `MailDelivery` protocol — SendGrid HTTP in production, file/log adapters in development/test.
+Locked: Mongo-backed, no Redis. Jobs are Codable structs claimed via atomic `findAndModify` under a lease, with configurable retries/backoff, and typed recurring schedules (`.everyMinute`, `.weekly`, `.monthly`, in UTC) replacing Prose's `publish_scheduled_posts` and `send_scheduled_newsletters` (`prune_post_versions` is enqueued per post, not recurring). Delayed execution is internal (retries) until a caller needs it. Workers run inside `serve`, as Prose's run inside Puma; a dedicated worker container arrives with a second server (ADR 0040). The cache store uses a TTL-indexed collection behind an ActiveSupport-style `cache.fetch(key, expiresIn:)`. Mailers are plain structs whose methods return `Mail` values rendered from the same templates (plus `.text.txt` parts); `deliverLater` queues the rendered mail, and delivery goes through a `MailDelivery` protocol — SendGrid HTTP for all mail in production (no SMTP), file/log/recording adapters in development and test. Absolute URLs come from one `app.cumulus.baseURL` setting (ADR 0042).
 
 ### 4.6 CLI and generators
 

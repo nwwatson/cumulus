@@ -10,7 +10,7 @@ deliveries. `CumulusMail` depends on CumulusCore and CumulusView only;
 `Package.swift` gains the CumulusQueue edge here.
 
 ## App-developer API
-As the mail ADR (question 6) settles it. Its sketch:
+As ADR 0042 (the mail ADR) (question 6) settles it — ADR 0042 supersedes the sketch below. Its sketch:
 ```swift
 try await SubscriberMailer(site: site).confirmation(subscriber).deliverLater(on: req.queue)
 try await mail.deliverNow(on: req.mail)
