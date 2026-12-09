@@ -126,3 +126,9 @@ stub probe also on 6.2.4 noble; real-module scratch copy on macOS only)**
   `mongo:8` on a spare port (`-p 127.0.0.1:27204:27017`) and point
   `CUMULUS_TEST_MONGO_URL` at it. A cold scratch `swift build
   --build-tests` was not timed this run; budget 10 min and background it.
+
+**Multi-document update (#295, 2026-12-09):** `MongoCollection.updateMany(where:
+Document, to: Document)` sets `multi: true`; a `to:` of `$` operators is an
+update. Same `UpdateReply` (`updatableCount` = `n`), same read-writeErrors-
+first rule. MongoKitten ignores task cancellation mid-command, so a loop
+that should stop on cancel needs its own `Task.checkCancellation()`.
