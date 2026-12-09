@@ -49,6 +49,9 @@ private let generatedTree: [String] = [
     "app/assets/builds/.keep",
     "public/.keep",
     "public/robots.txt",
+    "public/404.html",
+    "public/422.html",
+    "public/500.html",
     "Tests/AppTests/AppTests.swift",
 ]
 

@@ -45,3 +45,4 @@ sessions append here before implementation begins.
 - [0036 — Scaffold form controls state their type: `as String` on `string` and `text` controls](0036-scaffold-form-controls-state-their-type.md)
 - [0037 — `Resources` serves `GET <base>/new/edit` as `edit("new")`](0037-resources-new-edit-alias.md)
 - [0038 — `SafeHTML` is refused in text-only positions (`<textarea>`, `<title>`, attribute values)](0038-safehtml-is-refused-in-text-only-positions.md)
+- [0039 — Error pages: `public/<status>.html` for browsers, JSON on request](0039-html-error-pages.md)
