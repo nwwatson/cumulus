@@ -65,6 +65,9 @@ Group(formToken: .skip) {                       // FormTokenCheck.skip
 
 *(ADR 0041 decision 4 adds a second use: the one-click unsubscribe resource.)*
 
+*(ADR 0044 builds `Post`, spelled `Post("webhooks/stripe", StripeWebhooks.receive)`,
+with no `to:`. It boots only inside `Group(formToken: .skip)`.)*
+
 ## Decisions
 
 ### 1. `TestBrowser`: a cookie jar and a token, built on Vapor alone

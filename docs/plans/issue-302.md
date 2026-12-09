@@ -621,3 +621,12 @@ set before ADR 0041 decided on no new API: the work is one new test
 suite, two small test additions, doc comments, a README section and
 pointer notes, with no behaviour change, and the only real hazards are
 the Linux `some` hang and keeping uncompiled README code true.
+
+## Amendment (2026-12-09): the #308 gap is fixed in this PR
+
+At the user's request, the gap under "One gap found" is closed here instead of
+being filed. ADR 0044 adds `Post`, a route that boots only inside
+`Group(formToken: .skip)` and whose action may answer 200, as RFC 8058 §3.1
+requires. The unsubscribe stand-in, the generated README, the `Group` docs, the
+conventions skill, and pointer notes in ADR 0041 and ADR 0032 now use
+`Get` plus `Post`. The new tests are in `Tests/CumulusCoreTests/PostRouteTests.swift`.

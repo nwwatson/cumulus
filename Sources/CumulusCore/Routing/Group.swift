@@ -29,8 +29,17 @@ import Vapor
 ///
 /// A mail provider's one-click unsubscribe POST (RFC 8058) is the other
 /// case: it arrives with no cookie, and the signed link in its URL is the
-/// credential. Put `.skip` on that resource only, never on the group that
-/// holds the site's browser forms (ADR 0041 decision 4).
+/// credential. Put `.skip` on those routes only, never on the group that
+/// holds the site's browser forms (ADR 0041 decision 4). Its POST answers
+/// 200, because RFC 8058 forbids a redirect, so it is a ``Post``, which
+/// boots only inside a `.skip` group (ADR 0044):
+///
+/// ```swift
+/// Group(formToken: .skip) {
+///     Get("unsubscribe", UnsubscribesController.show)
+///     Post("unsubscribe", UnsubscribesController.create)
+/// }
+/// ```
 ///
 /// MongoKitten also declares a `Group`: a file that imports both must write
 /// `CumulusCore.Group` (ADR 0024).

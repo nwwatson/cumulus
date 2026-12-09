@@ -23,6 +23,12 @@ public enum RouteError: Error, Equatable, CustomStringConvertible {
     /// refused rather than served without them.
     case secretsNotConfigured(method: String, path: String)
 
+    /// A ``Post`` outside `Group(formToken: .skip)`. A route that checks the
+    /// form token serves a browser form, which `Resource`/`Resources` and
+    /// ``FormOutcome`` answer; `Post` is for callers that send no token
+    /// (ADR 0044).
+    case postChecksFormToken(path: String, file: String, line: Int)
+
     public var description: String {
         switch self {
         case .placeholderCount(let pattern, let expected, let found, let file, let line):
@@ -35,6 +41,8 @@ public enum RouteError: Error, Equatable, CustomStringConvertible {
             "routes under \(path) name one placeholder differently (\(names.map { ":\($0)" }.joined(separator: ", "))); use one name"
         case .secretsNotConfigured(let method, let path):
             "\(method) \(path) needs signed cookies; call try app.cumulus.secrets.configure() before app.cumulus.routes(_:)"
+        case .postChecksFormToken(let path, let file, let line):
+            "\(file):\(line): Post(\"\(path)\") is outside Group(formToken: .skip); a browser form posts to a Resource and answers with FormOutcome"
         }
     }
 }

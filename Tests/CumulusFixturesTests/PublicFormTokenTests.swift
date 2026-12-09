@@ -69,12 +69,13 @@ private struct EmailPreferencesController: Controller {
     }
 }
 
-/// The one-click unsubscribe stand-in. It redirects: what #308's real
-/// action answers is not this suite's claim, only that it runs.
+/// The one-click unsubscribe stand-in. Its POST answers 200 with a page:
+/// RFC 8058 forbids a redirect, so it is a `Post`, not a `Resource`
+/// `create:` (ADR 0044).
 private struct UnsubscribesController: Controller {
-    func create(_ req: Request) async throws -> FormOutcome {
+    func create(_ req: Request) async throws -> Rendered<PublicPage> {
         req.record("unsubscribe#create")
-        return .redirect(to: PublicSiteRoutes.root.path())
+        return render(PublicPage())
     }
 
     func show(_ req: Request) async throws -> Rendered<PublicPage> {
@@ -97,7 +98,8 @@ private struct FeedsController: Controller {
 }
 
 /// ADR 0041's route shape: the public HTML group starts the form token,
-/// the one-click unsubscribe resource alone skips the check, and feeds,
+/// the one-click unsubscribe routes alone skip the check (ADR 0044's `Post`
+/// for the POST), and feeds,
 /// sitemap and robots sit in a group without the filter.
 private enum PublicSiteRoutes: RouteDefinition {
     static let root = Root(PublicPagesController.home)
@@ -110,9 +112,8 @@ private enum PublicSiteRoutes: RouteDefinition {
                 "email_preferences", show: EmailPreferencesController.show,
                 update: EmailPreferencesController.update)
             CumulusCore.Group(formToken: .skip) {
-                Resource(
-                    "unsubscribe", create: UnsubscribesController.create,
-                    show: UnsubscribesController.show)
+                Get("unsubscribe", UnsubscribesController.show)
+                Post("unsubscribe", UnsubscribesController.create)
             }
         }
         CumulusCore.Group(before: LoadSiteContext()) {
@@ -274,20 +275,23 @@ struct PublicFormTokenTests {
     }
 
     /// RFC 8058: the mail provider POSTs `List-Unsubscribe=One-Click` with
-    /// no cookie. The signed link is the credential (ADR 0041 decision 4).
-    @Test("a one-click unsubscribe POST with no cookie runs")
+    /// no cookie. The signed link is the credential (ADR 0041 decision 4),
+    /// and the answer is a 200 page, never a redirect (RFC 8058 §3.1,
+    /// ADR 0044).
+    @Test("a one-click unsubscribe POST with no cookie runs and answers 200")
     func oneClickUnsubscribe() async throws {
         try await withPublicSite { app, log in
             try await app.testing().test(
                 .POST, "/unsubscribe?token=abc", headers: ["Content-Type": Self.formType],
                 body: ByteBuffer(string: "List-Unsubscribe=One-Click")
             ) { response in
-                #expect(response.status == .seeOther)
+                #expect(response.status == .ok)
+                #expect(response.headers.first(name: .location) == nil)
             }
             #expect(log.actions == ["unsubscribe#create"])
 
             try await app.testing().test(.POST, "/unsubscribe?token=abc") { response in
-                #expect(response.status == .seeOther)
+                #expect(response.status == .ok)
             }
             #expect(log.actions == ["unsubscribe#create", "unsubscribe#create"])
         }

@@ -112,7 +112,8 @@ static var body: some RouteContent {
         root
         Resources(create: SubscriptionsController.create)
         Group(formToken: .skip) {
-            Resource("unsubscribe", create: UnsubscribesController.create, show: UnsubscribesController.show)
+            Get("unsubscribe", UnsubscribesController.show)
+            Post("unsubscribe", UnsubscribesController.create)
         }
     }
     Get("feed.xml", FeedsController.index)
@@ -127,6 +128,13 @@ The layout already writes `{ context.csrfMetaTags }`. Put
 token: a webhook, or a mail provider's one-click unsubscribe POST.
 Whatever is inside needs its own credential, such as a signed link. Do
 not use it to make a browser form work.
+
+Write actions in a `Resource` or `Resources` return `FormOutcome`: a
+redirect, or the form again with a 422. Turbo needs that. A caller that
+must get a 200 instead, such as the one-click unsubscribe POST (RFC 8058
+forbids a redirect), uses `Post("path", Controller.action)`. `Post`
+boots only inside `Group(formToken: .skip)`. If a browser form posts
+there too, give it `data-turbo="false"`.
 
 The token is a signed cookie, so `configure` must call
 `try app.cumulus.secrets.configure()` before
