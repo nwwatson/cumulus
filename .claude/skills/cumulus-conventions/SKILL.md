@@ -419,6 +419,11 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   `app.cumulus.queue.recurring`), enqueued with
   `try await req.queue.enqueue(…)`. Delivery is **at-least-once**: every job
   must be idempotent. Compare due times against `job.now`, not `Date()`.
+  Workers run inside `App serve`; there is no worker command.
+  `app.cumulus.queue.concurrency` (default 3) caps jobs in `perform` at
+  once, `app.cumulus.queue.pollInterval` (default 1 s) is the idle wait. At
+  shutdown `perform` is cancelled after 8 s and the job put back without
+  using an attempt: let `CancellationError` propagate.
 - There is no aggregation builder in M1 — rank in
   Swift or use `count(groupedBy:)`; if a page truly needs a pipeline, file
   the gap.

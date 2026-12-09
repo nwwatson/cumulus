@@ -1,0 +1,332 @@
+import CumulusData
+import Foundation
+import MongoKitten
+import Synchronization
+import Vapor
+
+/// The worker's fixed real-time durations (ADR 0040 §4, §7). Package-scoped:
+/// tests shorten them; an app cannot.
+package struct WorkerTimings: Sendable, Equatable {
+    /// How often a running job's lease is renewed. ADR 0040 §4: every 20 s,
+    /// a third of the 60-second lease.
+    package var heartbeatInterval: Duration
+    /// How long running jobs are given at shutdown before they are
+    /// cancelled and their claims released. ADR 0040 §7: 8 s, under
+    /// Docker's default 10-second stop timeout.
+    package var shutdownGrace: Duration
+
+    package init(heartbeatInterval: Duration = .seconds(20), shutdownGrace: Duration = .seconds(8)) {
+        self.heartbeatInterval = heartbeatInterval
+        self.shutdownGrace = shutdownGrace
+    }
+}
+
+/// The in-process worker `App serve` starts (ADR 0040 §7): it claims jobs
+/// one at a time, runs at most `concurrency` of them at once, waits
+/// `pollInterval` after a claim that found nothing or failed, renews each
+/// running job's lease, and at shutdown stops claiming, gives running jobs
+/// the grace period, then cancels them and releases their claims.
+///
+/// Package-scoped: an app configures it through ``JobQueue/concurrency``
+/// and ``JobQueue/pollInterval`` and never sees it. Rails analogue: Solid
+/// Queue's worker running inside Puma (`SOLID_QUEUE_IN_PUMA`).
+package final class QueueWorker: Sendable {
+    private let task: Task<Void, Never>
+    private let stopSignal: AsyncStream<Void>.Continuation
+    private let stopped = Mutex(false)
+    private let state: WorkerState
+
+    /// How many claims this worker has issued — read by tests to wait for
+    /// the worker to have looked, instead of sleeping.
+    package var claimsIssued: Int {
+        state.claimsIssued.withLock { $0 }
+    }
+
+    private init(loop: WorkerLoop) {
+        let (signal, continuation) = AsyncStream<Void>.makeStream()
+        self.stopSignal = continuation
+        self.state = loop.state
+        self.task = Task { await loop.run(until: signal) }
+    }
+
+    /// Starts a worker on the application's database, reading the queue's
+    /// settings once. Returns `nil`, having logged a warning, when no
+    /// database is connected.
+    package static func start(application: Application) -> QueueWorker? {
+        let queue = application.cumulus.queue
+        guard var db = application.cumulus.database.current else {
+            application.logger.warning(
+                """
+                queue: not running jobs: app.cumulus.queue.jobs is set but no database is connected; \
+                call app.cumulus.database.connect() in configure(_:)
+                """)
+            return nil
+        }
+        if let clock = queue.clock {
+            db = db.withClock(clock)
+        }
+        let loop = WorkerLoop(
+            runner: JobRunner(application: application, db: db), concurrency: queue.concurrency,
+            pollInterval: queue.pollInterval, timings: queue.timings, clock: db.clock,
+            logger: application.logger, state: WorkerState())
+        application.logger.info(
+            "queue: running jobs in this process, concurrency \(loop.concurrency), polling every \(loop.pollInterval)"
+        )
+        // #294: the scheduler starts and stops beside this worker.
+        return QueueWorker(loop: loop)
+    }
+
+    /// Stops claiming, gives running jobs the grace period, cancels and
+    /// releases what is still running, and returns when every job has
+    /// returned. A second call returns at once.
+    package func stop() async {
+        let first = stopped.withLock { stopped in
+            defer { stopped = true }
+            return !stopped
+        }
+        guard first else { return }
+        stopSignal.yield()
+        stopSignal.finish()
+        await task.value
+    }
+
+    /// Cancels the worker and every running job without waiting or
+    /// releasing: their claims are recovered when their leases expire.
+    package func cancel() {
+        task.cancel()
+    }
+}
+
+/// State the supervisor shares with the running jobs' tasks.
+private final class WorkerState: Sendable {
+    /// A running job's claim and stored name, by job id.
+    struct Held: Sendable {
+        var claim: ObjectID
+        var name: String
+    }
+
+    /// The jobs in `perform` whose claims this worker still holds. A job
+    /// leaves it when its `perform` returns (it records its own outcome) or
+    /// when the grace period expires (the worker releases it).
+    let running = Mutex<[ObjectID: Held]>([:])
+    let claimsIssued = Mutex(0)
+}
+
+/// What one of the supervisor's child tasks reports.
+private enum WorkerEvent: Sendable {
+    /// A claim at `now` returned a job, nothing, or an error.
+    case claimed(Result<JobRecord?, any Error>, now: Date)
+    /// A job's task returned.
+    case jobFinished
+    /// The poll interval passed.
+    case pollTimerFired
+    /// `stop()` was called (or the worker was cancelled).
+    case stopRequested
+    /// The shutdown grace passed.
+    case graceExpired
+    /// A timer was cancelled before it fired.
+    case timerCancelled
+}
+
+/// The supervisor: one task group whose children report events, and a loop
+/// over those events holding the loop's state in locals. Stopping is an
+/// event, not a cancellation, so the worker can stop claiming without
+/// cancelling its jobs.
+private struct WorkerLoop: Sendable {
+    let runner: JobRunner
+    let concurrency: Int
+    let pollInterval: Duration
+    let timings: WorkerTimings
+    let clock: @Sendable () -> Date
+    let logger: Logger
+    let state: WorkerState
+
+    private var store: JobStore { runner.store }
+
+    func run(until stopSignal: AsyncStream<Void>) async {
+        await withTaskGroup(of: WorkerEvent.self) { group in
+            group.addTask {
+                for await _ in stopSignal { break }
+                return .stopRequested
+            }
+            var jobsRunning = 0
+            var claiming = false
+            var polling = false
+            var stopping = false
+
+            func claimIfFree(_ group: inout TaskGroup<WorkerEvent>) {
+                guard !stopping, !claiming, !polling, jobsRunning < concurrency, !Task.isCancelled else {
+                    return
+                }
+                claiming = true
+                state.claimsIssued.withLock { $0 += 1 }
+                let now = clock().snappedToBSONMillisecond
+                group.addTask { [store] in
+                    do {
+                        return .claimed(.success(try await store.claim(at: now)), now: now)
+                    } catch {
+                        return .claimed(.failure(error), now: now)
+                    }
+                }
+            }
+
+            func startPollTimer(_ group: inout TaskGroup<WorkerEvent>) {
+                guard !stopping else { return }
+                polling = true
+                group.addTask { [pollInterval] in
+                    do {
+                        try await Task.sleep(for: pollInterval)
+                        return .pollTimerFired
+                    } catch {
+                        return .timerCancelled
+                    }
+                }
+            }
+
+            claimIfFree(&group)
+            while let event = await group.next() {
+                switch event {
+                case .claimed(.success(let record?), let now):
+                    claiming = false
+                    if stopping {
+                        await release(record)
+                    } else {
+                        start(record, claimedAt: now, in: &group)
+                        jobsRunning += 1
+                    }
+                case .claimed(.success(nil), _):
+                    claiming = false
+                    startPollTimer(&group)
+                case .claimed(
+                    .failure(JobStore.ClaimError.undecodableRecord(let id, let lastError, let parked)), _):
+                    // A job was consumed and parked, not a failed claim: log it
+                    // as `JobRunner.runNext` does and claim again at once.
+                    claiming = false
+                    var logger = logger
+                    logger[metadataKey: "job.id"] = "\(id.hexString)"
+                    logger.error("job failed: \(lastError)")
+                    if !parked {
+                        logger.warning(
+                            "job's claim was superseded by another worker; its outcome was not recorded")
+                    }
+                case .claimed(.failure(let error), _):
+                    claiming = false
+                    if !(stopping && error is CancellationError) {
+                        logger.error("job claim failed: \(error); trying again in \(pollInterval)")
+                    }
+                    startPollTimer(&group)
+                case .jobFinished:
+                    jobsRunning -= 1
+                case .pollTimerFired:
+                    polling = false
+                case .stopRequested:
+                    stopping = true
+                    if jobsRunning > 0 || claiming {
+                        group.addTask { [grace = timings.shutdownGrace] in
+                            do {
+                                try await Task.sleep(for: grace)
+                                return .graceExpired
+                            } catch {
+                                return .timerCancelled
+                            }
+                        }
+                    }
+                case .graceExpired:
+                    await releaseRunningJobs(cancelling: &group)
+                case .timerCancelled:
+                    break
+                }
+                if stopping {
+                    if jobsRunning == 0 && !claiming { break }
+                } else {
+                    claimIfFree(&group)
+                }
+            }
+            // Only timers and the spent stop waiter can remain.
+            group.cancelAll()
+        }
+    }
+
+    /// Starts `record`'s job as a child task, registered as held.
+    private func start(_ record: JobRecord, claimedAt now: Date, in group: inout TaskGroup<WorkerEvent>) {
+        guard let claim = record.claim else {
+            preconditionFailure("the claim returned an unclaimed job \(record.id)")
+        }
+        let id = record.id
+        state.running.withLock { $0[id] = WorkerState.Held(claim: claim, name: record.name) }
+        let supervision = JobSupervision(
+            heartbeatInterval: timings.heartbeatInterval, clock: clock,
+            stillHeld: { [state] in state.running.withLock { $0.removeValue(forKey: id) != nil } })
+        group.addTask { [runner, state, logger] in
+            do {
+                _ = try await runner.run(record, claimedAt: now, supervision: supervision)
+            } catch {
+                var logger = logger
+                logger[metadataKey: "job.id"] = "\(id.hexString)"
+                logger[metadataKey: "job.name"] = "\(record.name)"
+                logger[metadataKey: "job.attempt"] = "\(record.attempts)"
+                logger.error(
+                    """
+                    job \(record.name) \(id.hexString): recording its outcome failed: \(error); \
+                    it stays running until its lease expires
+                    """)
+            }
+            // A job failed before `perform` (unknown type, bad payload) never
+            // reached `stillHeld`.
+            state.running.withLock { _ = $0.removeValue(forKey: id) }
+            return .jobFinished
+        }
+    }
+
+    /// The grace period is over: mark every held job released (so its
+    /// runner writes nothing), cancel the jobs, write the releases, then
+    /// let the loop keep awaiting the jobs' tasks. Releasing before the jobs
+    /// return puts a job that ignores cancellation back in the queue even
+    /// if the process is then killed.
+    private func releaseRunningJobs(cancelling group: inout TaskGroup<WorkerEvent>) async {
+        let taken = state.running.withLock { running in
+            defer { running.removeAll() }
+            return running
+        }
+        group.cancelAll()
+        let now = clock().snappedToBSONMillisecond
+        for (id, held) in taken {
+            var logger = logger
+            logger[metadataKey: "job.id"] = "\(id.hexString)"
+            logger[metadataKey: "job.name"] = "\(held.name)"
+            do {
+                let matched = try await store.release(id: id, claim: held.claim, availableAt: now)
+                logger.warning(
+                    matched
+                        ? "job \(held.name) \(id.hexString) still running at shutdown: cancelled, and released to run again without using an attempt"
+                        : "job \(held.name) \(id.hexString) still running at shutdown: cancelled; its claim had already been superseded, so nothing was released"
+                )
+            } catch {
+                logger.error(
+                    """
+                    job \(held.name) \(id.hexString) still running at shutdown: cancelled, but releasing it failed: \
+                    \(error); it stays running until its lease expires
+                    """)
+            }
+        }
+    }
+
+    /// A claim that returned after shutdown began: put the job straight
+    /// back, uncounted, without running it.
+    private func release(_ record: JobRecord) async {
+        guard let claim = record.claim else { return }
+        var logger = logger
+        logger[metadataKey: "job.id"] = "\(record.id.hexString)"
+        logger[metadataKey: "job.name"] = "\(record.name)"
+        do {
+            _ = try await store.release(
+                id: record.id, claim: claim, availableAt: clock().snappedToBSONMillisecond)
+        } catch {
+            logger.error(
+                """
+                job \(record.name) \(record.id.hexString) was claimed as shutdown began, but releasing it failed: \
+                \(error); it stays running until its lease expires
+                """)
+        }
+    }
+}

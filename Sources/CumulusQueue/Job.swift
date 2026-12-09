@@ -35,6 +35,19 @@
 /// second run does no harm — claim a field with a conditional update before
 /// doing the work, or record what was done and skip it.
 ///
+/// **Jobs run inside `App serve`**; there is no worker command. Each
+/// process runs up to `app.cumulus.queue.concurrency` jobs at once (default
+/// 3) and looks for work every `app.cumulus.queue.pollInterval` (default
+/// 1 s) when idle. `db prepare`, `db seed`, `routes`, `assets build` and
+/// tests run none.
+///
+/// **Let cancellation through.** At shutdown running jobs get 8 seconds;
+/// then `perform` is cancelled and the job is put back to run again on the
+/// next boot, without using an attempt. Let `CancellationError` propagate
+/// (`try await` it, or check `Task.checkCancellation()` in a long loop): a
+/// job that ignores cancellation holds up shutdown, and its half-done work
+/// runs again anyway.
+///
 /// The stored name is ``name``, which defaults to the type's name: a job
 /// renamed in Swift overrides `name` to keep its already-enqueued jobs
 /// runnable.

@@ -15,11 +15,37 @@ package enum JobOutcome: Equatable, Sendable {
     /// (the lease expired and another claim took the job). Nothing was
     /// written.
     case superseded
+    /// The worker released the claim at shutdown while `perform` ran
+    /// (ADR 0040 §7): the release already put the job back, uncounted, so
+    /// the runner wrote nothing.
+    case released
+}
+
+/// What a worker gives ``JobRunner/run(_:claimedAt:supervision:)`` to watch
+/// over a running job: the lease's heartbeat and the shutdown release.
+package struct JobSupervision: Sendable {
+    /// How often the job's lease is renewed while `perform` runs.
+    package var heartbeatInterval: Duration
+    /// The clock each renewal measures the new lease end from.
+    package var clock: @Sendable () -> Date
+    /// Called once, after `perform` returned or threw and the heartbeat
+    /// stopped: `false` means the worker released this claim at shutdown,
+    /// so the runner must write nothing.
+    package var stillHeld: @Sendable () -> Bool
+
+    package init(
+        heartbeatInterval: Duration, clock: @escaping @Sendable () -> Date,
+        stillHeld: @escaping @Sendable () -> Bool
+    ) {
+        self.heartbeatInterval = heartbeatInterval
+        self.clock = clock
+        self.stillHeld = stillHeld
+    }
 }
 
 /// Runs claimed jobs and records their outcomes (ADR 0040 §4, §5).
-/// Package-scoped: the worker loop (#293) and the test helpers of ADR 0040
-/// §9 wrap it.
+/// Package-scoped: the worker loop (``QueueWorker``) and the test helpers of
+/// ADR 0040 §9 wrap it.
 package struct JobRunner: Sendable {
     package let application: Application
     package let store: JobStore
@@ -61,8 +87,16 @@ package struct JobRunner: Sendable {
     /// 6. `perform` throws otherwise → retried at `now` +
     ///    `retryDelay(after: attempts)`.
     ///
+    /// With `supervision` (a worker's run), `perform` runs beside a
+    /// heartbeat that renews the lease every
+    /// ``JobSupervision/heartbeatInterval``; after `perform`, the heartbeat
+    /// is stopped first, then a released claim returns
+    /// ``JobOutcome/released`` without writing.
+    ///
     /// Throws only when a store write itself fails.
-    package func run(_ record: JobRecord, claimedAt now: Date) async throws -> JobOutcome {
+    package func run(_ record: JobRecord, claimedAt now: Date, supervision: JobSupervision? = nil)
+        async throws -> JobOutcome
+    {
         guard let claim = record.claim else {
             preconditionFailure("JobRunner.run given an unclaimed job \(record.id)")
         }
@@ -96,9 +130,20 @@ package struct JobRunner: Sendable {
         let context = JobContext(
             application: application, db: store.db, queue: queue, logger: logger, attempt: record.attempts,
             now: now)
-        do {
-            try await job.perform(context)
-        } catch {
+        let thrown: (any Error)?
+        if let supervision {
+            thrown = await performWithHeartbeat(
+                job, context, record: record, claim: claim, supervision: supervision, logger: logger)
+            guard supervision.stillHeld() else { return .released }
+        } else {
+            do {
+                try await job.perform(context)
+                thrown = nil
+            } catch {
+                thrown = error
+            }
+        }
+        if let error = thrown {
             let message = String(describing: error)
             if error is any UnretryableError || record.attempts >= type.maxAttempts {
                 return try await fail(message)
@@ -112,6 +157,66 @@ package struct JobRunner: Sendable {
         }
         let matched = try await store.succeed(id: record.id, claim: claim)
         return matched ? .succeeded : superseded(logger)
+    }
+
+    /// Runs `perform` with a sibling task renewing the lease, and returns
+    /// what `perform` threw. The heartbeat is cancelled and awaited before
+    /// this returns, so it cannot race the outcome write (a renewal landing
+    /// after the success delete would warn of a lease that was not lost).
+    private func performWithHeartbeat(
+        _ job: any Job, _ context: JobContext, record: JobRecord, claim: ObjectID,
+        supervision: JobSupervision, logger: Logger
+    ) async -> (any Error)? {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                await heartbeat(record: record, claim: claim, supervision: supervision, logger: logger)
+            }
+            let thrown: (any Error)?
+            do {
+                try await job.perform(context)
+                thrown = nil
+            } catch {
+                thrown = error
+            }
+            group.cancelAll()
+            await group.waitForAll()
+            return thrown
+        }
+    }
+
+    /// Renews the lease every interval until cancelled. A renewal that
+    /// matches nothing means another worker took the job: warn once, stop
+    /// renewing, and let the job finish (ADR 0040 §4). A renewal that throws
+    /// is warned about and tried again next interval.
+    private func heartbeat(record: JobRecord, claim: ObjectID, supervision: JobSupervision, logger: Logger)
+        async
+    {
+        let interval = supervision.heartbeatInterval
+        while true {
+            do {
+                try await Task.sleep(for: interval)
+            } catch {
+                return
+            }
+            let availableAt = supervision.clock().addingTimeInterval(JobStore.lease).snappedToBSONMillisecond
+            do {
+                if try await store.heartbeat(id: record.id, claim: claim, availableAt: availableAt) {
+                    continue
+                }
+                if Task.isCancelled { return }
+                logger.warning(
+                    """
+                    job \(record.name) \(record.id.hexString) lost its lease: its heartbeat matched nothing, \
+                    so another worker may run it too; letting it finish
+                    """)
+                return
+            } catch {
+                if Task.isCancelled { return }
+                logger.warning(
+                    "job \(record.name) \(record.id.hexString) heartbeat failed: \(error); trying again in \(interval)"
+                )
+            }
+        }
     }
 
     private func superseded(_ logger: Logger) -> JobOutcome {
