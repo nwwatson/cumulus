@@ -102,8 +102,11 @@ let package = Package(
             ],
             swiftSettings: strictWarnings
         ),
+        // Vapor for `Application`, `Request`, `Client` and `Logger` (the
+        // delivery seam, ADR 0042 decision 7); already in the graph.
         .target(
-            name: "CumulusMail", dependencies: ["CumulusCore", "CumulusView"],
+            name: "CumulusMail",
+            dependencies: ["CumulusCore", "CumulusView", .product(name: "Vapor", package: "vapor")],
             swiftSettings: strictWarnings
         ),
         // Foundation + CumulusView only (ADR 0011): the digest, load-path scan,
@@ -125,7 +128,7 @@ let package = Package(
         .target(
             name: "CumulusFixtures",
             dependencies: [
-                "CumulusCore", "CumulusView", "CumulusData", "CumulusTesting",
+                "CumulusCore", "CumulusView", "CumulusData", "CumulusMail", "CumulusTesting",
                 .product(name: "Vapor", package: "vapor"),
             ],
             exclude: ["README.md"],
@@ -213,9 +216,17 @@ let package = Package(
             swiftSettings: strictWarnings
         ),
         .testTarget(
+            name: "CumulusMailTests",
+            dependencies: [
+                "CumulusMail", "CumulusCore", "CumulusView",
+                .product(name: "VaporTesting", package: "vapor"),
+            ],
+            swiftSettings: strictWarnings
+        ),
+        .testTarget(
             name: "CumulusFixturesTests",
             dependencies: [
-                "CumulusFixtures", "CumulusView", "CumulusData", "CumulusTesting",
+                "CumulusFixtures", "CumulusView", "CumulusData", "CumulusMail", "CumulusTesting",
                 .product(name: "VaporTesting", package: "vapor"),
                 .product(name: "MongoKitten", package: "MongoKitten"),
             ],

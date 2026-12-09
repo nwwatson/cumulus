@@ -31,6 +31,10 @@ extension Application.Cumulus {
     /// ``RouteError/secretsNotConfigured(method:path:)`` unless
     /// `app.cumulus.secrets.configure()` was called first (ADR 0029
     /// decision 1).
+    ///
+    /// Outside development and testing, the app then refuses to boot unless
+    /// ``baseURL`` was set (ADR 0042 decision 4): see
+    /// ``BaseURLError/notSet(environment:)``.
     public func routes<R: RouteDefinition>(_ table: R.Type) throws {
         var registrar = RouteRegistrar()
         R.body.collect(into: &registrar)
@@ -82,6 +86,9 @@ extension Application.Cumulus {
         // `Application.execute()` merges sync commands over async ones, so a
         // future sync stock `routes` would shadow this one.
         application.asyncCommands.use(RouteTableCommand(), as: "routes")
+        // The one call every app makes, so the base URL's boot refusal
+        // (ADR 0042 decision 4) is installed here, once per application.
+        installBaseURLBootHandler()
     }
 
     /// Every route registered through ``routes(_:)``, in registration order,

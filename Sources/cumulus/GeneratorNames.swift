@@ -97,7 +97,7 @@ struct GeneratorNames: Equatable {
         // What `cumulus new` and `g auth` write.
         "Response", "Environment", "Root", "FileMiddleware", "RouteDefinition", "RouteContent", "Importmap",
         "LoggingSystem", "Embedded", "Resource", "Abort", "BeforeFilter", "SecureToken", "WriteContext",
-        "AsyncPasswordHasher", "Regex", "Substring", "ClosedRange", "TimeInterval", "Unicode",
+        "AsyncPasswordHasher", "Regex", "Substring", "ClosedRange", "TimeInterval", "Unicode", "BaseURL",
         // The same, in places the test's regex does not look: `= RequestLocal<…>()`,
         // `inout ValidationErrors<…>` and `: String, Codable, Sendable`.
         "RequestLocal", "ValidationErrors", "Codable",

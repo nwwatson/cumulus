@@ -49,3 +49,4 @@ sessions append here before implementation begins.
 - [0040 — CumulusQueue: Codable jobs, one leased collection, typed schedules, workers in `serve`](0040-queue.md)
 - [0041 — Public sessions and signed tokens: `SignedMessage`, a form token on every public page, subscriber sessions in app code](0041-public-sessions-and-signed-tokens.md)
 - [0042 — CumulusMail: mailers are structs returning `Mail`, rendered mail is queued, SendGrid HTTP only](0042-mail.md)
+- [0043 — Mail refuses to send without a sender or with control characters in a header value](0043-mail-sender-and-header-safety.md)

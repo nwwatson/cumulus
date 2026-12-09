@@ -10,7 +10,8 @@ extension Application {
     /// The `app.cumulus` namespace: where each Cumulus subsystem hangs its
     /// application-level configuration (`app.cumulus.database` from
     /// CumulusData, ADR 0013 §10; `app.cumulus.routes(_:)`, ADR 0010;
-    /// `app.cumulus.secrets`, ADR 0029).
+    /// `app.cumulus.secrets`, ADR 0029; `app.cumulus.baseURL`, ADR 0042;
+    /// `app.cumulus.mail` from CumulusMail, ADR 0042).
     /// CumulusCore owns the namespace; other targets extend it. Rails
     /// analogue: `Rails.application.config`.
     ///

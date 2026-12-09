@@ -778,6 +778,55 @@ release build. Mount it with `try app.assets.configure(importmap: importmap)`
   (`app.assets`, middleware, the command) lives in `CumulusCore`. The
   digest is FNV-1a 64 on purpose — it is a cache-buster.
 
+## Mail (CumulusMail, ADR 0042 and ADR 0043)
+
+#297 landed `Mail`, `BaseURL` and `deliverNow`; the file and SendGrid
+adapters (#298, #299), `deliverLater` (#300) and `cumulus g mailer` (#303)
+follow. A mailer is a plain struct — no `Mailer` protocol, no base class —
+whose methods return `Mail`, or `Mail?` to decline (Rails' early `return`):
+
+```swift
+// app/mailers/SubscriberMailer.swift — Rails: app/mailers/subscriber_mailer.rb
+struct SubscriberMailer {
+    var baseURL: BaseURL   // app.cumulus.baseURL — Rails: default_url_options
+
+    func confirmation(_ subscriber: Subscriber, token: String) -> Mail {
+        let link = baseURL.absolute(Routes.subscriberSession.path().query(["token": token]))
+        return Mail(
+            to: EmailAddress(subscriber.email), subject: "Confirm your subscription",
+            html: SubscriberMailerConfirmation(magicLink: link),      // subscriber_mailer/confirmation.html
+            text: SubscriberMailerConfirmationText(magicLink: link))  // subscriber_mailer/confirmation.text.txt
+    }
+}
+
+try await mailer.digest(subscriber, posts: posts)?.deliverNow(on: req.mail)   // nil sends nothing
+```
+
+- Views are ordinary templates under `app/views/<mailer>/`: `<action>.html`
+  (with `@layout(Layouts.Mailer(…))` and components as on any page) and
+  `<action>.text.txt` → `<Mailer><Action>Text` (no `@layout` in text).
+  `Mail.init` takes both parts and renders them at once.
+- Absolute links: `baseURL.absolute(Routes.x.path(…))`. `configure.swift`
+  sets `if let url = Environment.get("APP_URL") { app.cumulus.baseURL = try BaseURL(url) }`
+  before `routes(_:)`; development and testing default to
+  `http://localhost:8080`, every other environment refuses to boot without
+  it (`BaseURLError.notSet`). Never write `?? "http://localhost:8080"` — it
+  defeats the refusal.
+- The sender is configuration: `app.cumulus.mail.defaultFrom =
+  EmailAddress(…)` (Rails' `default from:`). `Mail` has no `from`; with no
+  default, delivery throws `MailDeliveryError.noSender`.
+- The one header is `listUnsubscribe:` (writes the RFC 8058 pair). No
+  headers dictionary. A control character (CR, LF, NUL, NEL…; tab is fine)
+  in the recipient, sender, subject or `listUnsubscribe` is refused at
+  delivery with `.unsafeHeaderValue(field:)`, naming the field, never the
+  value.
+- `app.cumulus.mail.delivery` defaults to `.log` (logs, sends nothing).
+- **Mail templates get the empty `RenderContext()`**: `context.flash`, the
+  CSRF members and `importmapTags` are empty, and `context.assetPath` is
+  relative — don't use it in a mail. Use absolute URLs for images.
+- **A mail template must not read a `RequestLocal`** (`Current.site`): there
+  is no request, and the read traps. Pass what the layout needs as props.
+
 ## Testing rules
 
 - Swift Testing only (`@Test`, `#expect`, `@Suite`).

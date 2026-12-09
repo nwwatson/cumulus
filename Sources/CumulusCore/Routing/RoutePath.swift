@@ -4,7 +4,8 @@
 /// Rails analogue: what a `*_path` helper returns. It is
 /// `CustomStringConvertible`, so a template writes `href={ Routes.root.path() }`
 /// and `HTMLBuffer.text(_:)` escapes it like any other value (ADR 0010 §7).
-/// Absolute URLs wait on #118.
+/// For an absolute URL, hand it to `app.cumulus.baseURL`'s
+/// ``BaseURL/absolute(_:)`` (ADR 0042 decision 4).
 public struct RoutePath: Sendable, Hashable, CustomStringConvertible {
     /// The path, with any query string: `/posts?page=2`.
     public let description: String

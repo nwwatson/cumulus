@@ -19,6 +19,10 @@ services:
       - "8080:8080"
     environment:
       MONGO_URL: mongodb://mongo:27017/__DATABASE_NAME___production
+      # The origin absolute URLs (mail links) are built from. Production
+      # refuses to boot without it; set it to the public origin when you
+      # deploy.
+      APP_URL: http://localhost:8080
       # Signs the session, flash and form-token cookies. Uncomment once
       # configure.swift calls app.cumulus.secrets.configure() (cumulus g auth
       # and g scaffold ask for it). Every compose command then needs the
