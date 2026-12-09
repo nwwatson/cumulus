@@ -586,3 +586,37 @@ two ADR conflicts that must be settled before the build.
 - Remove the validator, pass again at the same instant: exactly one job.
 - Another pass: still one job.
 - Mutant to kill: drop the release. The second pass then enqueues nothing.
+
+## Amendment 2 — one failing schedule must not starve the rest (focused review of 036a308; owner: fix in this PR)
+
+**Problem.** `runDueSchedules` throws at the first error. With Amendment 1's release, a schedule whose enqueue fails every time (a payload that will not encode, an insert a validator always refuses) re-claims, fails, releases and throws on every pass. Every schedule declared after it never runs. Before Amendment 1 its stuck claim let the retry pass move on.
+
+**Fix (CumulusQueue only).**
+1. **Run every schedule each pass.** In `runDueSchedules`, an error from one schedule (claim, insert, enqueue or release) is recorded and the loop continues with the next schedule. After the loop, if any schedule failed, throw.
+   - With one failure, throw that error unchanged, so existing callers and tests that match the error type keep working.
+   - With several, throw a package `RecurringPassFailed` carrying `[(key: String, error: any Error)]`, in declaration order; its description names every key.
+   - The scheduler's "pass failed … trying again after pollInterval" behaviour is unchanged. `runRecurring(at:)` still throws when a schedule failed, but only after running the others.
+2. **Doc comment on `runDueSchedules`**, replacing "Throws the first error and stops" and the "at least once" sentence:
+   - every schedule is attempted each pass, and a failing one does not stop the rest;
+   - a released tick is retried by the next pass;
+   - a tick can be enqueued twice when an insert landed but its reply was lost, which is acceptable because jobs are idempotent (ADR 0040 §4);
+   - a tick can still be lost in §6's crash window.
+3. **Log wording.**
+   - The "releasing the claim failed" line says the tick "may be lost".
+   - The no-match line says the claim was no longer held, so another process claimed a later tick or the document is gone, and this tick is not retried here.
+   - The `release` doc comment notes that `false` can also mean the document is gone.
+
+**Tests** (`QueueRecurringTests`, Mongo, existing suite traits). Make a job fail every time without breaking its neighbours: a test job type whose `encode(to:)` throws, defined in the test file.
+- `failingScheduleDoesNotStarveTheRest`: `[everyMinute(AlwaysFailsToEncodeJob), everyMinute(RecordingJob)]`, recorded at t0, one pass at t0+60. The pass throws, and `RecordingJob` has exactly 1 job. A second pass at the same instant throws again, still 1 `RecordingJob` job, and the failing schedule's `lastRunAt` is t0.
+  - Mutant to kill: stop at the first error (the old behaviour).
+- `twoFailingSchedulesAreBothNamed`: two always-failing schedules; the thrown error names both keys.
+- Tighten `failedEnqueueReleasesTheTick`: assert `lastRunAt == t0` exactly, not `< tick`.
+- `failedEnqueueReleasesToThePreviousTickAfterMissedTicks`: `lastRunAt` 11 minutes stale, fail at t0+600. Expect `lastRunAt == t0+540`, then one job after the failure clears.
+  - Kills `back = .distantPast` and "restore the old value".
+- `releaseDoesNotUndoALaterClaim` (store-level): claim(t+60), claim(t+120), `release(tick: t+60, back: t)` returns `false` and `lastRunAt` stays t+120.
+  - Kills the unconditional release.
+- `runRecurringReleasesOnFirstSightFailure`: `runRecurring(at: t0)` on an empty database with the `cumulus_jobs` validator. It throws, leaves 0 jobs and `lastRunAt == t0 − 60`. With the validator removed, `runRecurring(at: t0)` leaves exactly 1 job.
+  - Kills "`.run` path without release".
+- Rename `lastRunAtNeverMovesBack` to say what it pins: a claim never moves `lastRunAt` back.
+
+No ADR change in this PR. The release rule and its duplicate window go into ADR 0040 §6 as a one-bullet amendment if the owner asks.
