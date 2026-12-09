@@ -28,6 +28,14 @@ extension JobQueue {
     /// The job is enqueued with `availableAt` and `enqueuedAt` at `instant`,
     /// not at the tick. Throws the first error and stops; a later pass
     /// passes over the schedules this one already claimed.
+    ///
+    /// When the enqueue after a claim throws, the claim is released —
+    /// `lastRunAt` goes back to the schedule's previous tick, if it still
+    /// equals this one — so the next pass claims the tick again; then the
+    /// enqueue's error is rethrown. Delivery is therefore at least once, as
+    /// for any queued job (ADR 0040 §4): an insert that landed but whose
+    /// reply was lost is enqueued again by that retry. If the release fails
+    /// or matches nothing, the tick is lost and an error is logged.
     package func runDueSchedules(at instant: Date, unseen: UnseenSchedule, on db: Database) async throws {
         let store = RecurringStore(db: db)
         let stamped = db.withClock { instant }
@@ -35,7 +43,7 @@ extension JobQueue {
             let key = schedule.key
             let tick = schedule.latestTick(atOrBefore: instant)
             if try await store.claim(key: key, tick: tick) {
-                try await enqueue(schedule, tick: tick, at: instant, on: stamped)
+                try await enqueueClaimed(schedule, tick: tick, at: instant, on: stamped, store: store)
                 continue
             }
             guard try await store.insertIfAbsent(key: key, lastRunAt: tick) else { continue }
@@ -45,8 +53,39 @@ extension JobQueue {
                     "queue: recurring \(key) seen for the first time; recorded \(tick), runs from the next tick"
                 )
             case .run:
-                try await enqueue(schedule, tick: tick, at: instant, on: stamped)
+                try await enqueueClaimed(schedule, tick: tick, at: instant, on: stamped, store: store)
             }
+        }
+    }
+
+    /// Enqueues the job for a tick this pass has claimed. If the enqueue
+    /// throws, releases the claim back to the schedule's previous tick, logs
+    /// whether the tick will be retried or is lost, and rethrows the
+    /// enqueue's error.
+    private func enqueueClaimed(
+        _ schedule: Recurring, tick: Date, at instant: Date, on db: Database, store: RecurringStore
+    ) async throws {
+        do {
+            try await enqueue(schedule, tick: tick, at: instant, on: db)
+        } catch {
+            let key = schedule.key
+            let back = schedule.latestTick(atOrBefore: tick.addingTimeInterval(-1))
+            do {
+                if try await store.release(key: key, tick: tick, back: back) {
+                    application.logger.error(
+                        "queue: recurring \(key) failed to enqueue for its tick at \(tick): \(error); released the claim, the tick is retried on the next pass"
+                    )
+                } else {
+                    application.logger.error(
+                        "queue: recurring \(key) failed to enqueue for its tick at \(tick): \(error); the claim was no longer held, the tick at \(tick) is lost"
+                    )
+                }
+            } catch let releaseError {
+                application.logger.error(
+                    "queue: recurring \(key) failed to enqueue for its tick at \(tick): \(error); releasing the claim failed: \(releaseError), the tick at \(tick) is lost"
+                )
+            }
+            throw error
         }
     }
 

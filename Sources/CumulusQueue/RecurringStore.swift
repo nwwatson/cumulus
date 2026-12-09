@@ -51,6 +51,23 @@ package struct RecurringStore: Sendable {
         return reply.updatableCount == 1
     }
 
+    /// Releases a claim whose enqueue failed: the conditional update
+    /// `{ _id: key, lastRunAt: tick } → { $set: { lastRunAt: back } }`,
+    /// with `back` earlier than `tick`, so the next pass can claim `tick`
+    /// again. Returns whether it matched; `false` means `lastRunAt` no
+    /// longer equals `tick` — another process has claimed a later tick —
+    /// and the condition keeps this from undoing that claim.
+    package func release(key: String, tick: Date, back: Date) async throws -> Bool {
+        let reply = try await collection.updateOne(
+            where: ["_id": key, "lastRunAt": tick],
+            to: ["$set": ["lastRunAt": back] as Document])
+        // A refused update also reports zero matched, so read the errors first.
+        if let refusal = reply.writeErrors?.first {
+            throw WriteRefused(key: key, code: refusal.code, message: refusal.message)
+        }
+        return reply.updatableCount == 1
+    }
+
     /// Inserts `{ _id: key, lastRunAt: tick }` unless a document for `key`
     /// exists. Returns `true` when it inserted, `false` when another process
     /// had the document (a duplicate `_id`, code 11000). The driver does not

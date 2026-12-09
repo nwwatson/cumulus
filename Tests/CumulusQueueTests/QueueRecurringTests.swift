@@ -40,6 +40,14 @@ private func storedState(_ db: Database) async throws -> ([Document], [String]) 
     return (try await recurringDocuments(db), jobs)
 }
 
+/// Runs `command` against `db` and requires `ok: 1`.
+private func runCommand(_ command: Document, on db: Database) async throws {
+    let connection = try await db.mongo.pool.next(for: .writable)
+    try await connection.executeEncodable(
+        command, namespace: db.mongo.commandNamespace, sessionId: connection.implicitSessionId
+    ).assertOK()
+}
+
 @Suite(
     "Queue recurring ticks",
     .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() },
@@ -164,6 +172,38 @@ struct QueueRecurringTests {
                 try stored.map { try BSONDecoder().decode(RecordingJob.self, from: $0.payload).note }
                     == ["weekly", "monthly"])
             #expect(try await lastRunAt(monthly.key, on: db) == seconds(60))
+        }
+    }
+
+    @Test("a failed enqueue releases its claim, and the next pass at the same instant enqueues the tick once")
+    func failedEnqueueReleasesTheTick() async throws {
+        let schedule = Recurring.everyMinute(RecordingJob(token: newToken()))
+        try await withQueue(jobs: [], recurring: [schedule]) { app, db async throws in
+            let queue = app.cumulus.queue
+            try await queue.runDueSchedules(at: t0, unseen: .recordOnly, on: db)
+
+            // The server refuses every job insert: no job's `name` is an int.
+            // Not `db.close()`: an operation on a closed connection can hang.
+            try await runCommand(
+                [
+                    "create": JobRecord.collection,
+                    "validator": ["name": ["$type": "int"] as Document] as Document,
+                ], on: db)
+            await #expect(throws: (any Error).self) {
+                try await queue.runDueSchedules(at: seconds(60), unseen: .recordOnly, on: db)
+            }
+            #expect(try await JobRecord.count(on: db) == 0)
+            let released = try #require(try await lastRunAt(schedule.key, on: db))
+            #expect(released < seconds(60))
+
+            try await runCommand(
+                ["collMod": JobRecord.collection, "validator": [:] as Document], on: db)
+            try await queue.runDueSchedules(at: seconds(60), unseen: .recordOnly, on: db)
+            #expect(try await JobRecord.count(on: db) == 1)
+            #expect(try await lastRunAt(schedule.key, on: db) == seconds(60))
+
+            try await queue.runDueSchedules(at: seconds(60), unseen: .recordOnly, on: db)
+            #expect(try await JobRecord.count(on: db) == 1)
         }
     }
 
