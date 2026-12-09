@@ -133,6 +133,9 @@ static var body: some RouteContent {
 }
 ```
 
+*(ADR 0044: `unsubscribe` is `Get` plus `Post`, not a `Resource`. Its POST
+answers 200, and a `create:` cannot.)*
+
 ```swift
 // prose-swift: app/models/Current+Subscriber.swift, beside g auth's
 // Current+Authentication.swift (ADR 0035)
@@ -323,6 +326,13 @@ need the token, so the exemption would be undone one milestone later.
 
 *Rejected:* a form token on the unsubscribe POST. The provider's POST has no
 cookie, so one-click would always fail.
+
+*(Amended by ADR 0044: a `Resource` `create:` must return `FormOutcome`,
+which is only a 303 or a 422, and RFC 8058 §3.1 forbids a redirect. So the
+POST is `Post("unsubscribe", UnsubscribesController.create)` inside the
+`.skip` group, beside `Get("unsubscribe", UnsubscribesController.show)`. It
+answers 200 with the done page, and the confirmation page's form sets
+`data-turbo="false"`.)*
 
 ### 5. Resuming a subscriber session is app code
 

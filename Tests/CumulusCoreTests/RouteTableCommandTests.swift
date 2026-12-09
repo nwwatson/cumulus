@@ -33,6 +33,34 @@ final class CapturingConsole: Console {
     func clear(_ type: ConsoleClear) {}
 }
 
+/// A one-click unsubscribe resource: its POST arrives with no cookie, so it
+/// skips the form-token check (ADR 0041 decision 4). Concrete return types:
+/// `some` over a test type hangs Swift 6.2.4 on Linux (#194).
+struct OneClickUnsubscribesController: Controller {
+    func create(_ req: Request) async throws -> FormOutcome {
+        .redirect(to: SkippedResourceRoutes.unsubscribe.path())
+    }
+
+    func show(_ req: Request) async throws -> Rendered<FormTokenPage> {
+        render(FormTokenPage())
+    }
+}
+
+/// `Vapor.Routes` makes a bare `Routes` ambiguous in this file.
+enum SkippedResourceRoutes: RouteDefinition {
+    static let unsubscribe = Resource(
+        "unsubscribe", create: OneClickUnsubscribesController.create,
+        show: OneClickUnsubscribesController.show)
+
+    static var body: some RouteContent {
+        CumulusCore.Group(before: StartFormToken()) {
+            CumulusCore.Group(formToken: .skip) {
+                unsubscribe
+            }
+        }
+    }
+}
+
 @Suite("Route table command")
 struct RouteTableCommandTests {
     private static func entry(
@@ -154,6 +182,27 @@ struct RouteTableCommandTests {
                 "GET    /admin/posts      PostsController#index",
             ])
         #expect(lines.allSatisfy { !$0.hasSuffix(" ") })
+    }
+
+    /// `marksFormTokenOptOuts` builds its rows by hand; this registers a
+    /// real `Resource` and prints it through the command.
+    @Test("marks a Resource inside Group(formToken: .skip)")
+    func marksASkippedResource() async throws {
+        try await withApp { app in
+            try app.cumulus.secrets.configure()
+            try app.cumulus.routes(SkippedResourceRoutes.self)
+            let expected = [
+                "POST  /unsubscribe  OneClickUnsubscribesController#create  StartFormToken, formToken: .skip",
+                "GET   /unsubscribe  OneClickUnsubscribesController#show    StartFormToken",
+            ]
+            #expect(RouteTableFormat.lines(app.cumulus.routeTable) == expected)
+
+            let console = CapturingConsole()
+            var context = CommandContext(console: console, input: CommandInput(arguments: ["App"]))
+            context.application = app
+            try await app.asyncCommands.commands["routes"]!.run(using: &context)
+            #expect(console.lines == expected)
+        }
     }
 
     @Test("the command prints no row for a hidden _method handler")
