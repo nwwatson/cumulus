@@ -4,15 +4,15 @@ import MongoKitten
 import Testing
 
 // File-scope names a default can mean. `c` and `decoder` are also the names
-// `init(from:)` gives its locals; the macro renames those when a default
-// mentions them, so the defaults below must still mean these constants.
+// `init(from:)` gives its locals; the macro never copies a default into
+// `init(from:)`, so the defaults below must still mean these constants.
 private let c = 5
 private let decoder = 7
 private let e = 13
 
-/// Statics declared in the body are qualified with `Self.`; `late` is declared
-/// in an extension, which a macro cannot see, so its default is written
-/// `Self.late`.
+/// A default runs as the property's own initial value, never copied into
+/// `init(from:)`, so it may name a static bare wherever it is declared — in
+/// the body or in an extension (`late`) — or reach one through an expression.
 @Model("static_defaults")
 private struct StaticDefaults {
     static let d = 3, f = 4
@@ -24,6 +24,8 @@ private struct StaticDefaults {
     var z: Int = e
     var w: Int? = f
     var q: Int = Self.late
+    var r: Int = late
+    var t: Int = d + 1
 }
 
 extension StaticDefaults {
@@ -62,6 +64,8 @@ struct ModelMacroDefaultTests {
         #expect(model.z == 13)
         #expect(model.w == 4)
         #expect(model.q == 11)
+        #expect(model.r == 11)
+        #expect(model.t == 4)
 
         let embedded = try BSONDecoder().decode(StaticEmbedded.self, from: Document())
         #expect(embedded.x == "three")
