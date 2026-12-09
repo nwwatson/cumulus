@@ -7,7 +7,8 @@ import Testing
 /// non-HTML buffers (#173, ADR 0012, the `view-` fixtures) and `HTMLBuffer.css`
 /// inside `<style>` (#165, ADR 0021, the `view-css-` fixtures),
 /// `HTMLBuffer.escaped` in text-only positions (#274, ADR 0038, the
-/// `view-escaped-` fixtures), and the validation rules (#204, ADR 0030, the `validation-` fixture) that no
+/// `view-escaped-` fixtures), the validation rules (#204, ADR 0030, the `validation-` fixture), and
+/// `Query.updateAll` with no change (#295, ADR 0046, `update-all-without-changes.swift`) that no
 /// runtime test can pin: each fixture under `CompileFail/` is handed to
 /// `swiftc -typecheck` against the `CumulusData` module `swift build` just
 /// produced, and must fail at its marked line.
@@ -201,6 +202,17 @@ struct CompileFailTests {
         try Self.expectCompileFailure(
             fixture: "view-escaped-optional-safehtml.swift",
             naming: ["'escaped' is unavailable", "SafeHTML is written raw", "`?.value`"]
+        )
+    }
+
+    @Test(
+        "updateAll with no change does not compile",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func updateAllWithoutChangesDoesNotCompile() throws {
+        try Self.expectCompileFailure(
+            fixture: "update-all-without-changes.swift",
+            naming: ["missing argument for parameter #1"]
         )
     }
 
