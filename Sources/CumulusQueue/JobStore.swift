@@ -3,7 +3,8 @@ import Foundation
 import MongoKitten
 
 /// Every driver call the queue makes on `cumulus_jobs` (ADR 0040 §4): the
-/// insert, the claim, and the three outcome writes. Package-scoped; no
+/// insert, the claim, the three outcome writes, the heartbeat and the
+/// release at shutdown. Package-scoped; no
 /// driver type leaves this target.
 ///
 /// Every write after the claim filters on `{ _id, claim }`, so a worker
@@ -107,6 +108,35 @@ package struct JobStore: Sendable {
                     "lastError": lastError,
                 ] as Document,
                 "$unset": ["claim": ""] as Document,
+            ])
+        return reply.updatableCount == 1
+    }
+
+    /// Heartbeat: renews a running job's lease to `availableAt`, so no other
+    /// worker claims it while it runs. Returns whether `claim` still held
+    /// it; `false` means the lease had already expired and another worker
+    /// took the job.
+    package func heartbeat(id: ObjectID, claim: ObjectID, availableAt: Date) async throws -> Bool {
+        let reply = try await collection.updateOne(
+            where: ["_id": id, "claim": claim],
+            to: ["$set": ["availableAt": availableAt] as Document])
+        return reply.updatableCount == 1
+    }
+
+    /// Release at shutdown: the job is `ready` again from `availableAt`,
+    /// unclaimed, and with the claim's attempt taken back, so a deploy does
+    /// not use up its retries (ADR 0040 §7). Returns whether `claim` still
+    /// held it.
+    package func release(id: ObjectID, claim: ObjectID, availableAt: Date) async throws -> Bool {
+        let reply = try await collection.updateOne(
+            where: ["_id": id, "claim": claim],
+            to: [
+                "$set": [
+                    "state": JobRecord.State.ready.rawValue,
+                    "availableAt": availableAt,
+                ] as Document,
+                "$unset": ["claim": ""] as Document,
+                "$inc": ["attempts": -1] as Document,
             ])
         return reply.updatableCount == 1
     }

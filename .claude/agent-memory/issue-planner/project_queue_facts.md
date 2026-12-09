@@ -1,6 +1,6 @@
 ---
 name: cumulus-queue-facts
-description: Verified facts for planning CumulusQueue work (ADR 0040) — the claim through MongoKitten, @Model on a package struct with a Document field, payload coding through an existential, the stdlib `Job` name, test isolation per database, and the ledger gap around ADR 0040 §9's test helpers
+description: Verified facts for planning CumulusQueue work (ADR 0040) — the claim through MongoKitten, @Model on a package struct with a Document field, payload coding through an existential, the stdlib `Job` name, test isolation per database, #318 owning ADR 0040 §9's helpers, and running `serve` in-process (wrapper command, signals, shutdown order, closed-pool stand-in for a dead server)
 metadata:
   type: project
 ---
@@ -58,13 +58,42 @@ and drop it.
   only success paths, because the commands call `exit(_:)`.
 
 **Ledger**
-- ADR 0040 §9's `enqueued(_:)` and `performEnqueued(at:)` had no owning
-  issue on 2026-12-09 (#294 owns `runRecurring`; #300/#303 consume
-  `performEnqueued`). Check whether a follow-up was filed before planning
-  #293, #300 or #303.
+- ADR 0040 §9's `enqueued(_:)` and `performEnqueued(at:)` are owned by #318
+  (filed 2026-12-09; blocks #300 and #303). #294 owns `runRecurring`.
 - ADR 0040 names only `QueueError.unregistered(name:)`; other error
   spellings are undecided. ADR 0042 §6 expects a package-scoped
   framework-job list in CumulusQueue (#300).
+
+**Running `serve` in-process (probed 2026-12-09 planning #293, macOS 6.4.2;
+Linux unprobed)**
+- Probe method that sees `package` seams: `git archive HEAD | tar -x` into
+  the scratchpad, add a temporary test file to the copy, `swift test
+  --filter`. Cold build about 6 minutes, rebuild 80 s. Run it with
+  `run_in_background`, never a trailing `&` (the shell exits and kills it).
+- A struct conforming to `AnyAsyncCommand` can wrap
+  `app.asyncCommands.commands["serve"]` and run a hook after it;
+  `app.asyncCommands.use(wrapper, as: "serve", isDefault:
+  app.asyncCommands.defaultCommand is ServeCommand)` keeps bare `App`
+  working. `["App", "routes"]` never reaches the wrapper. `["App", "--port",
+  "0"]` is `Unknown command` — set `app.http.server.configuration.port = 0`
+  instead.
+- `Application.make(Environment(name: "testing", arguments: ["App",
+  "serve"]))` + `app.startup()` returns once bound;
+  `app.http.server.shared.localAddress?.port` + `app.client.get` reach it.
+- An app whose `startup()` threw or that is dropped without
+  `asyncShutdown()` crashes the test process (`ServeCommand did not shutdown
+  before deinit`).
+- After `ServeCommand` ran, SIGINT and SIGTERM stay `SIG_IGN` in the process
+  on macOS, even after shutdown; a test helper restores `SIG_DFL`.
+- `asyncShutdown()` runs lifecycle `shutdownAsync` before storage shutdown:
+  inside it the database still pings and the HTTP server still answers.
+- After `await db.close()`, `JobStore.claim` (and `ping`) throw in under
+  0.1 ms every time — the in-process stand-in for an unreachable server (it
+  does not reconnect, so it cannot test recovery).
+- `try? await Task.sleep` returns at once in a cancelled task; a test job
+  that must ignore cancellation waits via `Task.detached { … }.value`.
+- `t0` in QueueTestSupport is 2027-01-15: a job enqueued with the wall clock
+  stops being claimable by a `t0`-clocked worker after that date.
 
 Related: [[cumulus-odm-write-facts]], [[cumulus-fixture-and-test-facts]],
 [[cumulus-public-type-naming-facts]].

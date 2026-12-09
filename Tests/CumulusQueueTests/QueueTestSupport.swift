@@ -8,6 +8,10 @@ import Testing
 import Vapor
 import VaporTesting
 
+#if canImport(Darwin)
+    import Darwin
+#endif
+
 // Shared by the Mongo-backed queue cases.
 //
 // Isolation: the claim takes the oldest claimable job in the whole
@@ -47,6 +51,156 @@ func withQueue(
             throw error
         }
         try await db.mongo.drop()
+    }
+}
+
+// MARK: Serving apps
+
+/// One app the serving helper made, with the log lines it recorded.
+struct ServingApp {
+    let app: Application
+    let logs: QueueLogs
+
+    /// The worker `serve` started; `nil` before `startup()` and under any
+    /// other command.
+    var worker: QueueWorker? { app.cumulus.queue.worker }
+
+    /// The port the server bound, once `startup()` returned.
+    var port: Int? { app.http.server.shared.localAddress?.port }
+}
+
+/// Makes `count` apps on one scratch database — "two `Application`s in one
+/// test process stand in for two containers" — each with `arguments` as its
+/// command line, bound to an ephemeral port on 127.0.0.1, connected, with
+/// `jobs` registered and the suite's short timings (poll 20 ms, heartbeat
+/// 50 ms, grace 200 ms); `configure` then adjusts each. The apps are handed
+/// to `body` not yet started: the body calls `try await app.startup()`.
+///
+/// `body` also gets a separate connection to the same database, which
+/// outlives the apps' own. Cleanup runs on the failure path too: every app
+/// not already shut down is shut down (an app dropped without
+/// `asyncShutdown()` crashes the process), the database is dropped, and on
+/// Darwin SIGINT and SIGTERM are restored to their defaults (`serve` leaves
+/// them ignored).
+func withServingApps(
+    _ count: Int = 1, arguments: [String] = ["App", "serve"], jobs: [any Job.Type],
+    configure: (Application) async throws -> Void = { _ in },
+    _ body: ([ServingApp], Database) async throws -> Void
+) async throws {
+    let url = try scratchDatabaseURL()
+    let inspector = try await TestDatabase.connect(to: url)
+    var apps: [ServingApp] = []
+    func cleanUp() async {
+        for served in apps where !served.app.didShutdown {
+            try? await served.app.asyncShutdown()
+        }
+        try? await inspector.mongo.drop()
+        await inspector.close()
+        #if canImport(Darwin)
+            signal(SIGINT, SIG_DFL)
+            signal(SIGTERM, SIG_DFL)
+        #endif
+    }
+    do {
+        for _ in 0..<count {
+            let logs = QueueLogs()
+            let app = try await Application.make(
+                Environment(name: "testing", arguments: arguments),
+                logger: Logger(label: "cumulus.queue.worker-test") { _ in QueueLogHandler(logs: logs) })
+            apps.append(ServingApp(app: app, logs: logs))
+            app.http.server.configuration.hostname = "127.0.0.1"
+            app.http.server.configuration.port = 0
+            app.console = CapturingConsole()
+            try await app.cumulus.database.connect(to: url)
+            app.cumulus.queue.jobs = jobs
+            app.cumulus.queue.pollInterval = .milliseconds(20)
+            app.cumulus.queue.timings = WorkerTimings(
+                heartbeatInterval: .milliseconds(50), shutdownGrace: .milliseconds(200))
+            try await configure(app)
+        }
+        try await body(apps, inspector)
+    } catch {
+        await cleanUp()
+        throw error
+    }
+    await cleanUp()
+}
+
+// MARK: Clock and waiting
+
+/// A settable clock for `app.cumulus.queue.clock`, starting at `t0`.
+final class TestClock: Sendable {
+    private let instant = Mutex(t0)
+
+    func set(_ date: Date) {
+        instant.withLock { $0 = date }
+    }
+
+    var now: @Sendable () -> Date {
+        { self.instant.withLock { $0 } }
+    }
+}
+
+/// Polls `condition` every 10 ms until it holds, recording an issue and
+/// returning `false` when `within` passes first. Every wait in the worker
+/// suite is one of these.
+@discardableResult
+func eventually(
+    within limit: Duration = .seconds(10), _ comment: Comment,
+    sourceLocation: SourceLocation = #_sourceLocation, _ condition: () async throws -> Bool
+) async throws -> Bool {
+    let deadline = ContinuousClock.now.advanced(by: limit)
+    while ContinuousClock.now < deadline {
+        if try await condition() { return true }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    if try await condition() { return true }
+    Issue.record("timed out after \(limit): \(comment)", sourceLocation: sourceLocation)
+    return false
+}
+
+// MARK: Logs
+
+/// Log lines with their level and metadata (the handler's own merged with
+/// the event's): `JobRunner` puts `job.id`, `job.name` and `job.attempt` in
+/// metadata, not in the message.
+final class QueueLogs: Sendable {
+    struct Entry: Sendable {
+        var level: Logger.Level
+        var message: String
+        var metadata: [String: String]
+    }
+
+    private let recorded = Mutex<[Entry]>([])
+
+    var entries: [Entry] { recorded.withLock { $0 } }
+
+    func append(_ entry: Entry) {
+        recorded.withLock { $0.append(entry) }
+    }
+
+    func entries(_ level: Logger.Level, containing text: String) -> [Entry] {
+        entries.filter { $0.level == level && $0.message.contains(text) }
+    }
+}
+
+struct QueueLogHandler: LogHandler {
+    let logs: QueueLogs
+    var metadata: Logger.Metadata = [:]
+    var metadataProvider: Logger.MetadataProvider?
+    var logLevel: Logger.Level = .info
+
+    subscript(metadataKey key: String) -> Logger.Metadata.Value? {
+        get { metadata[key] }
+        set { metadata[key] = newValue }
+    }
+
+    func log(event: LogEvent) {
+        let merged = metadata.merging(event.metadata ?? [:]) { $1 }
+        logs.append(
+            QueueLogs.Entry(
+                level: event.level, message: event.message.description,
+                metadata: merged.mapValues { "\($0)" }))
     }
 }
 
@@ -143,6 +297,84 @@ struct StrictJob: Job {
 /// Never registered.
 struct NotListedJob: Job {
     func perform(_ job: JobContext) async throws {}
+}
+
+// MARK: Gated jobs
+
+/// What the ``GatedJob``s of one token have done.
+struct GateState: Sendable {
+    var started = 0
+    var inFlight = 0
+    var maxInFlight = 0
+    var finished = 0
+    /// How many more jobs may pass the gate; `Int.max` once opened for all.
+    var permits = 0
+}
+
+private let gates = Mutex<[String: GateState]>([:])
+
+func gate(_ token: String) -> GateState {
+    gates.withLock { $0[token] ?? GateState() }
+}
+
+/// Lets `count` waiting ``GatedJob``s of `token` through.
+func openGate(_ token: String, count: Int = 1) {
+    gates.withLock { $0[token, default: GateState()].permits += count }
+}
+
+/// Lets every ``GatedJob`` of `token` through, now and later.
+func openGateForAll(_ token: String) {
+    gates.withLock { $0[token, default: GateState()].permits = .max }
+}
+
+/// Records that it started, raises its token's in-flight count (keeping the
+/// maximum), then waits, checking every 5 ms, until the test opens the
+/// token's gate; then records its run. The cooperative form waits with
+/// `try await Task.sleep`, which throws on cancellation; the stubborn form
+/// waits through a detached task, which cancellation does not interrupt.
+struct GatedJob: Job {
+    var token: String
+    var stubborn = false
+
+    func perform(_ job: JobContext) async throws {
+        gates.withLock { all in
+            all[token, default: GateState()].started += 1
+            all[token, default: GateState()].inFlight += 1
+            let state = all[token, default: GateState()]
+            all[token, default: GateState()].maxInFlight = max(state.maxInFlight, state.inFlight)
+        }
+        defer { gates.withLock { $0[token, default: GateState()].inFlight -= 1 } }
+        while !passGate() {
+            if stubborn {
+                await Task.detached { try? await Task.sleep(for: .milliseconds(5)) }.value
+            } else {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+        }
+        gates.withLock { $0[token, default: GateState()].finished += 1 }
+        try await record(token, job)
+    }
+
+    private func passGate() -> Bool {
+        gates.withLock { all in
+            let permits = all[token, default: GateState()].permits
+            guard permits > 0 else { return false }
+            if permits != .max { all[token, default: GateState()].permits = permits - 1 }
+            return true
+        }
+    }
+}
+
+/// Records its run, then enqueues a ``RecordingJob`` with `childToken`
+/// through `job.queue`.
+struct EnqueuingJob: Job {
+    var token: String
+    var childToken: String
+
+    func perform(_ job: JobContext) async throws {
+        try await record(token, job)
+        try await job.queue.enqueue(RecordingJob(token: childToken))
+    }
 }
 
 // MARK: Console

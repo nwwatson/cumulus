@@ -66,11 +66,91 @@ public struct JobQueue: Sendable {
         nonmutating set {
             application.storage[JobsKey.self] = newValue
             application.cumulus.registerFrameworkModel(JobRecord.self)
-            if application.storage[QueueConfiguredKey.self] != true {
-                application.storage[QueueConfiguredKey.self] = true
-                application.lifecycle.use(QueueBootHandler())
-            }
+            installOnce()
         }
+    }
+
+    /// Installs, once per application, what an app with jobs needs: the
+    /// boot check and the worker's shutdown (``QueueBootHandler``), and
+    /// `serve` wrapped so it starts the worker (``ServeCommandWithWorkers``).
+    /// Called by every setter that gives the queue something to run.
+    package func installOnce() {
+        guard application.storage[QueueConfiguredKey.self] != true else { return }
+        application.storage[QueueConfiguredKey.self] = true
+        application.lifecycle.use(QueueBootHandler())
+        let commands = application.asyncCommands
+        if let serve = commands.commands["serve"] {
+            application.asyncCommands.use(
+                ServeCommandWithWorkers(serve: serve), as: "serve",
+                isDefault: commands.defaultCommand is ServeCommand)
+        }
+    }
+
+    /// The worker `App serve` started; `nil` under any other command, in a
+    /// test-booted app, and before `serve` runs.
+    package internal(set) var worker: QueueWorker? {
+        get { application.storage[WorkerKey.self] }
+        nonmutating set { application.storage[WorkerKey.self] = newValue }
+    }
+
+    /// How many jobs this process runs at once. Set it in `configure(_:)`:
+    ///
+    /// ```swift
+    /// app.cumulus.queue.concurrency = 3
+    /// ```
+    ///
+    /// At most this many jobs are in `perform` at the same time. Defaults to
+    /// 3. Read once, when `App serve` starts its worker, so its place in
+    /// `configure(_:)` does not matter. A value below 1 is a programmer
+    /// error and traps, naming the value.
+    ///
+    /// Rails analogue: `threads` in Solid Queue's `config/queue.yml` (Prose's
+    /// `JOB_CONCURRENCY`).
+    public var concurrency: Int {
+        get { application.storage[ConcurrencyKey.self] ?? 3 }
+        nonmutating set {
+            precondition(newValue >= 1, "app.cumulus.queue.concurrency must be at least 1, got \(newValue)")
+            application.storage[ConcurrencyKey.self] = newValue
+        }
+    }
+
+    /// How long a worker with a free slot waits after a claim found nothing
+    /// (or failed, as when MongoDB is unreachable) before claiming again.
+    /// Set it in `configure(_:)`:
+    ///
+    /// ```swift
+    /// app.cumulus.queue.pollInterval = .seconds(1)
+    /// ```
+    ///
+    /// Defaults to 1 second. Read once, when `App serve` starts its worker,
+    /// so its place in `configure(_:)` does not matter. Zero or less is a
+    /// programmer error and traps, naming the value.
+    ///
+    /// Rails analogue: `polling_interval` in Solid Queue's
+    /// `config/queue.yml`.
+    public var pollInterval: Duration {
+        get { application.storage[PollIntervalKey.self] ?? .seconds(1) }
+        nonmutating set {
+            precondition(
+                newValue > .zero, "app.cumulus.queue.pollInterval must be greater than zero, got \(newValue)")
+            application.storage[PollIntervalKey.self] = newValue
+        }
+    }
+
+    /// The worker's heartbeat cadence and shutdown grace. Package-scoped:
+    /// tests shorten them; apps cannot change them (ADR 0040 §4, §7).
+    package var timings: WorkerTimings {
+        get { application.storage[TimingsKey.self] ?? WorkerTimings() }
+        nonmutating set { application.storage[TimingsKey.self] = newValue }
+    }
+
+    /// The clock the worker claims with and public ``enqueue(_:)`` stamps
+    /// with; `nil`, the default, means the database's own clock (the wall
+    /// clock). Package-scoped: tests set it so a job enqueued from inside a
+    /// running job is stamped on the same clock the worker claims with.
+    package var clock: (@Sendable () -> Date)? {
+        get { application.storage[ClockKey.self] }
+        nonmutating set { application.storage[ClockKey.self] = newValue }
     }
 
     /// Every job type a stored name can resolve to: today ``jobs``. The one
@@ -102,7 +182,7 @@ public struct JobQueue: Sendable {
             preconditionFailure(
                 "queue.enqueue used before app.cumulus.database.connect() — call it in configure(_:)")
         }
-        try await enqueue(job, availableAt: nil, on: db)
+        try await enqueue(job, availableAt: nil, on: clock.map { db.withClock($0) } ?? db)
     }
 
     /// ``enqueue(_:)`` on an explicit database, claimable from `availableAt`
@@ -143,7 +223,27 @@ private struct JobsKey: StorageKey {
     typealias Value = [any Job.Type]
 }
 
-/// Whether `jobs`' setter has installed the boot check.
+/// Whether ``JobQueue/installOnce()`` has run.
 private struct QueueConfiguredKey: StorageKey {
     typealias Value = Bool
+}
+
+private struct ConcurrencyKey: StorageKey {
+    typealias Value = Int
+}
+
+private struct PollIntervalKey: StorageKey {
+    typealias Value = Duration
+}
+
+private struct TimingsKey: StorageKey {
+    typealias Value = WorkerTimings
+}
+
+private struct ClockKey: StorageKey {
+    typealias Value = @Sendable () -> Date
+}
+
+private struct WorkerKey: StorageKey {
+    typealias Value = QueueWorker
 }

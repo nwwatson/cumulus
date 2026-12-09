@@ -129,7 +129,7 @@ wait on one of the first three.
 - [ ] #295 — ODM: conditional atomic updates and batches — `/design-api`
 - [x] #292 — Queue: store, enqueue, atomic claim, retries
 - [ ] #318 — CumulusTesting: `enqueued` and `performEnqueued`, ADR 0040 §9 (follow-up found planning #292; blocks #300 and #303)
-- [ ] #293 — Queue: worker loop, graceful shutdown, stale-claim recovery
+- [x] #293 — Queue: worker loop, graceful shutdown, stale-claim recovery
 - [ ] #294 — Queue: recurring jobs
 - [ ] #305 — Risk: claiming and recurring enqueue under concurrent workers and crashes
 - [x] #296 — ODM: after-write hooks, or the verdict against them (verdict: explicit call, ADR 0040 §8; closes with ADR 0040's PR)

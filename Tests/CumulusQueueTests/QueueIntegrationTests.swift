@@ -365,6 +365,60 @@ struct QueueIntegrationTests {
         }
     }
 
+    // MARK: Heartbeat and release
+
+    @Test("a heartbeat renews its own claim's lease and matches nothing for another claim")
+    func heartbeatRenewsOnlyItsOwnClaim() async throws {
+        try await withQueue(jobs: [RecordingJob.self]) { app, db async throws in
+            try await app.cumulus.queue.enqueue(RecordingJob(token: newToken()), availableAt: t0, on: db)
+            let store = JobStore(db: db)
+            let job = try #require(try await store.claim(at: t0))
+            let claim = try #require(job.claim)
+
+            #expect(try await store.heartbeat(id: job.id, claim: claim, availableAt: seconds(80)))
+            var stored = try await storedJob(db)
+            #expect(stored.availableAt == seconds(80))
+            #expect(stored.state == .running)
+            #expect(stored.claim == claim)
+            #expect(stored.attempts == 1)
+
+            #expect(
+                try await store.heartbeat(id: job.id, claim: ObjectID(), availableAt: seconds(200)) == false)
+            stored = try await storedJob(db)
+            #expect(stored.availableAt == seconds(80))
+            #expect(stored.claim == claim)
+        }
+    }
+
+    @Test("a release puts the job back ready, unclaimed and with its attempt uncounted")
+    func releaseReturnsJobUncounted() async throws {
+        try await withQueue(jobs: [RecordingJob.self]) { app, db async throws in
+            try await app.cumulus.queue.enqueue(RecordingJob(token: newToken()), availableAt: t0, on: db)
+            let store = JobStore(db: db)
+            let job = try #require(try await store.claim(at: t0))
+            let claim = try #require(job.claim)
+
+            #expect(try await store.release(id: job.id, claim: ObjectID(), availableAt: seconds(5)) == false)
+            var raw = try await rawJob(db)
+            #expect(raw["state"] as? String == "running")
+            #expect(raw["claim"] as? ObjectID == claim)
+            #expect(raw["attempts"] as? Int == 1)
+            #expect(raw["availableAt"] as? Date == seconds(JobStore.lease))
+
+            #expect(try await store.release(id: job.id, claim: claim, availableAt: seconds(5)))
+            raw = try await rawJob(db)
+            #expect(raw["state"] as? String == "ready")
+            #expect(raw["availableAt"] as? Date == seconds(5))
+            #expect(raw.keys.contains("claim") == false)
+            #expect(raw["attempts"] as? Int == 0)
+
+            #expect(try await store.claim(at: seconds(4.999)) == nil)
+            let again = try #require(try await store.claim(at: seconds(5)))
+            #expect(again.id == job.id)
+            #expect(again.attempts == 1)
+        }
+    }
+
     // MARK: db prepare
 
     @Test("db prepare creates cumulus_jobs' sparse availableAt index without the app listing a model")

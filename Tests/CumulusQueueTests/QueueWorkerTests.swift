@@ -1,0 +1,472 @@
+import CumulusCore
+import CumulusData
+import CumulusTesting
+import Foundation
+import MongoKitten
+import Testing
+import Vapor
+import VaporTesting
+
+@testable import CumulusQueue
+
+// ADR 0040 §4 and §7 against a real server: the worker `App serve` starts,
+// its concurrency limit and polling, the lease's heartbeat, recovery of a
+// dead worker's claim, and the shutdown that releases what is still
+// running. Every case serves real apps on ephemeral ports against its own
+// scratch database (`withServingApps`, QueueTestSupport.swift), with short
+// real durations for the sleeps and a `TestClock` for stored instants.
+// Every wait is an `eventually`; a case asserting that nothing happened
+// first waits for the worker to have claimed at least twice more.
+
+private func seconds(_ n: Double) -> Date {
+    t0.addingTimeInterval(n)
+}
+
+/// The one stored job, decoded.
+private func storedJob(_ db: Database) async throws -> JobRecord? {
+    try await JobRecord.first(on: db)
+}
+
+/// The URL of `path` on the port `served` bound.
+private func url(_ served: ServingApp, _ path: String) throws -> URI {
+    let port = try #require(served.port, "the app has not bound a port")
+    return URI(string: "http://127.0.0.1:\(port)\(path)")
+}
+
+/// A root holding one stylesheet, for `App assets build`.
+private func assetRoot() throws -> URL {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("cumulus-queue-assets-\(UUID().uuidString)", isDirectory: true)
+    let stylesheet = root.appendingPathComponent("app/assets/stylesheets/app.css")
+    try FileManager.default.createDirectory(
+        at: stylesheet.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("body { color: red; }\n".utf8).write(to: stylesheet)
+    return root
+}
+
+@Suite(
+    "Queue worker",
+    .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() }
+)
+struct QueueWorkerTests {
+    // MARK: Which commands run the worker
+
+    @Test("a running serve performs an enqueued job without the test calling perform")
+    func workerRunsEnqueuedJob() async throws {
+        try await withServingApps(jobs: [RecordingJob.self], configure: { $0.get("plain") { _ in "ok" } }) {
+            apps, db in
+            let served = apps[0]
+            try await served.app.startup()
+            #expect(served.worker != nil)
+
+            let token = newToken()
+            try await served.app.cumulus.queue.enqueue(RecordingJob(token: token))
+            try await eventually("the job ran") { runs(token).count == 1 }
+            try await eventually("the job was deleted") { try await JobRecord.count(on: db) == 0 }
+            #expect(runs(token).count == 1)
+
+            let response = try await served.app.client.get(url(served, "/plain"))
+            #expect(response.status == .ok)
+        }
+    }
+
+    @Test("a bare App, whose default command is serve, runs the worker")
+    func defaultCommandStartsWorker() async throws {
+        try await withServingApps(arguments: ["App"], jobs: [RecordingJob.self]) { apps, db in
+            let served = apps[0]
+            try await served.app.startup()
+            #expect(served.worker != nil)
+
+            let token = newToken()
+            try await served.app.cumulus.queue.enqueue(RecordingJob(token: token))
+            try await eventually("the job ran") { runs(token).count == 1 }
+            try await eventually("the job was deleted") { try await JobRecord.count(on: db) == 0 }
+        }
+    }
+
+    @Test(
+        "db prepare, db seed, routes and assets build start no worker",
+        arguments: [
+            ["App", "db", "prepare"], ["App", "db", "seed"], ["App", "routes"], ["App", "assets", "build"],
+        ]
+    )
+    func nonServeCommandsStartNoWorker(arguments: [String]) async throws {
+        let root = try assetRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try await withServingApps(
+            arguments: arguments, jobs: [RecordingJob.self],
+            configure: { app in
+                if arguments.contains("assets") {
+                    app.directory = DirectoryConfiguration(workingDirectory: root.path + "/")
+                    app.assets.configure()
+                }
+            }
+        ) { apps, db in
+            let app = apps[0].app
+            try await app.cumulus.queue.enqueue(RecordingJob(token: newToken()))
+            try await app.startup()
+            #expect(app.cumulus.queue.worker == nil)
+            let job = try #require(try await storedJob(db))
+            #expect(job.state == .ready)
+            #expect(job.attempts == 0)
+        }
+    }
+
+    @Test("an application booted for tests starts no worker")
+    func testBootedAppStartsNoWorker() async throws {
+        try await withQueue(jobs: [RecordingJob.self]) { app, db async throws in
+            app.get("plain") { _ in "ok" }
+            try await app.cumulus.queue.enqueue(RecordingJob(token: newToken()))
+            try await app.testing().test(.GET, "plain") { response in
+                #expect(response.status == .ok)
+            }
+            try await app.testing(method: .running(port: 0)).test(.GET, "plain") { response in
+                #expect(response.status == .ok)
+            }
+            #expect(app.cumulus.queue.worker == nil)
+            let job = try #require(try await storedJob(db))
+            #expect(job.state == .ready)
+            #expect(job.attempts == 0)
+        }
+    }
+
+    // MARK: Concurrency and polling
+
+    @Test("with concurrency N no more than N jobs are in perform at once")
+    func workerHonoursConcurrency() async throws {
+        try await withServingApps(jobs: [GatedJob.self], configure: { $0.cumulus.queue.concurrency = 2 }) {
+            apps, db in
+            let served = apps[0]
+            let token = newToken()
+            for _ in 0..<6 {
+                try await served.app.cumulus.queue.enqueue(GatedJob(token: token))
+            }
+            try await served.app.startup()
+            let worker = try #require(served.worker)
+
+            try await eventually("two jobs are in flight") { gate(token).inFlight == 2 }
+            let claimed = try await JobRecord.all(on: db).filter { $0.state == .running }
+            #expect(claimed.count == 2)
+            // A heartbeat landing proves time passed with the worker full.
+            let leases = Dictionary(uniqueKeysWithValues: claimed.map { ($0.id, $0.availableAt) })
+            try await eventually("a heartbeat renewed a lease") {
+                try await JobRecord.all(on: db).contains {
+                    $0.state == .running && leases[$0.id] != $0.availableAt
+                }
+            }
+            let states = try await JobRecord.all(on: db).map(\.state)
+            #expect(states.filter { $0 == .running }.count == 2)
+            #expect(states.filter { $0 == .ready }.count == 4)
+            #expect(worker.claimsIssued == 2)
+
+            for next in 3...6 {
+                openGate(token)
+                try await eventually("job \(next) started") { gate(token).started == next }
+            }
+            openGateForAll(token)
+            try await eventually("all six ran") { runs(token).count == 6 }
+            try await eventually("all six were deleted") { try await JobRecord.count(on: db) == 0 }
+            #expect(gate(token).maxInFlight == 2)
+        }
+    }
+
+    @Test("an idle worker issues no more than one claim per pollInterval")
+    func idleWorkerClaimsOncePerPollInterval() async throws {
+        try await withServingApps(
+            jobs: [RecordingJob.self],
+            configure: {
+                $0.cumulus.queue.pollInterval = .milliseconds(200)
+                $0.cumulus.queue.concurrency = 3
+            }
+        ) { apps, _ in
+            let served = apps[0]
+            let start = ContinuousClock.now
+            try await served.app.startup()
+            let worker = try #require(served.worker)
+            try await Task.sleep(for: .milliseconds(1100))
+            let claims = worker.claimsIssued
+            let elapsed = start.duration(to: .now)
+            // A sleep never returns early, so claim k+1 starts at least k
+            // intervals after the first.
+            #expect(claims <= Int(elapsed / .milliseconds(200)) + 1, "\(claims) claims in \(elapsed)")
+            #expect(claims >= 2)
+        }
+    }
+
+    // MARK: Leases
+
+    @Test("a running job's lease is renewed, so a job outliving 60 s is not handed to a second worker")
+    func longJobIsNotStolen() async throws {
+        let clock = TestClock()
+        try await withServingApps(2, jobs: [GatedJob.self], configure: { $0.cumulus.queue.clock = clock.now })
+        {
+            apps, db in
+            let (first, second) = (apps[0], apps[1])
+            let token = newToken()
+            try await first.app.cumulus.queue.enqueue(GatedJob(token: token))
+            try await first.app.startup()
+            try await eventually("the first worker started the job") { gate(token).started == 1 }
+            #expect(try await storedJob(db)?.availableAt == seconds(60))
+
+            clock.set(seconds(59))
+            try await eventually("a heartbeat renewed the lease from t0 + 59") {
+                try await storedJob(db)?.availableAt == seconds(119)
+            }
+            try await second.app.startup()
+            let secondWorker = try #require(second.worker)
+            clock.set(seconds(100))
+            let base = secondWorker.claimsIssued
+            try await eventually("the second worker claimed twice more") {
+                secondWorker.claimsIssued >= base + 2
+            }
+            #expect(gate(token).started == 1)
+
+            openGateForAll(token)
+            try await eventually("the job ran") { runs(token).count == 1 }
+            try await eventually("the job was deleted") { try await JobRecord.count(on: db) == 0 }
+            #expect(runs(token).count == 1)
+            #expect(gate(token).started == 1)
+        }
+    }
+
+    @Test(
+        "a claim abandoned by a dead worker is claimed again once its lease expires, with its attempt counted"
+    )
+    func staleClaimIsRecovered() async throws {
+        let clock = TestClock()
+        clock.set(seconds(59))
+        try await withServingApps(
+            jobs: [RecordingJob.self], configure: { $0.cumulus.queue.clock = clock.now }
+        ) {
+            apps, db in
+            let served = apps[0]
+            let token = newToken()
+            try await served.app.cumulus.queue.enqueue(RecordingJob(token: token), availableAt: t0, on: db)
+            // The dead worker: claims at t0 and never writes again.
+            _ = try #require(try await JobStore(db: db).claim(at: t0))
+
+            try await served.app.startup()
+            let worker = try #require(served.worker)
+            let base = worker.claimsIssued
+            try await eventually("the worker claimed twice more") { worker.claimsIssued >= base + 2 }
+            #expect(runs(token).isEmpty)
+
+            clock.set(seconds(60))
+            try await eventually("the job ran again") { runs(token).count == 1 }
+            #expect(runs(token) == [Run(attempt: 2, now: seconds(60), jobsCounted: 1)])
+            try await eventually("the job was deleted") { try await JobRecord.count(on: db) == 0 }
+        }
+    }
+
+    @Test("a heartbeat that matches nothing warns once, naming the job, and lets it finish")
+    func lostLeaseIsWarnedAndJobFinishes() async throws {
+        try await withServingApps(jobs: [GatedJob.self]) { apps, db in
+            let served = apps[0]
+            let token = newToken()
+            try await served.app.cumulus.queue.enqueue(GatedJob(token: token))
+            try await served.app.startup()
+            let worker = try #require(served.worker)
+            try await eventually("the job started") { gate(token).started == 1 }
+
+            // Another worker took the job.
+            let id = try #require(try await storedJob(db)).id
+            let other = ObjectID()
+            try await db.mongo[JobRecord.collection].updateOne(
+                where: ["_id": id], to: ["$set": ["claim": other] as Document])
+
+            func lostLease() -> [QueueLogs.Entry] {
+                served.logs.entries(.warning, containing: "lost its lease").filter {
+                    $0.message.contains("GatedJob") && $0.message.contains(id.hexString)
+                }
+            }
+            try await eventually("the heartbeat warned") { lostLease().count == 1 }
+            // Twenty polls of 20 ms span several 50 ms heartbeat intervals.
+            let base = worker.claimsIssued
+            try await eventually("the worker kept polling") { worker.claimsIssued >= base + 20 }
+            #expect(lostLease().count == 1)
+
+            openGateForAll(token)
+            try await eventually("the job ran to its end") { runs(token).count == 1 }
+            try await eventually("its outcome write matched nothing") {
+                !served.logs.entries(.warning, containing: "superseded").isEmpty
+            }
+            let job = try #require(try await storedJob(db))
+            #expect(job.claim == other)
+            #expect(job.state == .running)
+        }
+    }
+
+    // MARK: Shutdown
+
+    @Test("shutdown releases running jobs' claims, uncounted, before they return; none is left running")
+    func shutdownLeavesNoOrphanedClaim() async throws {
+        let clock = TestClock()
+        try await withServingApps(
+            jobs: [GatedJob.self, RecordingJob.self],
+            configure: {
+                $0.cumulus.queue.clock = clock.now
+                $0.cumulus.queue.concurrency = 2
+            }
+        ) { apps, db in
+            let served = apps[0]
+            let (cooperative, stubborn, unclaimed) = (newToken(), newToken(), newToken())
+            let queue = served.app.cumulus.queue
+            try await queue.enqueue(GatedJob(token: cooperative), availableAt: t0, on: db)
+            try await queue.enqueue(GatedJob(token: stubborn, stubborn: true), availableAt: t0, on: db)
+            try await queue.enqueue(RecordingJob(token: unclaimed), availableAt: seconds(1), on: db)
+            try await served.app.startup()
+            try await eventually("both gated jobs are in flight") {
+                gate(cooperative).inFlight == 1 && gate(stubborn).inFlight == 1
+            }
+
+            clock.set(seconds(5))
+            let shutdown = Task { try await served.app.asyncShutdown() }
+            try await eventually("no job is running") {
+                try await JobRecord.all(on: db).allSatisfy { $0.state != .running }
+            }
+            let raw = try await db.mongo[JobRecord.collection].find().drain()
+            #expect(raw.count == 3)
+            for document in raw {
+                #expect(document["state"] as? String == "ready")
+                #expect(document["attempts"] as? Int == 0)
+                #expect(document.keys.contains("claim") == false)
+            }
+            let released = raw.filter { ($0["name"] as? String) == "GatedJob" }
+            #expect(released.count == 2)
+            #expect(released.allSatisfy { $0["availableAt"] as? Date == seconds(5) })
+            // The release landed while the stubborn job is still in perform.
+            #expect(gate(stubborn).inFlight == 1)
+
+            openGateForAll(stubborn)
+            try await shutdown.value
+            let after = try await JobRecord.all(on: db)
+            #expect(after.count == 3)
+            #expect(after.allSatisfy { $0.state == .ready && $0.attempts == 0 && $0.claim == nil })
+            #expect(runs(cooperative).isEmpty)
+            #expect(runs(unclaimed).isEmpty)
+        }
+    }
+
+    @Test("shutdown lets a running job that finishes within the grace record its outcome")
+    func shutdownLetsRunningJobFinish() async throws {
+        try await withServingApps(
+            jobs: [GatedJob.self],
+            configure: {
+                $0.cumulus.queue.timings = WorkerTimings(
+                    heartbeatInterval: .milliseconds(50), shutdownGrace: .seconds(5))
+            }
+        ) { apps, db in
+            let served = apps[0]
+            let token = newToken()
+            try await served.app.cumulus.queue.enqueue(GatedJob(token: token))
+            try await served.app.startup()
+            let worker = try #require(served.worker)
+            try await eventually("the job started") { gate(token).started == 1 }
+
+            let shutdown = Task { try await served.app.asyncShutdown() }
+            // The worker has stopped claiming: five poll intervals without a
+            // claim.
+            try await eventually("the worker stopped claiming") {
+                let before = worker.claimsIssued
+                try await Task.sleep(for: .milliseconds(100))
+                return worker.claimsIssued == before
+            }
+            openGateForAll(token)
+            let opened = ContinuousClock.now
+            try await shutdown.value
+            #expect(opened.duration(to: .now) < .seconds(2))
+            #expect(runs(token).count == 1)
+            #expect(try await JobRecord.count(on: db) == 0)
+        }
+    }
+
+    // MARK: The job's context
+
+    @Test("perform gets a working database, the claim instant, and a queue that can enqueue")
+    func jobCanEnqueue() async throws {
+        let clock = TestClock()
+        try await withServingApps(
+            jobs: [EnqueuingJob.self, RecordingJob.self], configure: { $0.cumulus.queue.clock = clock.now }
+        ) { apps, db in
+            let served = apps[0]
+            let (token, childToken) = (newToken(), newToken())
+            try await served.app.cumulus.queue.enqueue(EnqueuingJob(token: token, childToken: childToken))
+            try await served.app.startup()
+
+            try await eventually("the enqueued child ran") { runs(childToken).count == 1 }
+            #expect(runs(token) == [Run(attempt: 1, now: t0, jobsCounted: 1)])
+            #expect(runs(childToken).map(\.now) == [t0])
+            try await eventually("both were deleted") { try await JobRecord.count(on: db) == 0 }
+        }
+    }
+
+    // MARK: Failures
+
+    @Test("a throwing job is logged at error with its id, name and attempt, and the worker carries on")
+    func throwingJobIsLoggedAndWorkerCarriesOn() async throws {
+        let clock = TestClock()
+        clock.set(seconds(10))
+        try await withServingApps(
+            jobs: [FailingJob.self, RecordingJob.self],
+            configure: {
+                $0.cumulus.queue.clock = clock.now
+                $0.cumulus.queue.concurrency = 1
+            }
+        ) { apps, db in
+            let served = apps[0]
+            let (failing, next) = (newToken(), newToken())
+            let queue = served.app.cumulus.queue
+            try await queue.enqueue(FailingJob(token: failing), availableAt: t0, on: db)
+            try await queue.enqueue(RecordingJob(token: next), availableAt: seconds(1), on: db)
+            let failingID = try #require(try await JobRecord.all(on: db).first { $0.name == "FailingJob" }).id
+            try await served.app.startup()
+
+            try await eventually("the next job ran") { runs(next).count == 1 }
+            let errors = served.logs.entries.filter {
+                $0.level == .error && $0.metadata["job.name"] == "FailingJob"
+            }
+            #expect(errors.count == 1)
+            #expect(errors.first?.metadata["job.id"] == failingID.hexString)
+            #expect(errors.first?.metadata["job.attempt"] == "1")
+            #expect(errors.first?.message.contains("boom \(failing)") == true)
+
+            let job = try #require(try await JobRecord.all(on: db).first { $0.id == failingID })
+            #expect(job.state == .ready)
+            #expect(job.lastError?.contains("boom \(failing)") == true)
+        }
+    }
+
+    @Test(
+        "with MongoDB unreachable the worker logs each failed claim and keeps polling; serve keeps answering")
+    func unreachableDatabaseIsLoggedAndPollingContinues() async throws {
+        try await withServingApps(
+            jobs: [RecordingJob.self],
+            configure: { app in
+                app.get("plain") { _ in "ok" }
+                // The generated HealthController's body.
+                app.get("up") { request async -> Response in
+                    do {
+                        try await request.db.ping()
+                        return Response(status: .ok, body: .init(string: "ok"))
+                    } catch {
+                        return Response(status: .serviceUnavailable, body: .init(string: "unavailable"))
+                    }
+                }
+            }
+        ) { apps, _ in
+            let served = apps[0]
+            try await served.app.startup()
+            let worker = try #require(served.worker)
+            #expect(try await served.app.client.get(url(served, "/up")).status == .ok)
+
+            try await #require(served.app.cumulus.database.current).close()
+            try await eventually("three failed claims were logged") {
+                served.logs.entries(.error, containing: "job claim failed").count >= 3
+            }
+            let base = worker.claimsIssued
+            try await eventually("the worker kept claiming") { worker.claimsIssued > base }
+            #expect(try await served.app.client.get(url(served, "/plain")).status == .ok)
+            #expect(try await served.app.client.get(url(served, "/up")).status == .serviceUnavailable)
+        }
+    }
+}
