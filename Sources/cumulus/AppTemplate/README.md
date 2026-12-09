@@ -194,7 +194,10 @@ absolute URLs from.
 Mail is logged, not sent, until the SendGrid block in
 `app/config/configure.swift` is uncommented. Production then refuses to
 boot without `SENDGRID_API_KEY` (pass it with `-e SENDGRID_API_KEY=...`, and
-uncomment its line in `compose.yaml`); other environments keep logging.
+uncomment its line in `compose.yaml`); other environments keep logging. Set
+`MAIL_FROM` too (`-e MAIL_FROM=...`, and its line in `compose.yaml`): it must
+be a sender verified in the SendGrid account, and the fallback,
+`noreply@localhost`, is refused by SendGrid.
 
 If `Package.swift` points Cumulus at a local checkout (`cumulus new --path`),
 the checkout is outside the build context. Pass it as a named context, and

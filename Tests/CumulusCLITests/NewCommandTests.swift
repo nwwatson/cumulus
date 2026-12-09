@@ -833,7 +833,7 @@ struct NewCommandTests {
     private static let sendGridBlockCommented = """
             // app.cumulus.mail.defaultFrom = EmailAddress(Environment.get("MAIL_FROM") ?? "noreply@localhost")
             // if app.environment == .production {
-            //     guard let key = Environment.get("SENDGRID_API_KEY") else {
+            //     guard let key = Environment.get("SENDGRID_API_KEY"), !key.isEmpty else {
             //         throw ConfigurationMissing(name: "SENDGRID_API_KEY")
             //     }
             //     app.cumulus.mail.delivery = .sendGrid(apiKey: key)
@@ -843,7 +843,7 @@ struct NewCommandTests {
     private static let sendGridBlockUncommented = """
             app.cumulus.mail.defaultFrom = EmailAddress(Environment.get("MAIL_FROM") ?? "noreply@localhost")
             if app.environment == .production {
-                guard let key = Environment.get("SENDGRID_API_KEY") else {
+                guard let key = Environment.get("SENDGRID_API_KEY"), !key.isEmpty else {
                     throw ConfigurationMissing(name: "SENDGRID_API_KEY")
                 }
                 app.cumulus.mail.delivery = .sendGrid(apiKey: key)
@@ -878,6 +878,7 @@ struct NewCommandTests {
 
             let envExample = try read(".env.example")
             #expect(envExample.contains("# SENDGRID_API_KEY=\n"))
+            #expect(envExample.contains("# MAIL_FROM=newsletter@example.com\n"))
             #expect(!envExample.split(separator: "\n").contains { $0.hasPrefix("SENDGRID_API_KEY=") })
             #expect(
                 !(try read("compose.yaml")).split(separator: "\n").contains {
@@ -1393,8 +1394,8 @@ struct NewCommandTests {
     }
 
     /// The generated app with its SendGrid block uncommented (#299, ADR 0042
-    /// decision 7): a production boot without `SENDGRID_API_KEY` exits 1
-    /// naming it, with a key it boots (a boot sends nothing), and
+    /// decision 7): a production boot without `SENDGRID_API_KEY`, or with it
+    /// empty, exits 1 naming it, with a key it boots (a boot sends nothing), and
     /// development boots without one. Needs the asset manifest
     /// `seedGeneratedDatabase` built. Runs before `routesInGeneratedApp`,
     /// which leaves the app's routes file broken; the configure file is
@@ -1421,6 +1422,12 @@ struct NewCommandTests {
         #expect(missing.status == 1, "expected exit 1:\n\(missing.output)")
         #expect(missing.output.contains("SENDGRID_API_KEY is not set"), "\(missing.output)")
         #expect(!missing.output.contains("Fatal error"), "\(missing.output)")
+
+        let empty = try run(
+            [binary, "routes", "--env", "production"], in: app,
+            environment: production.merging(["SENDGRID_API_KEY": ""]) { $1 })
+        #expect(empty.status == 1, "expected exit 1 for an empty key:\n\(empty.output)")
+        #expect(empty.output.contains("SENDGRID_API_KEY is not set"), "\(empty.output)")
 
         let withKey = try run(
             [binary, "routes", "--env", "production"], in: app,

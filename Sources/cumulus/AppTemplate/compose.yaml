@@ -34,6 +34,8 @@ services:
       # boot without it. Every compose command then needs the variable, from
       # the environment or a .env beside this file.
       # SENDGRID_API_KEY: ${SENDGRID_API_KEY:?set SENDGRID_API_KEY}
+      # The sender of every mail: a sender verified in the SendGrid account.
+      # MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM}
     depends_on:
       mongo:
         condition: service_healthy

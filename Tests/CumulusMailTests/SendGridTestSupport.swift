@@ -123,6 +123,7 @@ func withSendGrid(
     }
     let logs = CapturedLogs()
     var sendingApp: Application?
+    var failure: (any Error)?
     do {
         try await stubApp.server.start(address: .hostname("127.0.0.1", port: 0))
         let port = try #require(stubApp.http.server.shared.localAddress?.port)
@@ -136,12 +137,20 @@ func withSendGrid(
             apiKey: apiKey, sandbox: sandbox, timeoutMilliseconds: timeoutMilliseconds)
         try await test(app, stub)
     } catch {
-        try? await sendingApp?.asyncShutdown()
-        await stubApp.server.shutdown()
-        try? await stubApp.asyncShutdown()
-        throw error
+        failure = error
     }
-    try await sendingApp?.asyncShutdown()
+    // Both apps shut down whatever threw, the test or either shutdown: the
+    // test's error wins, then the first shutdown error.
+    do {
+        try await sendingApp?.asyncShutdown()
+    } catch {
+        failure = failure ?? error
+    }
     await stubApp.server.shutdown()
-    try await stubApp.asyncShutdown()
+    do {
+        try await stubApp.asyncShutdown()
+    } catch {
+        failure = failure ?? error
+    }
+    if let failure { throw failure }
 }
