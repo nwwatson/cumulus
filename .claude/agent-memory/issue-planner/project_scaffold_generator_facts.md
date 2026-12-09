@@ -103,3 +103,17 @@ generator or emitter work, and any plan that leans on an ADR's sample code. Rela
   picking the number, list `docs/adr` on every open PR branch
   (`git ls-tree -r --name-only origin/<branch> docs/adr`): numbers are claimed by unmerged PRs.
 - `SafeHTML` is not re-exported: an app model using it needs `import CumulusView`.
+
+**Added 2026-12-08 planning #268 (scaffold prints the SECRET_KEY_BASE step). Re-check before citing.**
+- **Printed-step text shared between generators lives on `AuthGenerator`** (`testingProductLine`,
+  `secretHint`, `composeSecretLine`); `GenerateScaffold.steps` reads it from there. Plan reuse, not a
+  move to a shared type.
+- **All three scaffold `stdout.txt` goldens are built from the stock `cumulus new` `configure.swift`**
+  (no secrets call), so any step conditional on `configure` shows in all three. `printedSteps` pins
+  steps by array index and count.
+- **`CUMULUS_UPDATE_GOLDENS=1` is read by every golden suite** (CLI and templates): a plan that offers
+  update mode must give a `--filter` and a `git diff --stat` check; hand-editing a `stdout.txt` tail
+  is usually safer.
+- **A caller's statement about the ledger can be wrong:** the brief for #268 said the M2 README had no
+  line for it; an unticked one was already there (filed with the issue). Grep the ledger for the issue
+  number before writing "add a line".
