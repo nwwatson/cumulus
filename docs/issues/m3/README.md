@@ -121,7 +121,7 @@ wait on one of the first three.
 ## Progress — suggested order of work
 
 - [x] #289 — Design: CumulusQueue — `/design-api` (ADR 0040, 2026-12-09)
-- [ ] #291 — Design: subscriber sessions, signed tokens, public form tokens — `/design-api`
+- [x] #291 — Design: subscriber sessions, signed tokens, public form tokens — `/design-api` (ADR 0041, 2026-12-09)
 - [ ] #290 — Design: CumulusMail — `/design-api` (decides #166 and #195 for M3)
 - [ ] #166 — Gap: templates can't name Foundation/CumulusData types (carried from M2; `/design-api`; before #297 if the ADR from #290 says so)
 - [ ] #295 — ODM: conditional atomic updates and batches — `/design-api`
