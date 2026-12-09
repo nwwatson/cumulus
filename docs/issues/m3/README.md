@@ -127,7 +127,8 @@ wait on one of the first three.
 - [x] #290 — Design: CumulusMail — `/design-api` (ADR 0042, 2026-12-09; #166 does not block mail, #195 closes on decision 4)
 - [ ] #166 — Gap: templates can't name Foundation/CumulusData types (carried from M2; `/design-api`; not needed before #297, ADR 0042 decision 11)
 - [ ] #295 — ODM: conditional atomic updates and batches — `/design-api`
-- [ ] #292 — Queue: store, enqueue, atomic claim, retries
+- [x] #292 — Queue: store, enqueue, atomic claim, retries
+- [ ] #318 — CumulusTesting: `enqueued` and `performEnqueued`, ADR 0040 §9 (follow-up found planning #292; blocks #300 and #303)
 - [ ] #293 — Queue: worker loop, graceful shutdown, stale-claim recovery
 - [ ] #294 — Queue: recurring jobs
 - [ ] #305 — Risk: claiming and recurring enqueue under concurrent workers and crashes

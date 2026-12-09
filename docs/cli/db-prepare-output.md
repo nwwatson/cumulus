@@ -10,6 +10,19 @@ pinned by `Tests/CumulusDataTests/IndexPlanTests.swift` ("report lines and
 exit status") and against a real server by `IndexIntegrationTests` and
 `TextSearchIntegrationTests`. Change the pins first.
 
+The registered collections are the app's (`app.cumulus.models`) plus the
+ones the framework owns: `cumulus_jobs`, with its sparse `availableAt_1`
+index, once `app.cumulus.queue.jobs` is set (ADR 0040 §3). The app does not
+list framework models and `app.cumulus.models` never contains them. Their
+lines read like any other collection's:
+
+```
+create     cumulus_jobs.availableAt_1  { availableAt: 1 } sparse
+```
+
+The usual rules apply to them: an index added to `cumulus_jobs` by hand is
+reported `undeclared` and dropped by `--prune`.
+
 `cumulus db prepare` forwards exactly the flags it was given and exits
 with the app's status; the `swift build` it runs first writes to the same
 stream, so a reader must not assume the lines below are the only ones.
@@ -174,7 +187,7 @@ as `false`, so neither is a phantom conflict. A persisted `background`
 
 | Line | When |
 | --- | --- |
-| `no models registered in app.cumulus.models` | `app.cumulus.models` is empty. |
+| `no models registered in app.cumulus.models` | No collection is registered: `app.cumulus.models` is empty and no framework collection is (`app.cumulus.queue.jobs` is not set). |
 | `created N index(es)` / `dropped N index(es)` | Something was created/dropped. |
 | `restored N index(es)` | After `dropped N index(es)`: dropped indexes were put back after a refused rebuild, one per `restore` line (`restored 1 index`, `restored 2 indexes`). |
 | `--check: N change(s) pending` | `--check` and anything would be created or dropped. |
