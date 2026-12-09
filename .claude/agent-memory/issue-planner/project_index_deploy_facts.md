@@ -167,3 +167,23 @@ sees; the missing tag and the scratch rules cost the most exploration.
   seeded collection with one duplicate.
 - Check `gh pr diff <sibling>` for the exact hunk before choosing an insertion point in a
   shared template file: three unchanged lines between two insertions merge cleanly.
+
+**Blocked replacements (probed 2026-12-08 planning #269; local `mongo:8` and `cumulus-test-mongo` both reported 8.3.17, not 8.2.6 — check `db.version()` before citing a version):**
+- `IndexPlan.diff` records ONE live index per conflicting declaration (by name if any, else
+  the first by keys). A second live index holding the declared keys is invisible to the plan:
+  if it is another replacement's live index it blocks the create with 85 (swap, three-cycle,
+  and an open chain declared blocked-first — live `a_1 {b}`, `b_1 {c}`, declared `b`, `a`);
+  if it is undeclared it blocks forever unless `--prune` is added (`ForceBlocked` pins that).
+- Dropping every such "blocker" just before the create resolves swap, 3-cycle and chain with
+  no ordering or cycle detection (all sequences accepted). A put-back is accepted while a
+  proof of another index stands. After a later create is refused, an earlier-replaced
+  by-name index cannot go back (86, name taken) — plans define "settled" (all its
+  replacements created) and never put a settled index back.
+- A same-keys index with a different `unique` does not block (accepted); with only a TTL
+  difference it does (85, other wording: "An equivalent index already exists with a
+  different name and options"). The planner has option names, not values, so it cannot
+  predict which — treat every same-keys replaced index as a blocker.
+- #269's plan: blocker rule + `IndexReport.restore` becoming a list. Check
+  `IndexPreparer.swift` for what merged.
+- When the orchestrator lists fewer plan sections than the agent template, write the full
+  template (Understanding and Risks included).

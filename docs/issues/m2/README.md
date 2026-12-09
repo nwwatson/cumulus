@@ -134,7 +134,7 @@ code. #16, added later, is not in these counts and needs its own ADR.
   - [x] #275 — Gap: the generated app service has no healthcheck, so docker compose up -d --wait can pass a prepare that fails late (found in #272)
     - [x] #283 — Port: add the app healthcheck to prose-swift's compose file and image (found in #275)
   - [x] #258 — Gap: db prepare --force drops before it creates; a refused rebuild leaves the collection with no index (found in #214)
-  - [ ] #269 — Gap: db prepare --force cannot resolve two live indexes whose names are swapped (found in #265 review)
+  - [x] #269 — Gap: db prepare --force cannot resolve two live indexes whose names are swapped (found in #265 review)
 - [x] #218 — Port: admin posts — index, new/create, edit/update, destroy; publishing makes a post live
   - [x] ADR 0032 follow-up: tests use `TestBrowser`
   - [x] From #217: sidebar "All Posts" link and the dashboard's edit links

@@ -296,6 +296,10 @@ package struct IndexPlan: Hashable, Sendable {
     /// and if the other were then refused the dropped index could not be
     /// put back under it (#258 review, S1). `drops` and `creates` keep
     /// declaration order, so `--check` output is unchanged.
+    ///
+    /// No ordering resolves live indexes named after each other's keys
+    /// (#269); `blockers(of:)` names, per replacement, the other
+    /// replacements' live indexes `IndexPreparer` drops with it.
     package var replacements: [Conflict] = []
 
     /// The prefix of the temporary index `--force` builds to prove a
@@ -339,16 +343,7 @@ package struct IndexPlan: Hashable, Sendable {
                     plan.conflicts.append(Conflict(declared: index, live: existing))
                     conflicted.insert(existing.name)
                 }
-            } else if let existing = live.first(where: {
-                // A collection holds one text index (ADR 0016 §2), so any
-                // live text index — plain, wildcard or compound, whose extra
-                // keys never compare equal — is the declared text index's
-                // conflict; the server refuses the create with 85 or 67.
-                // A proof index's partial filter sets it apart from the
-                // declared index, so it is never the conflict (#258).
-                !isProofName($0.name)
-                    && ($0.keys == index.keys || ($0.text != nil && index.text != nil))
-            }) {
+            } else if let existing = live.first(where: { holdsKeys($0, of: index) }) {
                 plan.conflicts.append(Conflict(declared: index, live: existing))
                 conflicted.insert(existing.name)
             } else {
@@ -379,6 +374,42 @@ package struct IndexPlan: Hashable, Sendable {
             plan.conflicts = kept
         }
         return plan
+    }
+
+    /// Whether `live` holds `index`'s keys under another name, so the
+    /// server refuses to create `index` beside it. A collection holds one
+    /// text index (ADR 0016 §2), so any live text index — plain, wildcard
+    /// or compound, whose extra keys never compare equal — holds a declared
+    /// text index's keys; the server refuses the create with 85 or 67. A
+    /// proof index's partial filter sets it apart from the declared index,
+    /// so it never holds the keys (#258).
+    private static func holdsKeys(_ live: LiveIndex, of index: IndexSpecification) -> Bool {
+        !isProofName(live.name) && (live.keys == index.keys || (live.text != nil && index.text != nil))
+    }
+
+    /// The live indexes of the other `replacements` that hold
+    /// `replacement`'s declared keys, distinct, in `replacements` order —
+    /// what `IndexPreparer` drops beside `replacement.live` before creating
+    /// the declared index (#269). With live `a_1 { b: 1 }` and
+    /// `b_1 { a: 1 }` and declared `Index(\.a)` and `Index(\.b)`, the
+    /// blocker of `a_1 { a: 1 }` is `b_1 { a: 1 }`, which would refuse it
+    /// with code 85 while it stands; the blocker of `b_1 { b: 1 }` is
+    /// `a_1 { b: 1 }`. Every blocker is dropped by this run regardless.
+    ///
+    /// `unique`, `sparse` and options are not compared: the server refuses
+    /// a create beside a same-keys index whose signature is identical or
+    /// differs only in a non-signature option (`expireAfterSeconds`), and
+    /// accepts one beside another signature (`unique`), and the planner
+    /// knows option names, not values (probed, MongoDB 8.3.17).
+    package func blockers(of replacement: Conflict) -> [LiveIndex] {
+        var blockers: [LiveIndex] = []
+        for live in replacements.map(\.live)
+        where live.name != replacement.live.name && !blockers.contains(live)
+            && Self.holdsKeys(live, of: replacement.declared)
+        {
+            blockers.append(live)
+        }
+        return blockers
     }
 
     /// `conflicts` in declaration order, except that a by-name replacement
