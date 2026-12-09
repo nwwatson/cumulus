@@ -139,7 +139,7 @@ code. #16, added later, is not in these counts and needs its own ADR.
   - [x] From #217: sidebar "All Posts" link and the dashboard's edit links
   - [x] #260 — Gap: a Resources member whose param value is "new" is unreachable (found in #218 review)
 - [x] #219 — M2 demo: write and publish a post through the Swift admin, production-shaped — run the milestone demo (transcript: `docs/demos/m2/`)
-  - [ ] #261 — Gap: a fresh clone of prose-swift fails `swift test` until Tailwind has built `app/assets/builds/tailwind.css`; plus a `#require` warning in the same test file (found in #219)
+  - [x] #261 — Gap: a fresh clone of prose-swift fails `swift test` until Tailwind has built `app/assets/builds/tailwind.css`; plus a `#require` warning in the same test file (found in #219) — fixed in nwwatson/prose-swift#15
   - [ ] #262 — Gap: an unpublished or unknown public URL answers 404 with `application/json`, not an HTML page (found in #219)
 - [x] Tick epic #19 and close it (closed 2026-12-08; #166 carried open on purpose)
 - [ ] Expand M3 (`/expand-milestone 3`)
