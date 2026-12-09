@@ -132,6 +132,7 @@ code. #16, added later, is not in these counts and needs its own ADR.
   - Session expiry decided 2026-12-07: lazy deletion only, as Prose does — no TTL index, no `Index` change in M2 (recorded on #212)
   - [x] #257 — Gap: a failed db prepare at container start is silent to docker compose up -d, and the generated README says nothing about it (found in #214)
   - [x] #275 — Gap: the generated app service has no healthcheck, so docker compose up -d --wait can pass a prepare that fails late (found in #272)
+    - [ ] #283 — Port: add the app healthcheck to prose-swift's compose file and image (found in #275)
   - [x] #258 — Gap: db prepare --force drops before it creates; a refused rebuild leaves the collection with no index (found in #214)
   - [ ] #269 — Gap: db prepare --force cannot resolve two live indexes whose names are swapped (found in #265 review)
 - [x] #218 — Port: admin posts — index, new/create, edit/update, destroy; publishing makes a post live
