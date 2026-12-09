@@ -1,6 +1,6 @@
 # 0046 — Query writes and batches: `updateAll` returns the match count, `batches(of:)` walks by `_id`
 
-**Status:** proposed · 2026-12-09 · extends 0026 (writes) and 0013 §3 (queries);
+**Status:** accepted · 2026-12-09 · extends 0026 (writes) and 0013 §3 (queries);
 leaves 0015 unchanged (no driver type crosses the boundary)
 
 Issue #295. Implemented by #295 itself once accepted. Unblocks #310
