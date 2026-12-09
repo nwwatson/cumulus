@@ -53,6 +53,18 @@ private struct Eternal: SignedMessage {
     static let lifetime: Duration = .seconds(Int64.max)
 }
 
+/// A zero lifetime, which the precondition refuses.
+private struct Instant: SignedMessage {
+    static let purpose = "instant"
+    static let lifetime: Duration = .zero
+}
+
+/// A lifetime under one second, which truncates to zero.
+private struct Fleeting: SignedMessage {
+    static let purpose = "fleeting"
+    static let lifetime: Duration = .milliseconds(999)
+}
+
 /// The fixed signing time every test uses; none reads the wall clock.
 private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -496,6 +508,37 @@ struct SignedMessageTests {
         #if DEBUG
             let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
             #expect(stderr.contains(SignedMessageMessages.overflowingLifetime(Eternal.self)))
+        #else
+            _ = result
+        #endif
+    }
+
+    @Test("a zero lifetime traps instead of signing a dead token")
+    func zeroLifetimeTraps() async throws {
+        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
+            let app = try await Application.make(.testingApp)
+            try app.cumulus.secrets.configure(reading: nil)
+            _ = try Instant().sign(with: app.cumulus.secrets, now: Date(timeIntervalSince1970: 1_800_000_000))
+        }
+        #if DEBUG
+            let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
+            #expect(stderr.contains(SignedMessageMessages.shortLifetime(Instant.self)))
+        #else
+            _ = result
+        #endif
+    }
+
+    @Test("a sub-second lifetime traps instead of signing a dead token")
+    func subSecondLifetimeTraps() async throws {
+        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
+            let app = try await Application.make(.testingApp)
+            try app.cumulus.secrets.configure(reading: nil)
+            _ = try Fleeting().sign(
+                with: app.cumulus.secrets, now: Date(timeIntervalSince1970: 1_800_000_000))
+        }
+        #if DEBUG
+            let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
+            #expect(stderr.contains(SignedMessageMessages.shortLifetime(Fleeting.self)))
         #else
             _ = result
         #endif

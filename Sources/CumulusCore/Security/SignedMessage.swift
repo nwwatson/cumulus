@@ -41,7 +41,8 @@ public protocol SignedMessage: Codable, Sendable {
 
     /// How long a token is valid after it is signed, in whole seconds (any
     /// fraction of a second is dropped). Required: there are no tokens that
-    /// never expire.
+    /// never expire. It must be at least one second: a shorter one would sign
+    /// tokens that are already expired.
     static var lifetime: Duration { get }
 }
 
@@ -53,9 +54,16 @@ extension SignedMessage {
     /// a controller `req.application.cumulus.secrets`.
     ///
     /// - Throws: ``SecretsError/notConfigured(feature:)`` when
-    ///   `app.cumulus.secrets.configure()` was not called.
+    ///   `app.cumulus.secrets.configure()` was not called, or the
+    ///   `EncodingError` that `JSONEncoder` throws for a payload JSON cannot
+    ///   hold (such as a non-finite `Double`).
+    ///
+    /// Traps, as a programming error, when ``purpose`` is empty, when
+    /// ``lifetime`` is under one second, or when the expiry does not fit in
+    /// 64 bits.
     public func sign(with secrets: Application.Cumulus.Secrets, now: Date = .now) throws -> String {
         precondition(!Self.purpose.isEmpty, SignedMessageMessages.emptyPurpose(Self.self))
+        precondition(Self.lifetime >= .seconds(1), SignedMessageMessages.shortLifetime(Self.self))
         guard case .ready(_, _, let messages) = secrets.state else {
             throw SecretsError.notConfigured(feature: "SignedMessage")
         }
@@ -80,6 +88,9 @@ extension Application.Cumulus.Secrets {
     /// Rails analogue: `message_verifier(purpose).verified(token)`.
     ///
     /// A token expires at exactly its expiry: at `now >= exp` it reads `nil`.
+    ///
+    /// Traps, as a programming error, when `M.purpose` is empty; nothing in
+    /// `token` can make it trap.
     public func verify<M: SignedMessage>(_ token: String, as type: M.Type, now: Date = .now) -> M? {
         precondition(!M.purpose.isEmpty, SignedMessageMessages.emptyPurpose(M.self))
         guard case .ready(_, _, let messages) = state,
@@ -142,6 +153,10 @@ private struct SignedEnvelope<M: SignedMessage>: Codable {
 enum SignedMessageMessages {
     static func emptyPurpose(_ type: Any.Type) -> String {
         "\(type).purpose is empty: a SignedMessage needs a non-empty purpose"
+    }
+
+    static func shortLifetime(_ type: Any.Type) -> String {
+        "\(type).lifetime is under one second: its tokens would expire as they are signed"
     }
 
     static func overflowingLifetime(_ type: Any.Type) -> String {

@@ -354,3 +354,11 @@ already uses, with a settled ADR and no database; the weight is the
 security test matrix (about twenty cases plus a mutant pass and a Linux run),
 which is why the issue's `complexity:high` label is one step too high rather
 than wrong in kind.
+
+## Amendment — review follow-ups (PR #321)
+
+The review raised three non-blocking findings. They are fixed on the same branch:
+
+1. **A sub-second lifetime signed tokens that could never verify.** `sign` now has a precondition `lifetime >= .seconds(1)` (`SignedMessageMessages.shortLifetime`). It runs after the empty-purpose precondition and before the secrets check. Exit tests: `zeroLifetimeTraps`, `subSecondLifetimeTraps`. Negative lifetimes fail the same check.
+2. **Incomplete `sign`/`verify` docs.** `sign`'s `- Throws:` now names the `EncodingError` too. Both doc comments list their traps (programming errors only; no token input can make `verify` trap).
+3. **Flaky `QueueWorkerTests` idle-claim test.** Out of scope here. Filed as #322, with a box in `docs/issues/m3/README.md`.
