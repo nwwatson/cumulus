@@ -135,13 +135,28 @@ struct AppTests {
         }
     }
 
-    @Test("unknown route is 404")
+    @Test("an unknown route answers public/404.html")
     func unknownRouteIs404() async throws {
         try await withApp(configure: configure) { app in
             try await app.testing().test(
                 .GET, "/nope",
                 afterResponse: { response in
                     #expect(response.status == .notFound)
+                    #expect(response.headers.contentType == .html)
+                    #expect(response.body.string.contains("doesn&#39;t exist"))
+                }
+            )
+        }
+    }
+
+    @Test("an unknown route answers JSON when the request asks for it")
+    func unknownRouteIsJSONOnRequest() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.testing().test(
+                .GET, "/nope", headers: ["Accept": "application/json"],
+                afterResponse: { response in
+                    #expect(response.status == .notFound)
+                    #expect(response.headers.contentType == .json)
                 }
             )
         }

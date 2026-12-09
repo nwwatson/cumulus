@@ -29,5 +29,10 @@ func configure(_ app: Application) async throws {
     app.middleware.use(
         FileMiddleware(publicDirectory: app.directory.workingDirectory + "public/", cachePolicy: .noCache))
 
+    // Errors answer public/<status>.html (404.html, 422.html, 500.html) to
+    // browsers, and Vapor's JSON error body to clients whose Accept header
+    // asks for JSON (ADR 0039). Rails analogue: ActionDispatch::PublicExceptions.
+    app.cumulus.errorPages(in: app.directory.workingDirectory + "public/")
+
     try app.cumulus.routes(Routes.self)
 }
