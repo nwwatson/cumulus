@@ -41,12 +41,20 @@ func configure(_ app: Application) async throws {
     // boot without it. Rails analogue: default_url_options.
     if let url = Environment.get("APP_URL") { app.cumulus.baseURL = try BaseURL(url) }
 
-    // Mail leaves through app.cumulus.mail.delivery, which logs each mail
-    // and sends nothing until it is set. To send through SendGrid's HTTP
-    // API in production, uncomment this block and set SENDGRID_API_KEY and
-    // MAIL_FROM (see .env.example); production then refuses to boot without
-    // a non-empty key. MAIL_FROM must be a sender SendGrid has verified for
-    // the account, or SendGrid refuses every mail.
+    // Development mail is written to tmp/mail/ (git-ignored), one .eml file
+    // per mail, and not sent; open a file to read its links. Tests record mail
+    // with `app.cumulus.mail.recording()`. Other environments keep the
+    // default, `.log`, until the app sets a delivery. Rails analogue:
+    // delivery_method :file.
+    if app.environment == .development {
+        app.cumulus.mail.delivery = .file(directory: "tmp/mail")
+    }
+
+    // To send through SendGrid's HTTP API in production, uncomment this
+    // block and set SENDGRID_API_KEY and MAIL_FROM (see .env.example);
+    // production then refuses to boot without a non-empty key. MAIL_FROM
+    // must be a sender SendGrid has verified for the account, or SendGrid
+    // refuses every mail.
     // Rails analogue: config.action_mailer.delivery_method.
     // app.cumulus.mail.defaultFrom = EmailAddress(Environment.get("MAIL_FROM") ?? "noreply@localhost")
     // if app.environment == .production {

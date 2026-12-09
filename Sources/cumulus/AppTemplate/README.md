@@ -89,8 +89,61 @@ swift run App routes
 A `Resources` row shows its role (`PostsController#show`); a `Root` or `Get`
 row shows the controller and where it is declared
 (`PagesController (App/routes.swift:12)`), then the filters and the param
-check. The command boots `configure`, so it needs the database like
-`db prepare` does.
+check. A non-GET row whose form-token check is off ends its filters with
+`formToken: .skip` (see "Forms"). The command boots `configure`, so it
+needs the database like `db prepare` does.
+
+## Forms
+
+Every non-GET route in `Routes` checks a form token. A request with a
+missing or wrong token gets a 422 page and the action does not run.
+
+The token starts where `StartFormToken()` runs. Wrap every HTML page that
+renders a form, or that links to one through the layout, in
+`Group(before: StartFormToken())`. For a site with public forms (a
+subscribe form, a comment form) that is the whole public group: a
+visitor's first page then sets one session cookie, `form_token`. Keep
+feeds, sitemaps, `robots.txt` and the health route outside that group:
+they render no form and should set no cookie.
+
+```swift
+static var body: some RouteContent {
+    Group(before: StartFormToken()) {
+        root
+        Resources(create: SubscriptionsController.create)
+        Group(formToken: .skip) {
+            Get("unsubscribe", UnsubscribesController.show)
+            Post("unsubscribe", UnsubscribesController.create)
+        }
+    }
+    Get("feed.xml", FeedsController.index)
+    Get("up", HealthController.show)
+}
+```
+
+The layout already writes `{ context.csrfMetaTags }`. Put
+`{ context.csrfTokenField }` first inside every non-GET `<form>`.
+
+`Group(formToken: .skip) { … }` is for a request that cannot carry a
+token: a webhook, or a mail provider's one-click unsubscribe POST.
+Whatever is inside needs its own credential, such as a signed link. Do
+not use it to make a browser form work.
+
+Write actions in a `Resource` or `Resources` return `FormOutcome`: a
+redirect, or the form again with a 422. Turbo needs that. A caller that
+must get a 200 instead, such as the one-click unsubscribe POST (RFC 8058
+forbids a redirect), uses `Post("path", Controller.action)`. `Post`
+boots only inside `Group(formToken: .skip)`. If a browser form posts
+there too, give it `data-turbo="false"`.
+
+The token is a signed cookie, so `configure` must call
+`try app.cumulus.secrets.configure()` before
+`try app.cumulus.routes(Routes.self)`. Outside development and testing the
+app then needs `SECRET_KEY_BASE`; see `.env.example` and the commented
+line in `compose.yaml`.
+
+Tests keep the check on: load the page into a `TestBrowser`
+(`CumulusTesting`), then send `browser.headers` with the write.
 
 ## Run
 
@@ -191,10 +244,11 @@ environment requires it` and exits 1. Without `APP_URL` boot fails with an
 error naming `app.cumulus.baseURL`: production needs the origin it builds
 absolute URLs from.
 
-Mail is logged, not sent, until the SendGrid block in
+Production mail is logged, not sent, until the SendGrid block in
 `app/config/configure.swift` is uncommented. Production then refuses to
 boot without `SENDGRID_API_KEY` (pass it with `-e SENDGRID_API_KEY=...`, and
-uncomment its line in `compose.yaml`); other environments keep logging. Set
+uncomment its line in `compose.yaml`); development keeps writing mail to
+`tmp/mail/` and other environments keep logging. Set
 `MAIL_FROM` too (`-e MAIL_FROM=...`, and its line in `compose.yaml`): it must
 be a sender verified in the SendGrid account, and the fallback,
 `noreply@localhost`, is refused by SendGrid.

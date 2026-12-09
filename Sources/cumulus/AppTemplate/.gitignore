@@ -7,3 +7,4 @@ app/assets/builds/*
 .env
 .env.*
 !.env.example
+tmp/mail/

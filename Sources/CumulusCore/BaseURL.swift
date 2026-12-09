@@ -17,8 +17,9 @@ import Vapor
 /// ```
 public struct BaseURL: Sendable, Equatable {
     /// The origin: lower-case scheme and host, the port if one was given,
-    /// and no trailing `/`.
-    let origin: String
+    /// and no trailing `/`. `package` so CumulusTesting can tell which of a
+    /// mail's links are on this origin (`SentMail.linkPaths`).
+    package let origin: String
 
     /// Validates `string` as an origin: `http` or `https` (any case), `://`,
     /// a host of ASCII letters, digits, `-` and `.`, an optional `:port`

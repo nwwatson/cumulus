@@ -559,11 +559,13 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   - read it in a layout, never pass it from an action:
     `@if let notice = context.flash.notice { <div class="flash flash--notice">{ notice }</div> }`.
 - Forms are protected against forgery (Rails: `protect_from_forgery`, ADR
-  0029 decision 7, ADR 0032):
+  0029 decision 7, ADR 0032, ADR 0041 decision 3):
   - wrap the routes that render forms in `Group(before: StartFormToken())`;
-    it sets the signed `form_token` cookie. Public pages outside it get no
+    it sets the signed `form_token` cookie. Routes outside it set no
     cookie, and their `context.csrfTokenField` / `context.csrfMetaTags` are
-    empty;
+    empty. With public forms (subscribe, comments) the whole public HTML
+    group goes behind the filter; feeds, sitemap, robots and `/up` stay in
+    groups without it;
   - put `{ context.csrfMetaTags }` in the layout's `<head>` (Turbo and
     `fetch` send `X-CSRF-Token` from it) and `{ context.csrfTokenField }`
     first in every non-GET form;
@@ -571,8 +573,18 @@ about a conflicting `#fileID` for every pair of views sharing a file name
     and the filters; a missing or wrong token is a fixed 422 HTML page and
     the action does not run. Plain `app.post` routes are not checked;
   - call `req.resetFormToken()` at sign-in and sign-out;
-  - opt a webhook out with `Group(formToken: .skip) { … }` (combines with
-    `before:`; inner groups are skipped too and cannot turn it back on);
+  - opt out with `Group(formToken: .skip) { … }` only for a webhook, or a
+    one-click unsubscribe POST whose signed link is the credential (ADR 0041
+    decision 4); never a browser form (combines with `before:`; inner groups
+    are skipped too and cannot turn it back on);
+  - a caller that must get a 200 rather than a redirect (RFC 8058 forbids a
+    redirect for one-click unsubscribe) uses `Post("unsubscribe",
+    UnsubscribesController.create)`. Its action returns any
+    `AsyncResponseEncodable` and it boots only inside
+    `Group(formToken: .skip)` (else `RouteError.postChecksFormToken`,
+    ADR 0044). Collection actions only. A browser form posting to it sets
+    `data-turbo="false"`. Every other write stays on `Resource`/`Resources`
+    plus `FormOutcome`;
   - never name a cookie starting `authenticity_token` (Turbo matches by
     prefix);
   - checks stay on in tests: load the form page into a `TestBrowser`
@@ -780,8 +792,9 @@ release build. Mount it with `try app.assets.configure(importmap: importmap)`
 
 ## Mail (CumulusMail, ADR 0042 and ADR 0043)
 
-#297 landed `Mail`, `BaseURL` and `deliverNow`; the file adapter (#298),
-`deliverLater` (#300) and `cumulus g mailer` (#303) follow. A mailer is a plain struct — no `Mailer` protocol, no base class —
+#297 landed `Mail`, `BaseURL` and `deliverNow`, #298 the file delivery and
+the test outbox, #299 SendGrid; `deliverLater` (#300) and
+`cumulus g mailer` (#303) follow. A mailer is a plain struct — no `Mailer` protocol, no base class —
 whose methods return `Mail`, or `Mail?` to decline (Rails' early `return`):
 
 ```swift
@@ -820,6 +833,16 @@ try await mailer.digest(subscriber, posts: posts)?.deliverNow(on: req.mail)   //
   delivery with `.unsafeHeaderValue(field:)`, naming the field, never the
   value.
 - `app.cumulus.mail.delivery` defaults to `.log` (logs, sends nothing).
+  `.file(directory:)` writes one `.eml` per mail (`<UTC timestamp>-<recipient>.eml`,
+  text then HTML part, bodies 8-bit); `cumulus new` selects
+  `.file(directory: "tmp/mail")` in development and git-ignores `tmp/mail/`.
+  Rails: `delivery_method :file`.
+- In tests, `let outbox = app.cumulus.mail.recording()` swaps in an in-memory
+  `Outbox` (CumulusTesting; Rails: `ActionMailer::Base.deliveries`).
+  `outbox.last(to: "a@example.com")` is a `SentMail` (`mail`, `from`,
+  `linkPaths`); `outbox.all` is in delivery order. `sent.linkPaths` are the
+  HTML part's `href`s on `app.cumulus.baseURL` as path and query, for
+  `TestBrowser` to follow. It does not read the text part.
 - Production sends with `.sendGrid(apiKey:sandbox:)` (#299): one POST to
   SendGrid's v3 Mail Send through `client`, tracking off, no `custom_args`.
   2xx returns; 429/5xx → `.unavailable(status:)`; other statuses →

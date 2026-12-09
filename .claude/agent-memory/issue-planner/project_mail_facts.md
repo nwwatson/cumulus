@@ -95,3 +95,44 @@ declares. The template precedent for "there to uncomment, never live" is
 Related: [[cumulus-queue-facts]], [[cumulus-vapor-http-and-boot-facts]],
 [[cumulus-cookie-and-secrets-facts]], [[public-type-naming-facts]],
 [[cumulus-port-admin-layout-facts]].
+
+## #298 planning (2026-12-09, master b907cc8)
+
+- **#297 already shipped `LogDelivery`/`.log` as the default** and all six
+  `MailDeliveryError` cases (`.notWritten` included). A later mail issue that
+  lists "log delivery" needs only a test. `Mail.headers` (package) is the
+  shared RFC 8058 pair for adapters.
+- **Issue criteria the ADR overrides**: `firstLink(containing:)` and "HTML or
+  text part" → ADR 0042 §8's `SentMail.linkPaths` (HTML `href`s on the base
+  URL only).
+- **ADR 0042's `<UTC timestamp>-<recipient>.eml` is not literally usable**:
+  same-ms collisions, and the recipient is stranger-typed (ADR 0043 refuses
+  control characters only, so `/` and `..` survive). Plans sanitise and
+  suffix; say so in ADR Coverage.
+- **`BaseURL.origin` is internal and `RoutePath.init` is internal**: no other
+  target can learn the origin string. A consumer outside CumulusCore needs
+  `package let origin`.
+- **CumulusTesting's public surface is an exact-list pin** in
+  `Tests/CumulusDataTests/PublicTypeNameTests.swift`
+  (`scannerFindsCumulusTestingsSurface`); any new public type there edits it.
+  `Outbox`, `SentMail`, `FileDelivery` probed free beside Foundation + Vapor.
+- **Probed on 6.4.2 macOS and 6.2.4 noble**: `Data.write(options:
+  .withoutOverwriting)` on an existing file throws `CocoaError`
+  `.fileWriteFileExists` (516) and keeps the first file — a cross-process
+  exclusive create. `createDirectory` under a regular file throws on both
+  (works as root, unlike permission bits); `localizedDescription` differs per
+  platform.
+- swift-log in the graph deprecates the old `LogHandler.log(level:…)`
+  default: a test handler implements `log(event: LogEvent)` (copy
+  `CapturingLogHandler` from `Tests/CumulusCoreTests/AssetsTests.swift`).
+  `app.logger` is settable, and `deliverNow` passes it to the adapter.
+- `Application` is Sendable; `shutdown`/`asyncShutdown` call
+  `storage.clear()`, which breaks a storage ↔ stored-value-holding-app cycle.
+- `cumulus dev` watches only `app`, `Package.swift`, `Package.resolved` and
+  runs the app with cwd = app root: files under `tmp/` never trigger a
+  rebuild.
+- A Mongo-free "fixture round trip" is possible: file-private routes in a
+  CumulusFixturesTests file (precedent `FormTokenIntegrationTests`) plus the
+  fixture's mailer and compiled views; concrete action return types (#194).
+- Quoted-printable would rewrite `?token=x` as `?token=3Dx`; a
+  developer-readable `.eml` uses 8bit bodies.

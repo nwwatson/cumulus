@@ -198,10 +198,13 @@ enum RouteHandler {
     }
 }
 
-/// The three boot-time checks (ADR 0010 §3), run on the collected table
+/// The boot-time checks (ADR 0010 §3; ADR 0044 for `Post`), run on the collected table
 /// before anything reaches Vapor's router.
 enum RouteValidation {
     static func validate(_ routes: [PendingRoute], after taken: [(HTTPMethod, String)]) throws {
+        for route in routes where route.requiresSkippedFormToken && route.checksFormToken {
+            throw RouteError.postChecksFormToken(path: route.path, file: route.file, line: route.line)
+        }
         for route in routes {
             let found = route.segments.filter { if case .parameter = $0 { true } else { false } }.count
             if found != route.expectedPlaceholders {

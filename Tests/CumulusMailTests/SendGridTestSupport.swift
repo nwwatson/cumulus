@@ -34,8 +34,10 @@ final class CapturedLogs: Sendable {
     }
 }
 
-/// A `LogHandler` that records each line with its metadata, at `.trace`.
-struct CapturingLogHandler: LogHandler {
+/// A `LogHandler` that records each line with its metadata, at `.trace`
+/// (`CapturingLogHandler` records the message only; the redaction test needs
+/// the metadata too).
+struct SendGridLogHandler: LogHandler {
     let logs: CapturedLogs
     var metadata: Logger.Metadata = [:]
     var metadataProvider: Logger.MetadataProvider?
@@ -130,7 +132,7 @@ func withSendGrid(
         let stub = SendGridStub(app: stubApp, recorder: recorder, logs: logs, port: port)
         let app = try await Application.make(
             .testing,
-            logger: Logger(label: "cumulus.mail.sendgrid-test") { _ in CapturingLogHandler(logs: logs) })
+            logger: Logger(label: "cumulus.mail.sendgrid-test") { _ in SendGridLogHandler(logs: logs) })
         sendingApp = app
         app.cumulus.mail.defaultFrom = defaultFrom
         app.cumulus.mail.delivery = stub.delivery(
