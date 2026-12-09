@@ -41,8 +41,8 @@ extension Environment {
 let productionSecret = String(repeating: "0123456789abcdef", count: 4)
 
 /// Makes an app in `environment`, configures secrets from `secret` (unless
-/// `configureSecrets` is false), registers `routes`, runs `test` and shuts
-/// the app down.
+/// `configureSecrets` is false), sets a base URL, registers `routes`, runs
+/// `test` and shuts the app down.
 func withCookieApp<R: RouteDefinition>(
     _ environment: Environment = .testingApp, secret: String? = productionSecret,
     configureSecrets: Bool = true, routes: R.Type, logs: LogRecorder = LogRecorder(),
@@ -54,6 +54,8 @@ func withCookieApp<R: RouteDefinition>(
         logger: Logger(label: "cumulus.cookies.test") { _ in CapturingLogHandler(recorder: logs) })
     do {
         try setup(app)
+        // A production app must say where it is served (ADR 0042 decision 4).
+        app.cumulus.baseURL = try BaseURL("https://example.test")
         if configureSecrets { try app.cumulus.secrets.configure(reading: secret) }
         try app.cumulus.routes(routes)
         try await test(app)

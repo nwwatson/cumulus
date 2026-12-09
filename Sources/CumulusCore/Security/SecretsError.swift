@@ -12,8 +12,9 @@ public enum SecretsError: Error, Equatable, CustomStringConvertible {
     /// has.
     case tooShort(variable: String, bytes: Int)
 
-    /// `feature` needs signed cookies, and `configure()` was not called.
-    /// Thrown per request (`StartFormToken` makes it a 500), not at boot.
+    /// `feature` needs the app's secret key, and `configure()` was not
+    /// called. Thrown when the feature runs (`StartFormToken` makes it a
+    /// 500; signing a `SignedMessage` throws it to the caller), not at boot.
     case notConfigured(feature: String)
 
     public var description: String {
@@ -25,8 +26,8 @@ public enum SecretsError: Error, Equatable, CustomStringConvertible {
             "\(variable) has \(bytes) bytes; it must have at least 32 bytes. "
                 + "Use a random value such as the output of `openssl rand -hex 64`."
         case .notConfigured(let feature):
-            "\(feature) needs signed cookies: call try app.cumulus.secrets.configure() in configure, "
-                + "before app.cumulus.routes(_:)."
+            "\(feature) needs the app's secret key: call try app.cumulus.secrets.configure() in configure, "
+                + "before app.cumulus.routes(_:). It reads SECRET_KEY_BASE outside development and testing."
         }
     }
 }

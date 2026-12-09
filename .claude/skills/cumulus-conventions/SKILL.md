@@ -552,6 +552,16 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   development/testing — never set cookie attributes by hand.
 - Tokens: `SecureToken.urlSafe(bytes: 32)` (Rails:
   `SecureRandom.urlsafe_base64`). Never `UUID()` or `Int.random` for secrets.
+- Signed, expiring links (Rails: `message_verifier(purpose).generate(id,
+  expires_in:)`, ADR 0041): declare one type per purpose,
+  `struct UnsubscribeLink: SignedMessage { static let purpose = "unsubscribe";
+  static let lifetime: Duration = .seconds(30 * 24 * 60 * 60); let subscriberID: ObjectID }`,
+  sign with `try link.sign(with: app.cumulus.secrets)` (a job uses
+  `context.application`, a controller `req.application`) and read with
+  `req.application.cumulus.secrets.verify(token, as: UnsubscribeLink.self)`
+  (`nil` for expired, altered or wrong-purpose tokens). Signed, not
+  encrypted: the holder can read the payload, so never put a secret in it.
+  Never rename `purpose`: that voids every link already sent.
 - Flash (Rails: `flash` / `flash.now`), `notice` and `alert` only:
   - next page: `.redirect(to: Routes.adminRoot.path(), notice: "…")`, or
     `req.flash.alert = "…"` in a filter before throwing a redirect;
@@ -559,11 +569,13 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   - read it in a layout, never pass it from an action:
     `@if let notice = context.flash.notice { <div class="flash flash--notice">{ notice }</div> }`.
 - Forms are protected against forgery (Rails: `protect_from_forgery`, ADR
-  0029 decision 7, ADR 0032):
+  0029 decision 7, ADR 0032, ADR 0041 decision 3):
   - wrap the routes that render forms in `Group(before: StartFormToken())`;
-    it sets the signed `form_token` cookie. Public pages outside it get no
+    it sets the signed `form_token` cookie. Routes outside it set no
     cookie, and their `context.csrfTokenField` / `context.csrfMetaTags` are
-    empty;
+    empty. With public forms (subscribe, comments) the whole public HTML
+    group goes behind the filter; feeds, sitemap, robots and `/up` stay in
+    groups without it;
   - put `{ context.csrfMetaTags }` in the layout's `<head>` (Turbo and
     `fetch` send `X-CSRF-Token` from it) and `{ context.csrfTokenField }`
     first in every non-GET form;
@@ -571,8 +583,18 @@ about a conflicting `#fileID` for every pair of views sharing a file name
     and the filters; a missing or wrong token is a fixed 422 HTML page and
     the action does not run. Plain `app.post` routes are not checked;
   - call `req.resetFormToken()` at sign-in and sign-out;
-  - opt a webhook out with `Group(formToken: .skip) { … }` (combines with
-    `before:`; inner groups are skipped too and cannot turn it back on);
+  - opt out with `Group(formToken: .skip) { … }` only for a webhook, or a
+    one-click unsubscribe POST whose signed link is the credential (ADR 0041
+    decision 4); never a browser form (combines with `before:`; inner groups
+    are skipped too and cannot turn it back on);
+  - a caller that must get a 200 rather than a redirect (RFC 8058 forbids a
+    redirect for one-click unsubscribe) uses `Post("unsubscribe",
+    UnsubscribesController.create)`. Its action returns any
+    `AsyncResponseEncodable` and it boots only inside
+    `Group(formToken: .skip)` (else `RouteError.postChecksFormToken`,
+    ADR 0044). Collection actions only. A browser form posting to it sets
+    `data-turbo="false"`. Every other write stays on `Resource`/`Resources`
+    plus `FormOutcome`;
   - never name a cookie starting `authenticity_token` (Turbo matches by
     prefix);
   - checks stay on in tests: load the form page into a `TestBrowser`
@@ -777,6 +799,72 @@ release build. Mount it with `try app.assets.configure(importmap: importmap)`
 - `CumulusAssets` is Foundation + `CumulusView` only; Vapor glue
   (`app.assets`, middleware, the command) lives in `CumulusCore`. The
   digest is FNV-1a 64 on purpose — it is a cache-buster.
+
+## Mail (CumulusMail, ADR 0042 and ADR 0043)
+
+#297 landed `Mail`, `BaseURL` and `deliverNow`, #298 the file delivery and
+the test outbox, #299 SendGrid; `deliverLater` (#300) and
+`cumulus g mailer` (#303) follow. A mailer is a plain struct — no `Mailer` protocol, no base class —
+whose methods return `Mail`, or `Mail?` to decline (Rails' early `return`):
+
+```swift
+// app/mailers/SubscriberMailer.swift — Rails: app/mailers/subscriber_mailer.rb
+struct SubscriberMailer {
+    var baseURL: BaseURL   // app.cumulus.baseURL — Rails: default_url_options
+
+    func confirmation(_ subscriber: Subscriber, token: String) -> Mail {
+        let link = baseURL.absolute(Routes.subscriberSession.path().query(["token": token]))
+        return Mail(
+            to: EmailAddress(subscriber.email), subject: "Confirm your subscription",
+            html: SubscriberMailerConfirmation(magicLink: link),      // subscriber_mailer/confirmation.html
+            text: SubscriberMailerConfirmationText(magicLink: link))  // subscriber_mailer/confirmation.text.txt
+    }
+}
+
+try await mailer.digest(subscriber, posts: posts)?.deliverNow(on: req.mail)   // nil sends nothing
+```
+
+- Views are ordinary templates under `app/views/<mailer>/`: `<action>.html`
+  (with `@layout(Layouts.Mailer(…))` and components as on any page) and
+  `<action>.text.txt` → `<Mailer><Action>Text` (no `@layout` in text).
+  `Mail.init` takes both parts and renders them at once.
+- Absolute links: `baseURL.absolute(Routes.x.path(…))`. `configure.swift`
+  sets `if let url = Environment.get("APP_URL") { app.cumulus.baseURL = try BaseURL(url) }`
+  before `routes(_:)`; development and testing default to
+  `http://localhost:8080`, every other environment refuses to boot without
+  it (`BaseURLError.notSet`). Never write `?? "http://localhost:8080"` — it
+  defeats the refusal.
+- The sender is configuration: `app.cumulus.mail.defaultFrom =
+  EmailAddress(…)` (Rails' `default from:`). `Mail` has no `from`; with no
+  default, delivery throws `MailDeliveryError.noSender`.
+- The one header is `listUnsubscribe:` (writes the RFC 8058 pair). No
+  headers dictionary. A control character (CR, LF, NUL, NEL…; tab is fine)
+  in the recipient, sender, subject or `listUnsubscribe` is refused at
+  delivery with `.unsafeHeaderValue(field:)`, naming the field, never the
+  value.
+- `app.cumulus.mail.delivery` defaults to `.log` (logs, sends nothing).
+  `.file(directory:)` writes one `.eml` per mail (`<UTC timestamp>-<recipient>.eml`,
+  text then HTML part, bodies 8-bit); `cumulus new` selects
+  `.file(directory: "tmp/mail")` in development and git-ignores `tmp/mail/`.
+  Rails: `delivery_method :file`.
+- In tests, `let outbox = app.cumulus.mail.recording()` swaps in an in-memory
+  `Outbox` (CumulusTesting; Rails: `ActionMailer::Base.deliveries`).
+  `outbox.last(to: "a@example.com")` is a `SentMail` (`mail`, `from`,
+  `linkPaths`); `outbox.all` is in delivery order. `sent.linkPaths` are the
+  HTML part's `href`s on `app.cumulus.baseURL` as path and query, for
+  `TestBrowser` to follow. It does not read the text part.
+- Production sends with `.sendGrid(apiKey:sandbox:)` (#299): one POST to
+  SendGrid's v3 Mail Send through `client`, tracking off, no `custom_args`.
+  2xx returns; 429/5xx → `.unavailable(status:)`; other statuses →
+  `.rejected(status:body:)` with SendGrid's body; no response →
+  `.transport`. The app reads `SENDGRID_API_KEY` in `configure.swift`
+  (the generated app carries the block commented); the framework never
+  reads the environment and never logs or prints the key.
+- **Mail templates get the empty `RenderContext()`**: `context.flash`, the
+  CSRF members and `importmapTags` are empty, and `context.assetPath` is
+  relative — don't use it in a mail. Use absolute URLs for images.
+- **A mail template must not read a `RequestLocal`** (`Current.site`): there
+  is no request, and the read traps. Pass what the layout needs as props.
 
 ## Testing rules
 

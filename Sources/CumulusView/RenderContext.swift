@@ -10,6 +10,9 @@
 /// It exists so the render signature (`render(into:context:)`, ADR 0004) is
 /// stable while it fills in. M1 gave it the asset members below (ADR 0011);
 /// M2 gave it `flash` (ADR 0029) and the CSRF members (ADR 0028, ADR 0032).
+/// M3's mail renders with the empty context, `RenderContext()`: no flash, no
+/// form token, no importmap, and a relative ``assetPath(_:)`` (ADR 0042
+/// decision 3). No member was added for it.
 ///
 /// ## Growth policy
 ///
@@ -119,6 +122,10 @@ public struct RenderContext: Sendable {
     /// render: it returns `/assets/<logicalPath>`, which the asset
     /// middleware answers with a 404 that logs the missing name. Pulled by
     /// M1, ADR 0011.
+    ///
+    /// The path is relative, so it is useless in a mail, which renders with
+    /// the empty context: a mail template must not call this (ADR 0042
+    /// decision 3). Nothing enforces that.
     public func assetPath(_ logicalPath: String) -> String {
         assetPaths[logicalPath] ?? "/assets/" + logicalPath
     }

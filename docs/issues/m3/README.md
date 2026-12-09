@@ -133,13 +133,15 @@ wait on one of the first three.
 - [ ] #294 — Queue: recurring jobs
 - [ ] #305 — Risk: claiming and recurring enqueue under concurrent workers and crashes
 - [x] #296 — ODM: after-write hooks, or the verdict against them (verdict: explicit call, ADR 0040 §8; closes with ADR 0040's PR)
-- [ ] #297 — Mail: mailers, HTML and text parts, headers, absolute URLs
-- [ ] #298 — Mail: file, log and recording delivery
-- [ ] #299 — Mail: SendGrid HTTP delivery
+- [x] #297 — Mail: mailers, HTML and text parts, headers, absolute URLs
+- [x] #298 — Mail: file, log and recording delivery
+- [ ] #324 — Mail: refuse a production boot while the delivery is `.log` (ADR 0042 decision 7; follow-up found reviewing #297)
+- [x] #299 — Mail: SendGrid HTTP delivery
 - [ ] #306 — Risk: SendGrid account, verified sender, secrets (needs the owner; start early, DNS takes time)
 - [ ] #300 — Mail: deliverLater through the queue
-- [ ] #301 — Core: signed, expiring, purpose-scoped tokens
-- [ ] #302 — Core: form tokens on public forms
+- [x] #301 — Core: signed, expiring, purpose-scoped tokens
+- [x] #302 — Core: form tokens on public forms
+- [ ] #322 — Test: QueueWorker idle-claim test is timing-sensitive under load (follow-up from #301's gate)
 - [ ] #304 — CLI: jobs under `cumulus dev` and in the generated app (workers run inside `serve`, ADR 0040 §7)
 - [ ] #307 — Port: subscriber signup, magic link, session
 - [ ] #303 — CLI: `cumulus g job|mailer` (after 19 has found the shapes by hand)

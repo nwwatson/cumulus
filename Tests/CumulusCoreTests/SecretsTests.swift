@@ -94,11 +94,14 @@ struct SecretsTests {
         #expect(!short.contains("hunter2"))
     }
 
-    @Test("notConfigured names the feature and the call that turns it on")
-    func notConfiguredText() {
-        let text = SecretsError.notConfigured(feature: "StartFormToken").description
-        #expect(text.contains("StartFormToken"))
+    @Test(
+        "notConfigured names the feature, the call that turns it on and the variable",
+        arguments: ["StartFormToken", "SignedMessage"])
+    func notConfiguredText(feature: String) {
+        let text = SecretsError.notConfigured(feature: feature).description
+        #expect(text.contains(feature))
         #expect(text.contains("try app.cumulus.secrets.configure()"))
+        #expect(text.contains("SECRET_KEY_BASE"))
     }
 
     @Test("the key matters: another key reads nil, the same key reads back")

@@ -102,8 +102,11 @@ let package = Package(
             ],
             swiftSettings: strictWarnings
         ),
+        // Vapor for `Application`, `Request`, `Client` and `Logger` (the
+        // delivery seam, ADR 0042 decision 7); already in the graph.
         .target(
-            name: "CumulusMail", dependencies: ["CumulusCore", "CumulusView"],
+            name: "CumulusMail",
+            dependencies: ["CumulusCore", "CumulusView", .product(name: "Vapor", package: "vapor")],
             swiftSettings: strictWarnings
         ),
         // Foundation + CumulusView only (ADR 0011): the digest, load-path scan,
@@ -125,7 +128,7 @@ let package = Package(
         .target(
             name: "CumulusFixtures",
             dependencies: [
-                "CumulusCore", "CumulusView", "CumulusData", "CumulusTesting",
+                "CumulusCore", "CumulusView", "CumulusData", "CumulusMail", "CumulusTesting",
                 .product(name: "Vapor", package: "vapor"),
             ],
             exclude: ["README.md"],
@@ -142,13 +145,14 @@ let package = Package(
         // can link: it sends no requests and asserts nothing. `CumulusCore`
         // directly, for `RenderedForm`'s use of the `req.form` decoder;
         // `Vapor` for `TestBrowser`'s `HTTPHeaders` and `ByteBuffer` (ADR
-        // 0032 decision 1); the package already depends on both.
+        // 0032 decision 1); the package already depends on both. `CumulusMail`
+        // for `Outbox`, the recording delivery (ADR 0042 decision 8).
         // `CumulusQueue` for the queue's test calls, `runRecurring(at:)`
         // (ADR 0040 §9).
         .target(
             name: "CumulusTesting",
             dependencies: [
-                "CumulusCore", "CumulusData", "CumulusQueue",
+                "CumulusCore", "CumulusData", "CumulusMail", "CumulusQueue",
                 .product(name: "Vapor", package: "vapor"),
             ],
             swiftSettings: strictWarnings
@@ -218,9 +222,17 @@ let package = Package(
             swiftSettings: strictWarnings
         ),
         .testTarget(
+            name: "CumulusMailTests",
+            dependencies: [
+                "CumulusMail", "CumulusCore", "CumulusView", "CumulusTesting",
+                .product(name: "VaporTesting", package: "vapor"),
+            ],
+            swiftSettings: strictWarnings
+        ),
+        .testTarget(
             name: "CumulusFixturesTests",
             dependencies: [
-                "CumulusFixtures", "CumulusView", "CumulusData", "CumulusTesting",
+                "CumulusFixtures", "CumulusView", "CumulusData", "CumulusMail", "CumulusTesting",
                 .product(name: "VaporTesting", package: "vapor"),
                 .product(name: "MongoKitten", package: "MongoKitten"),
             ],

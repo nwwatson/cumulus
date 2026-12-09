@@ -487,6 +487,40 @@ struct NewCommandTests {
         }
     }
 
+    /// Where the form token starts and what skips it (#302, ADR 0041
+    /// decisions 3 and 4, ADR 0044's `Post`). The generated app has no form, so the README is
+    /// where a developer learns the rule.
+    @Test("the README says where the form token starts")
+    func readmeSaysWhereTheFormTokenStarts() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            _ = try AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
+            ).generate()
+            let readme = try String(
+                contentsOf: destination.appendingPathComponent("README.md"), encoding: .utf8)
+
+            let routes = try #require(readme.range(of: "\n## Routes\n"))
+            let forms = try #require(readme.range(of: "\n## Forms\n"))
+            let run = try #require(readme.range(of: "\n## Run\n"))
+            #expect(routes.upperBound <= forms.lowerBound)
+            #expect(forms.upperBound <= run.lowerBound)
+
+            let routesSection = String(readme[routes.upperBound..<forms.lowerBound])
+            #expect(routesSection.contains("formToken: .skip"))
+
+            let section = String(readme[forms.upperBound..<run.lowerBound])
+            for pin in [
+                "Group(before: StartFormToken()) {", "Group(formToken: .skip) {",
+                "{ context.csrfTokenField }", "{ context.csrfMetaTags }",
+                "try app.cumulus.secrets.configure()", "SECRET_KEY_BASE", "form_token", "TestBrowser", "422",
+                "Post(\"unsubscribe\", UnsubscribesController.create)", "data-turbo=\"false\"", "RFC 8058",
+            ] {
+                #expect(section.contains(pin), "the Forms section lacks \(pin)")
+            }
+        }
+    }
+
     /// The README points at a section of the CLI doc; the pointer must
     /// not go stale.
     @Test("the README's doc pointer names a section that exists")
@@ -792,6 +826,128 @@ struct NewCommandTests {
             #expect(
                 !compose.split(separator: "\n").contains {
                     $0.trimmingCharacters(in: .whitespaces).hasPrefix("SECRET_KEY_BASE:")
+                })
+        }
+    }
+
+    /// Development mail goes to `tmp/mail/` (#298, ADR 0042 decision 7), and
+    /// the directory is git- and docker-ignored: the files may hold live
+    /// sign-in links, and `COPY . .` would put them in the build stage.
+    @Test("the app writes development mail to tmp/mail and ignores it")
+    func appWritesDevelopmentMailToTmpMail() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            _ = try AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
+            ).generate()
+            func read(_ path: String) throws -> String {
+                try String(contentsOf: destination.appendingPathComponent(path), encoding: .utf8)
+            }
+
+            let configure = try read("app/config/configure.swift")
+            #expect(configure.contains("import CumulusMail\n"))
+            let guarded = try #require(
+                configure.range(
+                    of: """
+                        if app.environment == .development {
+                                app.cumulus.mail.delivery = .file(directory: "tmp/mail")
+                            }
+                        """))
+            let routes = try #require(configure.range(of: "try app.cumulus.routes(Routes.self)"))
+            #expect(guarded.upperBound <= routes.lowerBound)
+
+            #expect(try read(".gitignore").split(separator: "\n").contains("tmp/mail/"))
+            #expect(try read(".dockerignore").split(separator: "\n").contains("tmp/"))
+        }
+    }
+
+    /// ADR 0042 decision 4: a production boot refuses without
+    /// `app.cumulus.baseURL`, so the app reads `APP_URL` when it is set and
+    /// never defaults it (a default would set it in production too), and
+    /// compose, `.env.example` and the README name it.
+    @Test("the app reads APP_URL into app.cumulus.baseURL, and compose sets it")
+    func appReadsAppURL() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            _ = try AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
+            ).generate()
+            func read(_ path: String) throws -> String {
+                try String(contentsOf: destination.appendingPathComponent(path), encoding: .utf8)
+            }
+
+            let configure = try read("app/config/configure.swift")
+            let baseURL = try #require(
+                configure.range(
+                    of: #"if let url = Environment.get("APP_URL") { app.cumulus.baseURL = try BaseURL(url) }"#
+                ))
+            let routes = try #require(configure.range(of: "try app.cumulus.routes(Routes.self)"))
+            #expect(baseURL.upperBound <= routes.lowerBound)
+            #expect(!configure.contains(#"?? "http://localhost:8080""#))
+
+            #expect(try read("compose.yaml").contains("      APP_URL: http://localhost:8080\n"))
+            let envExample = try read(".env.example")
+            #expect(envExample.contains("# APP_URL=https://example.com"))
+            #expect(!envExample.split(separator: "\n").contains { $0.hasPrefix("APP_URL=") })
+            #expect(try read("README.md").contains("`APP_URL=http://localhost:8080`"))
+        }
+    }
+
+    /// The SendGrid block of the generated `configure.swift`, as generated
+    /// (commented) and as an app enables it (ADR 0042's sample, #299).
+    private static let sendGridBlockCommented = """
+            // app.cumulus.mail.defaultFrom = EmailAddress(Environment.get("MAIL_FROM") ?? "noreply@localhost")
+            // if app.environment == .production {
+            //     guard let key = Environment.get("SENDGRID_API_KEY"), !key.isEmpty else {
+            //         throw ConfigurationMissing(name: "SENDGRID_API_KEY")
+            //     }
+            //     app.cumulus.mail.delivery = .sendGrid(apiKey: key)
+            // }
+
+        """
+    private static let sendGridBlockUncommented = """
+            app.cumulus.mail.defaultFrom = EmailAddress(Environment.get("MAIL_FROM") ?? "noreply@localhost")
+            if app.environment == .production {
+                guard let key = Environment.get("SENDGRID_API_KEY"), !key.isEmpty else {
+                    throw ConfigurationMissing(name: "SENDGRID_API_KEY")
+                }
+                app.cumulus.mail.delivery = .sendGrid(apiKey: key)
+            }
+
+        """
+
+    /// #299: a generated app carries ADR 0042's SendGrid block for the app
+    /// to uncomment, never live, so a default app sends no mail and needs no
+    /// key; `.env.example` and compose name the key the same way.
+    @Test("the app carries the SendGrid block commented")
+    func appCarriesTheSendGridBlockCommented() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            _ = try AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
+            ).generate()
+            func read(_ path: String) throws -> String {
+                try String(contentsOf: destination.appendingPathComponent(path), encoding: .utf8)
+            }
+
+            let configure = try read("app/config/configure.swift")
+            let block = try #require(configure.range(of: Self.sendGridBlockCommented))
+            let routes = try #require(configure.range(of: "try app.cumulus.routes(Routes.self)"))
+            #expect(block.upperBound <= routes.lowerBound)
+            #expect(configure.contains("import CumulusMail\n"))
+            #expect(configure.contains("struct ConfigurationMissing: Error, CustomStringConvertible {"))
+            let live = configure.split(separator: "\n").filter {
+                !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//")
+            }
+            #expect(!live.contains { $0.contains(".sendGrid(") || $0.contains("SENDGRID_API_KEY") })
+
+            let envExample = try read(".env.example")
+            #expect(envExample.contains("# SENDGRID_API_KEY=\n"))
+            #expect(envExample.contains("# MAIL_FROM=newsletter@example.com\n"))
+            #expect(!envExample.split(separator: "\n").contains { $0.hasPrefix("SENDGRID_API_KEY=") })
+            #expect(
+                !(try read("compose.yaml")).split(separator: "\n").contains {
+                    $0.trimmingCharacters(in: .whitespaces).hasPrefix("SENDGRID_API_KEY:")
                 })
         }
     }
@@ -1114,6 +1270,7 @@ struct NewCommandTests {
                     destination: destination, appName: "hello", cumulusDependency: dependency)
                 _ = try generator.generate()
                 try Self.plantRenderedFormProbe(in: destination)
+                try Self.plantOutboxProbe(in: destination)
 
                 let build = try Self.run(
                     ["swift", "build", "--build-tests", "--package-path", destination.path])
@@ -1128,6 +1285,7 @@ struct NewCommandTests {
 
                 try Self.prepareGeneratedDatabase(app: destination, url: generatedDatabase)
                 try Self.seedGeneratedDatabase(app: destination, url: generatedDatabase)
+                try Self.sendGridBootInGeneratedApp(app: destination, url: generatedDatabase)
                 try Self.routesInGeneratedApp(app: destination, url: generatedDatabase)
             }
         } catch {
@@ -1167,6 +1325,50 @@ struct NewCommandTests {
 
         """.write(
             to: app.appendingPathComponent("Tests/AppTests/RenderedFormProbeTests.swift"), atomically: true,
+            encoding: .utf8)
+    }
+
+    /// Writes a test into the generated app that records mail with
+    /// `app.cumulus.mail.recording()` (#298, ADR 0042 decision 8), so the build
+    /// proves an app can spell `Outbox`, `SentMail` and `recording()`.
+    private static func plantOutboxProbe(in app: URL) throws {
+        try """
+        import CumulusCore
+        import CumulusMail
+        import CumulusTesting
+        import CumulusView
+        import Testing
+        import Vapor
+        import VaporTesting
+
+        private struct ProbeMail: Template {
+            func render(into buffer: inout HTMLBuffer, context: RenderContext) {
+                buffer.raw("<a href=\\"http://localhost:8080/welcome?a=1&amp;b=2\\">Go</a>")
+            }
+        }
+
+        private struct ProbeMailText: TextTemplate {
+            func render(into buffer: inout TextBuffer, context: RenderContext) {
+                buffer.raw("Go")
+            }
+        }
+
+        @Test func outboxIsUsableFromAnApp() async throws {
+            try await withApp { app in
+                app.cumulus.mail.defaultFrom = EmailAddress("noreply@example.com")
+                let outbox = app.cumulus.mail.recording()
+                try await Mail(
+                    to: EmailAddress("reader@example.com"), subject: "Probe", html: ProbeMail(),
+                    text: ProbeMailText()
+                ).deliverNow(on: app.cumulus.mail)
+                let sent: SentMail = try #require(outbox.last(to: "reader@example.com"))
+                #expect(sent.linkPaths == ["/welcome?a=1&b=2"])
+                #expect(outbox.all.count == 1)
+            }
+        }
+
+        """.write(
+            to: app.appendingPathComponent("Tests/AppTests/OutboxProbeTests.swift"), atomically: true,
             encoding: .utf8)
     }
 
@@ -1256,8 +1458,10 @@ struct NewCommandTests {
         try FileManager.default.moveItem(at: tailwindAside, to: tailwind)
         #expect(assets.status == 0, "App assets build failed:\n\(assets.output)")
 
+        // A production boot also needs a base URL (ADR 0042 decision 4).
+        let production = environment.merging(["APP_URL": "https://example.test"]) { $1 }
         let refused = try run(
-            [appBinary, "db", "seed", "--env", "production"], in: app, environment: environment)
+            [appBinary, "db", "seed", "--env", "production"], in: app, environment: production)
         #expect(refused.status == 1, "expected exit 1:\n\(refused.output)")
         #expect(
             refused.output.contains(
@@ -1267,7 +1471,7 @@ struct NewCommandTests {
 
         let allowed = try run(
             [appBinary, "db", "seed", "--env", "production", "--allow-production"], in: app,
-            environment: environment)
+            environment: production)
         #expect(allowed.status == 0, "db seed --allow-production failed:\n\(allowed.output)")
         #expect(allowed.output.contains("seeded: notes 0"), "\(allowed.output)")
 
@@ -1297,6 +1501,56 @@ struct NewCommandTests {
         try original.write(to: seedsFile, atomically: true, encoding: .utf8)
         let restored = try run(["swift", "build", "--package-path", app.path])
         #expect(restored.status == 0, "rebuild with the generated seeds function failed:\n\(restored.output)")
+    }
+
+    /// The generated app with its SendGrid block uncommented (#299, ADR 0042
+    /// decision 7): a production boot without `SENDGRID_API_KEY`, or with it
+    /// empty, exits 1 naming it, with a key it boots (a boot sends nothing), and
+    /// development boots without one. Needs the asset manifest
+    /// `seedGeneratedDatabase` built. Runs before `routesInGeneratedApp`,
+    /// which leaves the app's routes file broken; the configure file is
+    /// restored and the app rebuilt afterwards.
+    private static func sendGridBootInGeneratedApp(app: URL, url: String) throws {
+        let configureFile = app.appendingPathComponent("app/config/configure.swift")
+        let original = try String(contentsOf: configureFile, encoding: .utf8)
+        defer { try? original.write(to: configureFile, atomically: true, encoding: .utf8) }
+        let enabled = original.replacingOccurrences(
+            of: sendGridBlockCommented, with: sendGridBlockUncommented)
+        try #require(enabled != original, "the SendGrid block is not in configure.swift")
+        try enabled.write(to: configureFile, atomically: true, encoding: .utf8)
+
+        let rebuild = try run(["swift", "build", "--package-path", app.path])
+        #expect(rebuild.status == 0, "rebuild with the SendGrid block failed:\n\(rebuild.output)")
+        let bin = try run(["swift", "build", "--show-bin-path", "--package-path", app.path])
+        let binPath = bin.output.split(separator: "\n").last.map(String.init) ?? ""
+        let binary = binPath.trimmingCharacters(in: .whitespaces) + "/App"
+        let production = ["MONGO_URL": url, "APP_URL": "https://example.test"]
+
+        let missing = try run(
+            [binary, "routes", "--env", "production"], in: app, environment: production,
+            unsetting: ["SENDGRID_API_KEY"])
+        #expect(missing.status == 1, "expected exit 1:\n\(missing.output)")
+        #expect(missing.output.contains("SENDGRID_API_KEY is not set"), "\(missing.output)")
+        #expect(!missing.output.contains("Fatal error"), "\(missing.output)")
+
+        let empty = try run(
+            [binary, "routes", "--env", "production"], in: app,
+            environment: production.merging(["SENDGRID_API_KEY": ""]) { $1 })
+        #expect(empty.status == 1, "expected exit 1 for an empty key:\n\(empty.output)")
+        #expect(empty.output.contains("SENDGRID_API_KEY is not set"), "\(empty.output)")
+
+        let withKey = try run(
+            [binary, "routes", "--env", "production"], in: app,
+            environment: production.merging(["SENDGRID_API_KEY": "SG.not-a-real-key"]) { $1 })
+        #expect(withKey.status == 0, "production boot with a key failed:\n\(withKey.output)")
+
+        let development = try run(
+            [binary, "routes"], in: app, environment: ["MONGO_URL": url], unsetting: ["SENDGRID_API_KEY"])
+        #expect(development.status == 0, "development boot without a key failed:\n\(development.output)")
+
+        try original.write(to: configureFile, atomically: true, encoding: .utf8)
+        let restored = try run(["swift", "build", "--package-path", app.path])
+        #expect(restored.status == 0, "rebuild with the generated configure failed:\n\(restored.output)")
     }
 
     /// `App routes` and `cumulus routes` in the generated app (#114): the

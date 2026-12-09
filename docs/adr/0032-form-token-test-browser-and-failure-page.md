@@ -1,7 +1,8 @@
 # 0032 — Form tokens: the test browser, the failure page and the opt-out type
 
 **Status:** accepted · 2026-12-06 · extends 0029 decision 7; amends 0028
-decision 4 (the field's exact output)
+decision 4 (the field's exact output); extended by 0041 decisions 3 and 4
+(public pages start the token; `.skip` for one-click unsubscribe)
 
 Issue #210. ADR 0029 settled CSRF protection: `StartFormToken`, the signed
 `form_token` cookie, the check before filters and `_method`, `resetFormToken()`
@@ -61,6 +62,11 @@ Group(formToken: .skip) {                       // FormTokenCheck.skip
     Post("webhooks/stripe", to: StripeWebhooks.receive)
 }
 ```
+
+*(ADR 0041 decision 4 adds a second use: the one-click unsubscribe resource.)*
+
+*(ADR 0044 builds `Post`, spelled `Post("webhooks/stripe", StripeWebhooks.receive)`,
+with no `to:`. It boots only inside `Group(formToken: .skip)`.)*
 
 ## Decisions
 
@@ -183,3 +189,6 @@ sign-in or sign-out.
 - Not probed: Turbo's reload in a real browser. The #219 demo checks it.
 - Not decided here: the `cumulus new` layout gaining `{ context.csrfMetaTags }`
   and `cumulus routes` showing the opt-out. Both are follow-ups for #212/#213.
+  *(Both shipped: the layout in #212, the routes marker in ADR 0033 decision 7.
+  ADR 0041 decision 3 then put public pages behind `StartFormToken`; #302 pins
+  that with `TestBrowser` and pins the marker for a `Resource`.)*

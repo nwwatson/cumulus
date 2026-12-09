@@ -2,7 +2,8 @@ import Foundation
 import Vapor
 
 extension Application.Cumulus {
-    /// The app's secret key, which signs cookies (ADR 0029 decision 1).
+    /// The app's secret key, which signs cookies (ADR 0029 decision 1) and
+    /// ``SignedMessage`` tokens (ADR 0041 decision 1).
     ///
     /// Rails analogue: `Rails.application.secret_key_base`.
     public var secrets: Secrets {
@@ -15,8 +16,9 @@ extension Application.Cumulus {
         public let application: Application
 
         /// Reads `SECRET_KEY_BASE` and turns on signed cookies
-        /// (`req.signedCookies`), flash (`req.flash`, `context.flash`) and
-        /// form tokens (`StartFormToken`, `context.csrfTokenField`).
+        /// (`req.signedCookies`), flash (`req.flash`, `context.flash`), form
+        /// tokens (`StartFormToken`, `context.csrfTokenField`) and signed
+        /// messages (``SignedMessage/sign(with:now:)``, ``verify(_:as:now:)``).
         ///
         /// Rails analogue: `secret_key_base`, with `cookies.signed` and
         /// `flash` switched on. Call it in `configure`, before
@@ -43,8 +45,10 @@ extension Application.Cumulus {
         /// `routes(_:)` throws when a route is not GET and this was not
         /// called. An app with only GET routes boots without it; signed
         /// cookies and flash then read as empty, writing one logs an error
-        /// and sends nothing, and `StartFormToken` throws
-        /// ``SecretsError/notConfigured(feature:)`` (a 500).
+        /// and sends nothing, `StartFormToken` throws
+        /// ``SecretsError/notConfigured(feature:)`` (a 500), signing a
+        /// ``SignedMessage`` throws the same error, and verifying one
+        /// answers `nil`.
         ///
         /// It installs the middleware that writes the cookies at
         /// `.beginning`, outside Vapor's `ErrorMiddleware`, so a thrown
@@ -82,7 +86,7 @@ extension Application.Cumulus {
                 secure = true
             }
             application.storage[SecretsStateKey.self] = .ready(
-                key: Self.cookieKey(from: base), secure: secure)
+                key: Self.cookieKey(from: base), secure: secure, messages: MessageKeys(base: base))
             application.middleware.use(SignedCookiesMiddleware(), at: .beginning)
         }
 
@@ -110,14 +114,15 @@ extension Application.Cumulus {
     }
 }
 
-/// Whether, and how, signed cookies are on.
+/// Whether, and how, signed cookies and signed messages are on.
 enum SecretsState: Sendable {
-    /// Signed cookies are on: `key` signs them, and `secure` adds `Secure`
-    /// and the `__Host-` prefix.
-    case ready(key: SymmetricKey, secure: Bool)
+    /// Signed cookies and signed messages are on: `key` signs cookies,
+    /// `secure` adds `Secure` and the `__Host-` prefix, and `messages`
+    /// derives the per-purpose keys ``SignedMessage`` tokens are signed with.
+    case ready(key: SymmetricKey, secure: Bool, messages: MessageKeys)
 
-    /// `App assets build`: no key was read and signed cookies are off, but
-    /// write routes may register.
+    /// `App assets build`: no key was read and signed cookies and signed
+    /// messages are off, but write routes may register.
     case skipped
 }
 

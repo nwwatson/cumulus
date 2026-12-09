@@ -47,7 +47,7 @@ engine ships so its own test suite has something real to boot.
   (`Sources/CumulusFixtures/Filters/LoadSiteContext.swift`), read by the
   layout's `<title>` (#113) — the only integration test of ADR 0010 §4's
   request scope.
-- **One layout** — `views/layouts/public.html`, compiled to `Layouts.Public`;
+- **One page layout** — `views/layouts/public.html`, compiled to `Layouts.Public`;
   its `<link rel="stylesheet" href={ context.assetPath("fixture.css") }>` is
   the integration test of `RenderContext.assetPath` (#116, ADR 0011), and
   `configure` mounts `app.assets` the way the generated app does.
@@ -75,6 +75,21 @@ engine ships so its own test suite has something real to boot.
   `.xml`) and `RobotsIndex` (`TextTemplate`). They exist to integration-test
   ADR 0012 through the real plugin (#173), and `FixtureTemplateTests` pins
   their bodies byte for byte; nothing routes to them.
+- **One mailer** — `NoteMailer`
+  (`Sources/CumulusFixtures/Mailers/NoteMailer.swift`), a plain struct
+  holding a `BaseURL` whose `shared(_:to:)` returns a `Mail` and whose
+  `digest(_:to:)` returns `Mail?`, `nil` for no notes (#297, ADR 0042). Its
+  views are `views/note_mailer/shared.html` (`NoteMailerShared`, inside
+  `views/layouts/mailer.html`, compiled to `Layouts.Mailer`, with the
+  `views/components/mailer/cta_button.html` component, `MailerCtaButton`)
+  and `views/note_mailer/shared.text.txt` (`NoteMailerSharedText`).
+  `FixtureMailerTests` renders them from a bare application with no request:
+  only the real plugin proves that a mail's two parts compile under ADR
+  0042's names and render with absolute links. None of these views reads
+  `Current.site`, because a `RequestLocal` read outside a request traps.
+  `MailRoundTripTests` (#298) sends it through `app.cumulus.mail.recording()`
+  and follows the mailed link with `TestBrowser`; its routes are the test's
+  own, not the fixture's.
 
 `CumulusFixtures.configure(_:)` wires the controllers into an `Application`
 with `app.cumulus.routes(Routes.self)`, the way a dummy app's

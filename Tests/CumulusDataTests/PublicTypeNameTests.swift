@@ -3,7 +3,8 @@ import Testing
 
 /// ADR 0023 Decision 4, pinned (ADR 0024): no public top-level type in
 /// CumulusData, CumulusCore or CumulusView reuses the name of a top-level
-/// type in Foundation or Vapor. The test scans the three source trees and
+/// type in Foundation or Vapor. CumulusMail is scanned with them since it
+/// gained public types (#297). The test scans the source trees and
 /// generates probe files from the names it finds. There is no list to keep in
 /// sync: a new public type is probed the next time this runs.
 ///
@@ -26,7 +27,7 @@ import Testing
 @Suite("Public type names")
 struct PublicTypeNameTests {
     static let sourceDirectories = [
-        "Sources/CumulusCore", "Sources/CumulusData", "Sources/CumulusView",
+        "Sources/CumulusCore", "Sources/CumulusData", "Sources/CumulusView", "Sources/CumulusMail",
     ]
 
     /// The test-support library apps link (ADR 0028 decision 2).
@@ -105,7 +106,9 @@ struct PublicTypeNameTests {
     /// Accepted MongoKitten clashes (ADR 0024).
     static let acceptedMongoKittenClashes: Set<String> = ["FieldPath", "Group"]
 
-    static let cumulusImports = ["CumulusCore", "CumulusData", "CumulusView", "Foundation", "Vapor"]
+    static let cumulusImports = [
+        "CumulusCore", "CumulusData", "CumulusView", "CumulusMail", "Foundation", "Vapor",
+    ]
 
     @Test("the scanner finds the known public surface and no nested types")
     func scannerFindsTheKnownSurface() throws {
@@ -225,11 +228,12 @@ struct PublicTypeNameTests {
 
     // MARK: CumulusTesting (ADR 0028 decision 2)
 
-    @Test("the scanner finds exactly CumulusTesting's two public types")
+    @Test("the scanner finds exactly CumulusTesting's four public types")
     func scannerFindsCumulusTestingsSurface() throws {
         // `TestDatabase` is `package`: making it public again fails here.
         #expect(
-            try Self.publicTopLevelTypeNames(in: Self.testingDirectories) == ["RenderedForm", "TestBrowser"])
+            try Self.publicTopLevelTypeNames(in: Self.testingDirectories)
+                == ["Outbox", "RenderedForm", "SentMail", "TestBrowser"])
     }
 
     @Test(
@@ -276,7 +280,7 @@ struct PublicTypeNameTests {
         .enabled(if: CompileFailTests.swiftcRuns, "swiftc is not available"))
     func testDatabaseIsOutOfReach() throws {
         let reachable = try Self.typecheckProbe(
-            imports: ["CumulusTesting"], names: ["RenderedForm", "TestBrowser"])
+            imports: ["CumulusTesting"], names: ["Outbox", "RenderedForm", "SentMail", "TestBrowser"])
         #expect(reachable.status == 0, "has the .build layout moved?\n\(reachable.stderr)")
         let result = try Self.typecheckProbe(imports: ["CumulusTesting"], names: ["TestDatabase"])
         #expect(result.status != 0, "TestDatabase is visible to an app (ADR 0028 decision 2)")

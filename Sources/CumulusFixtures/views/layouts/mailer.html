@@ -1,0 +1,10 @@
+@template(siteName: String, children: Slot)
+<!DOCTYPE html>
+<html>
+  <body style="margin: 0; padding: 0;">
+    <table role="presentation" width="100%">
+      <tr><td><h1>{ siteName }</h1></td></tr>
+      <tr><td>@children</td></tr>
+    </table>
+  </body>
+</html>

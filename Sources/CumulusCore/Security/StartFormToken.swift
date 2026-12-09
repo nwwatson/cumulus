@@ -5,15 +5,32 @@ import Vapor
 /// browser did not send a valid one.
 ///
 /// Rails analogue: the session's `_csrf_token`, which Rails creates on any
-/// page that calls `form_authenticity_token`. Cumulus creates it only where
-/// forms are, so public pages give visitors no cookie (ADR 0029
-/// decision 7). Wrap the routes that render forms:
+/// page that calls `form_authenticity_token`. Cumulus creates it only on the
+/// routes this filter guards; routes outside it give visitors no cookie
+/// (ADR 0029 decision 7). Wrap the routes that render forms:
 ///
 /// ```swift
 /// static var body: some RouteContent {
 ///     Group(before: StartFormToken()) {
 ///         adminSession
 ///         Group(before: RequireAuthentication()) { adminRoot }
+///     }
+/// }
+/// ```
+///
+/// A site with public forms, such as a subscribe form, puts its whole
+/// public HTML group behind the filter, so a visitor's first page sets the
+/// cookie, and keeps feeds, sitemaps and other non-HTML routes in a group
+/// without it, so they set none (ADR 0041 decision 3):
+///
+/// ```swift
+/// static var body: some RouteContent {
+///     Group(before: LoadSiteContext(), StartFormToken()) {
+///         root
+///         Resources(create: SubscriptionsController.create)
+///     }
+///     Group(before: LoadSiteContext()) {
+///         Get("feed.xml", FeedsController.index)
 ///     }
 /// }
 /// ```
