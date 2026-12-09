@@ -487,6 +487,39 @@ struct NewCommandTests {
         }
     }
 
+    /// Where the form token starts and what skips it (#302, ADR 0041
+    /// decisions 3 and 4). The generated app has no form, so the README is
+    /// where a developer learns the rule.
+    @Test("the README says where the form token starts")
+    func readmeSaysWhereTheFormTokenStarts() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            _ = try AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
+            ).generate()
+            let readme = try String(
+                contentsOf: destination.appendingPathComponent("README.md"), encoding: .utf8)
+
+            let routes = try #require(readme.range(of: "\n## Routes\n"))
+            let forms = try #require(readme.range(of: "\n## Forms\n"))
+            let run = try #require(readme.range(of: "\n## Run\n"))
+            #expect(routes.upperBound <= forms.lowerBound)
+            #expect(forms.upperBound <= run.lowerBound)
+
+            let routesSection = String(readme[routes.upperBound..<forms.lowerBound])
+            #expect(routesSection.contains("formToken: .skip"))
+
+            let section = String(readme[forms.upperBound..<run.lowerBound])
+            for pin in [
+                "Group(before: StartFormToken()) {", "Group(formToken: .skip) {",
+                "{ context.csrfTokenField }", "{ context.csrfMetaTags }",
+                "try app.cumulus.secrets.configure()", "SECRET_KEY_BASE", "form_token", "TestBrowser", "422",
+            ] {
+                #expect(section.contains(pin), "the Forms section lacks \(pin)")
+            }
+        }
+    }
+
     /// The README points at a section of the CLI doc; the pointer must
     /// not go stale.
     @Test("the README's doc pointer names a section that exists")

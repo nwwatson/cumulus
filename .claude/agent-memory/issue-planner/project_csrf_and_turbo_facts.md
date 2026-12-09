@@ -67,3 +67,28 @@ and it applies to every future framework error page (404/500 HTML, M3+).
 autosave (JSON clients get the HTML 422), M4 Turbo Streams. Related:
 [[cumulus-cookie-and-secrets-facts]], [[cumulus-form-decoding-facts]],
 [[cumulus-swift62-existential-hang]], [[cumulus-hotwire-vendoring-and-docker-facts]].
+
+**Public form tokens (#302, ADR 0041, probed 2026-12-09 on macOS 6.4, master b907cc8):**
+- The framework already did everything ADR 0041 decisions 3-4 promise; #302 was tests, doc
+  comments, README and ADR pointer notes. An issue labelled `complexity:high` before its ADR
+  landed can shrink to medium once the ADR says "no new API": run the ADR-shaped probe first.
+- Probe recipe: `git archive HEAD` into the scratchpad, one `ZZProbe*Tests.swift` in
+  `Tests/CumulusFixturesTests` with its own `RouteDefinition` (boot with `secrets.configure()` +
+  `routes(_:)`, not `CumulusFixtures.configure`), cold `swift build --build-tests` about 4 min.
+  A foreground `swift test --filter` blocks on SwiftPM's build lock, which is how to wait for a
+  background build. The fixture's compiled `FeedsNotes`/`SitemapsNotes`/`RobotsIndex` can be
+  routed from a test file, so cookie tests need no change to the fixture's pinned table/layout.
+- Observed: first public GET sets exactly `form_token=…; Path=/; HttpOnly; SameSite=Lax`;
+  feeds set nothing even when sent the cookie; no-token POST is 422 with no `Set-Cookie`; the
+  framework never reads `Origin`. A cookie-less POST under `Group(formToken: .skip)` inside a
+  `StartFormToken` group runs the action AND gets a `form_token` Set-Cookie (filters still run);
+  any `.redirect(notice:)` 303 also carries a `flash` cookie. Pin cookie lists on GETs and 422s only.
+- ADR 0041's `Resource(show:, create:)` sample is not valid Swift (name is the first argument;
+  `create:` precedes `show:`).
+- **Gap for #308:** `Resource`/`Resources` write actions must return `FormOutcome` (303 or 422
+  only, ADR 0027 d4) and there is no `Post(...)` route value, so ADR 0041 d4's "POST renders the
+  done page" has no spelling. Planned as a follow-up `needs-adr` issue, not designed in #302.
+- "Amend ADR X in this PR" means appended italic pointer notes (`*(ADR N decision K: …)*`,
+  precedents ADR 0029 line 256 and ADR 0026 line 269). Check `git log -- docs/adr/X` first: the
+  new ADR's own PR may already have added some. If the older ADR has no contradicted sentence
+  (ADR 0032 here), say so in the plan and add forward pointers only.

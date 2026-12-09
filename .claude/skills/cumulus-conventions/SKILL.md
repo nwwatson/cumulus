@@ -559,11 +559,13 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   - read it in a layout, never pass it from an action:
     `@if let notice = context.flash.notice { <div class="flash flash--notice">{ notice }</div> }`.
 - Forms are protected against forgery (Rails: `protect_from_forgery`, ADR
-  0029 decision 7, ADR 0032):
+  0029 decision 7, ADR 0032, ADR 0041 decision 3):
   - wrap the routes that render forms in `Group(before: StartFormToken())`;
-    it sets the signed `form_token` cookie. Public pages outside it get no
+    it sets the signed `form_token` cookie. Routes outside it set no
     cookie, and their `context.csrfTokenField` / `context.csrfMetaTags` are
-    empty;
+    empty. With public forms (subscribe, comments) the whole public HTML
+    group goes behind the filter; feeds, sitemap, robots and `/up` stay in
+    groups without it;
   - put `{ context.csrfMetaTags }` in the layout's `<head>` (Turbo and
     `fetch` send `X-CSRF-Token` from it) and `{ context.csrfTokenField }`
     first in every non-GET form;
@@ -571,8 +573,10 @@ about a conflicting `#fileID` for every pair of views sharing a file name
     and the filters; a missing or wrong token is a fixed 422 HTML page and
     the action does not run. Plain `app.post` routes are not checked;
   - call `req.resetFormToken()` at sign-in and sign-out;
-  - opt a webhook out with `Group(formToken: .skip) { … }` (combines with
-    `before:`; inner groups are skipped too and cannot turn it back on);
+  - opt out with `Group(formToken: .skip) { … }` only for a webhook, or a
+    one-click unsubscribe POST whose signed link is the credential (ADR 0041
+    decision 4); never a browser form (combines with `before:`; inner groups
+    are skipped too and cannot turn it back on);
   - never name a cookie starting `authenticity_token` (Turbo matches by
     prefix);
   - checks stay on in tests: load the form page into a `TestBrowser`

@@ -229,7 +229,9 @@ Signing in over plain HTTP in production will not work.
 ### 7. CSRF tokens start only where forms are
 
 - `StartFormToken` creates a signed `form_token` cookie with a random value, if
-  there isn't one. Public routes outside it give visitors no cookie. The cookie
+  there isn't one. Public routes outside it give visitors no cookie. *(ADR 0041
+  decision 3: an app with public forms puts its public HTML group behind the
+  filter; feeds, sitemaps and robots stay outside and set no cookie.)* The cookie
   has no expiry date, so it ends with the browser session.
 - `Rendered` passes that value to `RenderContext(csrfToken:)` (ADR 0028). With
   no cookie, both CSRF members are empty.
@@ -243,9 +245,11 @@ Signing in over plain HTTP in production will not work.
 - A failure is a 422, and the action does not run.
 - `resetFormToken()` replaces the value at sign-in and sign-out. Forms open in
   other tabs then fail, until reloaded.
-- `Group(formToken: .skip)` opts out, for webhooks. The default is on. It can be
-  combined with `before:` in one `Group`, and the filters still run. Groups
-  inside it are skipped too, and can't turn the check back on.
+- `Group(formToken: .skip)` opts out, for webhooks. *(ADR 0041 decision 4: also
+  for a one-click unsubscribe POST, where a signed link is the credential.)* The
+  default is on. It can be combined with `before:` in one `Group`, and the
+  filters still run. Groups inside it are skipped too, and can't turn the check
+  back on.
 - `Group` gets no Vapor `middleware:` argument. ADR 0010 §5 left that question
   open. Filters and `configure()` are enough.
 - Checks stay on in tests. CumulusTesting gains a helper that loads a form page,
@@ -254,7 +258,8 @@ Signing in over plain HTTP in production will not work.
 *Rejected:* a token on every page. It gives every public visitor a cookie and
 makes page caching harder. M3's public forms must decide where their token
 starts. *(Amended by ADR 0041 decision 3: Prose's public group starts the token
-on every HTML page.)*
+on every HTML page. #302 pins it:
+Tests/CumulusFixturesTests/PublicFormTokenTests.swift.)*
 
 ## Threats
 
@@ -274,7 +279,8 @@ on every HTML page.)*
 - a failed CSRF check returns Vapor's JSON error, so under Turbo a form seems to
   do nothing; #210 must look at this;
 - the form token is the same in every form, with no per-page masking, and a
-  public page fetched after sign-in also contains it;
+  public page fetched after sign-in also contains it; *(ADR 0041: these gaps now
+  apply to public pages too.)*
 - in development and testing, a sibling host could plant its own form-token
   cookie, because `__Host-` is off;
 - behind a proxy, the stored IP address is the proxy's.
@@ -327,7 +333,8 @@ code in a copy of this repo.
 - `Current` is typed and lasts one request. Reading an unset value traps.
 - A filter redirects by throwing.
 - Each cookie does one job. Rails keeps many values in one encrypted cookie.
-- CSRF tokens start on chosen routes, not on every page.
+- CSRF tokens start on chosen routes, not on every page. *(ADR 0041: the chosen
+  routes may be the whole public group.)*
 
 ## Consequences
 

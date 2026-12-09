@@ -27,6 +27,11 @@ import Vapor
 /// }
 /// ```
 ///
+/// A mail provider's one-click unsubscribe POST (RFC 8058) is the other
+/// case: it arrives with no cookie, and the signed link in its URL is the
+/// credential. Put `.skip` on that resource only, never on the group that
+/// holds the site's browser forms (ADR 0041 decision 4).
+///
 /// MongoKitten also declares a `Group`: a file that imports both must write
 /// `CumulusCore.Group` (ADR 0024).
 public struct Group: RouteContent {
