@@ -265,9 +265,10 @@ public struct WriteContext: Sendable {
   leans against transactions, and the generated User (#212) has to
   order its work so that an orphaned Identity is harmless.
 - **No after-callbacks.** `afterCreate` and `afterSave` arrive with the
-  first need: M3's post notification, Prose's `after_commit` in
-  `notifiable.rb`. An app needing one in M2 writes the line after
-  `create`.
+  first need an explicit call cannot meet. An app writes the line after
+  `create` or `save`. *Amended by ADR 0040 decision 8:* M3's post
+  notification, Prose's `after_commit` in `notifiable.rb`, was expected to
+  be that need; it is met by an explicit, idempotent call instead.
 
 *Rejected:* PRD §4.1's `static var callbacks: Callbacks<Post> {
 BeforeSave { … } }`. It is a builder of closures where plain methods do

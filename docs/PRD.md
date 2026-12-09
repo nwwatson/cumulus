@@ -165,7 +165,7 @@ Adopted wholesale (locked): vendored Turbo + Stimulus served through importmap-s
 
 ### 4.5 CumulusQueue, cache, CumulusMail
 
-Locked: Mongo-backed, no Redis. Jobs are Codable structs claimed via atomic `findAndModify`, with configurable retries/backoff, delayed jobs, and cron-style recurring schedules (replacing Prose's `publish_scheduled_posts`, `send_scheduled_newsletters`, `prune_post_versions`). Workers run in-process (`cumulus dev`) or as a dedicated container (`serve --workers`). The cache store uses a TTL-indexed collection behind an ActiveSupport-style `cache.fetch(key, expiresIn:)`. Mailers are classes rendering the same HTML templates (plus text parts), delivering through a `MailDelivery` protocol — SendGrid HTTP in production, file/log adapters in development/test.
+Locked: Mongo-backed, no Redis. Jobs are Codable structs claimed via atomic `findAndModify` under a lease, with configurable retries/backoff, and typed recurring schedules (`.everyMinute`, `.weekly`, `.monthly`, in UTC) replacing Prose's `publish_scheduled_posts` and `send_scheduled_newsletters` (`prune_post_versions` is enqueued per post, not recurring). Delayed execution is internal (retries) until a caller needs it. Workers run inside `serve`, as Prose's run inside Puma; a dedicated worker container arrives with a second server (ADR 0040). The cache store uses a TTL-indexed collection behind an ActiveSupport-style `cache.fetch(key, expiresIn:)`. Mailers are classes rendering the same HTML templates (plus text parts), delivering through a `MailDelivery` protocol — SendGrid HTTP in production, file/log adapters in development/test.
 
 ### 4.6 CLI and generators
 

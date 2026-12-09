@@ -46,3 +46,4 @@ sessions append here before implementation begins.
 - [0037 — `Resources` serves `GET <base>/new/edit` as `edit("new")`](0037-resources-new-edit-alias.md)
 - [0038 — `SafeHTML` is refused in text-only positions (`<textarea>`, `<title>`, attribute values)](0038-safehtml-is-refused-in-text-only-positions.md)
 - [0039 — Error pages: `public/<status>.html` for browsers, JSON on request](0039-html-error-pages.md)
+- [0040 — CumulusQueue: Codable jobs, one leased collection, typed schedules, workers in `serve`](0040-queue.md)

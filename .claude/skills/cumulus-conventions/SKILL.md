@@ -410,6 +410,15 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   Regex<Substring> { /…/ }`) — `Regex` is not `Sendable`, so `static let` does
   not compile. Declare the unique index beside `.unique`: a duplicate it
   refuses becomes the same field error.
+- There are no after-save hooks (ADR 0026 decision 5, ADR 0040 §8). Work
+  that follows a write — enqueueing a job, notifying — is an explicit call
+  the caller makes after `create`/`save`, written so a second call is
+  harmless (claim a field with a conditional update before enqueueing).
+- Jobs (ADR 0040): a `Codable` struct conforming to `Job`, listed in
+  `app.cumulus.queue.jobs` (scheduled ones are listed by being in
+  `app.cumulus.queue.recurring`), enqueued with
+  `try await req.queue.enqueue(…)`. Delivery is **at-least-once**: every job
+  must be idempotent. Compare due times against `job.now`, not `Date()`.
 - There is no aggregation builder in M1 — rank in
   Swift or use `count(groupedBy:)`; if a page truly needs a pipeline, file
   the gap.
