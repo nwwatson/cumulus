@@ -168,7 +168,8 @@ Then open http://localhost:8080.
 printing how long each build took (`built in 84.2s`, then
 `rebuilt in 2.9s`). A build that fails prints the compiler's errors and
 leaves the previous server running (`build failed after 1.4s — still
-serving the previous build`). Ctrl-C stops everything.
+serving the previous build`). Ctrl-C stops everything. Jobs run inside
+this server; see "Jobs".
 
 Tailwind is optional. When `app/assets/tailwind/application.css` exists,
 `cumulus dev` also runs the Tailwind standalone CLI in watch mode, writing
@@ -182,6 +183,60 @@ save it as `bin/tailwindcss` (`chmod +x` it). In production, `App assets
 build` runs `tailwindcss --minify` first and fails with a message naming
 `bin/tailwindcss` and `PATH` when the binary is missing; the `Dockerfile`
 downloads it.
+
+## Jobs
+
+Jobs run inside the server. `App serve` starts the job workers and the
+scheduler once `app/config/configure.swift` sets `app.cumulus.queue.jobs` or
+`app.cumulus.queue.recurring`. A new app sets neither and runs none.
+
+There is nothing else to start: `cumulus dev` runs `App serve`, and under
+`docker compose` the `app` container runs the jobs. `db prepare`, `db seed`,
+`routes` and `assets build` never run jobs.
+
+A separate worker container is not supported: there is no worker-only
+command in Cumulus M3.
+
+Job lines share the server's log stream: the `cumulus dev` terminal, or
+`docker compose logs app`. They look like this:
+
+```
+[ INFO ] queue: running jobs in this process, concurrency 3, polling every 1.0 seconds
+[ INFO ] newsletter sent [job.attempt: 1, job.id: 6b19d85a9a23392bb91ca1e3, job.name: SendNewsletterJob]
+[ ERROR ] job failed, retrying at <time>: <error> [job.attempt: 1, job.id: …, job.name: SendNewsletterJob]
+[ ERROR ] job failed: <error> [job.attempt: 5, job.id: …, job.name: SendNewsletterJob]
+[ WARNING ] job SendNewsletterJob … still running at shutdown: cancelled, and released to run again without using an attempt [job.id: …, job.name: SendNewsletterJob]
+```
+
+The second line is one a job's own `perform` wrote through `job.logger`.
+Every line the queue writes about a job, and every line `perform` writes
+through `job.logger`, ends with the job's name and id (`job.name`,
+`job.id`) and usually its attempt. A job that succeeds is deleted and the
+queue logs nothing for it, so log from `perform` when a line is wanted. A
+job that used all its attempts stays in the `cumulus_jobs` collection with
+its `lastError`.
+
+Production logs at `notice`, so the `INFO` lines above are hidden in the
+container; set `LOG_LEVEL=info` (under `environment:` in `compose.yaml`) to
+see them. Warnings and errors always show.
+
+Every container that runs `App serve` also runs the scheduler. That is safe
+with more than one: each tick is claimed once in the database, so a
+recurring job is enqueued once however many app containers run. Schedules
+are in UTC.
+
+On SIGTERM (a `cumulus dev` rebuild, Ctrl-C, `docker compose stop`, a
+redeploy) the workers stop taking jobs, give running jobs 8 seconds, then
+cancel them and put them back to run again without using an attempt.
+`cumulus dev` and `compose.yaml` (`stop_grace_period: 15s`) both wait 15
+seconds before killing, to leave room for that on a loaded host. Keep that line in
+`compose.yaml`. A bare `docker stop <container>` on a container this compose
+file did not create needs `-t 15` (or `docker run --stop-timeout 15`),
+because Docker's own default may be shorter than 8 seconds. A server that is
+killed or crashes leaves its jobs claimed; they run again when the
+60-second claim expires, and that uses an attempt. Either way a job can run
+twice, so every job must be idempotent. A rebuild under `cumulus dev` while
+a job is running takes up to 8 seconds longer to restart.
 
 ## Deploy
 
@@ -202,6 +257,9 @@ are built from; production refuses to boot without it, so set it to the
 public origin (`https://example.com`) when you deploy. `GET /up` answers `200 ok` while MongoDB answers a
 ping and `503 unavailable` when it does not (`app/controllers/HealthController.swift`),
 which is the route to point a host's health probe at.
+
+The `app` container also runs the jobs and the scheduler, and
+`stop_grace_period` in `compose.yaml` gives them time to stop (see "Jobs").
 
 The image's entrypoint (`bin/docker-entrypoint`) runs `./App db prepare`
 before `./App serve`, so a deploy creates missing indexes first; it is
@@ -235,7 +293,7 @@ To run the bare image against your own MongoDB:
 
 ```
 docker build -t __APP_NAME__ .
-docker run --rm -p 8080:8080 -e MONGO_URL=mongodb://host:27017/<database> \
+docker run --rm --stop-timeout 15 -p 8080:8080 -e MONGO_URL=mongodb://host:27017/<database> \
   -e APP_URL=https://example.com __APP_NAME__
 ```
 

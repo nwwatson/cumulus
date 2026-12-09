@@ -1,5 +1,6 @@
 import ArgumentParser
 import CumulusData
+import CumulusQueue
 import CumulusTesting
 import Foundation
 import MongoKitten
@@ -949,6 +950,107 @@ struct NewCommandTests {
                 !(try read("compose.yaml")).split(separator: "\n").contains {
                     $0.trimmingCharacters(in: .whitespaces).hasPrefix("SENDGRID_API_KEY:")
                 })
+        }
+    }
+
+    @Test("compose gives the app's jobs time to stop")
+    func composeGivesTheAppsJobsTimeToStop() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            _ = try AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
+            ).generate()
+            let compose = try String(
+                contentsOf: destination.appendingPathComponent("compose.yaml"), encoding: .utf8)
+
+            let servicesStart = try #require(compose.range(of: "\nservices:\n"))
+            let volumesStart = try #require(compose.range(of: "\nvolumes:\n"))
+            let serviceNames = compose[servicesStart.upperBound..<volumesStart.lowerBound]
+                .split(separator: "\n", omittingEmptySubsequences: true)
+                .filter { $0.hasPrefix("  ") && !$0.hasPrefix("   ") && $0.hasSuffix(":") }
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            #expect(serviceNames == ["app:", "mongo:"])
+            #expect(!compose.contains("worker:"))
+            #expect(!compose.contains("jobs:"))
+
+            let appStart = try #require(compose.range(of: "\n  app:\n"))
+            let mongoStart = try #require(compose.range(of: "\n  mongo:\n"))
+            let app = String(compose[appStart.upperBound..<mongoStart.lowerBound])
+            let mongo = String(compose[mongoStart.upperBound...])
+            #expect(!mongo.contains("stop_grace_period"))
+
+            let appLines = app.components(separatedBy: "\n")
+            let graceIndexes = appLines.indices.filter {
+                appLines[$0].hasPrefix("    stop_grace_period: ")
+            }
+            #expect(graceIndexes.count == 1)
+            let index = try #require(graceIndexes.first)
+            let value = appLines[index].dropFirst("    stop_grace_period: ".count)
+            #expect(value.hasSuffix("s"))
+            let seconds = try #require(Int(value.dropLast()))
+            let grace = WorkerTimings().shutdownGrace
+            #expect(.seconds(seconds) >= grace + .seconds(2))
+
+            var comment: [String] = []
+            var cursor = index - 1
+            while cursor >= 0, appLines[cursor].trimmingCharacters(in: .whitespaces).hasPrefix("#") {
+                comment.insert(appLines[cursor], at: 0)
+                cursor -= 1
+            }
+            let commentText = comment.joined(separator: "\n")
+            #expect(commentText.contains("SIGTERM"))
+            #expect(commentText.contains("\(grace.components.seconds) seconds"))
+        }
+    }
+
+    @Test("the README says where jobs run")
+    func readmeSaysWhereJobsRun() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            _ = try AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
+            ).generate()
+            let readme = try String(
+                contentsOf: destination.appendingPathComponent("README.md"), encoding: .utf8)
+
+            let run = try #require(readme.range(of: "\n## Run\n"))
+            let jobs = try #require(readme.range(of: "\n## Jobs\n"))
+            let deploy = try #require(readme.range(of: "\n## Deploy\n"))
+            #expect(run.upperBound <= jobs.lowerBound)
+            #expect(jobs.upperBound <= deploy.lowerBound)
+            let section = String(readme[jobs.upperBound..<deploy.lowerBound])
+
+            for phrase in [
+                "App serve", "cumulus dev", "docker compose logs app", "app.cumulus.queue.jobs",
+                "app.cumulus.queue.recurring", "job.name", "job.id", "job.logger", "LOG_LEVEL=info",
+                "scheduler", "claimed once", "A separate worker container is not supported",
+                "stop_grace_period: 15s", "\(WorkerTimings().shutdownGrace.components.seconds) seconds",
+                "idempotent",
+            ] {
+                #expect(section.contains(phrase), "the Jobs section lacks \(phrase)")
+            }
+
+            let queueSources = Self.repoRoot.appendingPathComponent("Sources/CumulusQueue")
+            let queueText = try FileManager.default.contentsOfDirectory(
+                at: queueSources, includingPropertiesForKeys: nil
+            )
+            .filter { $0.pathExtension == "swift" }
+            .map { try String(contentsOf: $0, encoding: .utf8) }
+            .joined(separator: "\n")
+            for phrase in [
+                "queue: running jobs in this process", "job failed, retrying at",
+                "released to run again without using an attempt",
+            ] {
+                #expect(section.contains(phrase), "the README does not quote \(phrase)")
+                #expect(queueText.contains(phrase), "the queue no longer logs \(phrase)")
+            }
+
+            #expect(String(readme[run.upperBound..<jobs.lowerBound]).contains(#"see "Jobs""#))
+            let afterDeploy = readme[deploy.upperBound...]
+            let failure = try #require(afterDeploy.range(of: "\n### When `db prepare` fails at start"))
+            let deploySection = String(afterDeploy[..<failure.lowerBound])
+            #expect(deploySection.contains("stop_grace_period"))
+            #expect(deploySection.contains("--stop-timeout 15"))
         }
     }
 
