@@ -262,6 +262,14 @@ struct TextSearchIntegrationTests {
                 await #expect(throws: ModelNotFound<Post>.self) {
                     try await query.find(\.title, "x", on: db)
                 }
+                // #295, ADR 0046: the write and the walks send nothing either.
+                #expect(try await query.updateAll(.set(\.title, to: "x"), on: db) == 0)
+                var batches = 0
+                for try await _ in query.batches(of: 2, on: db) { batches += 1 }
+                #expect(batches == 0)
+                var posts = 0
+                for try await _ in query.each(on: db) { posts += 1 }
+                #expect(posts == 0)
             }
         }
 
