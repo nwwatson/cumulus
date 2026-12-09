@@ -565,3 +565,24 @@ high — the arithmetic and the conditional update are small, but the issue
 adds a second long-lived task with shutdown rules, a cross-process
 guarantee that needs concurrent Mongo tests, a new target dependency, and
 two ADR conflicts that must be settled before the build.
+
+## Amendment 1 — a failed enqueue releases its claim (review of #330, owner: fix in this PR)
+
+**Problem.** `runDueSchedules` claims a tick and then enqueues. If the enqueue throws (a transient server error, a refused insert), `lastRunAt` already equals the tick. No later pass can claim it, so the tick is lost: for the weekly digest, a skipped week. Meanwhile the scheduler's "pass failed … trying again" log suggests a retry that cannot happen. ADR 0040 §6 accepts losing a tick when a process crashes between claim and enqueue, not on an error the process sees.
+
+**Fix (CumulusQueue only).**
+1. `RecurringStore.release(key:tick:back:)` is a conditional update `{ _id: key, lastRunAt: tick } → { $set: { lastRunAt: back } }`. It returns whether it matched, and reads `writeErrors` first, as `claim` does. The condition on `tick` means it never undoes a later claim by another process.
+2. In `runDueSchedules`, when the enqueue after a successful claim throws, release with `back` = the schedule's tick before `tick` (`latestTick(atOrBefore: tick - 1 second)`). Any earlier value lets the next pass re-claim `tick`. Missed ticks still run once, because claims target the latest tick.
+   - The same applies to the `.run` path (first sight in `runRecurring`): release the inserted document back the same way.
+   - Then rethrow the original error.
+3. Logging:
+   - release succeeds: an error-level line naming the key and the tick, saying the claim was released and the tick is retried on the next pass;
+   - release fails or does not match: an error-level line saying the tick at <tick> is lost. Rethrow the *enqueue* error either way.
+4. **At-least-once, stated.** If the insert actually landed but the reply was lost, releasing can enqueue the tick twice. That matches the queue's at-least-once delivery (ADR 0040 §4 leases). Say so in the doc comment on `runDueSchedules`. No ADR change: §6 only promises one enqueue per tick across processes in the normal path, and the crash window it accepts is unchanged.
+
+**Test** (`QueueRecurringTests`, Mongo, `.timeLimit(.minutes(1))`): `failedEnqueueReleasesTheTick`.
+- A recorded schedule becomes due. A collection validator on `cumulus_jobs` refuses every insert (create the collection with `collMod`/`create`, as `schedulerRetriesAfterAFailedTick` does for `cumulus_recurring`).
+- `runDueSchedules(.recordOnly)` at the due instant throws, leaves no job, and `lastRunAt` is back below the tick.
+- Remove the validator, pass again at the same instant: exactly one job.
+- Another pass: still one job.
+- Mutant to kill: drop the release. The second pass then enqueues nothing.
