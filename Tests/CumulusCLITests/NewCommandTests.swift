@@ -797,7 +797,8 @@ struct NewCommandTests {
     }
 
     /// Development mail goes to `tmp/mail/` (#298, ADR 0042 decision 7), and
-    /// the directory is git-ignored: the files may hold live sign-in links.
+    /// the directory is git- and docker-ignored: the files may hold live
+    /// sign-in links, and `COPY . .` would put them in the build stage.
     @Test("the app writes development mail to tmp/mail and ignores it")
     func appWritesDevelopmentMailToTmpMail() throws {
         try Self.withTemporaryDirectory { directory in
@@ -822,6 +823,7 @@ struct NewCommandTests {
             #expect(guarded.upperBound <= routes.lowerBound)
 
             #expect(try read(".gitignore").split(separator: "\n").contains("tmp/mail/"))
+            #expect(try read(".dockerignore").split(separator: "\n").contains("tmp/"))
         }
     }
 

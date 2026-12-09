@@ -149,6 +149,66 @@ struct FileDeliveryTests {
         }
     }
 
+    /// Root writes into a read-only directory, so the write branch can only
+    /// fail for an unprivileged user.
+    @Test(
+        "a read-only directory that exists throws notWritten naming the file",
+        .enabled(if: getuid() != 0, "root ignores directory permissions"))
+    func readOnlyDirectoryThrowsNotWrittenForTheFile() async throws {
+        try await withTemporaryPath { directory in
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o555], ofItemAtPath: directory.path)
+            defer {
+                try? FileManager.default.setAttributes(
+                    [.posixPermissions: 0o755], ofItemAtPath: directory.path)
+            }
+            try await app(writingTo: directory) { app in
+                do throws(MailDeliveryError) {
+                    try await greeting().deliverNow(on: app.cumulus.mail)
+                    Issue.record("expected notWritten")
+                } catch {
+                    guard case .notWritten(let path, _) = error else {
+                        Issue.record("expected notWritten, got \(error)")
+                        return
+                    }
+                    #expect(
+                        path
+                            == directory.appendingPathComponent(
+                                "\(Self.stamp)-reader@example.com.eml"
+                            ).path)
+                }
+            }
+            #expect(try names(in: directory).isEmpty)
+        }
+    }
+
+    @Test("a millisecond with every file name taken throws notWritten, not a loop")
+    func exhaustedNamesThrowNotWritten() async throws {
+        try await withTemporaryPath { directory in
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let stem = "\(Self.stamp)-reader@example.com"
+            for attempt in 1...1000 {
+                let name = attempt == 1 ? "\(stem).eml" : "\(stem)-\(attempt).eml"
+                try Data().write(to: directory.appendingPathComponent(name))
+            }
+            try await app(writingTo: directory) { app in
+                do throws(MailDeliveryError) {
+                    try await greeting().deliverNow(on: app.cumulus.mail)
+                    Issue.record("expected notWritten")
+                } catch {
+                    guard case .notWritten(let path, let reason) = error else {
+                        Issue.record("expected notWritten, got \(error)")
+                        return
+                    }
+                    #expect(path == directory.appendingPathComponent("\(stem)-1000.eml").path)
+                    #expect(reason.contains("1000"))
+                }
+            }
+            #expect(try names(in: directory).count == 1000)
+        }
+    }
+
     @Test("a recipient cannot name a path outside the directory")
     func recipientCannotEscapeTheDirectory() async throws {
         try await withTemporaryPath { root in

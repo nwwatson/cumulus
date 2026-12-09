@@ -710,3 +710,15 @@ work, but the `.eml` writer (RFC 2047 words, CRLF normalisation, a
 collision-safe and traversal-safe file name) and the `href` reader each need
 careful tests, and the change crosses five targets plus the generator with a
 Linux run.
+
+## Amendment: review follow-ups (PR #326)
+
+The #326 review found nothing blocking. The owner asked for its three should-fix items in the same PR:
+
+1. **Development mail in the Docker build stage.** `Sources/cumulus/AppTemplate/.dockerignore` gains `tmp/`, and `appWritesDevelopmentMailToTmpMail` asserts it.
+2. **Six behaviours missing from `docs/adr/`.** `docs/adr/0045-file-delivery-names-and-outbox-reading-rules.md` (extends 0042) records the six choices from ADR Coverage, and `docs/adr/README.md` lists it. ADR 0044 was already taken by #325, so the record is 0045. The doc comments point to it.
+3. **Untested failure branches.** `FileDeliveryTests` gains two tests:
+   - `readOnlyDirectoryThrowsNotWrittenForTheFile`, which is skipped when run as root;
+   - `exhaustedNamesThrowNotWritten`, which pre-creates all 1000 names.
+
+The nits (a bare origin with a `#fragment`, and the generated README) are left for later; #303 owns the README.

@@ -71,7 +71,7 @@ public struct SentMail: Sendable {
     /// the character references the template compiler writes decoded and any
     /// `#fragment` dropped. It is not an HTML parser: an unquoted value or
     /// `HREF=` is not read, and an `href` inside a comment is. The text part
-    /// is not read. The base URL is read when the mail is delivered.
+    /// is not read. The base URL is read when the mail is delivered (ADR 0045).
     public let linkPaths: [String]
 
     init(mail: Mail, from: EmailAddress, linkPaths: [String]) {

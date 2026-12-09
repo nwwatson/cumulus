@@ -3,7 +3,7 @@ import Vapor
 
 /// Writes each mail to a file in a directory and sends nothing, so a
 /// developer can open the file and read a sign-in link without a mail
-/// provider (ADR 0042 decision 7).
+/// provider (ADR 0042 decision 7; naming and encoding in ADR 0045).
 ///
 /// Rails analogue: `delivery_method :file` (`config.action_mailer.file_settings`).
 /// It diverges on purpose: one RFC 5322 `multipart/alternative` file per mail,
