@@ -116,7 +116,7 @@ parallel and unblock everything. Drafts appear by slug until filed.
 - [x] #127 — m1-demo-seed-data (reworked: no real Prose content to import yet → `cumulus db seed` + dev data set)
 - [x] Run the demo end to end (`bin/demo-m1` on the seeded data set)
 - [x] Tick epic #18
-- [ ] Expand M2 (`/expand-milestone M2`)
+- [x] Expand M2 (`/expand-milestone M2`)
 
 ### Follow-ups filed during M1
 
@@ -133,8 +133,8 @@ real cost is visible.
 - [x] #158 — Chore: importmap/vendoring review nits (follow-up from #117)
 - [x] #161 — Gap: insert(on:) per ADR 0013 §11 (follow-up from #121)
 - [x] #165 — Gap: `{ expr }` inside `<style>` is HTML-escaped but RAWTEXT is never entity-decoded — via `/design-api` (follow-up from #123)
-- [ ] #166 — Gap: compiled templates can't name Foundation/CumulusData types (`ObjectID`, `Calendar`, `Date`) — via `/design-api`; prose-swift works around it with `PostPageCard` and `Today` (follow-up from #123)
-- [ ] #168 — Gap: `Root`/`Get` refuse an action returning `any AsyncResponseEncodable` that `Resources` accepts — via `/design-api`; prose-swift works around it with `PostsIndexResponse` (follow-up from #124)
+- [ ] #166 — Gap: compiled templates can't name Foundation/CumulusData types (`ObjectID`, `Calendar`, `Date`) — via `/design-api`; prose-swift works around it with `PostPageCard` and `Today` (follow-up from #123) — carried to M3 (2026-12-08)
+- [x] #168 — Gap: `Root`/`Get` refuse an action returning `any AsyncResponseEncodable` that `Resources` accepts — via `/design-api`; prose-swift works around it with `PostsIndexResponse` (follow-up from #124) — closed by #208 in M2
 - [x] #170 — Gap: template plugin output names collide for same-basename views (`authors/show.html` vs `categories/show.html`) — blocks #125 (found building #125)
 - [x] #173 — Implement ADR 0012: `.xml`/`.rss`/`.txt` templates, `XMLTemplate`/`TextTemplate`, `RenderedXML`/`RenderedText` — blocks #126 (the implementation #118 never had)
 - [x] #179 — Gap: `XMLBuffer` passes XML-forbidden control characters through, so one bad title makes the feed ill-formed (Builder substitutes U+FFFD) — found reviewing #126

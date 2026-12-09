@@ -103,7 +103,7 @@ code. #16, added later, is not in these counts and needs its own ADR.
 - [x] #236 — Risk: run the sanitizer's export round-trip against a real Prose export (closed as not planned 2026-12-04: Prose never ran in production, so no export exists; the editor-output check moved to #218)
 - [x] #201 — Design: the form builder — KeyPath-typed fields, error rendering, CSRF field (or the verdict that plain HTML wins) — `/design-api` (decides #166 for M2)
 - [x] #202 — Design: sessions, flash and auth primitives — what the framework owns vs what `cumulus g auth` generates — `/design-api`
-- [ ] #166 — Gap: templates can't name Foundation/CumulusData types (not pulled into M2: ADR 0028 decision 5)
+- [ ] #166 — Gap: templates can't name Foundation/CumulusData types (not pulled into M2: ADR 0028 decision 5; carried to M3, 2026-12-08)
 - [x] #203 — ODM: save, update and delete with timestamp maintenance
 - [x] #204 — ODM: declarative validations with field-keyed errors and uniqueness against the live database
 - [x] #205 — ODM: lifecycle callbacks (BeforeValidation, BeforeSave, BeforeCreate, AfterCreate)
@@ -142,6 +142,6 @@ code. #16, added later, is not in these counts and needs its own ADR.
 - [x] #219 — M2 demo: write and publish a post through the Swift admin, production-shaped — run the milestone demo (transcript: `docs/demos/m2/`)
   - [x] #261 — Gap: a fresh clone of prose-swift fails `swift test` until Tailwind has built `app/assets/builds/tailwind.css`; plus a `#require` warning in the same test file (found in #219) — fixed in nwwatson/prose-swift#15
   - [x] #262 — Gap: an unpublished or unknown public URL answers 404 with `application/json`, not an HTML page (found in #219) — ADR 0039: `app.cumulus.errorPages(in:)` serves `public/<status>.html`
-    - [ ] prose-swift: add the `errorPages(in:)` line to `configure.swift` once it builds against a cumulus with ADR 0039
+    - [x] prose-swift: add the `errorPages(in:)` line to `configure.swift` once it builds against a cumulus with ADR 0039 — nwwatson/prose-swift#17, with Prose's public/400, 404, 422 and 500 pages
 - [x] Tick epic #19 and close it (closed 2026-12-08; #166 carried open on purpose)
 - [ ] Expand M3 (`/expand-milestone 3`)
