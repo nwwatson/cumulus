@@ -253,7 +253,8 @@ Signing in over plain HTTP in production will not work.
 
 *Rejected:* a token on every page. It gives every public visitor a cookie and
 makes page caching harder. M3's public forms must decide where their token
-starts.
+starts. *(Amended by ADR 0041 decision 3: Prose's public group starts the token
+on every HTML page.)*
 
 ## Threats
 
@@ -295,8 +296,8 @@ Prose also has the first two.
 | `notice` and `alert` | ported |
 | `flash[:raw_token]`, `flash[:raw_secret]` | fenced to M5; needs a new decision |
 | `require_staff` | `RequireAuthentication`; it checks only that someone is signed in |
-| Resuming the session on public pages | fenced to M3 |
-| Magic-link sessions | fenced to M3 |
+| Resuming the session on public pages | M3: app code, ADR 0041 decisions 5 and 6 |
+| Magic-link sessions | M3: ADR 0041 decision 2 |
 | Passkeys, API tokens, `require_admin` sections | fenced to M5 |
 | Password reset, rate limiting | not in Prose; no milestone |
 
