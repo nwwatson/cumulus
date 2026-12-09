@@ -191,6 +191,11 @@ environment requires it` and exits 1. Without `APP_URL` boot fails with an
 error naming `app.cumulus.baseURL`: production needs the origin it builds
 absolute URLs from.
 
+Mail is logged, not sent, until the SendGrid block in
+`app/config/configure.swift` is uncommented. Production then refuses to
+boot without `SENDGRID_API_KEY` (pass it with `-e SENDGRID_API_KEY=...`, and
+uncomment its line in `compose.yaml`); other environments keep logging.
+
 If `Package.swift` points Cumulus at a local checkout (`cumulus new --path`),
 the checkout is outside the build context. Pass it as a named context, and
 name the directory `Package.swift` resolves it from (its

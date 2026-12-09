@@ -1,6 +1,6 @@
 ---
 name: cumulus-mail-facts
-description: Facts for planning CumulusMail work (ADR 0042, #297–#300, #303, mail ports) — what the ADR leaves undesigned, the acceptance criteria it overrides, the compiler probe for mail view names, the CRLF Character trap, and the blast radius of the base-URL boot refusal
+description: Facts for planning CumulusMail work (ADR 0042/0043, #297–#300, #303, #324, mail ports) — what the ADR leaves undesigned, the acceptance criteria it overrides, mail view names, the CRLF Character trap, the boot-refusal blast radius, and probed HTTP-adapter facts (stub server recipe, timeouts, secrets leaking through client errors)
 metadata:
   type: project
 ---
@@ -57,6 +57,40 @@ other than development and testing", and both exempt the `assets` command.
 traps outside a request. `layouts/public.html` reads it, so a mail layout is
 a separate file. CumulusMailTests has no plugin: hand-written `Template`
 conformers there, compiled views in CumulusFixtures.
+
+**HTTP delivery adapters (probed 2026-12-09 planning #299, macOS 6.4,
+Vapor 4.122.1, AsyncHTTPClient 1.36.1; Linux unprobed)**
+- Stub HTTP server for a test: a second `Application.make(.testing)` with a
+  route, `try await stub.server.start(address: .hostname("127.0.0.1", port:
+  0))`, port from `stub.http.server.shared.localAddress?.port`, then `await
+  stub.server.shutdown()` + `asyncShutdown()`. No `ServeCommand`, so no
+  signal handlers are left behind (unlike the queue's `startup()` recipe).
+- `ClientRequest.timeout` is honoured (`HTTPClientError.deadlineExceeded` at
+  the deadline). A **refused connection is also reported only at the
+  deadline**: the client retries connecting until then, so a closed-port
+  test lasts as long as the timeout.
+- A header value the client refuses (a key with a trailing newline) throws
+  `HTTPClientError.invalidHeaderFieldValues(["Bearer <key>\n"])`: the secret
+  is in the error text with the control character **escaped**, so substring
+  redaction of the raw value misses it. Check the secret before the request.
+- AsyncHTTPClient at `.trace` logs the response head, never request headers.
+- `JobRunner` stores `String(describing: error)` in `cumulus_jobs.lastError`
+  and logs it; `Logger.report(error:)` prints `String(reflecting:)`. An
+  error description is therefore persisted: nothing secret may be in one.
+- `TimeAmount` and `NIOLockedValueBox` cannot be named through `import
+  Vapor` (swift-nio is not a declared package); `request.timeout =
+  .milliseconds(n)` compiles by inference. A `LogHandler` must implement
+  `log(event:)` (the old method is a deprecation error); `QueueLogHandler`
+  is the shape to copy.
+- `content.encode(_, as: .json)` sends `application/json; charset=utf-8`.
+
+**Generated app and mail (2026-12-09).** `cumulus new`'s `configure.swift`
+does not mention mail; three open issues want to edit the same spot (#298
+development `.file`, #299 SendGrid, #324 the `.log` refusal). ADR 0042's
+sample uses `ConfigurationMissing(name:)`, which no framework target
+declares. The template precedent for "there to uncomment, never live" is
+`SECRET_KEY_BASE` in `compose.yaml`, pinned by `NewCommandTests`.
+`MailDeliveryError` is not an `UnretryableError`; the mapping is #300's.
 
 Related: [[cumulus-queue-facts]], [[cumulus-vapor-http-and-boot-facts]],
 [[cumulus-cookie-and-secrets-facts]], [[public-type-naming-facts]],

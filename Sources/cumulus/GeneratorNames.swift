@@ -98,9 +98,11 @@ struct GeneratorNames: Equatable {
         "Response", "Environment", "Root", "FileMiddleware", "RouteDefinition", "RouteContent", "Importmap",
         "LoggingSystem", "Embedded", "Resource", "Abort", "BeforeFilter", "SecureToken", "WriteContext",
         "AsyncPasswordHasher", "Regex", "Substring", "ClosedRange", "TimeInterval", "Unicode", "BaseURL",
+        "Error",
         // The same, in places the test's regex does not look: `= RequestLocal<…>()`,
-        // `inout ValidationErrors<…>` and `: String, Codable, Sendable`.
-        "RequestLocal", "ValidationErrors", "Codable",
+        // `inout ValidationErrors<…>`, `: String, Codable, Sendable` and
+        // `: Error, CustomStringConvertible`.
+        "RequestLocal", "ValidationErrors", "Codable", "CustomStringConvertible",
     ]
 
     /// Refuses `type` when it is reserved or is the namespace's own type.

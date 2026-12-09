@@ -1,5 +1,6 @@
 import CumulusCore
 import CumulusData
+import CumulusMail
 import Vapor
 
 /// App-wide configuration. Rails analogue: `config/application.rb`.
@@ -40,5 +41,25 @@ func configure(_ app: Application) async throws {
     // boot without it. Rails analogue: default_url_options.
     if let url = Environment.get("APP_URL") { app.cumulus.baseURL = try BaseURL(url) }
 
+    // Mail leaves through app.cumulus.mail.delivery, which logs each mail
+    // and sends nothing until it is set. To send through SendGrid's HTTP
+    // API in production, uncomment this block and set SENDGRID_API_KEY
+    // (see .env.example); production then refuses to boot without the key.
+    // Rails analogue: config.action_mailer.delivery_method.
+    // app.cumulus.mail.defaultFrom = EmailAddress(Environment.get("MAIL_FROM") ?? "noreply@localhost")
+    // if app.environment == .production {
+    //     guard let key = Environment.get("SENDGRID_API_KEY") else {
+    //         throw ConfigurationMissing(name: "SENDGRID_API_KEY")
+    //     }
+    //     app.cumulus.mail.delivery = .sendGrid(apiKey: key)
+    // }
+
     try app.cumulus.routes(Routes.self)
+}
+
+/// A setting this environment cannot boot without. Rails analogue: the
+/// `KeyError` from `ENV.fetch`.
+struct ConfigurationMissing: Error, CustomStringConvertible {
+    var name: String
+    var description: String { "\(name) is not set; this environment requires it" }
 }

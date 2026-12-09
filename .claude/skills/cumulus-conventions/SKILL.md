@@ -780,9 +780,8 @@ release build. Mount it with `try app.assets.configure(importmap: importmap)`
 
 ## Mail (CumulusMail, ADR 0042 and ADR 0043)
 
-#297 landed `Mail`, `BaseURL` and `deliverNow`; the file and SendGrid
-adapters (#298, #299), `deliverLater` (#300) and `cumulus g mailer` (#303)
-follow. A mailer is a plain struct — no `Mailer` protocol, no base class —
+#297 landed `Mail`, `BaseURL` and `deliverNow`; the file adapter (#298),
+`deliverLater` (#300) and `cumulus g mailer` (#303) follow. A mailer is a plain struct — no `Mailer` protocol, no base class —
 whose methods return `Mail`, or `Mail?` to decline (Rails' early `return`):
 
 ```swift
@@ -821,6 +820,13 @@ try await mailer.digest(subscriber, posts: posts)?.deliverNow(on: req.mail)   //
   delivery with `.unsafeHeaderValue(field:)`, naming the field, never the
   value.
 - `app.cumulus.mail.delivery` defaults to `.log` (logs, sends nothing).
+- Production sends with `.sendGrid(apiKey:sandbox:)` (#299): one POST to
+  SendGrid's v3 Mail Send through `client`, tracking off, no `custom_args`.
+  2xx returns; 429/5xx → `.unavailable(status:)`; other statuses →
+  `.rejected(status:body:)` with SendGrid's body; no response →
+  `.transport`. The app reads `SENDGRID_API_KEY` in `configure.swift`
+  (the generated app carries the block commented); the framework never
+  reads the environment and never logs or prints the key.
 - **Mail templates get the empty `RenderContext()`**: `context.flash`, the
   CSRF members and `importmapTags` are empty, and `context.assetPath` is
   relative — don't use it in a mail. Use absolute URLs for images.
