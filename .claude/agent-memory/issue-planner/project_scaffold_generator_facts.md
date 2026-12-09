@@ -117,3 +117,10 @@ generator or emitter work, and any plan that leans on an ADR's sample code. Rela
 - **A caller's statement about the ledger can be wrong:** the brief for #268 said the M2 README had no
   line for it; an unticked one was already there (filed with the issue). Grep the ledger for the issue
   number before writing "add a line".
+- **(#282 review amendment)** `GeneratorTestSupport.runCommand` does not capture stdout and no CLI test
+  redirects it, so "does `run()` pass the real file?" is untestable without a seam: plan `run()` as
+  `print(try report())` with the work in a returning method (`AuthGenerator.report` precedent). For any
+  generator step conditional on scanning an app file, plan the wiring test and a comment/string-aware
+  scan up front. Probed sketch: a scalar pass with line-comment / nested-block-depth / string state
+  classifies 18 cases correctly in ~35 lines; iterate scalars, not Characters (`\r\n`).
+  `g controller` refuses create/update/destroy (GET only) — it has no secrets requirement.
