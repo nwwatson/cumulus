@@ -62,3 +62,47 @@ not `blank?`, so a whitespace-only password is not a finding.
 
 Related: [[cumulus-form-token-probes]], [[cumulus-generator-probes]],
 [[cumulus-review-workflow]].
+
+**#264 (#245, ADR 0035, `Current` split; 2026-12-08, no Blocking).** The
+checkout was on the stacked #246 branch with another review running, so:
+`git show <sha>:<path>` for reading, and `git worktree add --detach
+$S/wt <sha>` for running (warm `swift build --product cumulus` 13 s;
+`swift test --filter 'GenerateAuthCommandTests|GeneratedFileWriterTests'`
+about 4 min cold, 35 tests). Remove the worktree afterwards.
+
+- Seven-app binary loop, seconds each: own `Current.swift` (shasum before
+  and after), `--force` re-run, fresh app twice (count `create` then
+  `identical`), a twin at `app/lib/Current.swift`, own `Current` plus an
+  edited `User.swift` (must refuse naming only `User.swift`), lowercase
+  `current.swift`, `--help`.
+- Found: a twin-caused `skip` prints the "In app/models/Current.swift
+  (kept)" step for a file that does not exist. ADR-letter conformant, so
+  Should Fix on the wording, not on the ADR.
+- Surviving mutant: `keptCurrent: false` in `GenerateAuth.run()`. Printed
+  steps are tested as pure functions; `runCommand` never captures stdout.
+  Expect the same wiring gap on any generator that prints a conditional
+  step.
+- A `swiftc -typecheck` stand-in gives different first errors from the
+  app's `swift build` for duplicate statics and duplicate types (the
+  planner's `project_auth_generator_facts.md` records both). Do not call a
+  skill's quoted diagnostic false from the stand-in alone.
+
+**#266 (#246, `g auth` follow-ups; 2026-12-08, no Blocking).** Six new
+generated tests; all six mutants killed (two `checkPassword` moves, init
+ignoring `passwordDigest`, `create` guard removed, and two helper mutants).
+
+- For a "cookies only" test helper, mutate it both ways: return the full
+  browser headers (the refused test must fail) and return no headers (the
+  accepted pair must fail). That proves the pair is not vacuous.
+- A python mutant script with `assert anchor in source` plus backup and
+  restore is safer than line-number `sed` when the template moves.
+- Compose probe for a `${VAR:?msg}` line, seconds each with
+  `docker compose config -q`: commented, live unset, live empty, `.env`
+  beside the file, process environment over `.env`.
+- Recurring: the PR body's "follow-up, not in scope" (`g scaffold` prints
+  `secrets.configure()` with no SECRET_KEY_BASE step) was not filed and had
+  no milestone box. `Seeds.swift` still says nothing in `Application` but
+  `app.directory` is promised to seeds, against ADR 0029 decision 4.
+- The scratchpad is shared with the orchestrator and the other reviewer
+  (`hello`, `compose-probe` were theirs). Work in your own subdirectory and
+  remove only that.

@@ -18,6 +18,12 @@ services:
       - "8080:8080"
     environment:
       MONGO_URL: mongodb://mongo:27017/__DATABASE_NAME___production
+      # Signs the session, flash and form-token cookies. Uncomment once
+      # configure.swift calls app.cumulus.secrets.configure() (cumulus g auth
+      # and g scaffold ask for it). Every compose command then needs the
+      # variable, from the environment or a .env beside this file;
+      # `openssl rand -hex 64` makes one.
+      # SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE (openssl rand -hex 64)}
     depends_on:
       mongo:
         condition: service_healthy

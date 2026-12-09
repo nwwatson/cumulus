@@ -185,6 +185,121 @@ struct GeneratedFileWriterTests {
         }
     }
 
+    // MARK: Create if missing (ADR 0035 decision 2)
+
+    @Test("a create-if-missing file that is absent is created", arguments: policies)
+    func createIfMissingAbsentIsCreated(policy: WritePolicy) throws {
+        try Self.withDirectory { app in
+            let file = GeneratedFile(
+                path: "app/models/Current.swift", text: "enum Current {}\n", createIfMissing: true)
+            let outcomes = try GeneratedFileWriter(app: app).write([file], policy: policy)
+            #expect(outcomes == [.init(path: "app/models/Current.swift", action: .create)])
+            #expect(try Data(contentsOf: app.appendingPathComponent(file.path)) == file.contents)
+        }
+    }
+
+    @Test("a create-if-missing file with the same bytes is identical", arguments: policies)
+    func createIfMissingSameBytesAreIdentical(policy: WritePolicy) throws {
+        try Self.withDirectory { app in
+            try Self.plant("app/models/Current.swift", "enum Current {}\n", in: app)
+            let file = GeneratedFile(
+                path: "app/models/Current.swift", text: "enum Current {}\n", createIfMissing: true)
+            let outcomes = try GeneratedFileWriter(app: app).write([file], policy: policy)
+            #expect(outcomes == [.init(path: "app/models/Current.swift", action: .identical)])
+        }
+    }
+
+    @Test("a create-if-missing file with other bytes is kept and is not a conflict", arguments: policies)
+    func createIfMissingOtherBytesAreKept(policy: WritePolicy) throws {
+        try Self.withDirectory { app in
+            let mine = "enum Current { static let site = 1 }\n"
+            let target = try Self.plant("app/models/Current.swift", mine, in: app)
+            let files = [
+                GeneratedFile(
+                    path: "app/models/Current.swift", text: "enum Current {}\n", createIfMissing: true),
+                GeneratedFile(path: "app/models/User.swift", text: "struct User {}\n"),
+            ]
+            let outcomes = try GeneratedFileWriter(app: app).write(files, policy: policy)
+            #expect(outcomes.map(\.action) == [.skip, .create])
+            #expect(outcomes[0].line == "skip    app/models/Current.swift")
+            #expect(try String(contentsOf: target, encoding: .utf8) == mine)
+            #expect(
+                try String(contentsOf: app.appendingPathComponent("app/models/User.swift"), encoding: .utf8)
+                    == "struct User {}\n")
+        }
+    }
+
+    @Test("a real conflict beside a kept create-if-missing file still refuses, naming only itself")
+    func createIfMissingBesideARealConflict() throws {
+        try Self.withDirectory { app in
+            try Self.plant("app/models/Current.swift", "mine current\n", in: app)
+            try Self.plant("app/models/User.swift", "mine user\n", in: app)
+            let files = [
+                GeneratedFile(
+                    path: "app/models/Current.swift", text: "enum Current {}\n", createIfMissing: true),
+                GeneratedFile(path: "app/models/User.swift", text: "struct User {}\n"),
+            ]
+            let before = try Self.tree(app)
+            #expect(throws: GeneratorError.filesExist(["app/models/User.swift"])) {
+                try GeneratedFileWriter(app: app).write(files, policy: .refuse)
+            }
+            #expect(try Self.tree(app) == before)
+
+            let outcomes = try GeneratedFileWriter(app: app).write(files, policy: .force)
+            #expect(outcomes.map(\.action) == [.skip, .force])
+            #expect(
+                try String(
+                    contentsOf: app.appendingPathComponent("app/models/Current.swift"), encoding: .utf8)
+                    == "mine current\n")
+            #expect(
+                try String(contentsOf: app.appendingPathComponent("app/models/User.swift"), encoding: .utf8)
+                    == "struct User {}\n")
+        }
+    }
+
+    @Test(
+        "a create-if-missing file whose basename is elsewhere under app/ is skipped, not refused",
+        arguments: policies)
+    func createIfMissingTwinIsSkipped(policy: WritePolicy) throws {
+        try Self.withDirectory { app in
+            try Self.plant("app/lib/Current.swift", "enum Current {}\n", in: app)
+            let files = [
+                GeneratedFile(
+                    path: "app/models/Current.swift", text: "enum Current {}\n", createIfMissing: true),
+                GeneratedFile(path: "app/models/User.swift", text: "struct User {}\n"),
+            ]
+            let outcomes = try GeneratedFileWriter(app: app).write(files, policy: policy)
+            #expect(outcomes.map(\.action) == [.skip, .create])
+            #expect(
+                !FileManager.default.fileExists(
+                    atPath: app.appendingPathComponent("app/models/Current.swift").path))
+            #expect(
+                FileManager.default.fileExists(
+                    atPath: app.appendingPathComponent("app/models/User.swift").path))
+        }
+    }
+
+    @Test(
+        "two planned files with one basename are refused even when one is create-if-missing",
+        arguments: policies)
+    func twoPlannedFilesShareABasenameEvenWhenMarked(policy: WritePolicy) throws {
+        try Self.withDirectory { app in
+            let files = [
+                GeneratedFile(path: "app/lib/Current.swift", text: "one\n"),
+                GeneratedFile(path: "app/models/Current.swift", text: "two\n", createIfMissing: true),
+            ]
+            #expect(
+                throws: GeneratorError.basenameTaken([
+                    .init(path: "app/models/Current.swift", other: "app/lib/Current.swift")
+                ])
+            ) {
+                try GeneratedFileWriter(app: app).write(files, policy: policy)
+            }
+            let after = try Self.tree(app)
+            #expect(after.isEmpty)
+        }
+    }
+
     @Test(
         "--skip with --force is a usage error on every generator",
         arguments: [

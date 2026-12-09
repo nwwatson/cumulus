@@ -41,9 +41,10 @@ public struct Index<M: Model>: Sendable, Equatable, CustomStringConvertible {
     /// Each KeyPath is resolved when the index is built. A KeyPath that is
     /// not a stored field (a computed property, a path into an array
     /// element or through an optional — a KeyPath *to* an optional field,
-    /// like the `\.publishedAt` above, is fine) traps naming the model
-    /// (ADR 0013 §2), and so do an empty key list and a field named twice —
-    /// all three are programmer errors in a declaration.
+    /// like the `\.publishedAt` above, is fine) traps (ADR 0013 §2), and so
+    /// do an empty key list and a field named twice — all three are
+    /// programmer errors in a declaration. A debug build prints a message
+    /// naming the model first; a release build stops without one (ADR 0021).
     public init(_ keys: PartialKeyPath<M>..., unique: Bool = false, sparse: Bool = false) {
         guard !keys.isEmpty else {
             preconditionFailure("\(M.self).indexes: an Index needs at least one key")
@@ -88,10 +89,11 @@ public struct Index<M: Model>: Sendable, Equatable, CustomStringConvertible {
     ///
     /// Fields resolve as `Index.init`'s keys do (ADR 0013 §2). An empty
     /// field list, a field named twice, a weight on a field not listed, and
-    /// a weight below 1 each trap naming the model — programmer errors in a
-    /// declaration. Mongo accepts weights below 100,000; a larger one is
-    /// refused at create time and reported by `db prepare` as an `error`
-    /// line.
+    /// a weight below 1 each trap — programmer errors in a declaration. A
+    /// debug build prints a message naming the model first; a release build
+    /// stops without one (ADR 0021). Mongo accepts weights below 100,000; a
+    /// larger one is refused at create time and reported by `db prepare` as
+    /// an `error` line.
     public static func text(
         _ fields: PartialKeyPath<M>..., weights: [PartialKeyPath<M>: Int] = [:]
     ) -> Index<M> {
