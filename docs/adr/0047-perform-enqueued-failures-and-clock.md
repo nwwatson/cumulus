@@ -76,6 +76,7 @@ throws this one. It has no public initializer.
 
 Pinned by `unregisteredStoredJobThrowsAfterTheDrain`,
 `undecodablePayloadThrowsAfterTheDrain`,
+`lostJobThrowsJobNotPerformedAfterTheDrain`,
 `storedDocumentThatIsNotAJobThrowsWithNoName`,
 `firstFailureInClaimOrderWinsWhateverItsKind` and
 `jobNotPerformedDescribesItself`.

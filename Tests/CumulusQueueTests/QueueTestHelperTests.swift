@@ -331,6 +331,31 @@ struct QueueTestHelperTests {
         }
     }
 
+    @Test("a job the worker lost is failed without running, and JobNotPerformed is thrown after the drain")
+    func lostJobThrowsJobNotPerformedAfterTheDrain() async throws {
+        try await withQueue(jobs: [FailingJob.self, RecordingJob.self]) { app, db async throws in
+            let lost = FailingJob(token: newToken())
+            let recording = RecordingJob(token: newToken())
+            // Its attempts already reach the limit, so the claim pushes it past.
+            try await JobStore(db: db).insert(
+                JobRecord(
+                    id: ObjectID(), name: "FailingJob", payload: try BSONEncoder().encode(lost),
+                    state: .ready, availableAt: t0, attempts: FailingJob.maxAttempts, enqueuedAt: t0))
+            try await place(recording, at: seconds(1), on: app, db)
+
+            let error = await #expect(throws: JobNotPerformed.self) {
+                try await app.cumulus.queue.performEnqueued(at: seconds(1))
+            }
+            #expect(error?.name == "FailingJob")
+            #expect(error?.reason.contains("worker lost the job") == true)
+            #expect(runs(lost.token).isEmpty)
+            let stored = try await storedJob(named: "FailingJob", db)
+            #expect(stored.state == .failed)
+            #expect(stored.attempts == FailingJob.maxAttempts + 1)
+            #expect(runs(recording.token).count == 1)
+        }
+    }
+
     @Test("a stored document that is not a job record throws JobNotPerformed with no name")
     func storedDocumentThatIsNotAJobThrowsWithNoName() async throws {
         try await withQueue(jobs: [RecordingJob.self]) { app, db async throws in

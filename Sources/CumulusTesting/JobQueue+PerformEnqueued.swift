@@ -13,7 +13,8 @@ extension JobQueue {
     /// try await app.cumulus.queue.performEnqueued(at: newsletter.scheduledFor!)
     /// ```
     ///
-    /// `JobContext.now` is `instant`. Jobs enqueued during the drain are
+    /// `JobContext.now` is `instant` truncated to whole milliseconds (BSON
+    /// date precision), as a worker sees it. Jobs enqueued during the drain are
     /// stamped with `instant`, so they are claimable at it. Outcomes are
     /// recorded as a worker records them: a job that returns is deleted; one
     /// that throws is retried with backoff, or failed when its error is an

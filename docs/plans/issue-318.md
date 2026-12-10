@@ -615,3 +615,16 @@ medium — two short public functions and one small error type, but one
 function needs the runner to keep an error it drops today, an `extends`
 ADR record comes first, and the drain's failure order, clock override and
 termination each need a pinned test against a real database.
+
+## Amendment: review of PR #334 (owner: "Fix them, then mark the PR ready")
+
+Two non-blocking review findings are fixed in this PR:
+
+1. **Test the "worker lost the job" arm.** Add a case to `Tests/CumulusQueueTests/QueueTestHelperTests.swift`, e.g. `lostJobThrowsJobNotPerformedAfterTheDrain`. Insert a registered job record whose `attempts` already reaches or exceeds `maxAttempts`, so the claim pushes it past the limit and the runner fails it without running. Add a `RecordingJob` that must still run. Expect:
+   - `performEnqueued` throws `JobNotPerformed` with `name` set to the job's name;
+   - `perform` did not run;
+   - the record is failed;
+   - the other job ran.
+
+   Add the new name to ADR 0047's "Pinned by" line for decision 2.
+2. **Doc precision.** In `Sources/CumulusTesting/JobQueue+PerformEnqueued.swift` (around line 16), state that `JobContext.now` is `instant` truncated to whole milliseconds (BSON date precision), as a worker sees it. If ADR 0047 says "is the instant", make the same correction there.
