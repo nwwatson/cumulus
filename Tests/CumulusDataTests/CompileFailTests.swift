@@ -24,6 +24,9 @@ import Testing
 /// `query-type-names-beside-vapor.swift` (#139, ADR 0023) is the one fixture
 /// that must compile, warning-free; it has no marked line and no control,
 /// because a positive cannot pass vacuously: a missing module fails it.
+/// `objectid-keyed-stored-property.swift` (#362, ADR 0060) is the second, and
+/// `driver-document-not-reexported.swift` pins that the one re-exported name,
+/// `ObjectId`, brings no other driver name with it.
 @Suite("Compile-fail fixtures")
 struct CompileFailTests {
     /// Whether a `swiftc` on `PATH` runs at all; the suite skips without one,
@@ -82,6 +85,42 @@ struct CompileFailTests {
     )
     func queryTypeNamesCompileBesideFoundationAndVapor() throws {
         try Self.expectCompiles(fixture: "query-type-names-beside-vapor.swift")
+    }
+
+    @Test(
+        "a stored property keyed by ObjectID compiles without a warning",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func objectIDKeyedStoredPropertyCompilesWithoutAWarning() throws {
+        try Self.expectCompiles(fixture: "objectid-keyed-stored-property.swift")
+    }
+
+    /// The issue's case on generated code: `codegen-imported-names.swift` is a
+    /// byte-identical copy of real codegen output (kept so by
+    /// `CompiledGoldenTests`) and stores `[ObjectID: String]`. The diagnostic
+    /// exists only on Swift 6.4 and later, so on 6.2 this passes before and
+    /// after the fix; the macOS run is the one that proves it.
+    @Test(
+        "a generated template with an ObjectID-keyed prop compiles without a warning",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func generatedObjectIDKeyedPropCompilesWithoutAWarning() throws {
+        let file = Self.packageRoot.appending(
+            path: "Tests/CumulusViewTests/CompiledGoldens/codegen-imported-names.swift")
+        let text = try String(contentsOf: file, encoding: .utf8)
+        try #require(text.contains("[ObjectID:"), "the golden no longer stores an ObjectID-keyed prop")
+        try Self.expectCompilesWithoutWarnings(file)
+    }
+
+    @Test(
+        "no driver name but ObjectId comes with CumulusData",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func noDriverNameButObjectIdComesWithCumulusData() throws {
+        try Self.expectCompileFailure(
+            fixture: "driver-document-not-reexported.swift",
+            naming: ["cannot find type 'Document' in scope"]
+        )
     }
 
     @Test(
@@ -269,10 +308,25 @@ struct CompileFailTests {
         fixture: String, sourceLocation: SourceLocation = #_sourceLocation
     ) throws {
         let fixtureURL = packageRoot.appending(path: "Tests/CumulusDataTests/CompileFail/\(fixture)")
-        let result = try swiftc(typecheckArguments(for: fixtureURL) + ["-warnings-as-errors"])
+        try expectCompilesWithoutWarnings(fixtureURL, sourceLocation: sourceLocation)
+    }
+
+    /// Typechecks `file` with `-warnings-as-errors` and requires exit status 0
+    /// and no `warning:` in stderr. Status alone is not enough: `swiftc`
+    /// prints the "'BSON' was not imported by this file" diagnostic (#362) as
+    /// a warning and still exits 0 under `-warnings-as-errors`.
+    static func expectCompilesWithoutWarnings(
+        _ file: URL, sourceLocation: SourceLocation = #_sourceLocation
+    ) throws {
+        let result = try swiftc(typecheckArguments(for: file) + ["-warnings-as-errors"])
+        let name = file.lastPathComponent
         #expect(
             result.status == 0,
-            "\(fixture) did not typecheck — a name clash in the fixture, or has the .build layout moved?\n\(result.stderr)",
+            "\(name) did not typecheck — a name clash in the file, or has the .build layout moved?\n\(result.stderr)",
+            sourceLocation: sourceLocation)
+        #expect(
+            !result.stderr.contains("warning:"),
+            "\(name) typechecked with a warning:\n\(result.stderr)",
             sourceLocation: sourceLocation)
     }
 

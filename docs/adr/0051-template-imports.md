@@ -70,6 +70,7 @@ and the other public types of Foundation and CumulusData directly:
    shadow app code. No public type of CumulusData or CumulusView shares a
    name with a Foundation top-level type, and neither module `@_exported`s
    anything, so BSON's `ObjectId` and MongoKitten's names do not leak in.
+   *(ADR 0060: CumulusData now re-exports the one name `ObjectId`, by a scoped import, so its conformances reach template files.)*
 4. **What it requires of a target.** A target that applies
    `CumulusTemplatePlugin` must link CumulusData. Every app does, through the
    `Cumulus` product; `CumulusFixtures` does directly. The repo's

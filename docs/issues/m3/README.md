@@ -159,7 +159,7 @@ wait on one of the first three.
 - [x] #351 — Gap: routes can't declare a form-token-checked member or nested write action — `Member`, `NestedResources` (ADR 0057; found surveying #309; #310 needs it too)
 - [x] #352 — Gap: forms can't read an `<input type="date">` value — `yyyy-MM-dd` reads as midnight UTC, `Date.dateValue` (ADR 0058; found surveying #309)
 - [x] #309 — Port: admin subscribers, labels, segments (prose-swift#21; needs #350, #351, #352, #353)
-- [ ] #362 — Gap: a template property of type `[ObjectID: …]` warns that BSON is not imported (ADR 0051; found porting #309; not blocking, the port passes rows)
+- [x] #362 — Gap: a template property of type `[ObjectID: …]` warns that BSON is not imported (ADR 0051, ADR 0060; found porting #309; not blocking, the port passes rows)
 - [x] #311 — Port: scheduled post publishing (prose-swift#18)
 - [ ] #310 — Port: newsletters — compose, preview, send, schedule
 - [ ] #312 — Port: mailing lists, email preferences, new-post mail
