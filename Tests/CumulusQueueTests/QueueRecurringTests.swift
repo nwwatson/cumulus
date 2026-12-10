@@ -50,7 +50,8 @@ private func runCommand(_ command: Document, on db: Database) async throws {
 
 /// Makes the server refuse every job insert: a validator on `cumulus_jobs`
 /// that no job matches (no job's `name` is an int). Not `db.close()`: an
-/// operation on a closed connection can hang (#329).
+/// operation on a closed connection is failed only after the driver's 30 s
+/// timeout.
 private func refuseJobInserts(on db: Database) async throws {
     try await runCommand(
         [

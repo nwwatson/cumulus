@@ -3,6 +3,7 @@ import CumulusData
 import CumulusTesting
 import Foundation
 import MongoKitten
+import Synchronization
 import Testing
 import Vapor
 import VaporTesting
@@ -380,6 +381,81 @@ struct QueueWorkerTests {
         }
     }
 
+    @Test("stop gives up on a job that ignores cancellation, after the grace and the margin")
+    func stopGivesUpOnAJobThatNeverReturns() async throws {
+        try await withServingApps(
+            jobs: [GatedJob.self],
+            configure: {
+                $0.cumulus.queue.timings = WorkerTimings(
+                    heartbeatInterval: .milliseconds(50), shutdownGrace: .milliseconds(200),
+                    shutdownMargin: .milliseconds(600), schedulerSlice: .milliseconds(10))
+            }
+        ) { apps, db in
+            let served = apps[0]
+            let token = newToken()
+            try await served.app.cumulus.queue.enqueue(GatedJob(token: token, stubborn: true))
+            try await served.app.startup()
+            try await eventually("the job is in flight") { gate(token).inFlight == 1 }
+
+            let start = ContinuousClock.now
+            let done = Mutex(false)
+            let shutdown = Task {
+                defer { done.withLock { $0 = true } }
+                try await served.app.asyncShutdown()
+            }
+            // An unbounded `stop()` is a recorded issue here, not a hung run.
+            let returned = try await eventually("shutdown returned with the job still running") {
+                done.withLock { $0 }
+            }
+            let elapsed = start.duration(to: .now)
+            let jobStillRunning = gate(token).inFlight == 1
+            if !returned { openGateForAll(token) }
+            try await shutdown.value
+            #expect(jobStillRunning, "shutdown returned only after the job did")
+            #expect(elapsed >= .milliseconds(800))
+            #expect(served.logs.entries(.error, containing: "the worker did not stop within").count == 1)
+
+            let raw = try await db.mongo[JobRecord.collection].find().drain()
+            #expect(raw.count == 1)
+            #expect(raw.first?["state"] as? String == "ready")
+            #expect(raw.first?["attempts"] as? Int == 0)
+            #expect(raw.first?.keys.contains("claim") == false)
+
+            openGateForAll(token)
+            try await eventually("the job returned") { gate(token).inFlight == 0 }
+        }
+    }
+
+    @Test("stop is bounded when the connection drops while the worker drains a backlog")
+    func stopIsBoundedWhenTheConnectionDropsMidDrain() async throws {
+        var hits = 0
+        for _ in 0..<40 {
+            try await withServingApps(
+                jobs: [RecordingJob.self],
+                configure: {
+                    $0.cumulus.queue.timings = WorkerTimings(
+                        heartbeatInterval: .milliseconds(50), shutdownGrace: .milliseconds(200),
+                        shutdownMargin: .milliseconds(500), schedulerSlice: .milliseconds(10))
+                }
+            ) { apps, db in
+                let served = apps[0]
+                let token = newToken()
+                for _ in 0..<300 {
+                    try await served.app.cumulus.queue.enqueue(RecordingJob(token: token), on: db)
+                }
+                try await served.app.startup()
+                try await eventually("five jobs ran") { runs(token).count >= 5 }
+                try await #require(served.app.cumulus.database.current).close()
+                try await served.app.asyncShutdown()
+                if !served.logs.entries(.error, containing: "the worker did not stop within").isEmpty {
+                    hits += 1
+                }
+            }
+            if hits > 0 { break }
+        }
+        #expect(hits >= 1, "no round caught a call in flight at close()")
+    }
+
     // MARK: The job's context
 
     @Test("perform gets a working database, the claim instant, and a queue that can enqueue")
@@ -539,6 +615,7 @@ struct QueueWorkerTests {
                         return Response(status: .serviceUnavailable, body: .init(string: "unavailable"))
                     }
                 }
+                app.cumulus.queue.pollInterval = .milliseconds(500)
             }
         ) { apps, _ in
             let served = apps[0]
@@ -546,8 +623,17 @@ struct QueueWorkerTests {
             let worker = try #require(served.worker)
             #expect(try await served.app.client.get(url(served, "/up")).status == .ok)
 
+            // Close between two claims: a claim in flight at `close()` is
+            // failed by the driver only after its 30 s query timeout, and the
+            // next one is about 500 ms away.
+            let seen = worker.claimsIssued
+            try await eventually("a claim returned") {
+                worker.claimsReturned > seen && worker.claimsReturned == worker.claimsIssued
+            }
             try await #require(served.app.cumulus.database.current).close()
-            try await eventually("three failed claims were logged") {
+            // 45 s: if a claim is in flight at `close()` after all, the driver
+            // fails it after 30 s, and this must pass then too.
+            try await eventually(within: .seconds(45), "three failed claims were logged") {
                 served.logs.entries(.error, containing: "job claim failed").count >= 3
             }
             let base = worker.claimsIssued

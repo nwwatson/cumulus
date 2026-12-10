@@ -20,9 +20,10 @@ struct QueueBootHandler: LifecycleHandler {
 
     /// Stops the scheduler — letting a pass in flight enqueue what it
     /// claimed — then stops claiming jobs, gives running jobs the grace
-    /// period, and cancels and releases them. Lifecycle handlers shut down
-    /// before application storage does, so the database is still open for
-    /// these writes.
+    /// period, and cancels and releases them. Each stop is bounded (ADR 0040
+    /// §7): the scheduler's margin, then the worker's grace and margin, 2 + 8
+    /// + 2 = 12 s at worst. Lifecycle handlers shut down before application
+    /// storage does, so the database is still open for these writes.
     func shutdownAsync(_ application: Application) async {
         await application.cumulus.queue.scheduler?.stop()
         await application.cumulus.queue.worker?.stop()

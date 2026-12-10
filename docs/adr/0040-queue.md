@@ -368,6 +368,20 @@ test that `db prepare` starts no worker.
   to pass `-t 15` or `docker run --stop-timeout 15`. *Amended 2026-12-09
   (#335): this bullet gave "under Docker's default 10-second stop timeout"
   as the reason for 8 seconds. The grace is unchanged.*
+- **Shutdown is bounded.** `stop()` does not wait without limit for work
+  that does not return. The scheduler waits 2 seconds for a pass in flight.
+  The worker waits the 8-second grace, then 2 more seconds for the releases
+  to be written and the cancelled jobs to return. After that each logs an
+  error and returns, so the process can exit: 12 seconds at worst. What is
+  lost is what a kill loses: a job not released stays `running` until its
+  lease expires and runs again with the attempt counted (decision 4); a tick
+  claimed and not enqueued is lost (decision 6). The reason: a MongoKitten
+  7.16.3 call whose connection is closed under it fails only at the driver's
+  30-second query timeout, and never once its task has been cancelled; and a
+  job may ignore cancellation. *Rejected:* a deadline around each driver
+  call. It would bound a claim but not a job stuck in its own query, and an
+  abandoned claim can still claim a job on the server. *Added 2026-12-09
+  while implementing #329.*
 - **No database:** a worker that cannot reach MongoDB logs each failed claim
   and keeps trying with the same interval; `/up` (ADR 0019) already reports
   the database down.
