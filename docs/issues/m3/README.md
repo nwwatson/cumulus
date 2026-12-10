@@ -150,7 +150,8 @@ wait on one of the first three.
 - [ ] #303 — CLI: `cumulus g job|mailer` (after 19 has found the shapes by hand)
 - [ ] #308 — Port: unsubscribe and one-click List-Unsubscribe
 - [ ] #309 — Port: admin subscribers, labels, segments
-- [ ] #311 — Port: scheduled post publishing
+- [x] #311 — Port: scheduled post publishing (prose-swift#18)
+- [ ] #338 — Gap: an app test cannot empty the queue's collections, so `runRecurring(at:)` depends on earlier runs (`needs-adr`; found porting #311; #310 and #313 need it)
 - [ ] #310 — Port: newsletters — compose, preview, send, schedule
 - [ ] #312 — Port: mailing lists, email preferences, new-post mail
 - [ ] #313 — Port: weekly and monthly digests
