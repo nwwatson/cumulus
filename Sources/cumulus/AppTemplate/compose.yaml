@@ -36,6 +36,14 @@ services:
       # SENDGRID_API_KEY: ${SENDGRID_API_KEY:?set SENDGRID_API_KEY}
       # The sender of every mail: a sender verified in the SendGrid account.
       # MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM}
+    # How long Docker waits after SIGTERM before it kills the container.
+    # The app runs the jobs (README "Jobs"): on SIGTERM it gives running
+    # jobs 8 seconds, then cancels them and puts them back to run again.
+    # A clean stop with a job running takes about 9 seconds (near-instant
+    # with none); 15 leaves room for a loaded host or a slow MongoDB at
+    # shutdown. Keep this above 8 seconds, and keep the line: without it
+    # some Docker versions kill after 3 seconds, mid-job.
+    stop_grace_period: 15s
     depends_on:
       mongo:
         condition: service_healthy

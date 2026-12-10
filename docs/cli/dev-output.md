@@ -52,6 +52,17 @@ These may change wording without notice; #27 must not assert on them:
 - `tailwind: could not start <path> (<error>); continuing without it`
 - `tailwind exited (status <N>); continuing without it`
 
+## Stopping the server
+
+On a rebuild, Ctrl-C or SIGTERM, `cumulus dev` sends the server SIGTERM and
+waits up to 15 seconds before SIGKILL (`DevRunner.gracePeriod`). The
+server's job workers use up to 8 of them (ADR 0040 §7): they give running
+jobs that long, then cancel them and put them back to run again. The next
+server starts only after the old one exited, so two sets of workers never
+run at once. A rebuild with a job running therefore takes up to 8 seconds
+longer to restart. The value is pinned by `DevRunnerTests` "the default
+grace period outlasts the queue's shutdown grace".
+
 ## Numbers
 
 The hand-measured `cumulus dev` build/rebuild times (PR #55's manual runs

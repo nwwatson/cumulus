@@ -249,9 +249,12 @@ let package = Package(
             // swift-log is not a declared package of this manifest.
             // CumulusCore and CumulusTemplates (targets of this package)
             // pin the CLI's copies of the plural, underscore and view-type
-            // naming rules against the framework's (ADR 0033).
+            // naming rules against the framework's (ADR 0033). CumulusQueue
+            // for `WorkerTimings`: the dev loop's and the compose file's stop
+            // timeouts are pinned against the queue's shutdown grace (#304).
             dependencies: [
-                "cumulus-cli", "CumulusCore", "CumulusData", "CumulusTemplates", "CumulusTesting",
+                "cumulus-cli", "CumulusCore", "CumulusData", "CumulusQueue", "CumulusTemplates",
+                "CumulusTesting",
                 .product(name: "MongoKitten", package: "MongoKitten"),
             ],
             // Generator goldens are read from the source tree via #filePath;

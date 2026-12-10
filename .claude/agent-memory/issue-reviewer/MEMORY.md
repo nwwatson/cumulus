@@ -58,3 +58,4 @@
 - [Queue recurring probes](cumulus-queue-recurring-probes.md) — #330 (#294) no Blocking; tick oracle, refused-enqueue validator, held clock; 036a308 release: head-of-line blocking, three surviving mutants, APFS-clone mutant recipe.
 - [updateAll/batches probes](cumulus-update-all-batches-probes.md) — #328 (#295, ADR 0046) no Blocking; verify driver facts in checkouts, "traps untestable" false (exit tests exist), ADR corrections only in PR body.
 - [Queue test helper probes](cumulus-queue-test-helper-probes.md) — #334 (#318, ADR 0047 enqueued/performEnqueued) no Blocking; lost-job arm unpinned, `now` truncated to ms, four green probes, #322 flake.
+- [Jobs under dev probes](cumulus-jobs-under-dev-probes.md) — #333 (#304) no Blocking; 20-second bare `docker stop` probe (default was 3 s, not 10), transcript lines per criterion, three unlinked "15 s" pins.
