@@ -56,4 +56,5 @@ sessions append here before implementation begins.
 - [0047 — `performEnqueued`: failure order, `JobNotPerformed`, and the drain's clock](0047-perform-enqueued-failures-and-clock.md)
 - [0048 — `Post` is renamed `PostRoute`: a route value must not take a Prose model's name](0048-post-route-renamed-postroute.md)
 - [0049 — `queue.reset()`: a test empties the queue before it ticks a schedule](0049-queue-reset-for-tests.md)
+- [0050 — `BaseURL.origin` is public](0050-baseurl-origin-is-public.md)
 - [0051 — Generated templates import Foundation and CumulusData](0051-template-imports.md)

@@ -15,11 +15,20 @@ import Vapor
 /// // a mailer
 /// let link = baseURL.absolute(Routes.posts.path(post.slug))   // "https://example.com/posts/hello"
 /// ```
-public struct BaseURL: Sendable, Equatable {
+public struct BaseURL: Sendable, Equatable, CustomStringConvertible {
     /// The origin: lower-case scheme and host, the port if one was given,
-    /// and no trailing `/`. `package` so CumulusTesting can tell which of a
-    /// mail's links are on this origin (`SentMail.linkPaths`).
-    package let origin: String
+    /// and no trailing `/`, as in `https://example.com`. Read it to build a
+    /// URL whose path is not a route, such as an `/uploads/…` image in an
+    /// OpenGraph tag. Join a route with ``absolute(_:)`` instead, so the path
+    /// stays checked against the routes (ADR 0050).
+    ///
+    /// Rails analogue: `request.base_url`, or `root_url` without its
+    /// trailing `/`, both built from `default_url_options` instead of the
+    /// request's `Host` header.
+    public let origin: String
+
+    /// The same string as ``origin``, so `"\(baseURL)"` interpolates it.
+    public var description: String { origin }
 
     /// Validates `string` as an origin: `http` or `https` (any case), `://`,
     /// a host of ASCII letters, digits, `-` and `.`, an optional `:port`
