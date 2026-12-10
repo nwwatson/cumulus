@@ -185,7 +185,9 @@ let package = Package(
         ),
         .testTarget(
             name: "CumulusViewTests",
-            dependencies: ["CumulusView"],
+            // CumulusData because every generated template imports it (ADR
+            // 0051), and `CompiledGoldens/` compiles copies of the goldens.
+            dependencies: ["CumulusView", "CumulusData"],
             // Sanitizer fixtures are read from the source tree via #filePath,
             // like CumulusTemplatesTests' goldens.
             exclude: ["Sanitizer/Fixtures"],
