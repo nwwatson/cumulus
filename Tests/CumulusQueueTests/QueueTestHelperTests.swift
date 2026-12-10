@@ -82,6 +82,45 @@ private struct ImpatientJob: Job {
     .timeLimit(.minutes(1))
 )
 struct QueueTestHelperTests {
+    // MARK: reset() (ADR 0049)
+
+    @Test("reset deletes every job, whatever its state, and every schedule's record")
+    func resetEmptiesTheQueue() async throws {
+        let job = RecordingJob(token: newToken())
+        let schedule = Recurring.everyMinute(job)
+        try await withQueue(jobs: [RecordingJob.self, FailingJob.self], recurring: [schedule]) {
+            app, db async throws in
+            // A recorded tick, a ready job, a failed job and a running one.
+            try await app.cumulus.queue.runRecurring(at: t0)
+            #expect(try await lastRunAt(schedule.key, on: db) == t0)
+            try await place(FailingJob(token: newToken()), at: past, on: app, db)
+            for state in [JobRecord.State.failed, .running] {
+                try await JobStore(db: db).insert(
+                    JobRecord(
+                        id: ObjectID(), name: "RecordingJob", payload: try BSONEncoder().encode(job),
+                        state: state, availableAt: state == .running ? seconds(60) : nil, attempts: 1,
+                        enqueuedAt: past))
+            }
+            #expect(try await JobRecord.count(on: db) == 4)
+
+            try await app.cumulus.queue.reset()
+
+            #expect(try await JobRecord.count(on: db) == 0)
+            #expect(try await recurringDocument(schedule.key, on: db) == nil)
+            // The schedule runs the same tick again: it is as if it never ran.
+            try await app.cumulus.queue.runRecurring(at: t0)
+            #expect(try await app.cumulus.queue.enqueued(RecordingJob.self) == [job])
+        }
+    }
+
+    @Test("reset on an empty queue does nothing")
+    func resetOnAnEmptyQueue() async throws {
+        try await withQueue(jobs: [RecordingJob.self]) { app, db async throws in
+            try await app.cumulus.queue.reset()
+            #expect(try await JobRecord.count(on: db) == 0)
+        }
+    }
+
     // MARK: enqueued(_:)
 
     @Test("enqueued returns the ready jobs of one type, decoded, oldest availableAt first")

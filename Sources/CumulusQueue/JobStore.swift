@@ -25,6 +25,12 @@ package struct JobStore: Sendable {
         db.mongo[JobRecord.collection]
     }
 
+    /// Deletes every stored job, whatever its state. Only
+    /// `JobQueue.reset()` in CumulusTesting calls it (ADR 0049).
+    package func removeAll() async throws {
+        _ = try await collection.deleteAll(where: [:])
+    }
+
     /// Writes `record` as given.
     package func insert(_ record: JobRecord) async throws {
         try await record.insert(on: db)
