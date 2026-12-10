@@ -169,3 +169,23 @@ Related: [[cumulus-queue-facts]], [[cumulus-vapor-http-and-boot-facts]],
   runs in seconds.
 - Issue criteria overridden again: "headers, metadata" equality (ADR 0042
   decision 5 has neither).
+
+## #324 planning (2026-12-10, master a01a6e7; read, nothing run)
+
+- #297–#300 are merged: `.sendGrid`, `.file`, `.log`, `recording()` all exist.
+- **CumulusMail's only hook an app passes is the `defaultFrom` setter**
+  (it already registers the delivery job). Core cannot see Mail, so a mail
+  boot rule for apps that never touch `app.cumulus.mail` needs a Core hook.
+- `deliverNow` and `deliverLater` throw `.noSender` before any adapter runs,
+  so a no-sender app never reaches `LogDelivery`: the ground for narrowing a
+  mail rule to "a sender is set".
+- `AssetBootHandler.isAssetsCommand` is `package`: callable from CumulusMail.
+- `QueueBootHandler.didBoot` only checks registry and schedules (no
+  database), so a boot test with a sender can be Mongo-free.
+- Generated app: no sender, SendGrid block commented and byte-pinned
+  (`sendGridBlockCommented`); its block sets a delivery for production only.
+- Production's default log level hides `.info`: never write "mail is logged"
+  in a diagnostic about `LogDelivery`.
+- Narrowing an accepted ADR = a new extends-record (README: never edited);
+  ADR numbers 0050/0051 were claimed before they appeared in `ls docs/adr`,
+  so take the next number from the coordinator, not only from `ls`.

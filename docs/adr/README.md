@@ -57,3 +57,4 @@ sessions append here before implementation begins.
 - [0048 — `Post` is renamed `PostRoute`: a route value must not take a Prose model's name](0048-post-route-renamed-postroute.md)
 - [0049 — `queue.reset()`: a test empties the queue before it ticks a schedule](0049-queue-reset-for-tests.md)
 - [0051 — Generated templates import Foundation and CumulusData](0051-template-imports.md)
+- [0052 — The `.log` boot refusal applies only to an app with a sender](0052-log-delivery-boot-refusal-needs-a-sender.md)
