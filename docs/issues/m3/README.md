@@ -132,6 +132,7 @@ wait on one of the first three.
 - [x] #293 — Queue: worker loop, graceful shutdown, stale-claim recovery
 - [x] #294 — Queue: recurring jobs
 - [ ] #329 — Queue: a dropped Mongo connection mid-claim hangs shutdown and a #293 test forever (follow-up found building #294)
+- [x] #331 — Gap: CumulusCore's `Post` route value is ambiguous with an app's `Post` model (ADR 0048: renamed `PostRoute`; found porting #311)
 - [x] #305 — Risk: claiming and recurring enqueue under concurrent workers and crashes
 - [x] #296 — ODM: after-write hooks, or the verdict against them (verdict: explicit call, ADR 0040 §8; closes with ADR 0040's PR)
 - [x] #297 — Mail: mailers, HTML and text parts, headers, absolute URLs

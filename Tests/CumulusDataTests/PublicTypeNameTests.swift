@@ -286,4 +286,75 @@ struct PublicTypeNameTests {
         #expect(result.status != 0, "TestDatabase is visible to an app (ADR 0028 decision 2)")
         #expect(result.stderr.contains("'TestDatabase'"), "\(result.stderr)")
     }
+
+    // MARK: Prose's model names (ADR 0048)
+
+    /// The class names of `prose-rails/app/models/*.rb` and the module names
+    /// of its `app/models/concerns/*.rb` on 2026-12-09: Prose's real models
+    /// and concerns, the names an app built on Cumulus actually declares
+    /// (a concern ports as a protocol). A route value or other public type with one of these names
+    /// is shadowed by the app's model in its own target and is ambiguous in
+    /// its tests (#331).
+    static let proseModelNames: Set<String> = [
+        "AnalyticsRange", "ApiToken", "ApplicationRecord", "Category", "Chat", "Comment", "Currency",
+        "Current", "Export", "FediverseActor", "FediverseLike", "Identity", "Love", "MailingList",
+        "MailingListPost", "MailingListSubscription", "Membership", "MembershipTier", "Message", "Model",
+        "NavigationItem", "Newsletter", "NewsletterDelivery", "Page", "Passkey", "Post", "PostTag",
+        "PostVersion", "PostView", "ReadingListItem", "Segment", "Session", "SiteSetting", "Subscriber",
+        "SubscriberLabel", "SubscriberLabeling", "Tag", "ToolCall", "User", "Webhook", "WebhookDelivery",
+        "XPost", "YouTubeVideo",
+        // Concerns
+        "IdentityBacked", "OembedAttachable", "Publishable", "Sluggable",
+    ]
+
+    /// Clashes written down and accepted. `Model`: CumulusData's protocol
+    /// against Prose's RubyLLM model registry, which M5 ports (ADR 0048
+    /// decision 5).
+    static let acceptedProseModelClashes: Set<String> = ["Model"]
+
+    /// Every module an app imports, the scanned three plus the queue, mail,
+    /// assets and test support.
+    static let appFacingDirectories =
+        sourceDirectories + testingDirectories + ["Sources/CumulusQueue", "Sources/CumulusAssets"]
+
+    @Test("no public type takes a Prose model's name, except the accepted ones")
+    func noPublicTypeTakesAProseModelName() throws {
+        let names = Set(try Self.publicTopLevelTypeNames(in: Self.appFacingDirectories))
+        let clashes = names.intersection(Self.proseModelNames).subtracting(Self.acceptedProseModelClashes)
+        #expect(
+            clashes.isEmpty,
+            """
+            Public Cumulus types named like a Prose model: \(clashes.sorted()). An app's model of that \
+            name shadows the type in its own target and makes it ambiguous in its tests. Rename it \
+            (/design-api) or record the clash and add it to acceptedProseModelClashes (ADR 0048).
+            """)
+        // The accepted set is not stale: each one still clashes.
+        #expect(Self.acceptedProseModelClashes.isSubset(of: names))
+    }
+
+    @Test("the scanner sees PostRoute and the old Post is gone")
+    func postRouteIsScanned() throws {
+        let names = try Self.publicTopLevelTypeNames(in: Self.appFacingDirectories)
+        #expect(names.contains("PostRoute"))
+        #expect(!names.contains("Post"))
+    }
+
+    /// One public type each app-facing directory declares. A renamed or
+    /// moved directory scans as empty, so without these pins the guard
+    /// above would stop covering it and stay green.
+    static let presencePins = [
+        "Sources/CumulusCore": "PostRoute", "Sources/CumulusData": "Query", "Sources/CumulusView": "Layout",
+        "Sources/CumulusMail": "MailDelivery", "Sources/CumulusTesting": "TestBrowser",
+        "Sources/CumulusQueue": "JobQueue", "Sources/CumulusAssets": "AssetLoadPath",
+    ]
+
+    @Test("every app-facing directory is scanned and still declares its pinned type")
+    func everyAppFacingDirectoryIsScanned() throws {
+        #expect(Set(Self.presencePins.keys) == Set(Self.appFacingDirectories))
+        for (directory, name) in Self.presencePins {
+            let names = try Self.publicTopLevelTypeNames(in: [directory])
+            #expect(
+                names.contains(name), "\(directory) no longer declares public \(name); is it still scanned?")
+        }
+    }
 }
