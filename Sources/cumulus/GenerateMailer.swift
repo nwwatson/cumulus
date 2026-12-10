@@ -65,12 +65,15 @@ struct GenerateMailer: ParsableCommand {
         var viewTypes: [String: String] = [:]
         let emitter = MailerEmitter(type: type, actions: actions)
         for action in actions {
+            // The check is on the method the action becomes, not the action as
+            // typed: `in_` camel-cases to `in`, a keyword.
+            let method = MailerEmitter.method(action)
             guard let first = action.first, first.isASCII, first.isLowercase,
-                action.allSatisfy(GeneratorNames.isIdentifierCharacter), !FieldSpec.keywords.contains(action)
+                action.allSatisfy(GeneratorNames.isIdentifierCharacter), !FieldSpec.keywords.contains(action),
+                !FieldSpec.keywords.contains(method)
             else {
                 throw ValidationError("'\(action)' is not an action name: use a lower-case Swift identifier")
             }
-            let method = MailerEmitter.method(action)
             if let other = methods[method] {
                 throw ValidationError("'\(other)' and '\(action)' name one method, \(method)")
             }

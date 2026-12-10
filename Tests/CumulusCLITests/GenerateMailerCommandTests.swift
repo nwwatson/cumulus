@@ -116,7 +116,7 @@ struct GenerateMailerCommandTests {
 
     @Test(
         "an action that is not a lower-case Swift identifier is refused naming it, writing nothing",
-        arguments: ["Magic", "magic-link", "1st", "class", "_x"])
+        arguments: ["Magic", "magic-link", "1st", "class", "_x", "in_", "self__"])
     func badActionIsRefusedNamingIt(action: String) throws {
         try Self.expectUsageError(["Subscriber", action], contains: "'\(action)'")
         try GeneratorTestSupport.withApp { app in

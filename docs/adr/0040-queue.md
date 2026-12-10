@@ -432,11 +432,19 @@ sent calls `performEnqueued`.
 
 ### 10. `cumulus g job`
 
-`cumulus g job SendNewsletter newsletterID:ObjectID` writes
-`app/jobs/SendNewsletterJob.swift` (the struct, its fields, an empty
-`perform`) and `Tests/AppTests/SendNewsletterJobTests.swift`, then prints the
-`app.cumulus.queue.jobs` line, as `g model` prints the `app.cumulus.models`
-line (ADR 0033). The field grammar is `g model`'s. #303 implements it.
+`cumulus g job SendNewsletter newsletter:references` writes
+`app/jobs/SendNewsletterJob.swift` (the struct, a `newsletterID: ObjectID`
+field, an empty `perform`) and `Tests/AppTests/SendNewsletterJobTests.swift`,
+then prints the `app.cumulus.queue.jobs` line under `Next steps:`, as `g model`
+prints the `app.cumulus.models` line (ADR 0033). The name may be given with or
+without the `Job` suffix. A field is `g model`'s `name[:type[?]]` without
+modifiers (`:index`, `:unique`, a default), which a job's stored arguments do
+not use. The generated job test fails with "not registered" until the printed
+line is added. `Job`, `JobContext`, `Mail` and `EmailAddress` are reserved type
+names for `g model` and `g scaffold`, because a model with one of those names would
+hide the framework's. #303 implements it. *Amended 2026-12-10 (#303): the
+example was `newsletterID:ObjectID`, which ADR 0033's grammar refuses. The
+generator now refuses that spelling with a hint to use `:references`.*
 
 ### 11. No public delayed enqueue in M3
 
