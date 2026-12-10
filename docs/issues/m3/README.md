@@ -150,6 +150,7 @@ wait on one of the first three.
 - [x] #304 — CLI: jobs under `cumulus dev` and in the generated app (workers run inside `serve`, ADR 0040 §7)
 - [x] #335 — Docs: ADR 0040 §7 and `WorkerTimings` assume Docker's default stop timeout is 10 s (follow-up found building #304)
 - [ ] #336 — Queue: log a line when a job succeeds (follow-up found building #304; pulled only if a Prose need or #314 wants it)
+- [x] #347 — Gap: `BaseURL` hides its origin, so the port cannot build `Current.baseURL` from `app.cumulus.baseURL` (ADR 0050; found porting #307)
 - [ ] #307 — Port: subscriber signup, magic link, session
 - [ ] #303 — CLI: `cumulus g job|mailer` (after 19 has found the shapes by hand)
 - [ ] #308 — Port: unsubscribe and one-click List-Unsubscribe
