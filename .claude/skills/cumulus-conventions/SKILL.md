@@ -193,7 +193,9 @@ Rules that must hold in every template you write:
   not compile there (ADR 0038) — and put the value on the line after the tag. A select must offer the stored value.
   A date is `<input type="datetime-local" step="1" name="publishedAt"
   value={ post.publishedAt?.datetimeLocal }>` — UTC, with seconds, which
-  `req.form` reads back. The round-trip test (CumulusTesting's
+  `req.form` reads back. A day only is `<input type="date" name="subscribedAfter"
+  value={ segment.subscribedAfter?.dateValue }>` — `req.form` reads
+  `2026-12-04` into the same `Date` field as midnight UTC (ADR 0058). The round-trip test (CumulusTesting's
   `RenderedForm`, in `AppTests`) renders the page with every field set, every
   box checked and no select on its first option:
 
