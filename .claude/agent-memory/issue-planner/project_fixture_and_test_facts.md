@@ -130,3 +130,35 @@ skip `//` lines, and always add a vacuity guard (`#expect` the walk visited
 a named file) plus mutant probes in the PR body. `Sources/cumulus/AppTemplate`
 sits under `Sources/`, so a `Sources/**` walk covers the `cumulus new`
 template for free.
+
+**Wall-clock bounds in `CumulusDataTests` measure the compile-fail tests,
+not the code under test (measured 2026-12-10, #358).** `CompileFailTests`
+and `PublicTypeNameTests` (about 30 tests) run `swiftc` and block on
+`exited.wait()`/`waitUntilExit()` inside `@Test` bodies, so the 10-thread
+cooperative pool is held until the compilers finish. Every async test in
+the target then reports 15 to 25 s (more under machine load; the stall has
+no upper limit). A refused Mongo connect timed alone at load average 100
+was still 0.009 s; inside the whole target run the same call measured up
+to 19 s, with the driver's "Creating new connection" log line at +4 ms and
+the failure line only on resume. Probe shape: a capturing `LogHandler`
+(swift-log now requires `log(event: LogEvent)`; the old method is a
+deprecation error under warnings-as-errors) plus `Task.detached { usleep }`
+blockers started after the clock.
+
+**How to apply:** never plan an `elapsed < bound` assertion around an
+`await` in this target (or any target whose tests block on subprocesses);
+assert on the cause instead (a refused connect's reason contains
+`Connection refused`, strerror text on both platforms; an unroutable
+host's is `Connect timeout (10 s)`). The boot connect path has no 30 s
+timeout; 30 s is the driver's query timeout. Moving the `swiftc` runs off
+the pool was left as a follow-up by #358's plan; check whether it landed.
+
+**Database-name checks:** the expected name is
+`DatabaseURL.settings(from: TestDatabase.url).targetDatabase` (`package`,
+reachable from every test target). Sessions run the gate with their own
+`CUMULUS_TEST_MONGO_URL=…/cumulus_test_<suffix>`; to find name-dependent
+tests, run the whole `swift test --skip-build` on a scratch copy under
+such a URL (only two failed before #358) and drop that database after.
+Queue, mail and CLI helpers derive scratch names from the URL's host only.
+A full `swift test` took about 4 minutes at load 50+; a scratch copy's
+first `swift build --build-tests` 154 s.
