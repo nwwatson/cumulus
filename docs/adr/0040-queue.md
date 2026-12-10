@@ -358,9 +358,16 @@ test that `db prepare` starts no worker.
 - **Polling:** a worker with a free slot claims; when nothing is claimable it
   waits `pollInterval` (default 1 second) before trying again.
 - **Shutdown:** on SIGTERM the workers stop claiming and give running jobs
-  8 seconds — under Docker's default 10-second stop timeout. Jobs still
-  running are cancelled and their claims released (decision 4), without
-  counting the attempt, so a deploy does not use up a job's retries.
+  8 seconds. Jobs still running are cancelled and their claims released
+  (decision 4), without counting the attempt, so a deploy does not use up a
+  job's retries. Whatever stops the process must wait longer than the grace
+  plus a margin before it kills it. Docker's own default is not long enough
+  (about 3 seconds, measured on Docker Desktop engine 29.8.2, #304), so the
+  generated `compose.yaml` sets `stop_grace_period: 15s`, `cumulus dev`
+  waits 15 seconds, and the generated README tells users of a bare container
+  to pass `-t 15` or `docker run --stop-timeout 15`. *Amended 2026-12-09
+  (#335): this bullet gave "under Docker's default 10-second stop timeout"
+  as the reason for 8 seconds. The grace is unchanged.*
 - **No database:** a worker that cannot reach MongoDB logs each failed claim
   and keeps trying with the same interval; `/up` (ADR 0019) already reports
   the database down.

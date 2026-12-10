@@ -12,8 +12,9 @@ package struct WorkerTimings: Sendable, Equatable {
     /// a third of the 60-second lease.
     package var heartbeatInterval: Duration
     /// How long running jobs are given at shutdown before they are
-    /// cancelled and their claims released. ADR 0040 §7: 8 s, under
-    /// Docker's default 10-second stop timeout.
+    /// cancelled and their claims released. ADR 0040 §7: 8 s. Whatever stops
+    /// the process must give it at least the grace plus a margin; the
+    /// generated `stop_grace_period` is 15 s.
     package var shutdownGrace: Duration
     /// The longest the recurring scheduler sleeps before reading the clock
     /// again while it waits for the next tick: 30 s, so a wall-clock jump

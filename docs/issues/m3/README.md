@@ -146,7 +146,7 @@ wait on one of the first three.
 - [ ] #322 — Test: QueueWorker idle-claim test is timing-sensitive under load (follow-up from #301's gate)
 - [x] #338 — Gap: an app test cannot empty the queue's collections — `queue.reset()` (ADR 0049; found porting #311; #310 and #313 need it)
 - [x] #304 — CLI: jobs under `cumulus dev` and in the generated app (workers run inside `serve`, ADR 0040 §7)
-- [ ] #335 — Docs: ADR 0040 §7 and `WorkerTimings` assume Docker's default stop timeout is 10 s (follow-up found building #304)
+- [x] #335 — Docs: ADR 0040 §7 and `WorkerTimings` assume Docker's default stop timeout is 10 s (follow-up found building #304)
 - [ ] #336 — Queue: log a line when a job succeeds (follow-up found building #304; pulled only if a Prose need or #314 wants it)
 - [ ] #307 — Port: subscriber signup, magic link, session
 - [ ] #303 — CLI: `cumulus g job|mailer` (after 19 has found the shapes by hand)
