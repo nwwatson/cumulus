@@ -91,6 +91,7 @@ input is `input.<ext>`.
 | Fixture | Pins | Mirrored in the compiled corpus |
 |---|---|---|
 | `codegen-props` | props become `let`s reached by the memberwise init; the pragma per prop | yes |
+| `codegen-imported-names` | ADR 0051: the preamble imports Foundation, CumulusData and CumulusView, so a prop names `ObjectID` and an expression calls `Date(…)` | yes |
 | `codegen-coalesced-text` | text on both sides of the header is one `raw` append | yes |
 | `codegen-literal-escapes` | quotes, tabs, backslashes, `"#` and unescaped braces in a literal | yes |
 | `codegen-switch` | `@case`/`@default` become case labels; the empty arm gets a `break` | yes |
