@@ -154,6 +154,7 @@ wait on one of the first three.
 - [x] #307 — Port: subscriber signup, magic link, session (prose-swift#19; needs #348, ADR 0050)
 - [ ] #303 — CLI: `cumulus g job|mailer` (after 19 has found the shapes by hand)
 - [ ] #308 — Port: unsubscribe and one-click List-Unsubscribe
+- [x] #352 — Gap: forms can't read an `<input type="date">` value — `yyyy-MM-dd` reads as midnight UTC, `Date.dateValue` (ADR 0058; found surveying #309)
 - [ ] #309 — Port: admin subscribers, labels, segments
 - [x] #311 — Port: scheduled post publishing (prose-swift#18)
 - [ ] #310 — Port: newsletters — compose, preview, send, schedule

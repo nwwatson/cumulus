@@ -349,6 +349,14 @@ struct RenderedFormTests {
         #expect(try withoutSeconds.decode(Draft.self).at == Date(timeIntervalSince1970: 1_796_380_200))
     }
 
+    @Test("a date input's value reads as midnight UTC (ADR 0058)")
+    func decodesADateInput() throws {
+        let form = try RenderedForm(
+            #"<form id="f"><input name="title" value="T"><input type="date" name="at" value="2026-12-04"></form>"#,
+            id: "f")
+        #expect(try form.decode(Draft.self).at == Date(timeIntervalSince1970: 1_796_342_400))
+    }
+
     /// Vapor's own decoder reads `12abc` as 12; `FormDecoder` refuses it. So
     /// this fails if `decode` ever stops going through `FormDecoder`.
     @Test("a Decimal is read strictly, and a missing field is named")

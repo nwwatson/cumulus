@@ -58,3 +58,4 @@ sessions append here before implementation begins.
 - [0049 — `queue.reset()`: a test empties the queue before it ticks a schedule](0049-queue-reset-for-tests.md)
 - [0050 — `BaseURL.origin` is public](0050-baseurl-origin-is-public.md)
 - [0051 — Generated templates import Foundation and CumulusData](0051-template-imports.md)
+- [0058 — `req.form` reads an `<input type="date">` value as midnight UTC; `Date.dateValue` writes it](0058-date-input-values.md)

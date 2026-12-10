@@ -29,8 +29,9 @@ extension Request {
     /// - An absent `Bool` is `false`; for a repeated field the last value
     ///   wins, so the hidden `0` then the checkbox's `1` is `true`.
     /// - A `Date` is a `datetime-local` value, `2026-12-04T10:30` or
-    ///   `2026-12-04T10:30:15`, read as UTC (ADR 0028 decision 5). A `Z`, an
-    ///   offset or a fraction of a second is refused.
+    ///   `2026-12-04T10:30:15`, read as UTC (ADR 0028 decision 5), or a
+    ///   `date` value, `2026-12-04`, read as midnight UTC on that day (ADR
+    ///   0058). A `Z`, an offset or a fraction of a second is refused.
     /// - Every string has `\r\n` turned into `\n` (ADR 0028 decision 7);
     ///   nothing else is trimmed or changed.
     /// - A `Decimal` must be a plain number, the whole value: `-12.50`, `.5`

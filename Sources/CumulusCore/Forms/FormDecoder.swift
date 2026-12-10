@@ -12,7 +12,7 @@ import Vapor
 /// - Every string, in an array too, has `\r\n` turned into `\n`.
 /// - `Bool`, `Date` and the standard numeric types go to Vapor's own
 ///   container: an absent `Bool` is false only there, and a `Date` reaches
-///   the `datetime-local` strategy there.
+///   the date strategy there (`datetime-local` or `date`, ADR 0058).
 /// - A `Decimal` is read here, strictly (``parseDecimal(_:)``): Vapor's
 ///   `Decimal(string:)` stops at the first character it can't read, so
 ///   `12abc` would be saved as 12.
@@ -111,12 +111,14 @@ package enum FormDecoder {
 
     // MARK: Dates
 
-    /// Reads a `datetime-local` value as UTC (ADR 0028 decision 5).
+    /// Reads a `datetime-local` value as UTC (ADR 0028 decision 5), or a
+    /// `date` value as midnight UTC on that day (ADR 0058).
     @Sendable private static func datetimeLocal(_ decoder: any Decoder) throws -> Date {
         let value = try decoder.singleValueContainer().decode(String.self)
-        guard let date = parseDatetimeLocal(value) else {
+        guard let date = parseDatetimeLocal(value) ?? parseDateValue(value) else {
             throw DecodingError.dataCorrupted(
-                .init(codingPath: decoder.codingPath, debugDescription: "Not a datetime-local value."))
+                .init(codingPath: decoder.codingPath, debugDescription: "Not a datetime-local or date value.")
+            )
         }
         return date
     }
@@ -155,6 +157,16 @@ package enum FormDecoder {
             second: bytes.count == 19 ? number(17..<19) : 0, nanosecond: 0)
         guard components.isValidDate(in: utc) else { return nil }
         return utc.date(from: components)
+    }
+}
+
+extension FormDecoder {
+    /// Exactly `yyyy-MM-dd`, ASCII digits only, as 00:00:00 UTC on that day
+    /// (ADR 0058 decision 1); `nil` for anything else, or a day the month
+    /// does not have.
+    static func parseDateValue(_ value: String) -> Date? {
+        guard value.utf8.count == 10 else { return nil }
+        return parseDatetimeLocal(value + "T00:00:00")
     }
 }
 

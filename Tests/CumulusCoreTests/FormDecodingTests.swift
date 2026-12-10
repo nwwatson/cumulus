@@ -133,7 +133,9 @@ struct FormDecodingTests {
         fails("&publishedAt=2026-12-04T10%3A00%3A00.5", .invalid(field: "publishedAt")),
         fails("&publishedAt=2026-02-30T10%3A00", .invalid(field: "publishedAt")),
         fails("&publishedAt=2026-12-04+10%3A00", .invalid(field: "publishedAt")),
-        fails("&publishedAt=2026-12-04", .invalid(field: "publishedAt")),
+        // A bare day is an `<input type="date">` value, read as midnight UTC
+        // (ADR 0058); a day the month lacks still fails.
+        fails("&publishedAt=2026-02-30", .invalid(field: "publishedAt")),
         fails("", .invalid(field: "status"), base: "title=T&slug=s&status=bogus"),
         fails("", .invalid(field: "status"), base: "title=T&slug=s&status="),
         fails("", .missing(field: "status"), base: "title=T&slug=s"),
