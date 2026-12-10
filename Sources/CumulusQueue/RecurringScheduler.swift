@@ -188,6 +188,12 @@ package final class RecurringScheduler: Sendable {
     /// Stops the scheduler: no pass starts after this call, a pass in
     /// flight finishes, and the call returns when it has. A second call
     /// returns at once.
+    ///
+    /// A pass in flight waits on the driver as ``QueueWorker/stop()``'s
+    /// claim does — up to the driver's query timeout when MongoDB does not
+    /// answer — and `QueueBootHandler.shutdownAsync` awaits the scheduler
+    /// before it stops the worker, so that wait comes before the worker's
+    /// grace period starts.
     package func stop() async {
         let first = stopped.withLock { stopped in
             defer { stopped = true }

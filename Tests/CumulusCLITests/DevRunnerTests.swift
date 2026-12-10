@@ -1,3 +1,4 @@
+import CumulusQueue
 import Foundation
 import Synchronization
 import Testing
@@ -160,6 +161,65 @@ struct DevRunnerTests {
         // The registration wait is what makes an immediate self-signal safe.
         kill(getpid(), SIGTERM)
         #expect(signalled.wait(timeout: .now() + .seconds(1)) == .success)
+    }
+
+    @Test("the default grace period outlasts the queue's shutdown grace")
+    func defaultGraceOutlastsTheQueuesShutdownGrace() {
+        let runner = DevRunner(app: URL(fileURLWithPath: "/x"))
+        #expect(runner.gracePeriod >= WorkerTimings().shutdownGrace + .seconds(2))
+    }
+
+    @Test("a restart lets the old server finish stopping before the next one starts")
+    func restartLetsTheOldServerFinishStopping() throws {
+        let app = try Self.temporaryApp()
+        defer { try? FileManager.default.removeItem(at: app) }
+        let script = app.appendingPathComponent("FakeApp")
+        let log = app.appendingPathComponent("FakeApp.log")
+        try """
+        #!/bin/sh
+        trap 'sleep 1; echo stopped >> "$0.log"; exit 0' TERM
+        echo started >> "$0.log"
+        while true; do sleep 0.1; done
+
+        """.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+
+        @Sendable func lines() -> [String] {
+            ((try? String(contentsOf: log, encoding: .utf8)) ?? "")
+                .split(separator: "\n").map(String.init)
+        }
+        @Sendable func waitForStarts(_ count: Int, seconds: Double) {
+            let deadline = Date().addingTimeInterval(seconds)
+            while lines().filter({ $0 == "started" }).count < count, Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+        }
+
+        let inbox = DevRunner.Inbox()
+        let builder = ScriptedBuilder(
+            build: { count in
+                if count == 1 {
+                    try? "let x = 1\n".write(
+                        to: app.appendingPathComponent("app/a.swift"), atomically: true, encoding: .utf8)
+                } else {
+                    waitForStarts(1, seconds: 10)
+                }
+                return (true, .seconds(1))
+            },
+            binaryPath: { script })
+        Thread.detachNewThread {
+            waitForStarts(2, seconds: 30)
+            inbox.push(.shutdown)
+        }
+
+        var runner = DevRunner(app: app, builder: builder)
+        runner.pollInterval = .milliseconds(20)
+        runner.gracePeriod = .seconds(5)
+        try runner.loop(inbox)
+
+        #expect(lines() == ["started", "stopped", "started", "stopped"])
+        #expect(builder.buildCount == 2)
+        #expect(builder.binaryPathCount == 2)
     }
 
     private static func runner(app: URL, builder: any AppBuilding) -> DevRunner {

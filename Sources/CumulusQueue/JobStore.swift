@@ -59,6 +59,10 @@ package struct JobStore: Sendable {
     ///
     /// `now` should already be a whole BSON millisecond
     /// (`snappedToBSONMillisecond`), so the returned instants reload equal.
+    ///
+    /// `QueueSoakTests.claimUsesTheSparseIndexAmongFailedJobs` explains a
+    /// hand copy of this query (filter, sort, update): change both together,
+    /// or that test keeps passing on the old query.
     package func claim(at now: Date) async throws -> JobRecord? {
         let reply = try await collection.findOneAndUpdate(
             where: ["availableAt": ["$lte": now] as Document],
@@ -86,6 +90,14 @@ package struct JobStore: Sendable {
             let parked = try await fail(id: id, claim: claim, failedAt: now, lastError: lastError)
             throw ClaimError.undecodableRecord(id: id, lastError: lastError, parked: parked)
         }
+    }
+
+    /// The stored jobs named `name` whose state is `ready`, oldest
+    /// `availableAt` first, then `enqueuedAt`, then `id`. Package-scoped:
+    /// the test call `enqueued(_:)` of ADR 0040 §9 reads through it.
+    package func ready(named name: String) async throws -> [JobRecord] {
+        try await JobRecord.where(\.name == name, \.state == .ready)
+            .sort(\.availableAt).sort(\.enqueuedAt).sort(\.id).all(on: db)
     }
 
     /// Success: deletes the job. Returns whether `claim` still held it.

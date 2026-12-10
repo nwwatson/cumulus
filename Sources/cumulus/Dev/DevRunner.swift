@@ -23,7 +23,14 @@ struct DevRunner {
     /// poll that sees no change after one that did. Shortening it splits
     /// editors' write-then-rename saves into two builds.
     var pollInterval: Duration = .milliseconds(500)
-    var gracePeriod: Duration = .seconds(5)
+    /// How long a stopped child gets between SIGTERM and SIGKILL.
+    /// Fifteen seconds: `App serve` gives running jobs 8 seconds before it
+    /// cancels them and puts them back (ADR 0040 §7), a clean stop with a job
+    /// running took about 9 seconds in the #304 probes (one with none is
+    /// near-instant), and a server killed sooner leaves its jobs claimed
+    /// until their leases expire. It is also the generated compose file's
+    /// `stop_grace_period`, so a restart here behaves as a deploy does.
+    var gracePeriod: Duration = .seconds(15)
 
     init(app: URL, builder: (any AppBuilding)? = nil) {
         self.app = app

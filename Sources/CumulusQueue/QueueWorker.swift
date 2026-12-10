@@ -87,6 +87,22 @@ package final class QueueWorker: Sendable {
     /// Stops claiming, gives running jobs the grace period, cancels and
     /// releases what is still running, and returns when every job has
     /// returned. A second call returns at once.
+    ///
+    /// It also waits for a claim in flight, and cancelling the task group
+    /// does not interrupt a MongoKitten call. When MongoDB accepts
+    /// connections but does not answer, `stop()` returns only when the
+    /// driver's query timeout fails that claim, 30 to about 40 s after it
+    /// was sent (#305's probe: 31 s after the pause, `docker stop -t 120`
+    /// returning in 17.8 s; a claim cancelled at grace expiry returned after
+    /// up to 41 s in #305's review). That is longer than the 8-second grace,
+    /// the probe's `docker stop -t 10` and the generated compose's 15 s
+    /// `stop_grace_period`. The container is then killed (`-t 10`: 10.3 s,
+    /// exit 137) and a release not yet sent is never
+    /// written: each running job comes back when its lease expires, with its
+    /// attempt counted. A release already sent when the process died is
+    /// applied if the server resumes (the probe's P7c). Bounding this wait
+    /// is #329; the measurements are in
+    /// `docs/demos/m3/queue-claiming/transcript.txt` (P7).
     package func stop() async {
         let first = stopped.withLock { stopped in
             defer { stopped = true }
@@ -218,6 +234,23 @@ private struct WorkerLoop: Sendable {
                             "job's claim was superseded by another worker; its outcome was not recorded")
                     }
                 case .claimed(.failure(let error), _):
+                    // A claim cancelled at grace expiry is not interrupted:
+                    // MongoKitten (7.16.3) awaits the reply without checking
+                    // cancellation, so the claim returns its record (released
+                    // above), fails with a driver error, or (#329) waits for a
+                    // reply that never comes. If the server
+                    // committed the `findAndModify` and the reply never
+                    // reached the client (the driver timed out, or the
+                    // connection dropped), this branch sees only an error and
+                    // cannot name the job: it stays `running`, its attempt
+                    // counted, until its lease expires and the ordinary claim
+                    // takes it — what a worker killed mid-claim leaves, and
+                    // `QueueWorkerTests.staleClaimIsRecovered` pins the
+                    // recovery. Nothing is lost; one attempt is used. #305's
+                    // probe never saw a claim throw `CancellationError`, and
+                    // none reaches the caller on the driver's claim path, so
+                    // the check below only keeps a future driver's
+                    // cancellation out of the log.
                     claiming = false
                     if !(stopping && error is CancellationError) {
                         logger.error("job claim failed: \(error); trying again in \(pollInterval)")

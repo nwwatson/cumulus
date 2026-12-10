@@ -1,6 +1,6 @@
 ---
 name: cumulus-queue-facts
-description: Verified facts for planning CumulusQueue work (ADR 0040) — the claim through MongoKitten, @Model on a package struct with a Document field, payload coding through an existential, the stdlib `Job` name, test isolation per database, #318 owning ADR 0040 §9's helpers, running `serve` in-process (wrapper command, signals, shutdown order, closed-pool stand-in for a dead server), and pinning worker wiring with a stepping clock and mutant tables
+description: Verified facts for planning CumulusQueue work (ADR 0040) — the claim through MongoKitten, @Model on a package struct with a Document field, payload coding through an existential, the stdlib `Job` name, test isolation per database, #318 owning ADR 0040 §9's helpers, running `serve` in-process (wrapper command, signals, shutdown order, closed-pool stand-in for a dead server), pinning worker wiring with a stepping clock and mutant tables, and #304's stop-timeout facts (serve needs 8.3 s to stop with a job; Docker's default stop timeout was 3 s, not 10)
 metadata:
   type: project
 ---
@@ -132,6 +132,104 @@ review, macOS 6.4.2)**
 - `t0` is Friday 2027-01-15 08:00:00 UTC (whole minute and hour).
 - Two ADR files share number 0021; "ADR 0021's rule for programmer errors"
   is `0021-optional-embedded-is-enforced-at-runtime.md`.
+
+**Volume and outage behaviour (probed 2026-12-09 planning #305, macOS 6.4.2,
+MongoKitten 7.16.3, mongod 8.3.17 through Docker Desktop's port proxy)**
+- Fast probe copy: `git archive HEAD | tar -x` into the scratchpad, then
+  `cp -cR <worktree>/.build <copy>/.build` (APFS clone). `swift build
+  --build-tests` took 113 s; a one-file rebuild plus one test about 30 s.
+- Soak: 2,000 jobs, `withServingApps(8)` at concurrency 4, short timings:
+  drained in 8.4-9.2 s, 0 duplicates, about 250 claims per worker. `perform`
+  is about 1 ms, so a worker rarely holds two jobs at once. With the claim's
+  `availableAt` line removed the queue never drains (8,000 duplicates).
+- Claim `explain` with 100,000 failed documents: `UPDATE <- LIMIT <- FETCH <-
+  IXSCAN(availableAt_1)`, 1 key, 1 document; without the index `UPDATE <-
+  SORT <- COLLSCAN`. `explain` of a findAndModify writes nothing.
+- `docker pause` on Mongo: no log for 31 s, then `job claim failed: The query
+  timed out`; later claims fail sooner with a driver `Failed to do handshake`
+  warning. `stop()` 1.5 s after the pause with a 2 s grace returned after
+  37 s (PR #320's reviewer saw 30.1 s). Task cancellation does not interrupt
+  a MongoKitten call, and no run produced a `CancellationError` from one.
+- `docker stop` then `start` on Mongo: usually one `job claim failed: No
+  hosts could be connected with` per second plus two driver warnings; once
+  in three runs the claim in flight hung silently for 15 s or more. After
+  the return the worker reconnects and runs a new job within 1 s.
+- Docker Desktop's port proxy accepts a TCP connection before mongod
+  listens: a fresh connect right after `docker start` waited out the 30 s
+  timeout. Do not read host-side recovery times as container-network times.
+- `swift test` has no tag filter (6.4): a `@Tag` needs an environment-gated
+  `.enabled(if:)` beside it for a script to run or skip the suite.
+- `.timeLimit` cannot stop a hung driver call (#329), so tests that break
+  the server stay out of the gate and go in a container probe. For a
+  `kind:risk` probe needing a worker binary, the plan put a consumer
+  package under `docs/demos/m<n>/<topic>/app/`, built only in `docker
+  build` (template Dockerfile shape with `--build-context cumulus=`).
+- `shutdownAsync` awaits the scheduler before the worker (read, not run).
+
+**Test helpers (found 2026-12-09 planning #318; read from source, not run)**
+- `JobRunner.run` turns what `perform` threw into a string; the error value
+  is gone from `JobOutcome`. Anything that must rethrow needs the runner to
+  return it.
+- Public `enqueue` stamps with `queue.clock ?? wall clock`. A drain at an
+  instant before the wall clock never sees jobs enqueued inside jobs unless
+  `queue.clock` is set to that instant. `t0` cannot prove this (it is
+  future until 2027-01-15, past after); use an instant years in the past.
+- Nothing stored orders two jobs with the same `availableAt` millisecond:
+  the driver's `ObjectId` tail is random, so `_id` is not insertion order.
+- A job type with `retryDelay` zero is claimable again at the same instant;
+  it stops at `maxAttempts` (failed removes `availableAt`).
+- `DriverBoundaryTests`' public-surface scan does not cover
+  `Sources/CumulusTesting`; an offline grep of driver type names against
+  its 20 public declarations found no hit, so widening it is safe.
+- #329: a driver call in flight when its connection drops never returns,
+  and `.timeLimit` cannot break it. Wrap queue test runs in `timeout`
+  (`/usr/bin/timeout` exists on the dev machine); exit 124 = hang.
+- ADR 0040 §9 is silent on: stop or continue after a throwing job, which
+  error when several throw, jobs failed without throwing, a drain cap.
+  §6's "attempt every schedule, throw after the last" is the precedent.
+- `CumulusTesting → CumulusQueue` is in `Package.swift` since #294.
+- Owner's decision at #318's plan gate (2026-12-09): the drain finishes,
+  then throws for the first failed job in claim order — a thrown error
+  unchanged, or a CumulusTesting `JobNotPerformed` for a job failed without
+  running. A test helper must never pass over a recorded failure; propose
+  the throwing reading first next time. Recorded as ADR 0047 (extends 0040
+  §9), planned in #318 — a number claimed by a plan, not yet merged.
+- `extends` records never get a pointer in the parent ADR (0042 has none
+  to 0043/0045); only the README index line.
+
+**Jobs under `cumulus dev` and compose (probed 2026-12-09 planning #304,
+macOS 6.4.2 + Docker Desktop engine 29.8.2 linux/arm64)**
+- `App serve` with a job in `perform` takes 8.1–8.3 s from SIGTERM to exit
+  (macOS and in the container, as PID 1): the workers wait the whole 8 s
+  grace, then release. Idle it exits in 0.2 s. Anything that stops a
+  server must wait at least 10 s before SIGKILL.
+- **Docker's default stop timeout was 3 s here, not 10 s**: plain
+  `docker stop` and `docker compose stop` sent `kill 9` three seconds
+  after `kill 15` (`docker events`), for a plain `mongo:8` container too.
+  `Config.StopTimeout` is `<nil>` without `stop_grace_period`, 10 with
+  `stop_grace_period: 10s`, and then the stop is clean (exit 0, released).
+  Never plan against "Docker's default 10 s" (ADR 0040 §7 does); require
+  the explicit line, and `--stop-timeout 10` / `-t 10` for bare containers.
+  Exit code 137 vs 0 from `docker inspect` is the killed/clean witness.
+- A job that succeeds logs nothing from the framework; only `job.logger`
+  lines, failures, retries and the shutdown release are logged. Metadata
+  prints as `[job.attempt: 1, job.id: …, job.name: …]`. Production's
+  default level is `.notice` (Vapor), so `info` lines are hidden in the
+  container unless `LOG_LEVEL=info`.
+- A fresh `cumulus new` app runs no worker: the queue installs only when
+  `jobs` or `recurring` is set.
+- Under `cumulus dev` the server's argv is `/tmp/…/App serve` where
+  `pwd -P` says `/private/tmp/…`: find it as a child of the CLI's pid
+  (`ps -eo pid=,ppid=,args=`), not by path.
+- Probe recipe: `cumulus new --path <worktree>` + a sleeping `ProbeJob`
+  and a GET route that enqueues it; cold build 4 min, warm 70 s; image
+  build 262 s via check-docker's `--build-context` recipe. To test a CLI
+  change without editing the tree: `git archive HEAD` copy, patch,
+  `swift build --product cumulus` (20 s — the CLI links no Vapor). The
+  two scripts are in `docs/plans/issue-304.md`.
+- `CumulusCLITests` reads another target's `package` constants by adding
+  that target to its dependencies (`CumulusTesting` already links
+  CumulusQueue); prefer that to a text scan of the source.
 
 Related: [[cumulus-odm-write-facts]], [[cumulus-fixture-and-test-facts]],
 [[cumulus-public-type-naming-facts]].
