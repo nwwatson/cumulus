@@ -264,6 +264,21 @@ struct SourceLocationTests {
         #expect(result.status == 0, "\(result.stderr)")
     }
 
+    // MARK: Imported names (#166, ADR 0051)
+
+    /// Generated code imports Foundation and CumulusData, so a template names
+    /// their types in a prop and in an expression.
+    @Test(
+        "a template names ObjectID in a prop and Date in an expression",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func aTemplateNamesFoundationAndCumulusDataTypes() throws {
+        let result = try Self.typecheck(
+            "@template(names: [ObjectID: String], at: Date)\n<p>{ Date(timeIntervalSince1970: 0) < at ? \"after\" : \"before\" }</p>"
+        )
+        #expect(result.status == 0, "\(result.stderr)")
+    }
+
     // MARK: Interpolation inside <style> (#165, ADR 0021)
     //
     // Codegen emits `buffer.css(…)` inside `<style>` and has no type
@@ -482,17 +497,7 @@ struct SourceLocationTests {
             try swift.write(to: directory.appendingPathComponent(file), atomically: true, encoding: .utf8)
             files.append(file)
         }
-        try stubRuntime.write(
-            to: directory.appendingPathComponent("CumulusView.swift"), atomically: true, encoding: .utf8)
-
-        let module = try swiftc(
-            [
-                "-emit-module", "-module-name", "CumulusView", "-parse-as-library",
-                "-emit-module-path", "CumulusView.swiftmodule", "CumulusView.swift",
-            ],
-            in: directory
-        )
-        try #require(module.status == 0, "the stub CumulusView module must build: \(module.stderr)")
+        try buildStubModules(in: directory)
 
         return try swiftc(
             ["-c", "-parse-as-library", "-module-name", "App", "-I", directory.path] + files,
@@ -525,21 +530,7 @@ struct SourceLocationTests {
             to: directory.appendingPathComponent("generated.swift"), atomically: true, encoding: .utf8)
         try models.write(
             to: directory.appendingPathComponent("models.swift"), atomically: true, encoding: .utf8)
-        try stubRuntime.write(
-            to: directory.appendingPathComponent("CumulusView.swift"), atomically: true, encoding: .utf8)
-
-        let module = try swiftc(
-            [
-                "-emit-module", "-module-name", "CumulusView", "-parse-as-library",
-                "-emit-module-path", "CumulusView.swiftmodule", "CumulusView.swift",
-            ],
-            in: directory
-        )
-        try #require(
-            module.status == 0,
-            "the stub CumulusView module must build: \(module.stderr)",
-            sourceLocation: sourceLocation
-        )
+        try buildStubModules(in: directory, sourceLocation: sourceLocation)
 
         return try swiftc(
             ["-typecheck", "-I", directory.path, "generated.swift", "models.swift"],
@@ -600,6 +591,38 @@ struct SourceLocationTests {
             let limit: Int
             let title: String
             func render(into buffer: inout HTMLBuffer, context: RenderContext) {}
+        }
+        """
+
+    /// Builds the stub `CumulusView` and `CumulusData` modules into
+    /// `directory`, where `-I` finds them: generated code imports both
+    /// (ADR 0051). Foundation is the toolchain's own.
+    private static func buildStubModules(
+        in directory: URL,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) throws {
+        for (name, source) in [("CumulusView", stubRuntime), ("CumulusData", stubData)] {
+            try source.write(
+                to: directory.appendingPathComponent("\(name).swift"), atomically: true, encoding: .utf8)
+            let module = try swiftc(
+                [
+                    "-emit-module", "-module-name", name, "-parse-as-library",
+                    "-emit-module-path", "\(name).swiftmodule", "\(name).swift",
+                ],
+                in: directory
+            )
+            try #require(
+                module.status == 0,
+                "the stub \(name) module must build: \(module.stderr)",
+                sourceLocation: sourceLocation
+            )
+        }
+    }
+
+    /// The one CumulusData name the positive import pin names.
+    private static let stubData = """
+        public struct ObjectID: Hashable, Sendable {
+            public init() {}
         }
         """
 

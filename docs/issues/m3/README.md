@@ -125,7 +125,7 @@ wait on one of the first three.
 - [x] #289 — Design: CumulusQueue — `/design-api` (ADR 0040, 2026-12-09)
 - [x] #291 — Design: subscriber sessions, signed tokens, public form tokens — `/design-api` (ADR 0041, 2026-12-09)
 - [x] #290 — Design: CumulusMail — `/design-api` (ADR 0042, 2026-12-09; #166 does not block mail, #195 closes on decision 4)
-- [ ] #166 — Gap: templates can't name Foundation/CumulusData types (carried from M2; `/design-api`; not needed before #297, ADR 0042 decision 11)
+- [x] #166 — Gap: templates can't name Foundation/CumulusData types (carried from M2; `/design-api`; not needed before #297, ADR 0042 decision 11) — ADR 0051 (2026-12-09): every generated file imports Foundation, CumulusData and CumulusView
 - [x] #295 — ODM: conditional atomic updates and batches — `/design-api` (ADR 0046, 2026-12-09)
 - [x] #292 — Queue: store, enqueue, atomic claim, retries
 - [x] #318 — CumulusTesting: `enqueued` and `performEnqueued`, ADR 0040 §9 (follow-up found planning #292; blocks #300 and #303)

@@ -1,0 +1,6 @@
+1:1 template      1:11 "authors: [ObjectID: String], authorID: ObjectID, publishedAt: Date"
+1:78 text          "\n<!-- the generated file imports Foundation and CumulusData (ADR 0051): a prop names ObjectID, an expression names Date -->\n<p>"
+3:4 interpolation "authors[authorID] ?? \"Unknown author\""
+3:45 text          "</p>\n<p>"
+4:4 interpolation "publishedAt > Date(timeIntervalSince1970: 0) ? \"after the epoch\" : \"at or before the epoch\""
+4:99 text          "</p>\n"

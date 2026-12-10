@@ -337,6 +337,13 @@ dotted view path (`posts.show.html:2:`), because a real path makes swiftc warn
 about a conflicting `#fileID` for every pair of views sharing a file name
 (`PragmaFileName`).
 
+Every generated file imports `Foundation`, `CumulusData` and `CumulusView`
+— a fixed set, no `@import` directive (ADR 0051) — so a template names
+`Date`, `Calendar` or `ObjectID` directly: take the controller's batched
+`[ObjectID: Identity]` map as a prop rather than pre-resolving it into a
+helper struct. A target that applies the plugin must link CumulusData (the
+`Cumulus` product does).
+
 ## ODM idioms (CumulusData, see ADR 0001 and ADR 0013)
 
 - Models are structs: `@Model("posts") struct Post { var id: ObjectID; … }`.
