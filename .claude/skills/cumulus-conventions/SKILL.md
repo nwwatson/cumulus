@@ -736,7 +736,27 @@ helper struct. A target that applies the plugin must link CumulusData (the
   or one named for a type the generated code spells (`Request`, `Routes`,
   `Draft`, `Date`, the namespace's own type, and the types the `cumulus new`
   and `g auth` files spell, such as `Response` and `Abort`;
-  `GeneratorNames.reservedTypes`), is a usage error.
+  `GeneratorNames.reservedTypes`; `Job`, `JobContext`, `Mail` and
+  `EmailAddress` too, which `g job` and `g mailer` spell), is a usage error.
+
+### `cumulus g job|mailer` (#303, ADR 0040 §10, ADR 0042 decision 10)
+
+- `g job <Name> [name[:type[?]]…]` writes `app/jobs/<Name>Job.swift` and
+  `Tests/AppTests/<Name>JobTests.swift`; `Job` is added to the name unless it
+  ends in it. Fields are `g model`'s grammar with three differences: no
+  modifier (`:unique`, `:index` are refused), `id`/`createdAt`/`updatedAt` are
+  ordinary names, `bool?` is allowed. `newsletter:references` declares
+  `newsletterID: ObjectID`; `newsletterID:ObjectID` is refused (ADR 0040's
+  own sample is wrong about this). It prints one step: add
+  `app.cumulus.queue.jobs = [XJob.self]` (and `import CumulusQueue`) to
+  `app/config/configure.swift`. The generated test fails with "not
+  registered" until that is done.
+- `g mailer <Name> <action…>` writes `app/mailers/<Name>Mailer.swift`, per
+  action `app/views/<name>_mailer/<action>.html` and `<action>.text.txt`
+  (never a bare `.txt`: both parts would name one type), the test, and
+  `app/views/layouts/mailer.html` only when missing (create-if-missing, kept
+  under `--force`). No namespace, no printed step (a mailer is registered
+  nowhere). At least one action is required.
 
 ## App layout (`cumulus new`, #12)
 
@@ -831,7 +851,7 @@ release build. Mount it with `try app.assets.configure(importmap: importmap)`
 
 #297 landed `Mail`, `BaseURL` and `deliverNow`, #298 the file delivery and
 the test outbox, #299 SendGrid, #300 `deliverLater`; `cumulus g mailer` (#303)
-follows. A mailer is a plain struct — no `Mailer` protocol, no base class —
+landed. A mailer is a plain struct — no `Mailer` protocol, no base class —
 whose methods return `Mail`, or `Mail?` to decline (Rails' early `return`):
 
 ```swift

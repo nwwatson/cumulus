@@ -1,0 +1,7 @@
+create  app/mailers/SubscriberMailer.swift
+create  app/views/subscriber_mailer/confirmation.html
+create  app/views/subscriber_mailer/confirmation.text.txt
+create  app/views/subscriber_mailer/magic_link.html
+create  app/views/subscriber_mailer/magic_link.text.txt
+create  app/views/layouts/mailer.html
+create  Tests/AppTests/SubscriberMailerTests.swift

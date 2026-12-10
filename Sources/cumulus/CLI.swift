@@ -21,16 +21,16 @@ struct Generate: ParsableCommand {
         abstract: "Generate models, controllers, scaffolds, jobs, mailers, migrations.",
         subcommands: [
             GenerateAuth.self, GenerateModel.self, GenerateController.self, GenerateScaffold.self,
-            GeneratePending.self,
+            GenerateJob.self, GenerateMailer.self, GeneratePending.self,
         ],
         defaultSubcommand: GeneratePending.self,
         aliases: ["g"]
     )
 }
 
-/// The generators that have not landed yet (`job`, `mailer`,
-/// `migration`): prints which milestone brings them. Hidden, and the
-/// default subcommand of ``Generate``, so `cumulus g job Welcome` reaches it.
+/// The generator that has not landed yet (`migration`): prints which
+/// milestone brings it. Hidden, and the default subcommand of ``Generate``,
+/// so `cumulus g migration AddIndex` reaches it.
 /// With no generator name, as from a bare `cumulus g`, it asks for
 /// ``Generate``'s help instead, so its own hidden name never shows.
 struct GeneratePending: ParsableCommand {
@@ -40,7 +40,7 @@ struct GeneratePending: ParsableCommand {
         shouldDisplay: false
     )
 
-    @Argument(help: "Generator name (job, mailer, migration).")
+    @Argument(help: "Generator name (migration).")
     var generator: String?
 
     @Argument(parsing: .remaining, help: "Generator arguments.")

@@ -152,7 +152,7 @@ wait on one of the first three.
 - [x] #335 — Docs: ADR 0040 §7 and `WorkerTimings` assume Docker's default stop timeout is 10 s (follow-up found building #304)
 - [ ] #336 — Queue: log a line when a job succeeds (follow-up found building #304; pulled only if a Prose need or #314 wants it)
 - [x] #307 — Port: subscriber signup, magic link, session (prose-swift#19; needs #348, ADR 0050)
-- [ ] #303 — CLI: `cumulus g job|mailer` (after 19 has found the shapes by hand)
+- [x] #303 — CLI: `cumulus g job|mailer` (after 19 has found the shapes by hand; `newsletterID:ObjectID` is spelled `newsletter:references`)
 - [ ] #308 — Port: unsubscribe and one-click List-Unsubscribe
 - [ ] #309 — Port: admin subscribers, labels, segments
 - [x] #311 — Port: scheduled post publishing (prose-swift#18)

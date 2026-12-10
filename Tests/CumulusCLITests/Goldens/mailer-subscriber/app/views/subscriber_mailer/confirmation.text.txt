@@ -1,0 +1,4 @@
+@template()
+SubscriberMailer#confirmation
+
+Find me in app/views/subscriber_mailer/confirmation.text.txt

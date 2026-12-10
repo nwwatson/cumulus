@@ -1,0 +1,9 @@
+create  app/jobs/SendNewsletterJob.swift
+create  Tests/AppTests/SendNewsletterJobTests.swift
+
+Next steps:
+
+1. In app/config/configure.swift, add `import CumulusQueue` if it is missing, and add SendNewsletterJob.self to `app.cumulus.queue.jobs`. An app that lists no jobs yet adds this line to `configure(_:)`:
+
+        app.cumulus.queue.jobs = [SendNewsletterJob.self]
+

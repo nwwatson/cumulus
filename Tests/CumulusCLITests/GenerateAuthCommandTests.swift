@@ -57,9 +57,10 @@ struct GenerateAuthCommandTests {
         let skipped = try #require(CumulusCLI.parseAsRoot(["g", "auth", "--skip"]) as? GenerateAuth)
         #expect(try skipped.write.policy() == .skip)
 
-        let pending = try #require(CumulusCLI.parseAsRoot(["g", "job", "Welcome"]) as? GeneratePending)
-        #expect(pending.generator == "job")
-        #expect(pending.arguments == ["Welcome"])
+        let pending = try #require(
+            CumulusCLI.parseAsRoot(["g", "migration", "AddIndex"]) as? GeneratePending)
+        #expect(pending.generator == "migration")
+        #expect(pending.arguments == ["AddIndex"])
     }
 
     @Test("a bare `cumulus g` prints the generator help without `pending`")
