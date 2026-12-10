@@ -63,3 +63,4 @@ sessions append here before implementation begins.
 - [0056 — Case-insensitive uniqueness: a collation-backed unique index and `.unique(_:caseSensitive: false)`](0056-case-insensitive-uniqueness.md)
 - [0057 — `Member` and `NestedResources`: custom member writes and nested writes that check the form token](0057-member-actions-and-nested-resources.md)
 - [0058 — `req.form` reads an `<input type="date">` value as midnight UTC; `Date.dateValue` writes it](0058-date-input-values.md)
+- [0059 — `Condition.contains(_:_:caseSensitive:)`: a substring match on a `String` field](0059-substring-condition.md)

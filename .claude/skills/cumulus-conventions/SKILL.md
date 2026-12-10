@@ -360,7 +360,9 @@ helper struct. A target that applies the plugin must link CumulusData (the
   owned and read together (document-native, not normalized-SQL thinking).
 - Queries are KeyPath-typed values: `Post.where(\.featured == true)`,
   `.in(\.status, [.published, .scheduled])`, `.contains(\.tagIDs, id)`,
-  `.containsAny`, `.exists`, `.or(…)`. Never `\.status.in(…)` — a key-path
+  `.containsAny`, `.exists`, `.or(…)`, and a literal substring of a `String`
+  field, `.contains(\.title, q, caseSensitive: false)` (Rails `LIKE '%q%'`,
+  ADR 0059; admin lists only, public search is `text`). Never `\.status.in(…)` — a key-path
   literal swallows the call and it does not compile. No string field names.
 - Scopes are computed `static var`s returning `Query<Self>` — never
   `static let` (it would freeze `.now`). Write `Post.where(…)` inside them.
