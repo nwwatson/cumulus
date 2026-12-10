@@ -18,6 +18,7 @@ struct LiveIndexTests {
         let sparse: Bool
         let options: [String]
         var text: TextIndexSettings? = nil
+        var caseInsensitive = false
         var testDescription: String { label }
     }
 
@@ -63,6 +64,28 @@ struct LiveIndexTests {
                 "collation": ["locale": "en", "caseLevel": false, "strength": 3] as Document,
             ],
             name: "slug_1", keys: [IndexKey(path: "slug", order: 1)], unique: false, sparse: false,
+            options: ["collation"]),
+        // `Index(…, caseInsensitive: true)`'s collation as MongoDB lists it:
+        // every default filled in, plus the ICU version (ADR 0056 §1).
+        Case(
+            label: "case-insensitive collation",
+            document: [
+                "v": 2, "key": ["name": 1] as Document, "name": "name_1", "unique": true,
+                "collation": [
+                    "locale": "en", "caseLevel": false, "caseFirst": "off", "strength": Int32(2),
+                    "numericOrdering": false, "alternate": "non-ignorable", "maxVariable": "punct",
+                    "normalization": false, "backwards": false, "version": "57.1",
+                ] as Document,
+            ],
+            name: "name_1", keys: [IndexKey(path: "name", order: 1)], unique: true, sparse: false,
+            options: [], caseInsensitive: true),
+        Case(
+            label: "a strength-2 collation with another option stays an option",
+            document: [
+                "v": 2, "key": ["name": 1] as Document, "name": "name_1",
+                "collation": ["locale": "en", "strength": Int32(2), "numericOrdering": true] as Document,
+            ],
+            name: "name_1", keys: [IndexKey(path: "name", order: 1)], unique: false, sparse: false,
             options: ["collation"]),
         Case(
             label: "text",
@@ -202,6 +225,7 @@ struct LiveIndexTests {
         #expect(index.sparse == testCase.sparse)
         #expect(index.options == testCase.options)
         #expect(index.text == testCase.text)
+        #expect(index.caseInsensitive == testCase.caseInsensitive)
     }
 
     @Test("an index without a name or a key document is unreadable")
