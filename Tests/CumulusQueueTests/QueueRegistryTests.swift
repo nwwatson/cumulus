@@ -122,6 +122,7 @@ struct QueueRegistryTests {
             #expect(queue.pollInterval == .seconds(1))
             #expect(queue.timings.heartbeatInterval == .seconds(20))
             #expect(queue.timings.shutdownGrace == .seconds(8))
+            #expect(queue.timings.shutdownMargin == .seconds(2))
             #expect(queue.clock == nil)
             #expect(JobStore.lease == 60)
 

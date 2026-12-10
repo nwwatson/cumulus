@@ -322,6 +322,52 @@ struct QueueSchedulerTests {
         }
     }
 
+    @Test("shutdown is bounded when the connection drops while a pass is running")
+    func schedulerStopIsBoundedWhenTheConnectionDropsMidPass() async throws {
+        let days: [Recurring.Weekday] = [
+            .monday, .tuesday, .wednesday, .thursday, .friday, .saturday, .sunday,
+        ]
+        let old = seconds(-60 * 86_400)
+        var hits = 0
+        for _ in 0..<40 {
+            let token = newToken()
+            let schedules = (0..<40).map {
+                Recurring.weekly(on: days[$0 % 7], hour: $0 / 7, RecordingJob(token: token))
+            }
+            let clock = TestClock()
+            try await withServingApps(
+                jobs: [], recurring: schedules,
+                configure: {
+                    $0.cumulus.queue.clock = clock.now
+                    $0.cumulus.queue.timings = WorkerTimings(
+                        heartbeatInterval: .milliseconds(50), shutdownGrace: .milliseconds(200),
+                        shutdownMargin: .milliseconds(300), schedulerSlice: .milliseconds(10))
+                }
+            ) { apps, db in
+                for schedule in schedules {
+                    try await db.mongo[RecurringStore.collection].insert([
+                        "_id": schedule.key, "lastRunAt": old,
+                    ])
+                }
+                let served = apps[0]
+                try await served.app.startup()
+                let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+                while runs(token).isEmpty, try await JobRecord.count(on: db) == 0 {
+                    try #require(ContinuousClock.now < deadline, "no scheduled job appeared")
+                }
+                try await #require(served.app.cumulus.database.current).close()
+                try await served.app.asyncShutdown()
+                if !served.logs.entries(.error, containing: "the recurring scheduler did not stop within")
+                    .isEmpty
+                {
+                    hits += 1
+                }
+            }
+            if hits > 0 { break }
+        }
+        #expect(hits >= 1, "no round caught a pass in flight at close()")
+    }
+
     // MARK: Failure
 
     @Test(
@@ -340,8 +386,8 @@ struct QueueSchedulerTests {
             try await passes(scheduler, beyond: 0)
 
             // The server refuses every claim — a validator `lastRunAt` cannot
-            // meet. Not `db.close()`: a worker claim in flight on a closed
-            // connection never returns, so shutdown would hang.
+            // meet. Not `db.close()`: the test needs the server to refuse and
+            // then accept again, and a closed database never comes back.
             try await setRecurringValidator(["lastRunAt": ["$type": "string"] as Document], on: db)
             clock.set(seconds(60))
             try await eventually("two failed passes were logged") {

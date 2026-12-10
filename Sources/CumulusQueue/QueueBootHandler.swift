@@ -20,9 +20,14 @@ struct QueueBootHandler: LifecycleHandler {
 
     /// Stops the scheduler — letting a pass in flight enqueue what it
     /// claimed — then stops claiming jobs, gives running jobs the grace
-    /// period, and cancels and releases them. Lifecycle handlers shut down
-    /// before application storage does, so the database is still open for
-    /// these writes.
+    /// period, and cancels and releases them. Each stop is bounded (ADR 0040
+    /// §7): the scheduler's margin, then the worker's grace and margin, 2 + 8
+    /// + 2 = 12 s at worst. That is the queue's share of shutdown: Vapor
+    /// stops its HTTP server after the lifecycle handlers, which can add up
+    /// to its `shutdownTimeout` (10 s by default) with requests in flight
+    /// (#345 tracks the generated app's total budget). Lifecycle handlers
+    /// shut down before application storage does, so the database is still
+    /// open for these writes.
     func shutdownAsync(_ application: Application) async {
         await application.cumulus.queue.scheduler?.stop()
         await application.cumulus.queue.worker?.stop()

@@ -12,9 +12,16 @@ package struct WorkerTimings: Sendable, Equatable {
     /// a third of the 60-second lease.
     package var heartbeatInterval: Duration
     /// How long running jobs are given at shutdown before they are
-    /// cancelled and their claims released. ADR 0040 §7: 8 s, under
-    /// Docker's default 10-second stop timeout.
+    /// cancelled and their claims released. ADR 0040 §7: 8 s. Whatever stops
+    /// the process must give it at least the grace plus a margin; the
+    /// generated `stop_grace_period` is 15 s.
     package var shutdownGrace: Duration
+    /// How long ``QueueWorker/stop()`` waits beyond the grace for releases to
+    /// be written and cancelled jobs to return, and how long the recurring
+    /// scheduler's `stop()` waits for a pass, before giving up and logging
+    /// (ADR 0040 §7). 2 s, matching the "+ 2 s" the stop timeouts of
+    /// `cumulus dev` and the generated app already allow.
+    package var shutdownMargin: Duration
     /// The longest the recurring scheduler sleeps before reading the clock
     /// again while it waits for the next tick: 30 s, so a wall-clock jump
     /// during a month-long wait is noticed within half a minute.
@@ -22,10 +29,11 @@ package struct WorkerTimings: Sendable, Equatable {
 
     package init(
         heartbeatInterval: Duration = .seconds(20), shutdownGrace: Duration = .seconds(8),
-        schedulerSlice: Duration = .seconds(30)
+        shutdownMargin: Duration = .seconds(2), schedulerSlice: Duration = .seconds(30)
     ) {
         self.heartbeatInterval = heartbeatInterval
         self.shutdownGrace = shutdownGrace
+        self.shutdownMargin = shutdownMargin
         self.schedulerSlice = schedulerSlice
     }
 }
@@ -44,6 +52,14 @@ package final class QueueWorker: Sendable {
     private let stopSignal: AsyncStream<Void>.Continuation
     private let stopped = Mutex(false)
     private let state: WorkerState
+    private let stopLimit: Duration
+    private let logger: Logger
+
+    /// How many claims have returned, with a record, nothing or an error —
+    /// read by tests to know that no claim is in flight.
+    package var claimsReturned: Int {
+        state.claimsReturned.withLock { $0 }
+    }
 
     /// How many claims this worker has issued — read by tests to wait for
     /// the worker to have looked, instead of sleeping.
@@ -55,6 +71,8 @@ package final class QueueWorker: Sendable {
         let (signal, continuation) = AsyncStream<Void>.makeStream()
         self.stopSignal = continuation
         self.state = loop.state
+        self.stopLimit = loop.timings.shutdownGrace + loop.timings.shutdownMargin
+        self.logger = loop.logger
         self.task = Task { await loop.run(until: signal) }
     }
 
@@ -87,23 +105,27 @@ package final class QueueWorker: Sendable {
 
     /// Stops claiming, gives running jobs the grace period, cancels and
     /// releases what is still running, and returns when every job has
-    /// returned. A second call returns at once.
+    /// returned, or when the grace plus ``WorkerTimings/shutdownMargin`` has
+    /// passed, whichever is first. A second call returns at once.
     ///
-    /// It also waits for a claim in flight, and cancelling the task group
-    /// does not interrupt a MongoKitten call. When MongoDB accepts
-    /// connections but does not answer, `stop()` returns only when the
-    /// driver's query timeout fails that claim, 30 to about 40 s after it
-    /// was sent (#305's probe: 31 s after the pause, `docker stop -t 120`
-    /// returning in 17.8 s; a claim cancelled at grace expiry returned after
-    /// up to 41 s in #305's review). That is longer than the 8-second grace,
-    /// the probe's `docker stop -t 10` and the generated compose's 15 s
-    /// `stop_grace_period`. The container is then killed (`-t 10`: 10.3 s,
-    /// exit 137) and a release not yet sent is never
-    /// written: each running job comes back when its lease expires, with its
-    /// attempt counted. A release already sent when the process died is
-    /// applied if the server resumes (the probe's P7c). Bounding this wait
-    /// is #329; the measurements are in
-    /// `docs/demos/m3/queue-claiming/transcript.txt` (P7).
+    /// The limit exists because a MongoKitten (7.16.3) call does not return
+    /// when it should: cancelling its task does not interrupt it and removes
+    /// its query timeout, and a call whose connection is closed under it
+    /// fails only at the driver's 30-second query timeout. When MongoDB
+    /// accepts connections but does not answer, a claim can take 30 to about
+    /// 41 s to fail (#305's probe). A job may also ignore cancellation. When
+    /// the limit is reached `stop()` logs an error and returns, leaving the
+    /// loop task running (cancelling it would cancel the calls still in
+    /// flight): what is lost is what a kill loses. A release not yet written
+    /// is never written, so each running job comes back when its lease
+    /// expires, with its attempt counted. The worst case with
+    /// `QueueBootHandler.shutdownAsync` is the scheduler's margin, then this
+    /// limit: 12 s. That is the queue's share of shutdown: Vapor stops its
+    /// HTTP server after the lifecycle handlers, which can add up to its
+    /// `shutdownTimeout` (10 s by default) with requests in flight (#345
+    /// tracks the generated app's total budget). The
+    /// measurements are in `docs/demos/m3/queue-claiming/transcript.txt`
+    /// (P7).
     package func stop() async {
         let first = stopped.withLock { stopped in
             defer { stopped = true }
@@ -112,7 +134,16 @@ package final class QueueWorker: Sendable {
         guard first else { return }
         stopSignal.yield()
         stopSignal.finish()
-        await task.value
+        if await !finished(task, within: stopLimit) {
+            logger.error(
+                """
+                queue: the worker did not stop within \(stopLimit): a job has not returned or a MongoDB call \
+                has not returned. Giving up. A job that ignored cancellation had its claim released, so it may \
+                be claimed again while it is still running here (no attempt is counted); a claim or release \
+                that was not written leaves the job running until its lease expires, then it runs again with \
+                that attempt counted
+                """)
+        }
     }
 
     /// Cancels the worker and every running job without waiting or
@@ -135,6 +166,7 @@ private final class WorkerState: Sendable {
     /// when the grace period expires (the worker releases it).
     let running = Mutex<[ObjectID: Held]>([:])
     let claimsIssued = Mutex(0)
+    let claimsReturned = Mutex(0)
 }
 
 /// What one of the supervisor's child tasks reports.
@@ -186,7 +218,8 @@ private struct WorkerLoop: Sendable {
                 claiming = true
                 state.claimsIssued.withLock { $0 += 1 }
                 let now = clock().snappedToBSONMillisecond
-                group.addTask { [store] in
+                group.addTask { [store, state] in
+                    defer { state.claimsReturned.withLock { $0 += 1 } }
                     do {
                         return .claimed(.success(try await store.claim(at: now)), now: now)
                     } catch {
@@ -238,8 +271,8 @@ private struct WorkerLoop: Sendable {
                     // A claim cancelled at grace expiry is not interrupted:
                     // MongoKitten (7.16.3) awaits the reply without checking
                     // cancellation, so the claim returns its record (released
-                    // above), fails with a driver error, or (#329) waits for a
-                    // reply that never comes. If the server
+                    // above), fails with a driver error, or waits for a reply
+                    // that never comes (`stop()` gives up on it, #329). If the server
                     // committed the `findAndModify` and the reply never
                     // reached the client (the driver timed out, or the
                     // connection dropped), this branch sees only an error and

@@ -358,9 +358,34 @@ test that `db prepare` starts no worker.
 - **Polling:** a worker with a free slot claims; when nothing is claimable it
   waits `pollInterval` (default 1 second) before trying again.
 - **Shutdown:** on SIGTERM the workers stop claiming and give running jobs
-  8 seconds — under Docker's default 10-second stop timeout. Jobs still
-  running are cancelled and their claims released (decision 4), without
-  counting the attempt, so a deploy does not use up a job's retries.
+  8 seconds. Jobs still running are cancelled and their claims released
+  (decision 4), without counting the attempt, so a deploy does not use up a
+  job's retries. Whatever stops the process must wait longer than the grace
+  plus a margin before it kills it. Docker's own default is not long enough
+  (about 3 seconds, measured on Docker Desktop engine 29.8.2, #304), so the
+  generated `compose.yaml` sets `stop_grace_period: 15s`, `cumulus dev`
+  waits 15 seconds, and the generated README tells users of a bare container
+  to pass `-t 15` or `docker run --stop-timeout 15`. *Amended 2026-12-09
+  (#335): this bullet gave "under Docker's default 10-second stop timeout"
+  as the reason for 8 seconds. The grace is unchanged.*
+- **Shutdown is bounded.** `stop()` does not wait without limit for work
+  that does not return. The scheduler waits 2 seconds for a pass in flight.
+  The worker waits the 8-second grace, then 2 more seconds for the releases
+  to be written and the cancelled jobs to return. After that each logs an
+  error and returns, so the process can exit: 12 seconds at worst. What is
+  lost is what a kill loses: a job not released stays `running` until its
+  lease expires and runs again with the attempt counted (decision 4); a tick
+  claimed and not enqueued is lost (decision 6). The reason: a MongoKitten
+  7.16.3 call whose connection is closed under it fails only at the driver's
+  30-second query timeout, and never once its task has been cancelled; and a
+  job may ignore cancellation. *Rejected:* a deadline around each driver
+  call. It would bound a claim but not a job stuck in its own query, and an
+  abandoned claim can still claim a job on the server. *Added 2026-12-09
+  while implementing #329.* The 12 seconds is the queue's share of
+  shutdown, not the process's: Vapor stops its HTTP server after the
+  lifecycle handlers, and with requests in flight that can add up to its
+  `shutdownTimeout` (10 seconds by default). #345 tracks the generated app's
+  total stop budget.
 - **No database:** a worker that cannot reach MongoDB logs each failed claim
   and keeps trying with the same interval; `/up` (ADR 0019) already reports
   the database down.
