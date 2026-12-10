@@ -74,25 +74,31 @@ package struct IndexSpecification: Hashable, Sendable {
     package var keys: [IndexKey]
     package var unique: Bool
     package var sparse: Bool
+    /// Whether the index carries the collation `{locale: "en", strength:
+    /// 2}` (ADR 0056 §1).
+    package var caseInsensitive: Bool
     /// The text settings of a text index; `nil` for an ascending one.
     package var text: TextIndexSettings?
 
     package init(
         collection: String, name: String, keys: [IndexKey], unique: Bool, sparse: Bool,
-        text: TextIndexSettings? = nil
+        caseInsensitive: Bool = false, text: TextIndexSettings? = nil
     ) {
         self.collection = collection
         self.name = name
         self.keys = keys
         self.unique = unique
         self.sparse = sparse
+        self.caseInsensitive = caseInsensitive
         self.text = text
     }
 
     /// `{ status: 1, publishedAt: 1 } unique sparse`, or
     /// `text { body: 1, title: 10 } in english`.
     package var definition: String {
-        indexDefinition(keys: keys, unique: unique, sparse: sparse, options: [], text: text)
+        indexDefinition(
+            keys: keys, unique: unique, sparse: sparse, caseInsensitive: caseInsensitive, options: [],
+            text: text)
     }
 
     /// Whether `--force` can prove this index against the data before
@@ -117,6 +123,9 @@ package struct LiveIndex: Hashable, Sendable {
     package var keys: [IndexKey]
     package var unique: Bool
     package var sparse: Bool
+    /// Whether the listed collation is exactly the one `caseInsensitive`
+    /// declares (ADR 0056 §1); any other collation is an option instead.
+    package var caseInsensitive: Bool
     /// The sorted names of the listed keys outside `neutralKeys` — options
     /// a declaration cannot express (`partialFilterExpression`,
     /// `expireAfterSeconds`, `collation`, `hidden`, geo settings; a text
@@ -139,7 +148,7 @@ package struct LiveIndex: Hashable, Sendable {
 
     package init(
         collection: String, name: String, keys: [IndexKey], unique: Bool, sparse: Bool,
-        options: [String] = [],
+        caseInsensitive: Bool = false, options: [String] = [],
         text: TextIndexSettings? = nil
     ) {
         self.collection = collection
@@ -147,6 +156,7 @@ package struct LiveIndex: Hashable, Sendable {
         self.keys = keys
         self.unique = unique
         self.sparse = sparse
+        self.caseInsensitive = caseInsensitive
         self.options = options
         self.text = text
     }
@@ -154,7 +164,9 @@ package struct LiveIndex: Hashable, Sendable {
     /// `{ legacy: 1 }`, as `IndexSpecification.definition`, then
     /// ` with <option>, …` when the index carries options.
     package var definition: String {
-        indexDefinition(keys: keys, unique: unique, sparse: sparse, options: options, text: text)
+        indexDefinition(
+            keys: keys, unique: unique, sparse: sparse, caseInsensitive: caseInsensitive, options: options,
+            text: text)
     }
 
     /// Whether this live index is exactly `declared`: same keys in the same
@@ -168,7 +180,7 @@ package struct LiveIndex: Hashable, Sendable {
         default: sameText = false
         }
         return keys == declared.keys && unique == declared.unique && sparse == declared.sparse
-            && options.isEmpty && sameText
+            && caseInsensitive == declared.caseInsensitive && options.isEmpty && sameText
     }
 }
 
@@ -178,7 +190,8 @@ package struct LiveIndex: Hashable, Sendable {
 /// than `TextIndexSettings.keys`, prints its listed key braces before the
 /// text form, so its other keys are not hidden.
 private func indexDefinition(
-    keys: [IndexKey], unique: Bool, sparse: Bool, options: [String], text settings: TextIndexSettings?
+    keys: [IndexKey], unique: Bool, sparse: Bool, caseInsensitive: Bool, options: [String],
+    text settings: TextIndexSettings?
 ) -> String {
     var text: String
     if let settings {
@@ -194,6 +207,7 @@ private func indexDefinition(
     }
     if unique { text += " unique" }
     if sparse { text += " sparse" }
+    if caseInsensitive { text += " case-insensitive" }
     if !options.isEmpty { text += " with " + options.joined(separator: ", ") }
     return text
 }

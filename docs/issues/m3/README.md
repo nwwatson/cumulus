@@ -139,7 +139,7 @@ wait on one of the first three.
 - [x] #296 — ODM: after-write hooks, or the verdict against them (verdict: explicit call, ADR 0040 §8; closes with ADR 0040's PR)
 - [x] #297 — Mail: mailers, HTML and text parts, headers, absolute URLs
 - [x] #298 — Mail: file, log and recording delivery
-- [ ] #324 — Mail: refuse a production boot while the delivery is `.log` (ADR 0042 decision 7; follow-up found reviewing #297)
+- [x] #324 — Mail: refuse a production boot while the delivery is `.log` (ADR 0042 decision 7; follow-up found reviewing #297)
 - [x] #299 — Mail: SendGrid HTTP delivery
 - [ ] #306 — Risk: SendGrid account, verified sender, secrets (needs the owner; start early, DNS takes time)
 - [x] #300 — Mail: deliverLater through the queue
@@ -148,12 +148,15 @@ wait on one of the first three.
 - [x] #322 — Test: QueueWorker idle-claim test is timing-sensitive under load (follow-up from #301's gate)
 - [x] #338 — Gap: an app test cannot empty the queue's collections — `queue.reset()` (ADR 0049; found porting #311; #310 and #313 need it)
 - [x] #347 — Gap: `BaseURL` hides its origin, so the port cannot build `Current.baseURL` from `app.cumulus.baseURL` (ADR 0050; found porting #307)
+- [x] #350 — Gap: ODM array fields — `addToSet`/`pull` updates, `containsNone`, a count per element (ADR 0054; found surveying #309; #312 likely needs it)
+- [x] #353 — Gap: case-insensitive uniqueness, Rails' `uniqueness: { case_sensitive: false }` (ADR 0056; found surveying #309)
 - [x] #304 — CLI: jobs under `cumulus dev` and in the generated app (workers run inside `serve`, ADR 0040 §7)
 - [x] #335 — Docs: ADR 0040 §7 and `WorkerTimings` assume Docker's default stop timeout is 10 s (follow-up found building #304)
 - [ ] #336 — Queue: log a line when a job succeeds (follow-up found building #304; pulled only if a Prose need or #314 wants it)
 - [x] #307 — Port: subscriber signup, magic link, session (prose-swift#19; needs #348, ADR 0050)
 - [ ] #303 — CLI: `cumulus g job|mailer` (after 19 has found the shapes by hand)
-- [ ] #308 — Port: unsubscribe and one-click List-Unsubscribe
+- [x] #308 — Port: unsubscribe and one-click List-Unsubscribe (prose-swift#20)
+- [x] #351 — Gap: routes can't declare a form-token-checked member or nested write action — `Member`, `NestedResources` (ADR 0057; found surveying #309; #310 needs it too)
 - [x] #352 — Gap: forms can't read an `<input type="date">` value — `yyyy-MM-dd` reads as midnight UTC, `Date.dateValue` (ADR 0058; found surveying #309)
 - [ ] #309 — Port: admin subscribers, labels, segments
 - [x] #311 — Port: scheduled post publishing (prose-swift#18)

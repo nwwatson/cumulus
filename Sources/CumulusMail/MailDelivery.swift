@@ -81,6 +81,10 @@ public enum MailHeaderField: String, Sendable, Equatable {
 /// nothing. The default delivery, so an app that never configures mail says
 /// what it would have sent. The HTML part is not logged.
 ///
+/// Outside development and testing, an app that sets
+/// `app.cumulus.mail.defaultFrom` refuses to boot on this delivery
+/// (``MailConfigurationError/logDelivery(environment:)``, ADR 0052).
+///
 /// Rails analogue: the sent mail Action Mailer's log subscriber prints in
 /// development, with no delivery behind it.
 public struct LogDelivery: MailDelivery {
@@ -92,6 +96,7 @@ public struct LogDelivery: MailDelivery {
 }
 
 extension MailDelivery where Self == LogDelivery {
-    /// ``LogDelivery``: log the mail, send nothing. The default.
+    /// ``LogDelivery``: log the mail, send nothing. The default. Outside
+    /// development and testing, an app with a sender refuses to boot on it.
     public static var log: LogDelivery { LogDelivery() }
 }
