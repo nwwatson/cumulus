@@ -70,7 +70,7 @@ private struct EmailPreferencesController: Controller {
 }
 
 /// The one-click unsubscribe stand-in. Its POST answers 200 with a page:
-/// RFC 8058 forbids a redirect, so it is a `Post`, not a `Resource`
+/// RFC 8058 forbids a redirect, so it is a `PostRoute`, not a `Resource`
 /// `create:` (ADR 0044).
 private struct UnsubscribesController: Controller {
     func create(_ req: Request) async throws -> Rendered<PublicPage> {
@@ -98,7 +98,7 @@ private struct FeedsController: Controller {
 }
 
 /// ADR 0041's route shape: the public HTML group starts the form token,
-/// the one-click unsubscribe routes alone skip the check (ADR 0044's `Post`
+/// the one-click unsubscribe routes alone skip the check (ADR 0044's `PostRoute`
 /// for the POST), and feeds,
 /// sitemap and robots sit in a group without the filter.
 private enum PublicSiteRoutes: RouteDefinition {
@@ -113,7 +113,7 @@ private enum PublicSiteRoutes: RouteDefinition {
                 update: EmailPreferencesController.update)
             CumulusCore.Group(formToken: .skip) {
                 Get("unsubscribe", UnsubscribesController.show)
-                Post("unsubscribe", UnsubscribesController.create)
+                PostRoute("unsubscribe", UnsubscribesController.create)
             }
         }
         CumulusCore.Group(before: LoadSiteContext()) {

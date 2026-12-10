@@ -33,8 +33,8 @@ struct PostRouteDonePage: Template {
 
 /// `Vapor.Routes` makes a bare `Routes` ambiguous in this file.
 enum PostRoutes: RouteDefinition {
-    static let unsubscribe = Post("unsubscribe", PostRouteUnsubscribesController.create)
-    static let stripe = Post("webhooks/stripe", PostRouteUnsubscribesController.receive)
+    static let unsubscribe = PostRoute("unsubscribe", PostRouteUnsubscribesController.create)
+    static let stripe = PostRoute("webhooks/stripe", PostRouteUnsubscribesController.receive)
 
     static var body: some RouteContent {
         CumulusCore.Group(before: StartFormToken()) {
@@ -50,26 +50,26 @@ enum PostRoutes: RouteDefinition {
 private enum UnskippedPostRoutes: RouteDefinition {
     static var body: some RouteContent {
         CumulusCore.Group(before: StartFormToken()) {
-            Post("unsubscribe", PostRouteUnsubscribesController.create)
+            PostRoute("unsubscribe", PostRouteUnsubscribesController.create)
         }
     }
 }
 
 private enum TopLevelPostRoutes: RouteDefinition {
     static var body: some RouteContent {
-        Post("webhooks/stripe", PostRouteUnsubscribesController.receive)
+        PostRoute("webhooks/stripe", PostRouteUnsubscribesController.receive)
     }
 }
 
 private enum PlaceholderPostRoutes: RouteDefinition {
     static var body: some RouteContent {
         CumulusCore.Group(formToken: .skip) {
-            Post("hooks/:id", PostRouteUnsubscribesController.receive)
+            PostRoute("hooks/:id", PostRouteUnsubscribesController.receive)
         }
     }
 }
 
-@Suite("Post route (ADR 0044)")
+@Suite("PostRoute (ADR 0044, ADR 0048)")
 struct PostRouteTests {
     private static let oneClick = "List-Unsubscribe=One-Click"
 
@@ -125,7 +125,7 @@ struct PostRouteTests {
         }
     }
 
-    @Test("a Post inside a group that checks the token is refused at boot")
+    @Test("a PostRoute inside a group that checks the token is refused at boot")
     func refusedInsideCheckingGroup() async throws {
         try await withApp { app in
             try app.cumulus.secrets.configure()
@@ -142,7 +142,7 @@ struct PostRouteTests {
         }
     }
 
-    @Test("a top-level Post is refused at boot")
+    @Test("a top-level PostRoute is refused at boot")
     func refusedAtTopLevel() async throws {
         try await withApp { app in
             try app.cumulus.secrets.configure()
@@ -155,7 +155,7 @@ struct PostRouteTests {
         }
     }
 
-    @Test("a Post pattern with a placeholder is refused at boot")
+    @Test("a PostRoute pattern with a placeholder is refused at boot")
     func placeholderRefused() async throws {
         try await withApp { app in
             try app.cumulus.secrets.configure()
@@ -170,7 +170,7 @@ struct PostRouteTests {
         }
     }
 
-    @Test("a Post still needs secrets configured")
+    @Test("a PostRoute still needs secrets configured")
     func needsSecrets() async throws {
         try await withApp { app in
             #expect(throws: RouteError.secretsNotConfigured(method: "POST", path: "/unsubscribe")) {
@@ -185,7 +185,7 @@ struct PostRouteTests {
         #expect(PostRoutes.stripe.path().description == "/webhooks/stripe")
     }
 
-    @Test("the route table lists a Post like a Get, marked formToken: .skip")
+    @Test("the route table lists a PostRoute like a Get, marked formToken: .skip")
     func routeTableRow() async throws {
         try await withApp { app in
             try app.cumulus.secrets.configure()
@@ -205,7 +205,7 @@ struct PostRouteTests {
         let error = RouteError.postChecksFormToken(path: "/unsubscribe", file: "App/routes.swift", line: 6)
         #expect(
             error.description
-                == "App/routes.swift:6: Post(\"/unsubscribe\") is outside Group(formToken: .skip); a browser form posts to a Resource and answers with FormOutcome"
+                == "App/routes.swift:6: PostRoute(\"/unsubscribe\") is outside Group(formToken: .skip); a browser form posts to a Resource and answers with FormOutcome"
         )
     }
 }

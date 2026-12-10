@@ -113,7 +113,7 @@ static var body: some RouteContent {
         Resources(create: SubscriptionsController.create)
         Group(formToken: .skip) {
             Get("unsubscribe", UnsubscribesController.show)
-            Post("unsubscribe", UnsubscribesController.create)
+            PostRoute("unsubscribe", UnsubscribesController.create)
         }
     }
     Get("feed.xml", FeedsController.index)
@@ -132,7 +132,7 @@ not use it to make a browser form work.
 Write actions in a `Resource` or `Resources` return `FormOutcome`: a
 redirect, or the form again with a 422. Turbo needs that. A caller that
 must get a 200 instead, such as the one-click unsubscribe POST (RFC 8058
-forbids a redirect), uses `Post("path", Controller.action)`. `Post`
+forbids a redirect), uses `PostRoute("path", Controller.action)`. `PostRoute`
 boots only inside `Group(formToken: .skip)`. If a browser form posts
 there too, give it `data-turbo="false"`.
 

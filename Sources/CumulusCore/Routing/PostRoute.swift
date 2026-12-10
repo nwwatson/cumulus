@@ -10,12 +10,12 @@ import Vapor
 /// ```swift
 /// Group(formToken: .skip) {
 ///     Get("unsubscribe", UnsubscribesController.show)
-///     Post("unsubscribe", UnsubscribesController.create)   // answers 200: RFC 8058 forbids a redirect
-///     Post("webhooks/stripe", StripeWebhooks.receive)
+///     PostRoute("unsubscribe", UnsubscribesController.create)   // answers 200: RFC 8058 forbids a redirect
+///     PostRoute("webhooks/stripe", StripeWebhooks.receive)
 /// }
 /// ```
 ///
-/// A `Post` boots only inside `Group(formToken: .skip)`; anywhere else the
+/// A `PostRoute` boots only inside `Group(formToken: .skip)`; anywhere else the
 /// table is refused with ``RouteError/postChecksFormToken(path:file:line:)``
 /// (ADR 0044). A route that checks the form token serves a browser form, and
 /// Turbo requires a form to be answered with a redirect, so those routes stay
@@ -24,7 +24,10 @@ import Vapor
 ///
 /// Collection actions only: the pattern has no `:placeholder`. The enclosing
 /// groups' filters still run, as under every `.skip` group.
-public struct Post<C: Controller>: RouteContent {
+///
+/// Named `PostRoute`, not `Post`, so an app whose model is `Post` keeps that
+/// name unqualified in its routes and tests (ADR 0048).
+public struct PostRoute<C: Controller>: RouteContent {
     let pattern: String
     let segments: [PendingRoute.Segment]
     let file: String
