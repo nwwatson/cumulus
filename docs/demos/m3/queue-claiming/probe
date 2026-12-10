@@ -1,0 +1,703 @@
+#!/usr/bin/env bash
+# The queue-claiming probe (cumulus #305, M3): does ADR 0040's claim (one
+# findAndModify and a 60 s lease) and its recurring claim (a conditional
+# update) run every job exactly once across two real worker processes,
+# through a kill -9, a MongoDB restart, a MongoDB that never answers, and
+# workers cut off from the network? Two containers of one `App serve` image
+# (app/ beside this file) on one mongo:8. Its output, unedited, is
+# transcript.txt beside this file; README.md reads it. NOT part of
+# bin/check: it needs a Docker daemon, an image build and about 20 minutes.
+#
+# Portable to macOS's bash 3.2: no `timeout(1)`, no `sed -i`, no `date +%N`
+# (sub-second times come from python3). Every wait is a counted loop with a
+# limit and prints how long it took. Modelled on
+# docs/demos/m2/compose-wait-healthcheck/probe.
+#
+# Sources are scratch copies under one mktemp directory: the repository is
+# `git archive`d from the index (stage edits first: what the next commit
+# would contain) and app/ is copied without its .build; the compile happens
+# inside `docker build`, never in the checkout.
+#
+# Every assertion prints PASS or FAIL with its numbers; the script carries
+# on after a FAIL and exits 1 at the end if any failed. A FAIL is a finding.
+#
+# Knobs (env vars, all optional; every value is printed in the header):
+#   PROBE_REUSE_IMAGE=1  reuse cumulus-305-probe if it exists, and keep it
+#   PROBE_ONLY="P1 P4"   run only these scenarios (P0 always runs); for
+#                        developing the script, never for the transcript
+#
+# Names: compose project cumulus-305-probe-<pid> (COMPOSE_PROJECT_NAME),
+# image cumulus-305-probe, database cumulus_305_probe on the project's own
+# mongo:8 (no published port). Cleanup is `docker compose down -v` and
+# `docker rmi`, run by the EXIT trap; nothing is removed by pattern.
+#
+# Mongo is stopped, started, paused and unpaused with `docker stop|start|
+# pause|unpause <container>` on the project's mongo container: the same
+# clean SIGTERM as `docker compose stop mongo`, without compose deciding
+# what else to stop or start with it.
+#
+# Every `docker stop` of a worker passes `-t`: P5c measures this daemon's
+# own default, and the scenarios use `-t 10`, the 10-second default ADR
+# 0040 §7 sizes the 8-second grace against.
+set -uo pipefail
+cd "$(dirname "$0")"
+HERE="$(pwd)"
+REPO="$(git rev-parse --show-toplevel)"
+
+for tool in docker git tar python3; do
+  command -v "$tool" >/dev/null 2>&1 || {
+    echo "error: $tool not found on PATH" >&2
+    exit 1
+  }
+done
+docker compose version >/dev/null 2>&1 || {
+  echo "error: 'docker compose' is not available" >&2
+  exit 1
+}
+
+REUSE="${PROBE_REUSE_IMAGE:-0}"
+ONLY="${PROBE_ONLY:-}"
+IMAGE="cumulus-305-probe"
+PROJECT="cumulus-305-probe-$$"
+export COMPOSE_PROJECT_NAME="$PROJECT"
+NETWORK="${PROJECT}_default"
+DBNAME="cumulus_305_probe"
+SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/cumulus-305-probe.XXXXXX")"
+BUILT_IMAGE=0
+COMPOSE_STARTED=0
+DC=(docker compose -f "$SCRATCH/app/compose.yaml")
+APPBIN="./.build/debug/App"
+FAILURES=0
+PASSES=0
+
+cleanup() {
+  status=$?
+  set +e
+  if [ "$COMPOSE_STARTED" = 1 ]; then
+    mongo_id="$("${DC[@]}" ps -a -q mongo 2>/dev/null)"
+    [ -n "$mongo_id" ] && docker unpause "$mongo_id" >/dev/null 2>&1
+    "${DC[@]}" --profile tools down -v >/dev/null 2>&1
+  fi
+  if [ "$BUILT_IMAGE" = 1 ] && [ "$REUSE" != 1 ]; then
+    docker rmi "$IMAGE" >/dev/null 2>&1
+  fi
+  rm -rf "$SCRATCH"
+  exit "$status"
+}
+trap cleanup EXIT
+
+want() {
+  [ -z "$ONLY" ] && return 0
+  case " $ONLY " in *" $1 "*) return 0 ;; esac
+  return 1
+}
+
+# check NAME CONDITION-EXIT-STATUS DETAIL: prints PASS or FAIL.
+check() {
+  if [ "$2" = 0 ]; then
+    echo "PASS  $1: $3"
+    PASSES=$((PASSES + 1))
+  else
+    echo "FAIL  $1: $3"
+    FAILURES=$((FAILURES + 1))
+  fi
+}
+
+# is EXPRESSION: exit status 0 when the python expression is true.
+is() {
+  python3 -I -c "import sys; sys.exit(0 if ($1) else 1)"
+}
+
+now() {
+  python3 -I -c 'import time; print("%.1f" % time.time())'
+}
+
+since() {
+  python3 -I -c "import time; print('%.1f' % (time.time() - $1))"
+}
+
+# Prints `$ command`, its output and `[exit status N]`; the status is in $RC.
+step() {
+  echo
+  echo "\$ $*"
+  "$@" 2>&1
+  RC=$?
+  echo "[exit status $RC]"
+}
+
+mq() {
+  "${DC[@]}" exec -T mongo mongosh --quiet "$DBNAME" --eval "$1" 2>&1
+}
+
+app_cmd() {
+  "${DC[@]}" run --rm --no-deps -T tools "$APPBIN" "$@" 2>&1 | grep -v 'Connecting to MongoDB'
+}
+
+cid() {
+  "${DC[@]}" ps -a -q "$1"
+}
+
+hostname_of() {
+  docker inspect --format '{{.Config.Hostname}}' "$(cid "$1")"
+}
+
+service_of_host() {
+  for service in worker-a worker-b; do
+    if [ "$(hostname_of "$service")" = "$1" ]; then
+      echo "$service"
+      return
+    fi
+  done
+  echo "unknown"
+}
+
+other_service() {
+  if [ "$1" = worker-a ]; then echo worker-b; else echo worker-a; fi
+}
+
+state_of() {
+  docker inspect --format '{{.State.Status}} running={{.State.Running}} exit={{.State.ExitCode}}' "$(cid "$1")"
+}
+
+exit_code_of() {
+  docker inspect --format '{{.State.ExitCode}}' "$(cid "$1")"
+}
+
+# Logs of SERVICE since unix time SINCE, with docker's timestamps.
+logs_since() {
+  docker logs -t --since "${2%.*}" "$(cid "$1")" 2>&1
+}
+
+# wait_until LIMIT DESCRIPTION COMMAND...: polls COMMAND every second; prints
+# how long it took. Returns 1 when LIMIT seconds pass first.
+wait_until() {
+  limit="$1"
+  description="$2"
+  shift 2
+  started="$(now)"
+  waited=0
+  until "$@" >/dev/null 2>&1; do
+    waited=$((waited + 1))
+    if [ "$waited" -gt "$limit" ]; then
+      echo "wait: gave up after ${limit}s: $description"
+      return 1
+    fi
+    sleep 1
+  done
+  echo "wait: $(since "$started")s: $description"
+  return 0
+}
+
+soak_left() {
+  mq 'print(db.cumulus_jobs.countDocuments({ name: "SoakJob" }))'
+}
+
+no_soak_left() {
+  [ "$(soak_left)" = 0 ]
+}
+
+no_slow_left() {
+  [ "$(mq 'print(db.cumulus_jobs.countDocuments({ name: "SlowJob" }))')" = 0 ]
+}
+
+runs_of() {
+  mq "print(db.probe_runs.countDocuments({ jobKey: $1, phase: \"$2\" }))"
+}
+
+runs_at_least() {
+  [ "$(runs_of "$1" "$2")" -ge "$3" ]
+}
+
+mongo_healthy() {
+  [ "$(docker inspect --format '{{.State.Health.Status}}' "$(cid mongo)")" = healthy ]
+}
+
+# start_info KEY N: "<host> <attempt> <epoch seconds>" of run N (0-based) of
+# SlowJob KEY, or "none".
+start_info() {
+  js="const r = db.probe_runs.find({ jobKey: $1, phase: 'started' }).sort({ at: 1 }).toArray()[$2]; print(r ? r.host + ' ' + Number(r.attempt) + ' ' + (r.at.getTime() / 1000) : 'none')"
+  mq "$js"
+}
+
+# print_runs KEY: every probe_runs row of SlowJob KEY, oldest first.
+print_runs() {
+  js="db.probe_runs.find({ jobKey: $1 }).sort({ at: 1 }).forEach(r => print('  ' + r.at.toISOString() + ' ' + r.phase + ' on ' + r.host + ', attempt ' + Number(r.attempt) + ', job ' + r.jobID))"
+  mq "$js"
+}
+
+# job_doc NAME: the stored job of type NAME, in one line.
+job_doc() {
+  js="const j = db.cumulus_jobs.findOne({ name: '$1' }); print(j ? 'state ' + j.state + ', attempts ' + Number(j.attempts) + ', availableAt ' + (j.availableAt ? j.availableAt.toISOString() : 'none') : 'no $1 stored')"
+  mq "$js"
+}
+
+start_lines_logged() {
+  [ "$("${DC[@]}" logs worker-a worker-b 2>&1 | grep -c 'recurring schedule')" -ge 2 ]
+}
+
+recurring_recorded() {
+  [ "$(mq 'print(db.cumulus_recurring.countDocuments())')" = 1 ]
+}
+
+no_soak_active() {
+  [ "$(mq 'print(db.cumulus_jobs.countDocuments({ name: "SoakJob", state: { $ne: "failed" } }))')" = 0 ]
+}
+
+no_job_active() {
+  [ "$(mq 'print(db.cumulus_jobs.countDocuments({ state: { $ne: "failed" } }))')" = 0 ]
+}
+
+last_run_at_least() {
+  [ "$(mq "print(db.cumulus_recurring.findOne().lastRunAt.getTime() / 1000 >= $1 ? 'yes' : 'no')")" = yes ]
+}
+
+is_running() {
+  [ "$(docker inspect --format '{{.State.Running}}' "$(cid "$1")")" = true ]
+}
+
+echo "== cumulus #305 probe: job claiming across two worker processes =="
+echo "docker:        $(docker version --format '{{.Server.Version}}' 2>&1)"
+echo "compose:       $(docker compose version --short 2>&1)"
+echo "host:          $(uname -sm)"
+echo "cumulus index: $(git -C "$REPO" write-tree) (HEAD $(git -C "$REPO" rev-parse --short HEAD))"
+echo "swift image:   $(docker image inspect --format '{{index .RepoDigests 0}}' swift:6.2-noble 2>/dev/null || echo 'not pulled yet')"
+echo "PROBE_REUSE_IMAGE=$REUSE PROBE_ONLY='${ONLY}'"
+echo "project:       $PROJECT   image: $IMAGE   database: $DBNAME"
+echo "started:       $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
+echo
+echo "== P0: build and start =="
+mkdir "$SCRATCH/cumulus" "$SCRATCH/app"
+(cd "$REPO" && git archive --format=tar "$(git write-tree)") | COPYFILE_DISABLE=1 tar -x -C "$SCRATCH/cumulus"
+(cd "$HERE/app" && COPYFILE_DISABLE=1 tar -c --exclude ./.build .) | tar -x -C "$SCRATCH/app"
+if [ "$REUSE" = 1 ] && docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  echo "reusing image $IMAGE"
+else
+  SECONDS=0
+  BUILT_IMAGE=1
+  docker build --build-context "cumulus=$SCRATCH/cumulus" -t "$IMAGE" "$SCRATCH/app" >"$SCRATCH/build.log" 2>&1 \
+    || {
+      tail -40 "$SCRATCH/build.log"
+      echo "FAIL  P0: docker build failed"
+      exit 1
+    }
+  echo "docker build took ${SECONDS}s"
+  echo "build log lines naming 'Corrupted JSON' (harmless, ADR 0017): $(grep -c 'Corrupted JSON' "$SCRATCH/build.log")"
+fi
+COMPOSE_STARTED=1
+step "${DC[@]}" up -d --wait mongo
+echo "mongod: $(mq 'print(db.version())')"
+echo
+echo "\$ App db prepare"
+app_cmd db prepare
+step "${DC[@]}" up -d --no-build worker-a worker-b
+wait_until 60 "both workers logged the queue's start lines" start_lines_logged
+echo
+echo "\$ docker compose logs worker-a worker-b | grep queue:"
+"${DC[@]}" logs worker-a worker-b 2>&1 | grep 'queue:'
+echo "worker-a is host $(hostname_of worker-a); worker-b is host $(hostname_of worker-b)"
+wait_until 30 "cumulus_recurring holds the schedule" recurring_recorded
+L0="$(mq 'print(db.cumulus_recurring.findOne().lastRunAt.getTime() / 1000)')"
+echo "L0 (lastRunAt once both schedulers had passed): $L0 = $(mq 'print(db.cumulus_recurring.findOne().lastRunAt.toISOString())')"
+echo "probe_ticks at L0: $(mq 'print(db.probe_ticks.countDocuments())')"
+
+if want P1; then
+  echo
+  echo "== P1: 2,000 jobs across two processes =="
+  step "${DC[@]}" stop worker-a worker-b
+  echo
+  echo "\$ App enqueue soak 2000"
+  app_cmd enqueue soak 2000
+  echo "queued SoakJob: $(soak_left)"
+  P1_START="$(now)"
+  step "${DC[@]}" start worker-a worker-b
+  wait_until 180 "no SoakJob left" no_soak_left
+  echo "drained in $(since "$P1_START")s from the workers' start"
+  rows="$(mq 'print(db.probe_rows.countDocuments({ jobKey: { $lt: 2000 } }))')"
+  dups="$(mq 'print(db.probe_duplicates.countDocuments())')"
+  left="$(mq 'print(db.cumulus_jobs.countDocuments({ name: "SoakJob" }))')"
+  echo "per host:"
+  mq 'db.probe_rows.aggregate([{ $match: { jobKey: { $lt: 2000 } } }, { $group: { _id: "$host", rows: { $sum: 1 } } }, { $sort: { _id: 1 } }]).forEach(r => print("  " + r._id + " " + r.rows))'
+  hosts="$(mq 'print(db.probe_rows.distinct("host", { jobKey: { $lt: 2000 } }).length)')"
+  check P1 "$(is "$rows == 2000"; echo $?)" "probe_rows = $rows (want 2000)"
+  check P1 "$(is "$dups == 0"; echo $?)" "probe_duplicates = $dups (want 0)"
+  check P1 "$(is "$left == 0"; echo $?)" "SoakJob left in cumulus_jobs, any state = $left (want 0)"
+  check P1 "$(is "$hosts == 2"; echo $?)" "hosts with rows = $hosts (want 2: both processes took part)"
+  for service in worker-a worker-b; do
+    loud="$(logs_since "$service" "$P1_START" | grep -cE '\[ (ERROR|WARNING|CRITICAL) \]')"
+    check P1 "$(is "$loud == 0"; echo $?)" "$service logged $loud ERROR/WARNING lines since its start (want 0)"
+  done
+fi
+
+if want P2; then
+  echo
+  echo "== P2: the claim's explain with 100,000 failed jobs =="
+  SECONDS=0
+  mq 'for (let at = 0; at < 100000; at += 5000) { const docs = []; for (let i = 0; i < 5000; i++) docs.push({ name: "ParkedJob", payload: {}, state: "failed", attempts: 5, lastError: "probe: parked", enqueuedAt: new Date(), failedAt: new Date() }); db.cumulus_jobs.insertMany(docs); } print("failed jobs: " + db.cumulus_jobs.countDocuments({ state: "failed" }))'
+  echo "inserted in ${SECONDS}s"
+  # They are named ParkedJob so the later scenarios' SoakJob counts stay
+  # exact. Ten ready jobs due in an hour, so the workers (claiming at the real now)
+  # leave them alone while explain asks for jobs due two hours from now.
+  mq 'const due = new Date(Date.now() + 3600 * 1000); const docs = []; for (let i = 0; i < 10; i++) docs.push({ name: "ExplainOnly", payload: {}, state: "ready", availableAt: due, attempts: 0, enqueuedAt: new Date() }); db.cumulus_jobs.insertMany(docs); print("cumulus_jobs: " + db.cumulus_jobs.countDocuments() + " (" + db.cumulus_jobs.countDocuments({ state: "failed" }) + " failed, " + db.cumulus_jobs.countDocuments({ state: "ready" }) + " ready)")'
+  echo "indexes: $(mq 'print(JSON.stringify(db.cumulus_jobs.getIndexes().map(i => [i.name, i.key, i.sparse === true])))')"
+  echo
+  echo "\$ explain(findAndModify: the claim at now + 2 h), executionStats"
+  P2_OUT="$(mq '
+    const at = new Date(Date.now() + 7200 * 1000);
+    let r;
+    try {
+      r = db.runCommand({ explain: { findAndModify: "cumulus_jobs", query: { availableAt: { $lte: at } }, sort: { availableAt: 1 }, update: { $set: { state: "running", availableAt: new Date(at.getTime() + 60000), claim: new ObjectId() }, $inc: { attempts: 1 } }, new: true }, verbosity: "executionStats" });
+    } catch (e) { print("explain threw: " + e); quit(1); }
+    const stages = [];
+    const walk = (n) => { if (!n) return; if (n.queryPlan) return walk(n.queryPlan); stages.push(n.stage + (n.indexName ? "(" + n.indexName + ")" : "")); walk(n.inputStage); (n.inputStages || []).forEach(walk); };
+    walk(r.queryPlanner.winningPlan);
+    print("winning plan:        " + stages.join(" <- "));
+    print("totalKeysExamined:   " + r.executionStats.totalKeysExamined);
+    print("totalDocsExamined:   " + r.executionStats.totalDocsExamined);
+    print("executionTimeMillis: " + r.executionStats.executionTimeMillis);
+    print("COLLSCAN: " + (stages.some(s => s === "COLLSCAN") ? "yes" : "no"));
+  ')"
+  echo "$P2_OUT"
+  echo "$P2_OUT" | grep -q '^COLLSCAN: no$'
+  check P2 "$?" "no COLLSCAN in the claim's winning plan"
+  echo "$P2_OUT" | grep -q 'IXSCAN(availableAt_1)'
+  check P2 "$?" "the plan scans availableAt_1"
+  docs_examined="$(echo "$P2_OUT" | awk '/^totalDocsExamined/ { print $2 }')"
+  check P2 "$(is "${docs_examined:-999999} <= 1"; echo $?)" "totalDocsExamined = $docs_examined (want <= 1)"
+  mq 'print("ExplainOnly removed: " + db.cumulus_jobs.deleteMany({ name: "ExplainOnly" }).deletedCount)'
+  echo
+  echo "\$ App enqueue soak 200 --from 2000"
+  app_cmd enqueue soak 200 --from 2000
+  P2_START="$(now)"
+  wait_until 120 "no SoakJob ready or running" no_soak_active
+  echo "drained in $(since "$P2_START")s"
+  rows="$(mq 'print(db.probe_rows.countDocuments({ jobKey: { $gte: 2000, $lt: 2200 } }))')"
+  dups="$(mq 'print(db.probe_duplicates.countDocuments())')"
+  check P2 "$(is "$rows == 200"; echo $?)" "probe_rows for keys 2000..2199 = $rows (want 200) beside 100,000 failed jobs"
+  check P2 "$(is "$dups == 0"; echo $?)" "probe_duplicates = $dups (want 0)"
+fi
+
+if want P3; then
+  echo
+  echo "== P3: ten ticks, two schedulers =="
+  target="$(python3 -I -c "print(int($L0 + 600))")"
+  echo "waiting until lastRunAt >= L0 + 600 s ($(python3 -I -c "import datetime; print(datetime.datetime.fromtimestamp($target, datetime.timezone.utc).isoformat())"))"
+  wait_until 720 "lastRunAt reached L0 + 600 s" last_run_at_least "$target"
+  L1="$(mq 'print(db.cumulus_recurring.findOne().lastRunAt.getTime() / 1000)')"
+  sleep 5
+  ticks="$(mq 'print(db.probe_ticks.countDocuments())')"
+  # A TickJob records job.now, the instant it was claimed, a few
+  # milliseconds after its tick: two jobs for one tick share a minute.
+  distinct="$(mq 'print(new Set(db.probe_ticks.find().toArray().map(t => Math.floor(t.at.getTime() / 60000))).size)')"
+  expected="$(python3 -I -c "print(int(($L1 - $L0) / 60))")"
+  echo "L0 = $L0, L1 = $L1: $expected ticks between them"
+  echo "probe_ticks, per host:"
+  mq 'db.probe_ticks.aggregate([{ $group: { _id: "$host", ticks: { $sum: 1 } } }, { $sort: { _id: 1 } }]).forEach(r => print("  " + r._id + " " + r.ticks))'
+  echo "probe_ticks, in order:"
+  mq 'db.probe_ticks.find().sort({ at: 1 }).forEach(t => print("  " + t.at.toISOString() + " " + t.host))'
+  check P3 "$(is "$ticks == $expected"; echo $?)" "probe_ticks = $ticks (want $expected, one per tick)"
+  check P3 "$(is "$distinct == $ticks"; echo $?)" "distinct minutes among the ticks' runs = $distinct (want $ticks: no tick ran twice)"
+fi
+
+if want P4; then
+  echo
+  echo "== P4: kill -9 a worker mid-job =="
+  echo "\$ App enqueue slow 30 --from 7000"
+  app_cmd enqueue slow 30 --from 7000
+  wait_until 30 "the SlowJob started" runs_at_least 7000 started 1
+  victim_host="$(mq 'print(db.probe_runs.findOne({ jobKey: 7000, phase: "started" }).host)')"
+  victim="$(service_of_host "$victim_host")"
+  survivor="$(other_service "$victim")"
+  first="$(start_info 7000 0)"
+  echo "started on $victim_host ($victim): host, attempt, at = $first"
+  doc="$(job_doc SlowJob)"
+  echo "job document: $doc"
+  P4_KILL="$(now)"
+  step docker kill -s KILL "$victim_host"
+  wait_until 120 "a second run started" runs_at_least 7000 started 2
+  second="$(start_info 7000 1)"
+  second_host="$(echo "$second" | cut -d' ' -f1)"
+  second_attempt="$(echo "$second" | cut -d' ' -f2)"
+  second_after="$(python3 -I -c "print('%.1f' % ($(echo "$second" | cut -d' ' -f3) - $P4_KILL))")"
+  echo "second start: $second_host, attempt $second_attempt, ${second_after}s after the kill"
+  wait_until 60 "the second run finished" runs_at_least 7000 finished 1
+  wait_until 10 "no SlowJob left" no_slow_left
+  echo "killed container: $(state_of "$victim")"
+  check P4 "$(is "$(exit_code_of "$victim") == 137"; echo $?)" "$victim exit code = $(exit_code_of "$victim") (want 137)"
+  check P4 "$(is "'$second_host' == '$(hostname_of "$survivor")'"; echo $?)" "the second run was on $second_host (want the survivor, $survivor)"
+  check P4 "$(is "$second_attempt == 2"; echo $?)" "the second run's attempt = $second_attempt (want 2)"
+  echo "waiting 75 s more, past another lease"
+  sleep 75
+  started="$(runs_of 7000 started)"
+  finished="$(runs_of 7000 finished)"
+  check P4 "$(is "$started == 2 and $finished == 1"; echo $?)" "75 s later: started = $started, finished = $finished (want 2 and 1)"
+  check P4 "$(no_slow_left; echo $?)" "no SlowJob left in cumulus_jobs"
+  step "${DC[@]}" up -d --no-build --no-recreate worker-a worker-b
+  sleep 10
+  started="$(runs_of 7000 started)"
+  finished="$(runs_of 7000 finished)"
+  echo "probe_runs for key 7000:"
+  print_runs 7000
+  check P4 "$(is "$started == 2 and $finished == 1"; echo $?)" "10 s after $victim came back: started = $started, finished = $finished (want 2 and 1)"
+fi
+
+if want P5; then
+  echo
+  echo "== P5: shutdown on a healthy stack (the control for P7) =="
+  echo "-- P5c: this daemon's default stop timeout (control: PID 1 ignores SIGTERM)"
+  step docker run -d --name "$PROJECT-stoptest" --entrypoint sleep "$IMAGE" 300
+  t="$(now)"
+  step docker stop "$PROJECT-stoptest"
+  echo "bare docker stop took $(since "$t")s; exit $(docker inspect --format '{{.State.ExitCode}}' "$PROJECT-stoptest")"
+  docker rm "$PROJECT-stoptest" >/dev/null
+  echo "P5a, P5b and P7 therefore pass -t explicitly: -t 10 is the 10-second default ADR 0040 §7 assumes"
+  echo
+  echo "-- P5a: docker stop -t 10 an idle worker"
+  t="$(now)"
+  step docker stop -t 10 "$(cid worker-a)"
+  echo "docker stop took $(since "$t")s; worker-a $(state_of worker-a)"
+  check P5a "$(is "$(exit_code_of worker-a) == 0"; echo $?)" "idle worker exit code = $(exit_code_of worker-a) (want 0)"
+  step "${DC[@]}" start worker-a
+  wait_until 30 "worker-a is running again" is_running worker-a
+  sleep 3
+  echo
+  echo "-- P5b: docker stop -t 10 the worker running a 60 s job"
+  echo "\$ App enqueue slow 60 --from 7100"
+  app_cmd enqueue slow 60 --from 7100
+  wait_until 30 "the SlowJob started" runs_at_least 7100 started 1
+  host="$(mq 'print(db.probe_runs.findOne({ jobKey: 7100, phase: "started" }).host)')"
+  stopped="$(service_of_host "$host")"
+  other="$(other_service "$stopped")"
+  P5_STOP="$(now)"
+  step docker stop -t 10 "$host"
+  echo "docker stop took $(since "$P5_STOP")s; $stopped $(state_of "$stopped")"
+  doc="$(job_doc SlowJob)"
+  echo "job document right after: $doc"
+  echo
+  echo "\$ docker logs $stopped | grep 'still running at shutdown'"
+  logs_since "$stopped" "$P5_STOP" | grep 'still running at shutdown'
+  check P5b "$(is "$(exit_code_of "$stopped") == 0"; echo $?)" "$stopped exit code = $(exit_code_of "$stopped") (want 0)"
+  wait_until 15 "the job started again" runs_at_least 7100 started 2
+  second="$(start_info 7100 1)"
+  second_attempt="$(echo "$second" | cut -d' ' -f2)"
+  second_after="$(python3 -I -c "print('%.1f' % ($(echo "$second" | cut -d' ' -f3 | sed 's/^none$/0/') - $P5_STOP))")"
+  echo "second start: $(echo "$second" | cut -d' ' -f1), attempt $second_attempt, ${second_after}s after the stop began"
+  check P5b "$(is "'$second_attempt' == '1'"; echo $?)" "the released job ran again as attempt $second_attempt (want 1: the release took the attempt back)"
+  step "${DC[@]}" start "$stopped"
+  wait_until 90 "the SlowJob finished" runs_at_least 7100 finished 1
+  wait_until 10 "no SlowJob left" no_slow_left
+  echo "probe_runs for key 7100:"
+  print_runs 7100
+fi
+
+if want P6; then
+  echo
+  echo "== P6: MongoDB restarts with work in flight =="
+  echo "\$ App enqueue soak 600 --sleep-ms 200 --from 3000"
+  app_cmd enqueue soak 600 --sleep-ms 200 --from 3000
+  sleep 3
+  echo "SoakJob left before the stop: $(soak_left)"
+  P6_STOP="$(now)"
+  step docker stop "$(cid mongo)"
+  echo "mongo stopped in $(since "$P6_STOP")s"
+  sleep 20
+  echo "after 20 s of outage:"
+  for service in worker-a worker-b; do
+    failed="$(logs_since "$service" "$P6_STOP" | grep -c 'job claim failed')"
+    echo "  $service: $(state_of "$service"); 'job claim failed' lines: $failed"
+    echo "  first: $(logs_since "$service" "$P6_STOP" | grep -m1 'job claim failed')"
+  done
+  P6_START="$(now)"
+  step docker start "$(cid mongo)"
+  wait_until 60 "mongo is healthy" mongo_healthy
+  P6_BACK="$(now)"
+  echo "\$ App enqueue soak 100 --from 4000"
+  app_cmd enqueue soak 100 --from 4000
+  wait_until 240 "no SoakJob left" no_soak_left
+  echo "drained $(since "$P6_STOP")s after the stop, $(since "$P6_BACK")s after mongo was healthy"
+  rows="$(mq 'print(db.probe_rows.countDocuments({ $or: [{ jobKey: { $gte: 3000, $lt: 3600 } }, { jobKey: { $gte: 4000, $lt: 4100 } }] }))')"
+  echo "missing keys: $(mq 'const have = new Set(db.probe_rows.distinct("jobKey", { jobKey: { $gte: 3000, $lt: 4100 } }).map(Number)); const missing = []; for (let k = 3000; k < 3600; k++) if (!have.has(k)) missing.push(k); for (let k = 4000; k < 4100; k++) if (!have.has(k)) missing.push(k); print(missing.length ? missing.join(",") : "none")')"
+  check P6 "$(is "$rows == 700"; echo $?)" "rows for keys 3000..3599 and 4000..4099 = $rows (want 700: no lost job)"
+  for service in worker-a worker-b; do
+    running="$(docker inspect --format '{{.State.Running}}' "$(cid "$service")")"
+    code="$(exit_code_of "$service")"
+    check P6 "$(is "'$running' == 'true' or $code != 0"; echo $?)" "$service: $(state_of "$service") (want running, or exited non-zero)"
+    failed="$(logs_since "$service" "$P6_STOP" | grep -c 'job claim failed')"
+    check P6 "$(is "$failed >= 1"; echo $?)" "$service logged $failed 'job claim failed' lines from the stop on (want >= 1: not silent)"
+    host="$(hostname_of "$service")"
+    after="$(mq "print(db.probe_rows.countDocuments({ host: '$host', _id: { \$gte: ObjectId.createFromTime(Math.floor($P6_BACK)) } }))")"
+    check P6 "$(is "$after >= 1"; echo $?)" "$service performed $after jobs after mongo returned (want >= 1)"
+  done
+  echo
+  echo "longest silence per worker between the stop and the drain (gaps between log lines, and from the stop to the first line):"
+  for service in worker-a worker-b; do
+    logs_since "$service" "$P6_STOP" | python3 -I -c '
+import sys
+from datetime import datetime, timezone
+start = float(sys.argv[1])
+def parse(value):
+    head, _, frac = value.rstrip("Z").partition(".")
+    t = datetime.strptime(head, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
+    return t + float("0." + (frac or "0"))
+times = [start] + [parse(line.split(" ", 1)[0]) for line in sys.stdin if line[:2] == "20"]
+gaps = [(b - a, a) for a, b in zip(times, times[1:])]
+gap, at = max(gaps) if gaps else (0.0, start)
+print("  %s: %.1f s, from %.1f s after the stop" % (sys.argv[2], gap, at - start))
+' "$P6_STOP" "$service"
+  done
+  echo
+  echo "log volume during the outage (lines from the stop to the start of mongo):"
+  for service in worker-a worker-b; do
+    echo "  $service: $(logs_since "$service" "$P6_STOP" | python3 -I -c '
+import sys
+from datetime import datetime, timezone
+end = float(sys.argv[1])
+def parse(value):
+    head, _, frac = value.rstrip("Z").partition(".")
+    return datetime.strptime(head, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp() + float("0." + (frac or "0"))
+print(sum(1 for line in sys.stdin if line[:2] == "20" and parse(line.split(" ", 1)[0]) < end))
+' "$P6_START") lines"
+  done
+  dups="$(mq 'print(db.probe_duplicates.countDocuments({ jobKey: { $gte: 3000, $lt: 4100 } }))')"
+  echo
+  echo "duplicates for these keys: $dups"
+  unexplained=0
+  for line in $(mq 'db.probe_duplicates.find({ jobKey: { $gte: 3000, $lt: 4100 } }).forEach(d => print(Number(d.jobKey) + ":" + d.jobID + ":" + Number(d.attempt) + ":" + d.host))'); do
+    key="${line%%:*}"
+    rest="${line#*:}"
+    job_id="${rest%%:*}"
+    echo "  key $key job $job_id (run again as attempt $(echo "$rest" | cut -d: -f2) on $(echo "$rest" | cut -d: -f3))"
+    matched="$("${DC[@]}" logs worker-a worker-b 2>&1 | grep "$job_id" | grep 'recording its outcome failed' | head -1)"
+    if [ -n "$matched" ]; then
+      echo "    $matched"
+    else
+      echo "    no 'recording its outcome failed' line names this job"
+      unexplained=$((unexplained + 1))
+    fi
+  done
+  check P6 "$(is "$dups <= 8"; echo $?)" "duplicates = $dups (want <= 8: 4 slots x 2 workers in flight at the stop)"
+  check P6 "$(is "$unexplained == 0"; echo $?)" "duplicates without a 'recording its outcome failed' line = $unexplained (want 0)"
+fi
+
+if want P7; then
+  echo
+  echo "== P7: a MongoDB that accepts connections and never answers =="
+  wait_until 60 "the queue is empty" no_job_active
+  P7_PAUSE="$(now)"
+  step docker pause "$(cid mongo)"
+  sleep 3
+  echo
+  echo "-- P7a: docker stop -t 10 worker-a"
+  t="$(now)"
+  step docker stop -t 10 "$(cid worker-a)"
+  P7A="$(since "$t")"
+  echo "docker stop took ${P7A}s; worker-a $(state_of worker-a)"
+  echo
+  echo "-- P7b: docker stop -t 120 worker-b"
+  t="$(now)"
+  step docker stop -t 120 "$(cid worker-b)"
+  P7B="$(since "$t")"
+  echo "docker stop -t 120 took ${P7B}s; worker-b $(state_of worker-b)"
+  echo
+  echo "\$ docker logs -t worker-b, from the pause on"
+  logs_since worker-b "$P7_PAUSE"
+  echo
+  echo "\$ docker logs -t worker-a, from the pause on"
+  logs_since worker-a "$P7_PAUSE"
+  echo "MEASURED  P7a: worker-a: docker stop -t 10 took ${P7A}s, exit $(exit_code_of worker-a)"
+  check P7b "$(is "$P7B < 115"; echo $?)" "worker-b: stop took ${P7B}s, exit $(exit_code_of worker-b) (want under the 120 s timeout: stop() is bounded by the driver)"
+  step docker unpause "$(cid mongo)"
+  wait_until 60 "mongo is healthy" mongo_healthy
+  step "${DC[@]}" start worker-a worker-b
+  echo "\$ App enqueue soak 10 --from 5000"
+  app_cmd enqueue soak 10 --from 5000
+  wait_until 60 "no SoakJob left" no_soak_left
+  rows="$(mq 'print(db.probe_rows.countDocuments({ jobKey: { $gte: 5000, $lt: 5010 } }))')"
+  check P7 "$(is "$rows == 10"; echo $?)" "after unpause: rows for keys 5000..5009 = $rows (want 10)"
+  echo
+  echo "-- P7c: docker stop the worker running a 60 s job while MongoDB does not answer"
+  echo "\$ App enqueue slow 60 --from 7200"
+  app_cmd enqueue slow 60 --from 7200
+  wait_until 30 "the SlowJob started" runs_at_least 7200 started 1
+  host="$(mq 'print(db.probe_runs.findOne({ jobKey: 7200, phase: "started" }).host)')"
+  stopped="$(service_of_host "$host")"
+  P7C_PAUSE="$(now)"
+  step docker pause "$(cid mongo)"
+  t="$(now)"
+  step docker stop -t 10 "$host"
+  echo "docker stop -t 10 took $(since "$t")s; $stopped $(state_of "$stopped")"
+  step docker unpause "$(cid mongo)"
+  P7C_BACK="$(now)"
+  wait_until 60 "mongo is healthy" mongo_healthy
+  doc="$(job_doc SlowJob)"
+  echo "job document after the unpause: $doc"
+  echo
+  echo "\$ docker logs -t $stopped, from the pause on"
+  logs_since "$stopped" "$P7C_PAUSE"
+  echo "($(logs_since "$stopped" "$P7C_PAUSE" | grep -c .) lines)"
+  wait_until 120 "the job started again" runs_at_least 7200 started 2
+  second="$(start_info 7200 1)"
+  second_attempt="$(echo "$second" | cut -d' ' -f2)"
+  second_after="$(python3 -I -c "print('%.1f' % ($(echo "$second" | cut -d' ' -f3 | sed 's/^none$/0/') - $P7C_BACK))")"
+  echo "second start: $(echo "$second" | cut -d' ' -f1), attempt $second_attempt, ${second_after}s after the unpause"
+  echo "MEASURED  P7c: $stopped exit $(exit_code_of "$stopped"); the job ran again as attempt $second_attempt"
+  started="$(runs_of 7200 started)"
+  step "${DC[@]}" start "$stopped"
+  wait_until 90 "the SlowJob finished" runs_at_least 7200 finished 1
+  wait_until 10 "no SlowJob left" no_slow_left
+  echo "probe_runs for key 7200:"
+  print_runs 7200
+  check P7c "$(is "$(runs_of 7200 started) == 2 and $(runs_of 7200 finished) == 1"; echo $?)" "SlowJob 7200: started $(runs_of 7200 started), finished $(runs_of 7200 finished) (want 2 and 1: run again once, not lost)"
+fi
+
+if want P8; then
+  echo
+  echo "== P8: workers cut off from the network, MongoDB up =="
+  for service in worker-a worker-b; do echo "$service: $(state_of "$service")"; done
+  P8_CUT="$(now)"
+  step docker network disconnect "$NETWORK" "$(cid worker-a)"
+  step docker network disconnect "$NETWORK" "$(cid worker-b)"
+  echo "\$ App enqueue soak 100 --from 6000"
+  app_cmd enqueue soak 100 --from 6000
+  echo "waiting 45 s, past the driver's 30 s timeout"
+  sleep 45
+  for service in worker-a worker-b; do
+    echo "$service during the cut: $(state_of "$service"); 'job claim failed' lines: $(logs_since "$service" "$P8_CUT" | grep -c 'job claim failed')"
+  done
+  P8_BACK="$(now)"
+  step docker network connect "$NETWORK" "$(cid worker-a)"
+  step docker network connect "$NETWORK" "$(cid worker-b)"
+  wait_until 240 "no SoakJob left" no_soak_left
+  echo "drained $(since "$P8_BACK")s after the reconnect"
+  echo "first job after the reconnect, per host:"
+  mq "db.probe_rows.aggregate([{ \$match: { jobKey: { \$gte: 6000, \$lt: 6100 } } }, { \$group: { _id: '\$host', first: { \$min: '\$_id' }, rows: { \$sum: 1 } } }, { \$sort: { _id: 1 } }]).forEach(r => print('  ' + r._id + ': ' + r.rows + ' rows, first ' + (r.first.getTimestamp().getTime() / 1000 - $P8_BACK).toFixed(0) + ' s after the reconnect'))"
+  rows="$(mq 'print(db.probe_rows.countDocuments({ jobKey: { $gte: 6000, $lt: 6100 } }))')"
+  dups="$(mq 'print(db.probe_duplicates.countDocuments({ jobKey: { $gte: 6000, $lt: 6100 } }))')"
+  check P8 "$(is "$rows == 100"; echo $?)" "rows for keys 6000..6099 = $rows (want 100)"
+  check P8 "$(is "$dups == 0"; echo $?)" "duplicates for keys 6000..6099 = $dups (want 0)"
+  for service in worker-a worker-b; do
+    running="$(docker inspect --format '{{.State.Running}}' "$(cid "$service")")"
+    code="$(exit_code_of "$service")"
+    check P8 "$(is "'$running' == 'true' or $code != 0"; echo $?)" "$service: $(state_of "$service") (want running, or exited non-zero)"
+    echo
+    echo "\$ docker logs -t $service, from the cut on (the first 6 failure and driver lines, then a count)"
+    logs_since "$service" "$P8_CUT" | python3 -I -c '
+import sys
+shown = 0
+for line in sys.stdin:
+    if any(text in line for text in ("job claim failed", "recurring scheduler pass failed", "Failed to do handshake", "find or create a connection", "File a report on", "Solution(s):", "- Check ", "- If using")):
+        shown += 1
+        if shown > 6:
+            continue
+    print(line, end="")
+if shown > 6:
+    print("  ... %d failure and driver lines in all, %d not shown" % (shown, shown - 6))
+'
+  done
+fi
+
+echo
+echo "== summary =="
+echo "finished: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+echo "PASS: $PASSES  FAIL: $FAILURES"
+[ "$FAILURES" = 0 ] || exit 1

@@ -1,0 +1,67 @@
+== #305 Linux test run ==
+date:        2026-12-10T00:57:12Z
+cumulus:     3a855830549b1fa2a38596a4acaf36269242666d (HEAD b24e503) plus the working tree's Tests/ and Sources/
+swift image: swift@sha256:27e5cc21c07d96c69772d5ac5051c96fbb5c0ea4732ffcc598f173d8a29e4670
+swift:       Swift version 6.2.4 (swift-6.2.4-RELEASE)
+mongod:      8.3.17
+
+$ swift build --build-tests 2>&1 | tail -3
+[3499/3501] Write Objects.LinkFileList
+[3500/3501] Linking cumulusPackageTests.xctest
+Build complete! (104.35s)
+[exit status 0]
+build took 105s
+
+$ swift test --skip-build --filter QueueSoakTests 2>&1 | grep -vE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-10 00:59:02.159
+Test Suite 'Selected tests' passed at 2026-12-10 00:59:02.164
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.0 (0.0) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.2.4 (5ee435b15ad40ec)
+↳ Target Platform: aarch64-unknown-linux-gnu
+◇ Suite "Queue soak" started.
+◇ Test "with 100,000 failed jobs stored the claim plans an index scan of availableAt_1, no collection scan" started.
+◇ Test "2,000 jobs, 8 workers at concurrency 4: every job runs exactly once and none is left" started.
+✔ Test "with 100,000 failed jobs stored the claim plans an index scan of availableAt_1, no collection scan" passed after 0.288 seconds.
+✔ Test "2,000 jobs, 8 workers at concurrency 4: every job runs exactly once and none is left" passed after 9.038 seconds.
+✔ Suite "Queue soak" passed after 9.039 seconds.
+✔ Test run with 2 tests in 1 suite passed after 9.039 seconds.
+[exit status 0]
+
+$ swift test --skip-build --filter QueueSchedulerTests 2>&1 | grep -vE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-10 00:59:15.430
+Test Suite 'Selected tests' passed at 2026-12-10 00:59:15.430
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.0 (0.0) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.2.4 (5ee435b15ad40ec)
+↳ Target Platform: aarch64-unknown-linux-gnu
+◇ Suite "Queue scheduler" started.
+◇ Test "serve with jobs but no schedules starts no scheduler" started.
+◇ Test "an application booted for tests starts no scheduler" started.
+◇ Test "shutdown during a pass never leaves a claimed tick without its job" started.
+◇ Test "a failed pass is logged and tried again after pollInterval, and the next pass that succeeds runs the tick" started.
+◇ Test "two schedulers, two schedules, ten ticks: each schedule's job runs ten times, not twenty" started.
+◇ Test "serve runs the scheduler: a new schedule is recorded at start and runs at its next tick, unlisted" started.
+◇ Test "a scheduler starting after ten missed ticks enqueues the job once" started.
+◇ Test "after shutdown the scheduler claims no tick" started.
+◇ Test "db prepare, db seed, routes and assets build start no scheduler" started.
+◇ Test "two schedulers on one database at the same ticks enqueue one job per tick between them" started.
+◇ Test case passing 1 argument arguments → ["App", "assets", "build"] to "db prepare, db seed, routes and assets build start no scheduler" started.
+◇ Test case passing 1 argument arguments → ["App", "db", "seed"] to "db prepare, db seed, routes and assets build start no scheduler" started.
+◇ Test case passing 1 argument arguments → ["App", "db", "prepare"] to "db prepare, db seed, routes and assets build start no scheduler" started.
+◇ Test case passing 1 argument arguments → ["App", "routes"] to "db prepare, db seed, routes and assets build start no scheduler" started.
+✔ Test "serve with jobs but no schedules starts no scheduler" passed after 0.027 seconds.
+✔ Test "an application booted for tests starts no scheduler" passed after 0.041 seconds.
+✔ Test "db prepare, db seed, routes and assets build start no scheduler" with 4 test cases passed after 0.058 seconds.
+✔ Test "serve runs the scheduler: a new schedule is recorded at start and runs at its next tick, unlisted" passed after 0.115 seconds.
+✔ Test "a failed pass is logged and tried again after pollInterval, and the next pass that succeeds runs the tick" passed after 0.116 seconds.
+✔ Test "a scheduler starting after ten missed ticks enqueues the job once" passed after 0.122 seconds.
+✔ Test "two schedulers on one database at the same ticks enqueue one job per tick between them" passed after 0.255 seconds.
+✔ Test "after shutdown the scheduler claims no tick" passed after 0.255 seconds.
+✔ Test "two schedulers, two schedules, ten ticks: each schedule's job runs ten times, not twenty" passed after 0.357 seconds.
+✔ Test "shutdown during a pass never leaves a claimed tick without its job" passed after 0.551 seconds.
+✔ Suite "Queue scheduler" passed after 0.551 seconds.
+✔ Test run with 10 tests in 1 suite passed after 0.551 seconds.
+[exit status 0]

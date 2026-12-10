@@ -22,6 +22,12 @@ import VaporTesting
 // ends. A test process killed mid-case leaves its database behind; they are
 // all named `cumulus_test_queue_*` and safe to drop by hand.
 
+extension Tag {
+    /// The volume suite (`QueueSoakTests`), run by `bin/check`'s own soak
+    /// step with `CUMULUS_QUEUE_SOAK=1` and skipped elsewhere (#305).
+    @Tag static var soak: Self
+}
+
 /// A whole-second instant every case measures from, so stored instants
 /// reload equal and nothing sleeps.
 let t0 = Date(timeIntervalSince1970: 1_800_000_000)

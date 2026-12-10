@@ -2,8 +2,17 @@
 # The verification gate — single source of truth for "is this commit-worthy".
 # Called by /preflight, the issue-implementer agent, /implement-issue build,
 # and bin/setup. CI (.github/workflows/ci.yml) runs the guard plus the same
-# three steps as separate jobs for log granularity — keep them in sync with
+# four steps as separate jobs for log granularity — keep them in sync with
 # this file.
+#
+# The fourth step is the queue soak (#305): `QueueSoakTests` alone, with
+# CUMULUS_QUEUE_SOAK=1 (eight serving apps drain 2,000 jobs, and a claim's
+# `explain` runs over 100,000 stored jobs). It runs alone because it loads
+# the machine while the main run's suites run in parallel; the main run
+# reports it skipped. Budget: about 15 s on the development machine
+# (10.9-13.3 s measured for #305).
+# CUMULUS_SKIP_SOAK=1 skips the step; without MongoDB the suite skips
+# itself.
 #
 # bin/bench-rebuild is measurement (#26), not part of this gate — it is
 # never run here. bin/check-docker is the opt-in Docker proof (#119), also
@@ -15,7 +24,7 @@
 # CUMULUS_GENERATOR_BUILD=1 is set (`CUMULUS_GENERATOR_BUILD=1 swift test
 # --filter CumulusCLITests`, ~3 minutes) — skipped here and in the steps
 # below, and run instead as CI's own generator-linux/generator-macos
-# jobs, so this file's "the guard plus the same three steps" stays
+# jobs, so this file's "the guard plus the same four steps" stays
 # literally true.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -38,5 +47,12 @@ swift build --build-tests
 
 echo "== test =="
 swift test --skip-build
+
+echo "== queue soak (#305) =="
+if [ "${CUMULUS_SKIP_SOAK:-}" = "1" ]; then
+  echo "skipped: CUMULUS_SKIP_SOAK=1"
+else
+  CUMULUS_QUEUE_SOAK=1 swift test --skip-build --filter QueueSoakTests
+fi
 
 echo "Gate passed."

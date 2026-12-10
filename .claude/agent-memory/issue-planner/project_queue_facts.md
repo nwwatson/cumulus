@@ -133,6 +133,39 @@ review, macOS 6.4.2)**
 - Two ADR files share number 0021; "ADR 0021's rule for programmer errors"
   is `0021-optional-embedded-is-enforced-at-runtime.md`.
 
+**Volume and outage behaviour (probed 2026-12-09 planning #305, macOS 6.4.2,
+MongoKitten 7.16.3, mongod 8.3.17 through Docker Desktop's port proxy)**
+- Fast probe copy: `git archive HEAD | tar -x` into the scratchpad, then
+  `cp -cR <worktree>/.build <copy>/.build` (APFS clone). `swift build
+  --build-tests` took 113 s; a one-file rebuild plus one test about 30 s.
+- Soak: 2,000 jobs, `withServingApps(8)` at concurrency 4, short timings:
+  drained in 8.4-9.2 s, 0 duplicates, about 250 claims per worker. `perform`
+  is about 1 ms, so a worker rarely holds two jobs at once. With the claim's
+  `availableAt` line removed the queue never drains (8,000 duplicates).
+- Claim `explain` with 100,000 failed documents: `UPDATE <- LIMIT <- FETCH <-
+  IXSCAN(availableAt_1)`, 1 key, 1 document; without the index `UPDATE <-
+  SORT <- COLLSCAN`. `explain` of a findAndModify writes nothing.
+- `docker pause` on Mongo: no log for 31 s, then `job claim failed: The query
+  timed out`; later claims fail sooner with a driver `Failed to do handshake`
+  warning. `stop()` 1.5 s after the pause with a 2 s grace returned after
+  37 s (PR #320's reviewer saw 30.1 s). Task cancellation does not interrupt
+  a MongoKitten call, and no run produced a `CancellationError` from one.
+- `docker stop` then `start` on Mongo: usually one `job claim failed: No
+  hosts could be connected with` per second plus two driver warnings; once
+  in three runs the claim in flight hung silently for 15 s or more. After
+  the return the worker reconnects and runs a new job within 1 s.
+- Docker Desktop's port proxy accepts a TCP connection before mongod
+  listens: a fresh connect right after `docker start` waited out the 30 s
+  timeout. Do not read host-side recovery times as container-network times.
+- `swift test` has no tag filter (6.4): a `@Tag` needs an environment-gated
+  `.enabled(if:)` beside it for a script to run or skip the suite.
+- `.timeLimit` cannot stop a hung driver call (#329), so tests that break
+  the server stay out of the gate and go in a container probe. For a
+  `kind:risk` probe needing a worker binary, the plan put a consumer
+  package under `docs/demos/m<n>/<topic>/app/`, built only in `docker
+  build` (template Dockerfile shape with `--build-context cumulus=`).
+- `shutdownAsync` awaits the scheduler before the worker (read, not run).
+
 **Test helpers (found 2026-12-09 planning #318; read from source, not run)**
 - `JobRunner.run` turns what `perform` threw into a string; the error value
   is gone from `JobOutcome`. Anything that must rethrow needs the runner to
