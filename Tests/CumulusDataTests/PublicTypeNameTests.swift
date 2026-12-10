@@ -228,12 +228,12 @@ struct PublicTypeNameTests {
 
     // MARK: CumulusTesting (ADR 0028 decision 2)
 
-    @Test("the scanner finds exactly CumulusTesting's four public types")
+    @Test("the scanner finds exactly CumulusTesting's five public types")
     func scannerFindsCumulusTestingsSurface() throws {
         // `TestDatabase` is `package`: making it public again fails here.
         #expect(
             try Self.publicTopLevelTypeNames(in: Self.testingDirectories)
-                == ["Outbox", "RenderedForm", "SentMail", "TestBrowser"])
+                == ["JobNotPerformed", "Outbox", "RenderedForm", "SentMail", "TestBrowser"])
     }
 
     @Test(

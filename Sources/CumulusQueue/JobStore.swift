@@ -88,6 +88,14 @@ package struct JobStore: Sendable {
         }
     }
 
+    /// The stored jobs named `name` whose state is `ready`, oldest
+    /// `availableAt` first, then `enqueuedAt`, then `id`. Package-scoped:
+    /// the test call `enqueued(_:)` of ADR 0040 §9 reads through it.
+    package func ready(named name: String) async throws -> [JobRecord] {
+        try await JobRecord.where(\.name == name, \.state == .ready)
+            .sort(\.availableAt).sort(\.enqueuedAt).sort(\.id).all(on: db)
+    }
+
     /// Success: deletes the job. Returns whether `claim` still held it.
     package func succeed(id: ObjectID, claim: ObjectID) async throws -> Bool {
         let reply = try await collection.deleteOne(where: ["_id": id, "claim": claim])

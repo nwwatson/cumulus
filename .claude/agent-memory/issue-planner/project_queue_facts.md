@@ -133,6 +133,37 @@ review, macOS 6.4.2)**
 - Two ADR files share number 0021; "ADR 0021's rule for programmer errors"
   is `0021-optional-embedded-is-enforced-at-runtime.md`.
 
+**Test helpers (found 2026-12-09 planning #318; read from source, not run)**
+- `JobRunner.run` turns what `perform` threw into a string; the error value
+  is gone from `JobOutcome`. Anything that must rethrow needs the runner to
+  return it.
+- Public `enqueue` stamps with `queue.clock ?? wall clock`. A drain at an
+  instant before the wall clock never sees jobs enqueued inside jobs unless
+  `queue.clock` is set to that instant. `t0` cannot prove this (it is
+  future until 2027-01-15, past after); use an instant years in the past.
+- Nothing stored orders two jobs with the same `availableAt` millisecond:
+  the driver's `ObjectId` tail is random, so `_id` is not insertion order.
+- A job type with `retryDelay` zero is claimable again at the same instant;
+  it stops at `maxAttempts` (failed removes `availableAt`).
+- `DriverBoundaryTests`' public-surface scan does not cover
+  `Sources/CumulusTesting`; an offline grep of driver type names against
+  its 20 public declarations found no hit, so widening it is safe.
+- #329: a driver call in flight when its connection drops never returns,
+  and `.timeLimit` cannot break it. Wrap queue test runs in `timeout`
+  (`/usr/bin/timeout` exists on the dev machine); exit 124 = hang.
+- ADR 0040 §9 is silent on: stop or continue after a throwing job, which
+  error when several throw, jobs failed without throwing, a drain cap.
+  §6's "attempt every schedule, throw after the last" is the precedent.
+- `CumulusTesting → CumulusQueue` is in `Package.swift` since #294.
+- Owner's decision at #318's plan gate (2026-12-09): the drain finishes,
+  then throws for the first failed job in claim order — a thrown error
+  unchanged, or a CumulusTesting `JobNotPerformed` for a job failed without
+  running. A test helper must never pass over a recorded failure; propose
+  the throwing reading first next time. Recorded as ADR 0047 (extends 0040
+  §9), planned in #318 — a number claimed by a plan, not yet merged.
+- `extends` records never get a pointer in the parent ADR (0042 has none
+  to 0043/0045); only the README index line.
+
 **Jobs under `cumulus dev` and compose (probed 2026-12-09 planning #304,
 macOS 6.4.2 + Docker Desktop engine 29.8.2 linux/arm64)**
 - `App serve` with a job in `perform` takes 8.1–8.3 s from SIGTERM to exit

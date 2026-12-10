@@ -128,7 +128,7 @@ wait on one of the first three.
 - [ ] #166 — Gap: templates can't name Foundation/CumulusData types (carried from M2; `/design-api`; not needed before #297, ADR 0042 decision 11)
 - [x] #295 — ODM: conditional atomic updates and batches — `/design-api` (ADR 0046, 2026-12-09)
 - [x] #292 — Queue: store, enqueue, atomic claim, retries
-- [ ] #318 — CumulusTesting: `enqueued` and `performEnqueued`, ADR 0040 §9 (follow-up found planning #292; blocks #300 and #303)
+- [x] #318 — CumulusTesting: `enqueued` and `performEnqueued`, ADR 0040 §9 (follow-up found planning #292; blocks #300 and #303)
 - [x] #293 — Queue: worker loop, graceful shutdown, stale-claim recovery
 - [x] #294 — Queue: recurring jobs
 - [ ] #329 — Queue: a dropped Mongo connection mid-claim hangs shutdown and a #293 test forever (follow-up found building #294)

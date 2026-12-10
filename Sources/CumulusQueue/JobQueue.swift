@@ -197,6 +197,7 @@ public struct JobQueue: Sendable {
     /// with; `nil`, the default, means the database's own clock (the wall
     /// clock). Package-scoped: tests set it so a job enqueued from inside a
     /// running job is stamped on the same clock the worker claims with.
+    /// `performEnqueued(at:)` sets it for the length of a drain.
     package var clock: (@Sendable () -> Date)? {
         get { application.storage[ClockKey.self] }
         nonmutating set { application.storage[ClockKey.self] = newValue }
@@ -250,6 +251,16 @@ public struct JobQueue: Sendable {
             id: ObjectID(), name: J.name, payload: try BSONEncoder().encode(job), state: .ready,
             availableAt: availableAt?.snappedToBSONMillisecond ?? now, attempts: 0, enqueuedAt: now)
         try await JobStore(db: db).insert(record)
+    }
+
+    /// The stored jobs of type `J` whose state is `ready`, decoded, oldest
+    /// `availableAt` first. A payload that does not decode throws. Package-
+    /// scoped: CumulusTesting's `enqueued(_:)` wraps it, because that target
+    /// may not import the driver's types.
+    package func readyJobs<J: Job>(_ type: J.Type, on db: Database) async throws -> [J] {
+        try await JobStore(db: db).ready(named: J.name).map {
+            try BSONDecoder().decode(J.self, from: $0.payload)
+        }
     }
 
     /// Throws ``QueueError/duplicateName(name:first:second:)`` for the first

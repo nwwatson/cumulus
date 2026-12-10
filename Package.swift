@@ -147,8 +147,8 @@ let package = Package(
         // `Vapor` for `TestBrowser`'s `HTTPHeaders` and `ByteBuffer` (ADR
         // 0032 decision 1); the package already depends on both. `CumulusMail`
         // for `Outbox`, the recording delivery (ADR 0042 decision 8).
-        // `CumulusQueue` for the queue's test calls, `runRecurring(at:)`
-        // (ADR 0040 §9).
+        // `CumulusQueue` for the queue's test calls, `runRecurring(at:)`,
+        // `enqueued(_:)` and `performEnqueued(at:)` (ADR 0040 §9).
         .target(
             name: "CumulusTesting",
             dependencies: [
