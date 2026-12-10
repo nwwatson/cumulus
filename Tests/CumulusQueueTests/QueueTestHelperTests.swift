@@ -121,20 +121,6 @@ struct QueueTestHelperTests {
         }
     }
 
-    @Test("reset outside the testing environment traps, naming it")
-    func resetOutsideTestingTraps() async throws {
-        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
-            let app = try await Application.make(.development)
-            try await app.cumulus.queue.reset()
-        }
-        #if DEBUG
-            let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
-            #expect(stderr.contains("runs only in the .testing environment, not development"))
-        #else
-            _ = result
-        #endif
-    }
-
     // MARK: enqueued(_:)
 
     @Test("enqueued returns the ready jobs of one type, decoded, oldest availableAt first")

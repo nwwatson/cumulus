@@ -19,6 +19,14 @@ extension JobQueue {
     /// the tick a no-op. Also call it before counting jobs with
     /// ``enqueued(_:)``.
     ///
+    /// The first ``runRecurring(at:)`` after a reset runs every schedule's
+    /// latest past tick, as on a fresh database. To show that only one
+    /// schedule fires at an instant, tick once at an earlier instant first
+    /// and drain it with ``performEnqueued(at:)``.
+    ///
+    /// It empties the queue for every test that shares this database, so
+    /// tests that run in parallel on one database must not call it.
+    ///
     /// Indexes stay; only documents are deleted. Calling it on an app whose
     /// environment is not `.testing`, or before
     /// `app.cumulus.database.connect()`, is a programmer error and traps.
@@ -28,7 +36,7 @@ extension JobQueue {
     public func reset() async throws {
         guard application.environment == .testing else {
             preconditionFailure(
-                "queue.reset() empties the queue and runs only in the .testing environment, "
+                "queue.reset empties the queue and runs only in the .testing environment, "
                     + "not \(application.environment.name)")
         }
         guard let db = application.cumulus.database.current else {

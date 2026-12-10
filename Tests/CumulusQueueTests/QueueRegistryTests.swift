@@ -1,4 +1,5 @@
 import CumulusQueue
+import CumulusTesting
 import Testing
 import Vapor
 import VaporTesting
@@ -103,6 +104,20 @@ struct QueueRegistryTests {
         #if DEBUG
             let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
             #expect(stderr.contains("app.cumulus.queue.pollInterval must be greater than zero, got 0"))
+        #else
+            _ = result
+        #endif
+    }
+
+    @Test("queue.reset() outside the testing environment traps, naming it (ADR 0049)")
+    func resetOutsideTestingTraps() async throws {
+        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
+            let app = try await Application.make(.development)
+            try await app.cumulus.queue.reset()
+        }
+        #if DEBUG
+            let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
+            #expect(stderr.contains("runs only in the .testing environment, not development"))
         #else
             _ = result
         #endif

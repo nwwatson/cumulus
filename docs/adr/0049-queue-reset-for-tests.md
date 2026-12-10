@@ -32,10 +32,18 @@ left `ready` is drained by the next run's `performEnqueued`.
 
 ```swift
 // prose-swift: Tests/AppTests/SendDigestsJobTests.swift (#313)
+// Declared: .weekly(on: .monday, hour: 8, …) and .monthly(on: 1, hour: 8, …).
 @Test("Monday 08:00 UTC sends the weekly digest once")
 func weeklyDigestRunsOnItsTick() async throws {
     try await DigestsTestDatabase.withApp { app, db in
         try await app.cumulus.queue.reset()   // no jobs, and no schedule has run
+        // The first tick after a reset runs every schedule's latest past tick,
+        // so prime both schedules just after the monthly one (Thu 2026-01-01
+        // 08:00) and drain what that enqueued.
+        let primed = Date(timeIntervalSince1970: 1_767_254_460)   // 2026-01-01 08:01 UTC
+        try await app.cumulus.queue.runRecurring(at: primed)
+        try await app.cumulus.queue.performEnqueued(at: primed)
+
         let monday = Date(timeIntervalSince1970: 1_767_600_000)   // 2026-01-05 08:00 UTC
         try await app.cumulus.queue.runRecurring(at: monday)
         try await app.cumulus.queue.runRecurring(at: monday)      // same tick: nothing more
@@ -105,4 +113,13 @@ Cumulus diverges in two ways:
 - **#310 and #313** call `reset()` before ticking. prose-swift's
   `PublishScheduledPostsJobTests` (#311) may switch to `runRecurring` in a
   follow-up, but it does not need to.
+- **The first tick after a reset runs every schedule.** With no record, a
+  schedule runs its latest past tick (`runRecurring(at:)`'s doc), so `reset()` alone
+  cannot show that only one of several schedules fires at an instant. A
+  test that needs that primes every schedule at an earlier instant first,
+  as the sample does. Nothing clears jobs while keeping schedule records;
+  `performEnqueued` drains the primed jobs instead.
+- **`reset()` empties the queue for every test on that database.** Suites
+  that run in parallel on one database must not call it; prose-swift gives
+  each suite its own database.
 - No dependency. No storage or migration.

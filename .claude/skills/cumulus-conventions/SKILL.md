@@ -444,7 +444,9 @@ about a conflicting `#fileID` for every pair of views sharing a file name
   instant — its first call on an empty database runs every schedule. The
   schedule records outlive a test, so call `try await
   app.cumulus.queue.reset()` first (it empties `cumulus_jobs` and
-  `cumulus_recurring`; `.testing` only; ADR 0049).
+  `cumulus_recurring`; `.testing` only; ADR 0049). The first tick after a
+  reset runs every schedule's latest past tick, so to show one schedule
+  firing alone, prime at an earlier instant and drain it first.
   `try await app.cumulus.queue.enqueued(J.self)` lists the ready jobs of one
   type, and `performEnqueued(at:)` runs every job claimable at the instant,
   including those they enqueue, then rethrows the first failure (what
