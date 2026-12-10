@@ -29,6 +29,11 @@ public enum RouteError: Error, Equatable, CustomStringConvertible {
     /// (ADR 0044).
     case postChecksFormToken(path: String, file: String, line: Int)
 
+    /// A route whose path names one placeholder twice: a ``NestedResources``
+    /// whose `param` is its parent's. `req.parameters` would hold one value
+    /// for both (ADR 0057 decision 3).
+    case duplicatePlaceholder(path: String, name: String, file: String, line: Int)
+
     public var description: String {
         switch self {
         case .placeholderCount(let pattern, let expected, let found, let file, let line):
@@ -43,6 +48,8 @@ public enum RouteError: Error, Equatable, CustomStringConvertible {
             "\(method) \(path) needs signed cookies; call try app.cumulus.secrets.configure() before app.cumulus.routes(_:)"
         case .postChecksFormToken(let path, let file, let line):
             "\(file):\(line): PostRoute(\"\(path)\") is outside Group(formToken: .skip); a browser form posts to a Resource and answers with FormOutcome"
+        case .duplicatePlaceholder(let path, let name, let file, let line):
+            "\(file):\(line): \(path) names :\(name) twice; give the nested resource a param: unlike its parent's"
         }
     }
 }

@@ -498,6 +498,16 @@ helper struct. A target that applies the plugin must link CumulusData (the
   again in `static var body`; routes nobody links to (`/up`) are written
   inline in `body` only. Forgetting the `body` line makes the helper link
   to a 404 — keep the two lists adjacent.
+- Member and nested writes (ADR 0057): Rails' `member { post :send_newsletter }`
+  is `Member(of: adminNewsletters, post: "send_newsletter",
+  Admin.NewslettersController.sendNewsletter)` — `(Request, P) -> FormOutcome`,
+  `Routes.x.path(id)`. Rails' nested `resources :subscriber_labelings` is
+  `NestedResources(under: adminSubscribers, param: "label_id", create:,
+  destroy:)` — `create(_:subscriberID:)`, `destroy(_:subscriberID:labelID:)`,
+  `path(parent)` / `path(parent, value)`. The parent's placeholder keeps its
+  own name, so `param:` must differ (`RouteError.duplicatePlaceholder`). Both
+  check the form token; list each beside its parent (filters come from the
+  group it is listed in). A member GET stays a `Get`.
 - `cumulus routes` (#114) prints `app.cumulus.routeTable`, one aligned line
   per route in registration order. A `Resources` row shows its role
   (`PostsController#show`); a `Root`/`Get` row shows the controller and its
@@ -620,8 +630,8 @@ helper struct. A target that applies the plugin must link CumulusData (the
     `Group(formToken: .skip)` (else `RouteError.postChecksFormToken`,
     ADR 0044; named `PostRoute` so an app keeps its `Post` model name,
     ADR 0048). Collection actions only. A browser form posting to it sets
-    `data-turbo="false"`. Every other write stays on `Resource`/`Resources`
-    plus `FormOutcome`;
+    `data-turbo="false"`. Every other write stays on `Resource`/`Resources`/
+    `Member`/`NestedResources` plus `FormOutcome`;
   - never name a cookie starting `authenticity_token` (Turbo matches by
     prefix);
   - checks stay on in tests: load the form page into a `TestBrowser`

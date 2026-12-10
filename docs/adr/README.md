@@ -58,3 +58,4 @@ sessions append here before implementation begins.
 - [0049 — `queue.reset()`: a test empties the queue before it ticks a schedule](0049-queue-reset-for-tests.md)
 - [0050 — `BaseURL.origin` is public](0050-baseurl-origin-is-public.md)
 - [0051 — Generated templates import Foundation and CumulusData](0051-template-imports.md)
+- [0057 — `Member` and `NestedResources`: custom member writes and nested writes that check the form token](0057-member-actions-and-nested-resources.md)
