@@ -381,7 +381,11 @@ test that `db prepare` starts no worker.
   job may ignore cancellation. *Rejected:* a deadline around each driver
   call. It would bound a claim but not a job stuck in its own query, and an
   abandoned claim can still claim a job on the server. *Added 2026-12-09
-  while implementing #329.*
+  while implementing #329.* The 12 seconds is the queue's share of
+  shutdown, not the process's: Vapor stops its HTTP server after the
+  lifecycle handlers, and with requests in flight that can add up to its
+  `shutdownTimeout` (10 seconds by default). #345 tracks the generated app's
+  total stop budget.
 - **No database:** a worker that cannot reach MongoDB logs each failed claim
   and keeps trying with the same interval; `/up` (ADR 0019) already reports
   the database down.

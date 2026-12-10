@@ -119,7 +119,10 @@ package final class QueueWorker: Sendable {
     /// is never written, so each running job comes back when its lease
     /// expires, with its attempt counted. The worst case with
     /// `QueueBootHandler.shutdownAsync` is the scheduler's margin, then this
-    /// limit: 12 s, under the 15 s the generated app gives. The
+    /// limit: 12 s. That is the queue's share of shutdown: Vapor stops its
+    /// HTTP server after the lifecycle handlers, which can add up to its
+    /// `shutdownTimeout` (10 s by default) with requests in flight (#345
+    /// tracks the generated app's total budget). The
     /// measurements are in `docs/demos/m3/queue-claiming/transcript.txt`
     /// (P7).
     package func stop() async {
@@ -133,8 +136,10 @@ package final class QueueWorker: Sendable {
         if await !finished(task, within: stopLimit) {
             logger.error(
                 """
-                queue: the worker did not stop within \(stopLimit): a MongoDB call or a job has not returned. \
-                Giving up; a job it still holds stays running until its lease expires, then runs again with \
+                queue: the worker did not stop within \(stopLimit): a job has not returned or a MongoDB call \
+                has not returned. Giving up. A job that ignored cancellation had its claim released, so it may \
+                be claimed again while it is still running here (no attempt is counted); a claim or release \
+                that was not written leaves the job running until its lease expires, then it runs again with \
                 that attempt counted
                 """)
         }

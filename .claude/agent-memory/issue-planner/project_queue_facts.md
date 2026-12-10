@@ -231,5 +231,40 @@ macOS 6.4.2 + Docker Desktop engine 29.8.2 linux/arm64)**
   that target to its dependencies (`CumulusTesting` already links
   CumulusQueue); prefer that to a text scan of the source.
 
+**Why a driver call hangs, and bounding `stop()` (probed 2026-12-09 planning
+#329, macOS 6.4.2, MongoKitten 7.16.3; upstream master identical)**
+- #329's own account was wrong; the earlier "#329: never returns" lines in
+  this file are the special case below. Two driver defects:
+  (1) `Connection.swift:345-359` — the timeout child's `Task.sleep` throws
+  on cancellation before `promise.fail`, and the body's
+  `promise.futureResult.get()` ignores cancellation, so **a cancelled call
+  has no timeout**; (2) `Cluster.swift:711-716` — `disconnect()` empties the
+  pool before closing, so the close callback's `remove(connection:)` never
+  reaches `cancelQueries`.
+- Measured with `findOne(["$where": "sleep(4000) || true"])` in flight (the
+  recipe for a real driver call that is in flight on demand): nothing done
+  4.05 s; cancel only 4.04 s; `Database.close()` only → `The query timed
+  out` at 30.006 s; close then cancel → not returned after 75 s.
+- The worker's `group.cancelAll()` at grace expiry is what makes a claim
+  hang forever. Never cancel a task to "unstick" a MongoKitten call.
+- A task group cannot bound a wait (it awaits every child, and `await
+  task.value` ignores the awaiter's cancellation). What works, compiled
+  clean under warnings-as-errors: two unstructured tasks (timer, watcher)
+  and a `CheckedContinuation` held in a `Mutex<…?>` resumed once.
+- Closing the app's database mid-drain (300 jobs) hung a worker call in 8
+  rounds of 15; mid-pass over 40 due schedules, 5 of 15. Loop "until first
+  hit, at most N rounds" for a real-fault test.
+- A test that closes the database must do it between two claims (a
+  returned-claims counter + a long poll interval), or the next "claim
+  failed" log is 30 s away. Under a loaded machine the in-flight rate was 2
+  runs in 3, not the issue's 2 in 82.
+- `swift test --filter CumulusQueueTests` matches the target (110 tests).
+- The CLI pins (`DevRunnerTests:169`, `NewCommandTests:998`) require the
+  stop timeout ≥ grace + a literal 2 s.
+- Coordinator constraint seen on #329: a plan may be limited to named
+  directories; then an ADR change is an in-place dated note (as #294's in
+  0040 §6), since a new record needs `docs/adr/README.md`. Flag the
+  README's "never edited" rule for the owner.
+
 Related: [[cumulus-odm-write-facts]], [[cumulus-fixture-and-test-facts]],
 [[cumulus-public-type-naming-facts]].

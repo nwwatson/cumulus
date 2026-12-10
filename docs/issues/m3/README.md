@@ -131,7 +131,9 @@ wait on one of the first three.
 - [x] #318 — CumulusTesting: `enqueued` and `performEnqueued`, ADR 0040 §9 (follow-up found planning #292; blocks #300 and #303)
 - [x] #293 — Queue: worker loop, graceful shutdown, stale-claim recovery
 - [x] #294 — Queue: recurring jobs
-- [x] #329 — Queue: a dropped Mongo connection mid-claim hangs shutdown and a #293 test forever (follow-up found building #294; `stop()` is bounded, ADR 0040 §7; the upstream MongoKitten report is pending, the owner files it after merge)
+- [x] #329 — Queue: a dropped Mongo connection mid-claim hangs shutdown and a #293 test forever (follow-up found building #294; `stop()` is bounded, ADR 0040 §7; the upstream report is #346)
+- [ ] #345 — Gap: the generated app's stop budget misses Vapor's HTTP server stop and the queue's 12 s worst case; covers the CLI pins, `compose.yaml:44` and the ADR's "grace plus a margin" (follow-up found reviewing #344)
+- [ ] #346 — Report the MongoKitten defects upstream: a cancelled task loses its query timeout and `MongoCluster.disconnect()` leaves in-flight queries pending (follow-up found reviewing #344)
 - [x] #331 — Gap: CumulusCore's `Post` route value is ambiguous with an app's `Post` model (ADR 0048: renamed `PostRoute`; found porting #311)
 - [x] #305 — Risk: claiming and recurring enqueue under concurrent workers and crashes
 - [x] #296 — ODM: after-write hooks, or the verdict against them (verdict: explicit call, ADR 0040 §8; closes with ADR 0040's PR)

@@ -669,6 +669,35 @@ their own.
 
 ---
 
+## Review fixes (round 2, approved 2026-12-09)
+
+The PR #344 review had no Blocking findings and four Should Fix items. The owner approved fixing all four on this branch as **one commit**: "Address #344's review: queue's share of shutdown, give-up line, follow-ups". Its body names M3, #329 and the review.
+
+1. **The 12 s is the queue's share, not the process's.** Reword these three places:
+   - `docs/adr/0040-queue.md` §7, the "Shutdown is bounded" bullet (around line 371-375, "so the process can exit: 12 seconds at worst").
+   - `Sources/CumulusQueue/QueueWorker.swift` `stop()` doc comment (around line 120-122, "12 s, under the 15 s the generated app gives").
+   - `Sources/CumulusQueue/QueueBootHandler.swift` doc comment (around line 25).
+
+   Each should say that 12 s is the queue's share of shutdown. Vapor's HTTP server stop runs after the lifecycle handlers and can add up to its `shutdownTimeout` (10 s by default) while requests are in flight. #345 tracks the generated app's total stop budget. In the ADR, append this to the existing dated 2026-12-09 #329 note; do not add a new section.
+2. **The worker's give-up log line** in `QueueWorker.stop()` (around line 134-139) must cover both ways the limit is reached:
+   - **A job ignores cancellation.** Its claim was already released at grace expiry, so another worker can claim it while it is still running in this process. No attempt is counted.
+   - **A MongoDB call has not returned.** A claim or release may not have been written. A job this process still holds runs again after its lease expires, with that attempt counted.
+
+   Keep the line to one log statement, starting "queue: the worker did not stop within \(stopLimit)". If a test pins the old wording, update the test. `stopGivesUpOnAJobThatNeverReturns` and the close-mid-flight tests check for "did not stop within". Do not change behaviour.
+3. **Follow-ups filed by the orchestrator:**
+   - #345: the generated app's stop budget misses Vapor's HTTP server stop and the queue's 12 s worst case. It covers the CLI pins, `compose.yaml:44` and the ADR's "grace plus a margin".
+   - #346: report the MongoKitten defects upstream.
+
+   In `docs/issues/m3/README.md`:
+   - Add an unticked box for each, right after the #329 line.
+   - Change #329's note from "the upstream MongoKitten report is pending, the owner files it after merge" to "the upstream report is #346".
+   - Ledger format: `- [ ] #345 — Gap: … (follow-up found reviewing #344)`.
+4. **`Closes #329` stays.** #346 now tracks the remaining criterion, so #329 can close on merge. The orchestrator edits the PR body; the implementer does nothing here.
+
+**Nit:** commit the modified files under `.claude/agent-memory/` (issue-planner and issue-reviewer) in the same commit.
+
+Not in scope: anything in `Sources/cumulus`, `Tests/CumulusCLITests` or `compose.yaml` (#345 covers those).
+
 ## Appendix: upstream report draft (for the owner to file)
 
 Repository: `orlandos-nl/MongoKitten`. Seen in 7.16.3; `master` had the same
