@@ -457,3 +457,25 @@ method, about 20 additive lines in the queue), but it adds a target
 dependency edge, changes when the queue switches on (R1), needs three
 readings settled at the gate, and its tests are Mongo-backed with one
 scratch database per case.
+
+## Amendment 1: review fixes (approved by the user after the PR #343 review)
+
+These four non-blocking findings from the review are now in scope. Where they conflict with the Non-Goals above, this amendment overrides them (specifically, the "not registered" messages may now change).
+
+1. **A sender that was set and later cleared.** `Mail.deliverLater(on:)` must also refuse with `MailDeliveryError.noSender`, storing nothing, when `queue.application.cumulus.mail.defaultFrom == nil`. That covers the job still being registered from an earlier non-nil assignment. Keep the doc's claim "Without a sender this throws `noSender`, storing nothing" true. Add a test, `clearedSenderIsRefusedAtEnqueue`: set the sender, clear it, call `deliverLater`, expect `.noSender` and zero stored jobs. This can be Mongo-free if it throws before touching the store, as the existing `neverConfiguredSenderIsRefusedAtEnqueue` does. The `.noSender` arm of `unretryableErrorFailsTheJobAtOnce` stays: it reaches delivery through a job that was already stored, which is still possible.
+2. **The "not registered" advice.** `QueueError.unregistered`'s description (`Sources/CumulusQueue/QueueError.swift`) and the runner's permanent-fail message (`Sources/CumulusQueue/JobRunner.swift`, around line 150) must stop sending a framework job's owner to `app.cumulus.queue.jobs`. CumulusQueue cannot name CumulusMail, so make the advice generic:
+   - for an app job: add `X.self` to `app.cumulus.queue.jobs`;
+   - for a framework job: name the configuration that registers it in that process, for example `app.cumulus.mail.defaultFrom` for `Cumulus.DeliverMail`. This must hold in every process that runs workers.
+
+   Mentioning the mail example is fine in a string; the code must not import or reference the CumulusMail module. Keep the job's name in both messages. The test `QueueIntegrationTests.swift:229` asserts that the job is "naming it"; keep that passing. Change only these two strings: no behaviour change in the runner, and nothing else in `Sources/CumulusQueue` beyond item 4.
+3. **The enqueue guard checks the type.** In `deliverLater`, compare `ObjectIdentifier(registeredType) == ObjectIdentifier(DeliverMailJob.self)`, not just the name. An app job that claims the stored name `Cumulus.DeliverMail` must then make `deliverLater` throw `.noSender`, never `QueueError.unregistered`. Add a test if it is cheap (Mongo-free).
+4. **Stale queue docs.** Doc comments only:
+   - `Sources/CumulusQueue/ServeCommandWithWorkers.swift` (around lines 5–6): the serve wrap is also installed when a framework job is registered.
+   - `JobQueue.enqueue`'s `///` doc (`Sources/CumulusQueue/JobQueue.swift`, around lines 247–248): it throws when the type is not in `jobs`, not scheduled, and not a framework job.
+
+Nits from the review, also in scope since they're cheap:
+- `DeliverLaterTests.swift:271`: replace the unawaited shutdown `Task` in `defer` with the do/catch shape the other cases use.
+- `DeliverLaterTests.swift:94-95`: drop the redundant derived-header comparison, or keep it if it documents intent.
+- `DeliverLaterTests.swift:193`: fix the "Arm one" comment.
+
+Coordination: since the plan was written, `origin/master` has been merged into the branch (ed3c6b8). It brought nothing in `Sources/CumulusQueue`.
