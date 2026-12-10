@@ -606,11 +606,12 @@ about a conflicting `#fileID` for every pair of views sharing a file name
     decision 4); never a browser form (combines with `before:`; inner groups
     are skipped too and cannot turn it back on);
   - a caller that must get a 200 rather than a redirect (RFC 8058 forbids a
-    redirect for one-click unsubscribe) uses `Post("unsubscribe",
+    redirect for one-click unsubscribe) uses `PostRoute("unsubscribe",
     UnsubscribesController.create)`. Its action returns any
     `AsyncResponseEncodable` and it boots only inside
     `Group(formToken: .skip)` (else `RouteError.postChecksFormToken`,
-    ADR 0044). Collection actions only. A browser form posting to it sets
+    ADR 0044; named `PostRoute` so an app keeps its `Post` model name,
+    ADR 0048). Collection actions only. A browser form posting to it sets
     `data-turbo="false"`. Every other write stays on `Resource`/`Resources`
     plus `FormOutcome`;
   - never name a cookie starting `authenticity_token` (Turbo matches by

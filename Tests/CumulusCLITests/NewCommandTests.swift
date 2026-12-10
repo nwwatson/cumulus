@@ -489,7 +489,7 @@ struct NewCommandTests {
     }
 
     /// Where the form token starts and what skips it (#302, ADR 0041
-    /// decisions 3 and 4, ADR 0044's `Post`). The generated app has no form, so the README is
+    /// decisions 3 and 4, ADR 0044's `PostRoute`). The generated app has no form, so the README is
     /// where a developer learns the rule.
     @Test("the README says where the form token starts")
     func readmeSaysWhereTheFormTokenStarts() throws {
@@ -515,7 +515,8 @@ struct NewCommandTests {
                 "Group(before: StartFormToken()) {", "Group(formToken: .skip) {",
                 "{ context.csrfTokenField }", "{ context.csrfMetaTags }",
                 "try app.cumulus.secrets.configure()", "SECRET_KEY_BASE", "form_token", "TestBrowser", "422",
-                "Post(\"unsubscribe\", UnsubscribesController.create)", "data-turbo=\"false\"", "RFC 8058",
+                "PostRoute(\"unsubscribe\", UnsubscribesController.create)", "data-turbo=\"false\"",
+                "RFC 8058",
             ] {
                 #expect(section.contains(pin), "the Forms section lacks \(pin)")
             }
