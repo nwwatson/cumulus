@@ -1,0 +1,4 @@
+@template(authors: [ObjectID: String], authorID: ObjectID, publishedAt: Date)
+<!-- the generated file imports Foundation and CumulusData (ADR 0051): a prop names ObjectID, an expression names Date -->
+<p>{ authors[authorID] ?? "Unknown author" }</p>
+<p>{ publishedAt > Date(timeIntervalSince1970: 0) ? "after the epoch" : "at or before the epoch" }</p>

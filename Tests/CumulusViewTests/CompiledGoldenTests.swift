@@ -1,3 +1,4 @@
+import CumulusData
 import CumulusView
 import Foundation
 import Testing
@@ -21,7 +22,7 @@ struct CompiledGoldenParityTests {
     /// The number of mirrored copies, pinned so a discovery that resolves
     /// nothing reports red instead of running zero parameterised cases. Bump it
     /// when a copy is deliberately added or removed.
-    static let expectedMirroredCount = 33
+    static let expectedMirroredCount = 34
 
     static let testsRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // CumulusViewTests
@@ -170,6 +171,21 @@ struct CompiledGoldenRenderTests {
 
         #expect(html.contains("<h1>Hello</h1>"))
         #expect(html.contains("<p>Signed in as Nick</p>"))
+    }
+
+    /// ADR 0051: the generated file imports Foundation and CumulusData, so a
+    /// prop is typed with `ObjectID` and an expression calls `Date(…)`.
+    @Test("a template names ObjectID in a prop and Date in an expression")
+    func importedNamesRender() {
+        let authorID = ObjectID()
+        let html = CodegenImportedNames(
+            authors: [authorID: "Ada"],
+            authorID: authorID,
+            publishedAt: Date(timeIntervalSince1970: 86_400)
+        ).renderedHTML()
+
+        #expect(html.contains("<p>Ada</p>"))
+        #expect(html.contains("<p>after the epoch</p>"))
     }
 
     @Test("an optional prop left nil renders no conditional block")
