@@ -248,8 +248,49 @@ extension ValidationRule {
         unique(FieldPath(Condition<M>.path(keyPath)), message) { $0[keyPath: keyPath] }
     }
 
+    /// No other document holds the same string, compared ignoring case when
+    /// `caseSensitive` is `false`: "VIP" and "vip" collide, and each keeps
+    /// the case it was stored in. Rails analogue: `validates :name,
+    /// uniqueness: { case_sensitive: false }` (ADR 0056 §2).
+    ///
+    /// ```swift
+    /// static var indexes: [Index<SubscriberLabel>] {
+    ///     [Index(\.name, unique: true, caseInsensitive: true)]
+    /// }
+    /// static var validations: [ValidationRule<SubscriberLabel>] {
+    ///     [.presence(\.name), .unique(\.name, caseSensitive: false)]
+    /// }
+    /// ```
+    ///
+    /// The check is sent with the collation of
+    /// `Index(…, caseInsensitive: true)` (`{locale: "en", strength: 2}`:
+    /// case ignored, accents not), so it uses that index and agrees with it.
+    /// Declare the index too: two writers can both pass this check, and the
+    /// index's refusal becomes this same error on this field (ADR 0026 §6).
+    /// `caseSensitive: true` is `.unique(_:message:)`.
+    public static func unique(
+        _ keyPath: KeyPath<M, String> & Sendable, caseSensitive: Bool,
+        message: String = "has already been taken"
+    ) -> ValidationRule {
+        unique(FieldPath(Condition<M>.path(keyPath)), message, caseSensitive: caseSensitive) {
+            $0[keyPath: keyPath]
+        }
+    }
+
+    /// `unique(_:caseSensitive:message:)` on an optional field; `nil` is not
+    /// checked, as in `unique(_:message:)` on an optional.
+    public static func unique(
+        _ keyPath: KeyPath<M, String?> & Sendable, caseSensitive: Bool,
+        message: String = "has already been taken"
+    ) -> ValidationRule {
+        unique(FieldPath(Condition<M>.path(keyPath)), message, caseSensitive: caseSensitive) {
+            $0[keyPath: keyPath]
+        }
+    }
+
     private static func unique<V: Encodable & Sendable>(
-        _ field: FieldPath, _ message: String, value: @escaping @Sendable (M) -> V?
+        _ field: FieldPath, _ message: String, caseSensitive: Bool = true,
+        value: @escaping @Sendable (M) -> V?
     ) -> ValidationRule {
         ValidationRule(.unique, field: field, message: message) { model, errors, write in
             guard let value = value(model) else { return }
@@ -258,7 +299,15 @@ extension ValidationRule {
             var others = Query<M>()
             others.conditions.append([field.string: Condition<M>.bson(value, at: field.string)])
             others.conditions.append(["_id": ["$ne": model.id] as Document])
-            if try await others.exists(on: write.db) { errors.add(field: field, message) }
+            let taken: Bool
+            if caseSensitive {
+                taken = try await others.exists(on: write.db)
+            } else {
+                let cursor = write.db.mongo[M.collection].find(others.filter).limit(1).project(["_id": 1])
+                cursor.command.collation = IndexPreparer.caseInsensitiveCollation
+                taken = try await cursor.firstResult() != nil
+            }
+            if taken { errors.add(field: field, message) }
         }
     }
 }
