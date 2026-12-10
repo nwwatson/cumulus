@@ -23,6 +23,19 @@ struct BaseURLTests {
         #expect(try BaseURL(input).origin == origin)
     }
 
+    @Test("origin and description are the normalised origin, public to apps (ADR 0050)")
+    func originIsReadable() async throws {
+        let withPort = try BaseURL("HTTP://Example.com:8443/")
+        #expect(withPort.origin == "http://example.com:8443")
+        #expect(withPort.description == "http://example.com:8443")
+        #expect("\(withPort)/uploads/a.png" == "http://example.com:8443/uploads/a.png")
+
+        let app = try await Application.make(.testing)
+        #expect(app.cumulus.baseURL.origin == "http://localhost:8080")
+        #expect(app.cumulus.baseURL.description == "http://localhost:8080")
+        try await app.asyncShutdown()
+    }
+
     @Test(
         "anything but an origin is refused",
         arguments: [
