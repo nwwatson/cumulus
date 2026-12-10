@@ -1,4 +1,5 @@
 import CumulusCore
+import CumulusQueue
 import Vapor
 
 /// The application's mail settings: how mail is delivered and who sends it.
@@ -28,10 +29,21 @@ public struct MailService: Sendable {
     /// `deliverNow(on:)` refuses with ``MailDeliveryError/noSender`` without
     /// one (ADR 0043 decision 1).
     ///
+    /// Setting a sender also registers the job behind `deliverLater(on:)`,
+    /// registers `cumulus_jobs` with `db prepare`, and makes `App serve` run
+    /// the job workers that send queued mail. Set it in `configure(_:)`, not
+    /// later, so every process of the app knows the job; setting `nil`
+    /// registers nothing.
+    ///
     /// Rails analogue: `default from:`.
     public var defaultFrom: EmailAddress? {
         get { application.storage[DefaultFromKey.self] }
-        nonmutating set { application.storage[DefaultFromKey.self] = newValue }
+        nonmutating set {
+            application.storage[DefaultFromKey.self] = newValue
+            if newValue != nil {
+                application.cumulus.queue.registerFrameworkJob(DeliverMailJob.self)
+            }
+        }
     }
 }
 

@@ -1,6 +1,11 @@
+import CumulusData
 import CumulusMail
+import CumulusTesting
 import CumulusView
+import Foundation
+import MongoKitten
 import Synchronization
+import Testing
 import Vapor
 
 /// A hand-written mail layout: what `layouts/mailer.html` compiles to,
@@ -211,5 +216,45 @@ func withBareMailApp(
         try? await app.asyncShutdown()
         throw error
     }
+    try await app.asyncShutdown()
+}
+
+/// `TestDatabase.url` with its database replaced by a fresh scratch name,
+/// `cumulus_test_mail_<12 hex>`.
+func scratchMailDatabaseURL() throws -> String {
+    var components = try #require(
+        URLComponents(string: TestDatabase.url),
+        "CUMULUS_TEST_MONGO_URL is not a single-host URL; cannot derive a scratch database")
+    let suffix = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(12)
+    components.path = "/cumulus_test_mail_\(suffix)"
+    return try #require(components.string)
+}
+
+/// A bare testing application with a sender, connected to its own scratch
+/// database (the queue claims the oldest job in the whole collection, so
+/// cases must not share one), handed to `test` with that database. The
+/// database is dropped and the application shut down on both paths.
+func withQueuedMailApp(
+    defaultFrom: EmailAddress? = EmailAddress("news@example.com", name: "Example News"),
+    _ test: (Application, Database) async throws -> Void
+) async throws {
+    let url = try scratchMailDatabaseURL()
+    let app = try await Application.make(.testing)
+    let db: Database
+    do {
+        db = try await app.cumulus.database.connect(to: url)
+        app.cumulus.mail.defaultFrom = defaultFrom
+    } catch {
+        try? await app.asyncShutdown()
+        throw error
+    }
+    do {
+        try await test(app, db)
+    } catch {
+        try? await db.mongo.drop()
+        try? await app.asyncShutdown()
+        throw error
+    }
+    try? await db.mongo.drop()
     try await app.asyncShutdown()
 }

@@ -203,12 +203,33 @@ public struct JobQueue: Sendable {
         nonmutating set { application.storage[ClockKey.self] = newValue }
     }
 
+    /// The job types other framework targets register for themselves, such
+    /// as CumulusMail's `DeliverMailJob` (ADR 0042 decision 6). Not part of
+    /// ``jobs``: an app never lists them. Empty by default.
+    package var frameworkJobs: [any Job.Type] {
+        application.storage[FrameworkJobsKey.self] ?? []
+    }
+
+    /// Registers `type` as a framework job, once, and does what setting
+    /// ``jobs`` does: registers `cumulus_jobs` with `db prepare` and installs
+    /// the queue. Called from `configure(_:)`-time settings of the owning
+    /// target, never from an enqueue (ADR 0040 §1).
+    package func registerFrameworkJob(_ type: any Job.Type) {
+        var types = frameworkJobs
+        if !types.contains(where: { ObjectIdentifier($0) == ObjectIdentifier(type) }) {
+            types.append(type)
+            application.storage[FrameworkJobsKey.self] = types
+        }
+        application.cumulus.registerFrameworkModel(JobRecord.self)
+        installOnce()
+    }
+
     /// Every job type a stored name can resolve to: ``jobs``, then each
-    /// scheduled type in ``recurring``. The one list ``enqueue(_:)``, the
-    /// boot check and the runner consult, so a later source of types (the
-    /// framework's own) is added here once.
+    /// scheduled type in ``recurring``, then the framework's own
+    /// (``frameworkJobs``). The one list ``enqueue(_:)``, the boot check and
+    /// the runner consult.
     package var registeredTypes: [any Job.Type] {
-        jobs + recurring.map(\.jobType)
+        jobs + recurring.map(\.jobType) + frameworkJobs
     }
 
     /// The first registered type stored under `name` — how a worker turns
@@ -332,4 +353,8 @@ private struct WorkerKey: StorageKey {
 
 private struct SchedulerKey: StorageKey {
     typealias Value = RecurringScheduler
+}
+
+private struct FrameworkJobsKey: StorageKey {
+    typealias Value = [any Job.Type]
 }

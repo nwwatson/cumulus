@@ -45,6 +45,7 @@ public struct EmailAddress: Codable, Sendable, Equatable {
 /// }
 ///
 /// try await mailer.confirmation(subscriber, token: token).deliverNow(on: req.mail)
+/// try await mailer.confirmation(subscriber, token: token).deliverLater(on: req.queue)
 /// ```
 ///
 /// It is `Codable`, so a job can store it rendered (ADR 0042 decision 6).

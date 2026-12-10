@@ -188,7 +188,9 @@ downloads it.
 
 Jobs run inside the server. `App serve` starts the job workers and the
 scheduler once `app/config/configure.swift` sets `app.cumulus.queue.jobs` or
-`app.cumulus.queue.recurring`. A new app sets neither and runs none.
+`app.cumulus.queue.recurring`, or a mail sender, `app.cumulus.mail.defaultFrom`
+(workers send the mail `deliverLater` queues). A new app sets none of them and
+runs none.
 
 There is nothing else to start: `cumulus dev` runs `App serve`, and under
 `docker compose` the `app` container runs the jobs. `db prepare`, `db seed`,

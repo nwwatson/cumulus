@@ -106,7 +106,9 @@ let package = Package(
         // delivery seam, ADR 0042 decision 7); already in the graph.
         .target(
             name: "CumulusMail",
-            dependencies: ["CumulusCore", "CumulusView", .product(name: "Vapor", package: "vapor")],
+            dependencies: [
+                "CumulusCore", "CumulusView", "CumulusQueue", .product(name: "Vapor", package: "vapor"),
+            ],
             swiftSettings: strictWarnings
         ),
         // Foundation + CumulusView only (ADR 0011): the digest, load-path scan,
@@ -224,8 +226,9 @@ let package = Package(
         .testTarget(
             name: "CumulusMailTests",
             dependencies: [
-                "CumulusMail", "CumulusCore", "CumulusView", "CumulusTesting",
+                "CumulusMail", "CumulusCore", "CumulusView", "CumulusTesting", "CumulusQueue", "CumulusData",
                 .product(name: "VaporTesting", package: "vapor"),
+                .product(name: "MongoKitten", package: "MongoKitten"),
             ],
             swiftSettings: strictWarnings
         ),

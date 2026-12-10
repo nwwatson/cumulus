@@ -136,3 +136,36 @@ Related: [[cumulus-queue-facts]], [[cumulus-vapor-http-and-boot-facts]],
   fixture's mailer and compiled views; concrete action return types (#194).
 - Quoted-printable would rewrite `?token=x` as `?token=3Dx`; a
   developer-readable `.eml` uses 8bit bodies.
+
+## #300 planning (2026-12-09, master ad552f7; probed macOS 6.4 only)
+
+- **A framework target cannot register anything by itself**: Swift has no
+  module initializer, so "CumulusMail registers its job" needs a call the
+  app already makes. ADR 0040 §1 rejects registering on first enqueue. The
+  plan hangs it on the `defaultFrom` setter. Check which setters the
+  generated app already calls before choosing a trigger: `cumulus new` sets
+  `mail.delivery = .file` in development, so a trigger there would start
+  workers in every fresh app and falsify its README.
+- The queue installs (boot handler, `serve` wrapped, `cumulus_jobs`
+  prepared) only from a setter run in `configure`; anything that registers
+  a framework job must call `installOnce()` too, and after boot it starts
+  no worker.
+- `QueueError.unregistered` and the runner's "not registered" text both
+  tell the reader to edit `app.cumulus.queue.jobs`: wrong for a framework
+  job, so a framework caller pre-checks `registeredType(named:)` and throws
+  its own true error.
+- `performEnqueued` rethrows what `perform` threw unchanged, so any wrapper
+  error a framework job throws is visible to app tests; a non-public
+  wrapper is catchable but not nameable. The wrapper must forward
+  `description` (the runner stores `String(describing:)` as `lastError`).
+- Probed: `package struct …: Job` holding a `Mail` compiles in CumulusMail
+  with only `import CumulusQueue`; a `Mail` with non-ASCII text and a `nil`
+  optional round trips `==` through the job; a bare `catch` around a
+  `throws(MailDeliveryError)` call infers the typed error; all existing
+  mail tests pass with the queue installed on database-less apps.
+- Archive-copy probe with the worktree's `.build` cloned: `swift build
+  --build-tests` after a `Package.swift` edge change took 206 s (the edge
+  rebuilds most test products); `swift test --skip-build --filter` then
+  runs in seconds.
+- Issue criteria overridden again: "headers, metadata" equality (ADR 0042
+  decision 5 has neither).
