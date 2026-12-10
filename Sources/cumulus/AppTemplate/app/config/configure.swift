@@ -44,8 +44,8 @@ func configure(_ app: Application) async throws {
     // Development mail is written to tmp/mail/ (git-ignored), one .eml file
     // per mail, and not sent; open a file to read its links. Tests record mail
     // with `app.cumulus.mail.recording()`. Other environments keep the
-    // default, `.log`, until the app sets a delivery. Rails analogue:
-    // delivery_method :file.
+    // default, `.log`. A new app sets no sender, so it sends nothing and
+    // deliverNow throws noSender. Rails analogue: delivery_method :file.
     if app.environment == .development {
         app.cumulus.mail.delivery = .file(directory: "tmp/mail")
     }
@@ -55,7 +55,10 @@ func configure(_ app: Application) async throws {
     // production then refuses to boot without a non-empty key. MAIL_FROM
     // must be a sender SendGrid has verified for the account, or SendGrid
     // refuses every mail. Setting defaultFrom also turns on the job workers
-    // that send deliverLater mail.
+    // that send deliverLater mail, and makes every environment other than
+    // development and testing refuse to boot while the delivery is `.log`,
+    // naming app.cumulus.mail.delivery. This block sets a delivery for
+    // production only; another such environment (staging) needs its own.
     // Rails analogue: config.action_mailer.delivery_method.
     // app.cumulus.mail.defaultFrom = EmailAddress(Environment.get("MAIL_FROM") ?? "noreply@localhost")
     // if app.environment == .production {

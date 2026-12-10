@@ -139,7 +139,7 @@ wait on one of the first three.
 - [x] #296 — ODM: after-write hooks, or the verdict against them (verdict: explicit call, ADR 0040 §8; closes with ADR 0040's PR)
 - [x] #297 — Mail: mailers, HTML and text parts, headers, absolute URLs
 - [x] #298 — Mail: file, log and recording delivery
-- [ ] #324 — Mail: refuse a production boot while the delivery is `.log` (ADR 0042 decision 7; follow-up found reviewing #297)
+- [x] #324 — Mail: refuse a production boot while the delivery is `.log` (ADR 0042 decision 7; follow-up found reviewing #297)
 - [x] #299 — Mail: SendGrid HTTP delivery
 - [ ] #306 — Risk: SendGrid account, verified sender, secrets (needs the owner; start early, DNS takes time)
 - [x] #300 — Mail: deliverLater through the queue
