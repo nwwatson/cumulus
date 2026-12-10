@@ -128,7 +128,7 @@ wait on one of the first three.
 - [ ] #166 — Gap: templates can't name Foundation/CumulusData types (carried from M2; `/design-api`; not needed before #297, ADR 0042 decision 11)
 - [x] #295 — ODM: conditional atomic updates and batches — `/design-api` (ADR 0046, 2026-12-09)
 - [x] #292 — Queue: store, enqueue, atomic claim, retries
-- [ ] #318 — CumulusTesting: `enqueued` and `performEnqueued`, ADR 0040 §9 (follow-up found planning #292; blocks #300 and #303)
+- [x] #318 — CumulusTesting: `enqueued` and `performEnqueued`, ADR 0040 §9 (follow-up found planning #292; blocks #300 and #303)
 - [x] #293 — Queue: worker loop, graceful shutdown, stale-claim recovery
 - [x] #294 — Queue: recurring jobs
 - [ ] #329 — Queue: a dropped Mongo connection mid-claim hangs shutdown and a #293 test forever (follow-up found building #294)
@@ -144,7 +144,9 @@ wait on one of the first three.
 - [x] #301 — Core: signed, expiring, purpose-scoped tokens
 - [x] #302 — Core: form tokens on public forms
 - [ ] #322 — Test: QueueWorker idle-claim test is timing-sensitive under load (follow-up from #301's gate)
-- [ ] #304 — CLI: jobs under `cumulus dev` and in the generated app (workers run inside `serve`, ADR 0040 §7)
+- [x] #304 — CLI: jobs under `cumulus dev` and in the generated app (workers run inside `serve`, ADR 0040 §7)
+- [ ] #335 — Docs: ADR 0040 §7 and `WorkerTimings` assume Docker's default stop timeout is 10 s (follow-up found building #304)
+- [ ] #336 — Queue: log a line when a job succeeds (follow-up found building #304; pulled only if a Prose need or #314 wants it)
 - [ ] #307 — Port: subscriber signup, magic link, session
 - [ ] #303 — CLI: `cumulus g job|mailer` (after 19 has found the shapes by hand)
 - [ ] #308 — Port: unsubscribe and one-click List-Unsubscribe

@@ -21,6 +21,20 @@ package enum JobOutcome: Equatable, Sendable {
     case released
 }
 
+/// One run's outcome with what `perform` threw, which ``JobOutcome`` keeps
+/// only as a string. Package-scoped: the test helpers of ADR 0040 §9 rethrow
+/// it.
+package struct JobRun: Sendable {
+    package var outcome: JobOutcome
+    /// What `perform` threw; `nil` when it returned, was never called (an
+    /// unregistered name, attempts past `maxAttempts`, a payload that does
+    /// not decode) or the claimed document was not a job record.
+    package var thrown: (any Error)?
+    /// The record's stored name; `nil` only when the claimed document was
+    /// not a job record, so there was none to read.
+    package var name: String?
+}
+
 /// What a worker gives ``JobRunner/run(_:claimedAt:supervision:)`` to watch
 /// over a running job: the lease's heartbeat and the shutdown release.
 package struct JobSupervision: Sendable {
@@ -60,6 +74,12 @@ package struct JobRunner: Sendable {
     /// all is failed by the claim and reported here as failed, so a worker
     /// loop keeps draining.
     package func runNext(at now: Date) async throws -> JobOutcome? {
+        try await runNextReporting(at: now)?.outcome
+    }
+
+    /// ``runNext(at:)``, also reporting what `perform` threw and the job's
+    /// stored name.
+    package func runNextReporting(at now: Date) async throws -> JobRun? {
         let now = now.snappedToBSONMillisecond
         let record: JobRecord
         do {
@@ -69,9 +89,10 @@ package struct JobRunner: Sendable {
             var logger = application.logger
             logger[metadataKey: "job.id"] = "\(id.hexString)"
             logger.error("job failed: \(lastError)")
-            return parked ? .failed(lastError: lastError) : superseded(logger)
+            return JobRun(
+                outcome: parked ? .failed(lastError: lastError) : superseded(logger), thrown: nil, name: nil)
         }
-        return try await run(record, claimedAt: now)
+        return try await runReporting(record, claimedAt: now)
     }
 
     /// Runs `record`, which a claim at `now` returned, and records its
@@ -97,6 +118,14 @@ package struct JobRunner: Sendable {
     package func run(_ record: JobRecord, claimedAt now: Date, supervision: JobSupervision? = nil)
         async throws -> JobOutcome
     {
+        try await runReporting(record, claimedAt: now, supervision: supervision).outcome
+    }
+
+    /// ``run(_:claimedAt:supervision:)``, also reporting what `perform`
+    /// threw and the job's stored name.
+    package func runReporting(_ record: JobRecord, claimedAt now: Date, supervision: JobSupervision? = nil)
+        async throws -> JobRun
+    {
         guard let claim = record.claim else {
             preconditionFailure("JobRunner.run given an unclaimed job \(record.id)")
         }
@@ -105,10 +134,14 @@ package struct JobRunner: Sendable {
         logger[metadataKey: "job.name"] = "\(record.name)"
         logger[metadataKey: "job.attempt"] = "\(record.attempts)"
 
-        func fail(_ message: String) async throws -> JobOutcome {
+        func report(_ outcome: JobOutcome, thrown: (any Error)? = nil) -> JobRun {
+            JobRun(outcome: outcome, thrown: thrown, name: record.name)
+        }
+
+        func fail(_ message: String, thrown: (any Error)? = nil) async throws -> JobRun {
             logger.error("job failed: \(message)")
             let matched = try await store.fail(id: record.id, claim: claim, failedAt: now, lastError: message)
-            return matched ? .failed(lastError: message) : superseded(logger)
+            return report(matched ? .failed(lastError: message) : superseded(logger), thrown: thrown)
         }
 
         let queue = application.cumulus.queue
@@ -134,7 +167,7 @@ package struct JobRunner: Sendable {
         if let supervision {
             thrown = await performWithHeartbeat(
                 job, context, record: record, claim: claim, supervision: supervision, logger: logger)
-            guard supervision.stillHeld() else { return .released }
+            guard supervision.stillHeld() else { return report(.released, thrown: thrown) }
         } else {
             do {
                 try await job.perform(context)
@@ -146,17 +179,17 @@ package struct JobRunner: Sendable {
         if let error = thrown {
             let message = String(describing: error)
             if error is any UnretryableError || record.attempts >= type.maxAttempts {
-                return try await fail(message)
+                return try await fail(message, thrown: error)
             }
             let delay = type.retryDelay(after: record.attempts)
             let availableAt = now.addingTimeInterval(Self.seconds(delay)).snappedToBSONMillisecond
             logger.error("job failed, retrying at \(availableAt): \(message)")
             let matched = try await store.retry(
                 id: record.id, claim: claim, availableAt: availableAt, lastError: message)
-            return matched ? .retried(availableAt: availableAt) : superseded(logger)
+            return report(matched ? .retried(availableAt: availableAt) : superseded(logger), thrown: error)
         }
         let matched = try await store.succeed(id: record.id, claim: claim)
-        return matched ? .succeeded : superseded(logger)
+        return report(matched ? .succeeded : superseded(logger))
     }
 
     /// Runs `perform` with a sibling task renewing the lease, and returns
