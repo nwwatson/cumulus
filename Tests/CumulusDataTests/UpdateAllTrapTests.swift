@@ -23,6 +23,7 @@ private struct Vase {
     var id: ObjectID
     var height: Int
     var glaze: Glaze
+    var marks: [String]
 }
 
 private func expectMessage(_ result: ExitTest.Result?, _ fragment: String) throws {
@@ -101,5 +102,14 @@ struct UpdateAllTrapTests {
             _ = try await Query<Vase>().updateAll(.set(\.height, to: 1), .set(\.height, to: 2), on: db)
         }
         try expectMessage(result, "Vase: updateAll changes `height` and `height` in one call")
+    }
+
+    @Test("adding and pulling on one array in one call traps (ADR 0054 §1)")
+    func arrayChangesOnOnePathTrap() async throws {
+        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
+            let db = try await TestDatabase.connect(to: TestDatabase.url)
+            _ = try await Query<Vase>().updateAll(.addToSet(\.marks, "a"), .pull(\.marks, "b"), on: db)
+        }
+        try expectMessage(result, "Vase: updateAll changes `marks` and `marks` in one call")
     }
 }
