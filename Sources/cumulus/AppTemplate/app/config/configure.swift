@@ -54,7 +54,8 @@ func configure(_ app: Application) async throws {
     // block and set SENDGRID_API_KEY and MAIL_FROM (see .env.example);
     // production then refuses to boot without a non-empty key. MAIL_FROM
     // must be a sender SendGrid has verified for the account, or SendGrid
-    // refuses every mail.
+    // refuses every mail. Setting defaultFrom also turns on the job workers
+    // that send deliverLater mail.
     // Rails analogue: config.action_mailer.delivery_method.
     // app.cumulus.mail.defaultFrom = EmailAddress(Environment.get("MAIL_FROM") ?? "noreply@localhost")
     // if app.environment == .production {

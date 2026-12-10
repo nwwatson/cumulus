@@ -1,8 +1,10 @@
-import CumulusQueue
+import CumulusData
 import CumulusTesting
 import Testing
 import Vapor
 import VaporTesting
+
+@testable import CumulusQueue
 
 // ADR 0040 §1: two registered job types with one stored name are refused
 // at boot, naming both. ADR 0040 §7: the worker settings' defaults and the
@@ -20,6 +22,16 @@ private enum Digests {
     struct Send: Job {
         func perform(_ job: JobContext) async throws {}
     }
+}
+
+private struct FrameworkJob: Job {
+    static var name: String { "Test.FrameworkJob" }
+    func perform(_ job: JobContext) async throws {}
+}
+
+private struct ImpostorJob: Job {
+    static var name: String { "Test.FrameworkJob" }
+    func perform(_ job: JobContext) async throws {}
 }
 
 private struct OtherJob: Job {
@@ -56,6 +68,49 @@ struct QueueRegistryTests {
         try await withApp { app in
             app.cumulus.queue.jobs = [Newsletters.Send.self, OtherJob.self]
             try await app.asyncBoot()
+        }
+    }
+
+    @Test("a framework job is registered without being listed")
+    func frameworkJobIsRegisteredWithoutBeingListed() async throws {
+        try await withApp { app in
+            app.cumulus.queue.registerFrameworkJob(FrameworkJob.self)
+            #expect(app.cumulus.queue.jobs.isEmpty)
+            let registered = try #require(app.cumulus.queue.registeredType(named: "Test.FrameworkJob"))
+            #expect(ObjectIdentifier(registered) == ObjectIdentifier(FrameworkJob.self))
+            #expect(app.cumulus.frameworkModels.contains { $0 == JobRecord.self })
+        }
+    }
+
+    @Test("a framework job registered twice is listed once")
+    func frameworkJobRegisteredTwiceIsListedOnce() async throws {
+        try await withApp { app in
+            app.cumulus.queue.registerFrameworkJob(FrameworkJob.self)
+            app.cumulus.queue.registerFrameworkJob(FrameworkJob.self)
+            #expect(app.cumulus.queue.frameworkJobs.count == 1)
+            try await app.asyncBoot()
+        }
+    }
+
+    @Test("registering a framework job installs the queue")
+    func frameworkJobInstallsTheQueue() async throws {
+        try await withApp { app in
+            app.cumulus.queue.registerFrameworkJob(FrameworkJob.self)
+            #expect(app.asyncCommands.commands["serve"] is ServeCommandWithWorkers)
+        }
+    }
+
+    @Test("an app job taking a framework job's stored name is refused at boot, naming both")
+    func appJobTakingAFrameworkNameIsRefusedAtBoot() async throws {
+        try await withApp { app in
+            app.cumulus.queue.registerFrameworkJob(FrameworkJob.self)
+            app.cumulus.queue.jobs = [ImpostorJob.self]
+            let error = try await #require(throws: QueueError.self) { try await app.asyncBoot() }
+            #expect(
+                error
+                    == .duplicateName(
+                        name: "Test.FrameworkJob", first: String(reflecting: ImpostorJob.self),
+                        second: String(reflecting: FrameworkJob.self)))
         }
     }
 

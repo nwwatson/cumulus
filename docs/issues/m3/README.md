@@ -142,7 +142,7 @@ wait on one of the first three.
 - [ ] #324 — Mail: refuse a production boot while the delivery is `.log` (ADR 0042 decision 7; follow-up found reviewing #297)
 - [x] #299 — Mail: SendGrid HTTP delivery
 - [ ] #306 — Risk: SendGrid account, verified sender, secrets (needs the owner; start early, DNS takes time)
-- [ ] #300 — Mail: deliverLater through the queue
+- [x] #300 — Mail: deliverLater through the queue
 - [x] #301 — Core: signed, expiring, purpose-scoped tokens
 - [x] #302 — Core: form tokens on public forms
 - [x] #322 — Test: QueueWorker idle-claim test is timing-sensitive under load (follow-up from #301's gate)

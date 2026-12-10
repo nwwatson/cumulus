@@ -431,7 +431,8 @@ helper struct. A target that applies the plugin must link CumulusData (the
   harmless (claim a field with a conditional `updateAll` before enqueueing).
 - Jobs (ADR 0040): a `Codable` struct conforming to `Job`, listed in
   `app.cumulus.queue.jobs` (scheduled ones are listed by being in
-  `app.cumulus.queue.recurring`), enqueued with
+  `app.cumulus.queue.recurring`; the framework's mail job is not listed),
+  enqueued with
   `try await req.queue.enqueue(…)`. Delivery is **at-least-once**: every job
   must be idempotent. Compare due times against `job.now`, not `Date()`.
   Workers run inside `App serve`; there is no worker command.
@@ -829,8 +830,8 @@ release build. Mount it with `try app.assets.configure(importmap: importmap)`
 ## Mail (CumulusMail, ADR 0042 and ADR 0043)
 
 #297 landed `Mail`, `BaseURL` and `deliverNow`, #298 the file delivery and
-the test outbox, #299 SendGrid; `deliverLater` (#300) and
-`cumulus g mailer` (#303) follow. A mailer is a plain struct — no `Mailer` protocol, no base class —
+the test outbox, #299 SendGrid, #300 `deliverLater`; `cumulus g mailer` (#303)
+follows. A mailer is a plain struct — no `Mailer` protocol, no base class —
 whose methods return `Mail`, or `Mail?` to decline (Rails' early `return`):
 
 ```swift
@@ -848,7 +849,21 @@ struct SubscriberMailer {
 }
 
 try await mailer.digest(subscriber, posts: posts)?.deliverNow(on: req.mail)   // nil sends nothing
+try await mailer.digest(subscriber, posts: posts)?.deliverLater(on: req.queue) // nil enqueues nothing
 ```
+
+- `deliverLater(on: req.queue)` (#300; Rails: `deliver_later`) stores the
+  rendered mail as one `Cumulus.DeliverMail` job and returns; a worker sends
+  it with `deliverNow`. **Never list the mail job in `app.cumulus.queue.jobs`**:
+  the framework registers it when `configure` sets `app.cumulus.mail.defaultFrom`
+  (which also registers `cumulus_jobs` and makes `App serve` run workers).
+  Without a sender, `deliverLater` throws `.noSender` at enqueue. It scans
+  recipient, subject and `listUnsubscribe` for control characters at enqueue
+  (the sender at delivery). At delivery `.rejected`, `.noSender` and
+  `.unsafeHeaderValue` fail the job without retry; `.unavailable`,
+  `.transport` and `.notWritten` retry with the queue's backoff. At-least-once,
+  so a mail can arrive twice; the stored mail shows data as of enqueue. In
+  tests: `app.cumulus.queue.performEnqueued()` delivers to the outbox.
 
 - Views are ordinary templates under `app/views/<mailer>/`: `<action>.html`
   (with `@layout(Layouts.Mailer(…))` and components as on any page) and

@@ -26,7 +26,9 @@ public enum QueueError: Error, Hashable, Sendable, CustomStringConvertible {
     public var description: String {
         switch self {
         case .unregistered(let name):
-            return "job type \(name) is not registered: add \(name).self to app.cumulus.queue.jobs"
+            return "job type \(name) is not registered: for an app job, add \(name).self to "
+                + "app.cumulus.queue.jobs; for a framework job, set the configuration that registers it "
+                + "(for Cumulus.DeliverMail, app.cumulus.mail.defaultFrom)"
         case .duplicateName(let name, let first, let second):
             return "two job types are stored under the name \(name): \(first) and \(second). "
                 + "Override `static var name` on one of them"

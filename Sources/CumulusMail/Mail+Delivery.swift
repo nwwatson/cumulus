@@ -10,7 +10,8 @@ extension Mail {
     /// recipient, the sender, the subject or ``listUnsubscribe`` holds a
     /// control character other than tab (ADR 0043). Every send passes here,
     /// so a mail changed after it was built, or decoded from a job, is
-    /// checked too. Accepted values reach the delivery verbatim.
+    /// checked too. Accepted values reach the delivery verbatim. To send
+    /// through the queue instead, see ``deliverLater(on:)``.
     ///
     /// A mailer that declines returns `nil`, and optional chaining sends
     /// nothing:
@@ -39,11 +40,13 @@ extension Mail {
     }
 
     /// Throws for the first header value, in ``MailHeaderField`` order, that
-    /// holds a control character other than tab (ADR 0043 decision 3).
-    private func checkHeaderValues(from: EmailAddress) throws(MailDeliveryError) {
+    /// holds a control character other than tab (ADR 0043 decision 3). A
+    /// `nil` `from` skips the two sender fields: `deliverLater` checks the
+    /// rest at enqueue (ADR 0043 decision 2).
+    func checkHeaderValues(from: EmailAddress?) throws(MailDeliveryError) {
         let values: [(MailHeaderField, String?)] = [
-            (.toAddress, to.address), (.toName, to.name), (.fromAddress, from.address),
-            (.fromName, from.name), (.subject, subject), (.listUnsubscribe, listUnsubscribe),
+            (.toAddress, to.address), (.toName, to.name), (.fromAddress, from?.address),
+            (.fromName, from?.name), (.subject, subject), (.listUnsubscribe, listUnsubscribe),
         ]
         for case (let field, let value?) in values where Self.isUnsafe(value) {
             throw .unsafeHeaderValue(field: field)

@@ -84,7 +84,8 @@ package final class QueueWorker: Sendable {
         guard var db = application.cumulus.database.current else {
             application.logger.warning(
                 """
-                queue: not running jobs: app.cumulus.queue.jobs or recurring is set but no database is connected; \
+                queue: not running jobs: the app has jobs to run (app.cumulus.queue.jobs, recurring, or mail's \
+                defaultFrom) but no database is connected; \
                 call app.cumulus.database.connect() in configure(_:)
                 """)
             return nil

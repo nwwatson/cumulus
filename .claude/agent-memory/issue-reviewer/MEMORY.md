@@ -60,6 +60,7 @@
 - [Queue test helper probes](cumulus-queue-test-helper-probes.md) — #334 (#318, ADR 0047 enqueued/performEnqueued) no Blocking; lost-job arm unpinned, `now` truncated to ms, four green probes, #322 flake.
 - [Jobs under dev probes](cumulus-jobs-under-dev-probes.md) — #333 (#304) no Blocking; 20-second bare `docker stop` probe (default was 3 s, not 10), transcript lines per criterion, three unlinked "15 s" pins.
 - [Queue claiming risk probes](cumulus-queue-claiming-risk-probes.md) — #340 (#305) no Blocking; cancelled driver call ends at ~41 s (forwarder recipe), tree-hash provenance, README stale after master merge, kind:gap label check.
+- [deliverLater probes](cumulus-deliver-later-probes.md) — #343 (#300) no Blocking, fix commit de4ee2b clean; registered-not-sender guard (fixed), Mongo-free guard tests pin by trap, mail example hard-coded in two queue strings.
 - [Queue reset probes](cumulus-queue-reset-probes.md) — #341 (#338, ADR 0049 queue.reset) code clean; ADR sample false with two digest schedules (reset makes every schedule unseen); multi-schedule scratch probe.
 - [Model-name clash probes](cumulus-model-name-clash-probes.md) — #337 (#331, ADR 0048 PostRoute) no Blocking; merge-tree conflict check, prose-rails list diff (`YouTubeVideo`), --skip-build scan mutants.
 - [Bounded stop probes](cumulus-bounded-stop-probes.md) — #344 (#329/#322/#335) no Blocking; env-URL blackhole probe, Vapor's 10 s server stop stacks on the queue's 12 s, give-up log contradicts pinned state.
