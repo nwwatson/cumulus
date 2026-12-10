@@ -58,4 +58,6 @@ sessions append here before implementation begins.
 - [0049 — `queue.reset()`: a test empties the queue before it ticks a schedule](0049-queue-reset-for-tests.md)
 - [0050 — `BaseURL.origin` is public](0050-baseurl-origin-is-public.md)
 - [0051 — Generated templates import Foundation and CumulusData](0051-template-imports.md)
+- [0052 — The `.log` boot refusal applies only to an app with a sender](0052-log-delivery-boot-refusal-needs-a-sender.md)
+- [0054 — Array fields: `addToSet`/`pull` updates, `containsNone`, a count per element](0054-array-field-updates-and-filters.md)
 - [0056 — Case-insensitive uniqueness: a collation-backed unique index and `.unique(_:caseSensitive: false)`](0056-case-insensitive-uniqueness.md)
