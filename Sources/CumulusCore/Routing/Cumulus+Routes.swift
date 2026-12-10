@@ -145,6 +145,16 @@ enum RouteHandler {
         return { req, value in try await bound(req, value).encodeResponse(for: req) }
     }
 
+    /// A two-value member action on `controller` (``NestedResources``'
+    /// `destroy`), its result encoded.
+    static func bind<C: Controller, Q: Sendable, P: Sendable>(
+        _ action: @Sendable (C) -> @Sendable (Request, Q, P) async throws -> any AsyncResponseEncodable,
+        to controller: C
+    ) -> @Sendable (Request, Q, P) async throws -> Response {
+        let bound = action(controller)
+        return { req, parent, value in try await bound(req, parent, value).encodeResponse(for: req) }
+    }
+
     static func collection(
         filters: [any BeforeFilter], action: @escaping @Sendable (Request) async throws -> Response
     ) -> @Sendable (Request) async throws -> Response {
@@ -163,6 +173,24 @@ enum RouteHandler {
         member(
             raw: { $0.parameters.get(placeholder) }, constraint: constraint, filters: filters,
             action: action)
+    }
+
+    /// A member action of a nested resource, reached at a path with two
+    /// placeholders (ADR 0057). Either value failing to parse is a 404 before
+    /// any filter.
+    static func member<Q: LosslessStringConvertible & Sendable, P: LosslessStringConvertible & Sendable>(
+        placeholders outer: String, _ inner: String, filters: [any BeforeFilter],
+        action: @escaping @Sendable (Request, Q, P) async throws -> Response
+    ) -> @Sendable (Request) async throws -> Response {
+        { req in
+            guard let rawParent = req.parameters.get(outer), let parent = Q(rawParent),
+                let rawValue = req.parameters.get(inner), let value = P(rawValue)
+            else { throw Abort(.notFound) }
+            return try await RequestScope.run {
+                for filter in filters { try await filter.before(req) }
+                return try await action(req, parent, value)
+            }
+        }
     }
 
     /// A member action reached at an all-literal path, with the raw value
@@ -198,7 +226,7 @@ enum RouteHandler {
     }
 }
 
-/// The boot-time checks (ADR 0010 §3; ADR 0044 for `PostRoute`), run on the collected table
+/// The boot-time checks (ADR 0010 §3; ADR 0044 for `PostRoute`; ADR 0057 for a repeated placeholder), run on the collected table
 /// before anything reaches Vapor's router.
 enum RouteValidation {
     static func validate(_ routes: [PendingRoute], after taken: [(HTTPMethod, String)]) throws {
@@ -212,6 +240,11 @@ enum RouteValidation {
                     pattern: route.pattern, expected: route.expectedPlaceholders, found: found,
                     file: route.file,
                     line: route.line)
+            }
+            var names: Set<String> = []
+            for case .parameter(let name) in route.segments where !names.insert(name).inserted {
+                throw RouteError.duplicatePlaceholder(
+                    path: route.path, name: name, file: route.file, line: route.line)
             }
         }
 
