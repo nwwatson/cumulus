@@ -159,6 +159,12 @@ extension Condition {
     static func literalPattern(_ text: String) -> String {
         var pattern = ""
         for character in text {
+            // The server refuses a pattern holding a NUL byte; PCRE's `\x00`
+            // escape matches one without putting it in the pattern.
+            if character == "\0" {
+                pattern.append("\\x00")
+                continue
+            }
             if "\\^$.|?*+()[]{}-/#".contains(character) { pattern.append("\\") }
             pattern.append(character)
         }

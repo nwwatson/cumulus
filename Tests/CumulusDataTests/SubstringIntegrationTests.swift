@@ -77,6 +77,8 @@ struct SubstringIntegrationTests {
             #expect(try await titles("x|y") == ["x|y"])
             #expect(try await titles("^start$") == ["^start$"])
             #expect(try await titles(".*").isEmpty)
+            // A NUL byte is escaped, not sent raw (the server refuses that).
+            #expect(try await titles("a\0b").isEmpty)
         }
     }
 

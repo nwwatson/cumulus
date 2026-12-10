@@ -66,7 +66,8 @@ handle on `identities` (a second query for the identity ids, then
 3. **The substring is literal.** Every regular-expression metacharacter
    in it is escaped, so `%`, `_`, `.`, `*`, `(` and `\` match themselves.
    This is what `sanitize_sql_like` does for `LIKE`. There is no wildcard
-   syntax.
+   syntax. A NUL byte, which the server refuses inside a pattern,
+   is sent as the escape `\x00`.
 4. **Case-insensitive means Mongo's `i` option.** It folds ASCII, as
    SQLite's `LIKE` does, and also the Unicode letters Mongo's PCRE folds
    (`É`/`é`). That is a superset of Prose's behaviour, and a search for a
