@@ -151,6 +151,8 @@ package final class RecurringScheduler: Sendable {
     private let stopSignal: AsyncStream<Void>.Continuation
     private let stopped = Mutex(false)
     private let passes: SchedulerPasses
+    private let stopLimit: Duration
+    private let logger: Logger
 
     /// How many passes have finished, successfully or not — read by tests to
     /// wait for the scheduler to have looked, instead of sleeping.
@@ -162,6 +164,8 @@ package final class RecurringScheduler: Sendable {
         let (signal, continuation) = AsyncStream<Void>.makeStream()
         self.stopSignal = continuation
         self.passes = loop.passes
+        self.stopLimit = loop.stopLimit
+        self.logger = loop.logger
         self.task = Task { await loop.run(until: signal) }
     }
 
@@ -178,7 +182,8 @@ package final class RecurringScheduler: Sendable {
         }
         let loop = SchedulerLoop(
             queue: queue, schedules: schedules, db: db, clock: db.clock, pollInterval: queue.pollInterval,
-            slice: queue.timings.schedulerSlice, logger: application.logger, passes: SchedulerPasses())
+            slice: queue.timings.schedulerSlice, stopLimit: queue.timings.shutdownMargin,
+            logger: application.logger, passes: SchedulerPasses())
         application.logger.info(
             "queue: running \(schedules.count) recurring schedule\(schedules.count == 1 ? "" : "s") in this process"
         )
@@ -186,14 +191,18 @@ package final class RecurringScheduler: Sendable {
     }
 
     /// Stops the scheduler: no pass starts after this call, a pass in
-    /// flight finishes, and the call returns when it has. A second call
-    /// returns at once.
+    /// flight finishes, and the call returns when it has, or when
+    /// ``WorkerTimings/shutdownMargin`` has passed, whichever is first. A
+    /// second call returns at once.
     ///
     /// A pass in flight waits on the driver as ``QueueWorker/stop()``'s
-    /// claim does — up to the driver's query timeout when MongoDB does not
-    /// answer — and `QueueBootHandler.shutdownAsync` awaits the scheduler
-    /// before it stops the worker, so that wait comes before the worker's
-    /// grace period starts.
+    /// claim does, and the driver may not return (up to its query timeout,
+    /// or never once the task is cancelled). When the limit is reached
+    /// `stop()` logs an error and returns, leaving the loop task running: a
+    /// tick that pass claimed and has not enqueued may be lost, the loss ADR
+    /// 0040 §6 accepts for a crash. `QueueBootHandler.shutdownAsync` awaits
+    /// the scheduler before it stops the worker, so this limit comes before
+    /// the worker's grace period starts.
     package func stop() async {
         let first = stopped.withLock { stopped in
             defer { stopped = true }
@@ -202,7 +211,13 @@ package final class RecurringScheduler: Sendable {
         guard first else { return }
         stopSignal.yield()
         stopSignal.finish()
-        await task.value
+        if await !finished(task, within: stopLimit) {
+            logger.error(
+                """
+                queue: the recurring scheduler did not stop within \(stopLimit): a pass has not returned. \
+                Giving up; a tick that pass claimed and has not enqueued may be lost
+                """)
+        }
     }
 
     /// Cancels the scheduler without waiting. A pass cut between a claim
@@ -241,6 +256,7 @@ private struct SchedulerLoop: Sendable {
     let clock: @Sendable () -> Date
     let pollInterval: Duration
     let slice: Duration
+    let stopLimit: Duration
     let logger: Logger
     let passes: SchedulerPasses
 

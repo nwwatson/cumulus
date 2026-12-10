@@ -186,7 +186,7 @@ public struct JobQueue: Sendable {
         }
     }
 
-    /// The worker's heartbeat cadence and shutdown grace. Package-scoped:
+    /// The worker's heartbeat cadence, shutdown grace and margin. Package-scoped:
     /// tests shorten them; apps cannot change them (ADR 0040 §4, §7).
     package var timings: WorkerTimings {
         get { application.storage[TimingsKey.self] ?? WorkerTimings() }
