@@ -89,7 +89,7 @@ struct PendingRoute: Sendable {
     /// Param → constraint → parse → filters → action → encode.
     var handler: @Sendable (Request) async throws -> Response
     /// Whether the route must sit inside `Group(formToken: .skip)`: true
-    /// only for ``Post``, whose action may answer 200 (ADR 0044).
+    /// only for ``PostRoute``, whose action may answer 200 (ADR 0044).
     var requiresSkippedFormToken = false
 
     /// The display path: `/`, `/posts/:slug`.
