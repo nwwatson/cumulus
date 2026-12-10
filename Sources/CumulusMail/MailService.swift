@@ -19,6 +19,12 @@ public struct MailService: Sendable {
     /// How mail leaves the app. Defaults to ``LogDelivery`` (`.log`), which
     /// logs each mail and sends nothing.
     ///
+    /// Outside development and testing, an app with a ``defaultFrom`` refuses
+    /// to boot while this is `.log`, with
+    /// ``MailConfigurationError/logDelivery(environment:)``, except
+    /// `App assets build` (ADR 0052). Set a delivery that sends, such as
+    /// `.sendGrid(apiKey:)`, for every such environment.
+    ///
     /// Rails analogue: `config.action_mailer.delivery_method`.
     public var delivery: any MailDelivery {
         get { application.storage[MailDeliveryKey.self] ?? .log }
@@ -35,6 +41,11 @@ public struct MailService: Sendable {
     /// later, so every process of the app knows the job; setting `nil`
     /// registers nothing.
     ///
+    /// With a sender set at boot, every environment other than development
+    /// and testing refuses to boot while ``delivery`` is `.log`
+    /// (``MailConfigurationError/logDelivery(environment:)``, ADR 0052). An
+    /// app that sends no mail leaves this unset and boots with `.log`.
+    ///
     /// Rails analogue: `default from:`.
     public var defaultFrom: EmailAddress? {
         get { application.storage[DefaultFromKey.self] }
@@ -42,6 +53,7 @@ public struct MailService: Sendable {
             application.storage[DefaultFromKey.self] = newValue
             if newValue != nil {
                 application.cumulus.queue.registerFrameworkJob(DeliverMailJob.self)
+                installLogDeliveryBootHandler()
             }
         }
     }
