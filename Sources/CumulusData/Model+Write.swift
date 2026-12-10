@@ -147,6 +147,9 @@ extension Model {
     /// `keyPattern`. It repeats the duplicated value, which is user input, so
     /// the match is of the namespace and the whole index name right after the
     /// *first* `E11000 …` — everything before that is the server's own text.
+    /// A case-insensitive index (ADR 0056) has the server's `collation: { … }`
+    /// between its name and `dup key:`; the name is still matched whole,
+    /// since a space follows it either way.
     static func duplicateKeyFailure(
         code: Int, message: String, databaseName: String
     ) -> ValidationFailed<Self>? {
@@ -156,7 +159,9 @@ extension Model {
         let refusal = message[opening.upperBound...]
         let index = indexes.first {
             $0.unique && $0.fields.count == 1
-                && refusal.hasPrefix("\(databaseName).\(collection) index: \($0.name) dup key: ")
+                && (refusal.hasPrefix("\(databaseName).\(collection) index: \($0.name) dup key: ")
+                    || ($0.caseInsensitive
+                        && refusal.hasPrefix("\(databaseName).\(collection) index: \($0.name) collation: ")))
         }
         guard let field = index?.fields[0] else { return nil }
         let rule = validations.first { $0.kind == .unique && $0.field == field }

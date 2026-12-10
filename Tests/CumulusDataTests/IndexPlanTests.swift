@@ -12,19 +12,21 @@ private func key(_ path: String, _ order: Int32 = 1) -> IndexKey {
 
 private func declared(
     _ name: String, _ keys: [IndexKey], unique: Bool = false, sparse: Bool = false,
-    collection: String = "posts", text: TextIndexSettings? = nil
+    caseInsensitive: Bool = false, collection: String = "posts", text: TextIndexSettings? = nil
 ) -> IndexSpecification {
     IndexSpecification(
-        collection: collection, name: name, keys: keys, unique: unique, sparse: sparse, text: text)
+        collection: collection, name: name, keys: keys, unique: unique, sparse: sparse,
+        caseInsensitive: caseInsensitive, text: text)
 }
 
 private func live(
     _ name: String, _ keys: [IndexKey], unique: Bool = false, sparse: Bool = false,
-    collection: String = "posts", options: [String] = [], text: TextIndexSettings? = nil
+    caseInsensitive: Bool = false, collection: String = "posts", options: [String] = [],
+    text: TextIndexSettings? = nil
 ) -> LiveIndex {
     LiveIndex(
-        collection: collection, name: name, keys: keys, unique: unique, sparse: sparse, options: options,
-        text: text)
+        collection: collection, name: name, keys: keys, unique: unique, sparse: sparse,
+        caseInsensitive: caseInsensitive, options: options, text: text)
 }
 
 private let idIndex = live("_id_", [key("_id")])
@@ -110,6 +112,24 @@ struct IndexPlanTests {
         #expect(forced.conflicts.isEmpty)
         #expect(forced.drops == [liveSlug])
         #expect(forced.creates == [slugUnique])
+    }
+
+    @Test("case-insensitivity must match: a plain live index is a conflict, a matching one is not (ADR 0056)")
+    func caseInsensitivityMustMatch() {
+        let ciName = declared("name_1", [key("name")], unique: true, caseInsensitive: true)
+        let plainLive = live("name_1", [key("name")], unique: true)
+        let ciLive = live("name_1", [key("name")], unique: true, caseInsensitive: true)
+        #expect(
+            IndexPlan.diff(declared: [ciName], live: [idIndex, plainLive], prune: false, force: false)
+                .conflicts
+                == [IndexPlan.Conflict(declared: ciName, live: plainLive)])
+        #expect(
+            IndexPlan.diff(declared: [ciName], live: [idIndex, ciLive], prune: false, force: false).isEmpty)
+        let plainDeclared = declared("name_1", [key("name")], unique: true)
+        #expect(
+            !IndexPlan.diff(declared: [plainDeclared], live: [idIndex, ciLive], prune: false, force: false)
+                .conflicts.isEmpty)
+        #expect(ciLive.definition == "{ name: 1 } unique case-insensitive")
     }
 
     @Test("the same keys under another name is a conflict")

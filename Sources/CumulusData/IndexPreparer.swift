@@ -361,7 +361,16 @@ package struct IndexPreparer {
         var command = CreateIndexes.Index(named: index.name, keys: keys)
         if index.unique { command.unique = true }
         if index.sparse { command.sparse = true }
+        if index.caseInsensitive { command.collation = caseInsensitiveCollation }
         return command
+    }
+
+    /// The collation `Index(…, caseInsensitive: true)` sends: English, ICU
+    /// secondary strength — case is ignored, accents are not (ADR 0056 §1).
+    package static var caseInsensitiveCollation: Collation {
+        var collation = Collation(locale: "en")
+        collation.strength = 2
+        return collation
     }
 
     /// The `createIndexes` entry for `index`'s proof (#258): its keys and
@@ -375,6 +384,7 @@ package struct IndexPreparer {
         for key in index.keys { keys[key.path] = key.order }
         var command = CreateIndexes.Index(named: IndexPlan.proofName(for: index), keys: keys)
         if index.unique { command.unique = true }
+        if index.caseInsensitive { command.collation = caseInsensitiveCollation }
         command.partialFilterExpression = ["_id": ["$exists": true]]
         return command
     }
@@ -432,11 +442,38 @@ extension LiveIndex {
                 languageOverride: document["language_override"] as? String ?? "language")
             excluded.formUnion(Self.textSettingKeys)
         }
+        let caseInsensitive = (document["collation"] as? Document).map(Self.isCaseInsensitive) ?? false
+        if caseInsensitive { excluded.insert("collation") }
         self.init(
             collection: collection, name: name,
             keys: key.map { path, value in IndexKey(path: path, order: IndexPreparer.order(value)) },
             unique: document["unique"] as? Bool ?? false, sparse: document["sparse"] as? Bool ?? false,
+            caseInsensitive: caseInsensitive,
             options: document.keys.filter { !excluded.contains($0) }.sorted(), text: text)
+    }
+}
+
+extension LiveIndex {
+    /// Whether a listed collation is exactly the one
+    /// `Index(…, caseInsensitive: true)` sends. The server lists a collation
+    /// with every default filled in (`caseLevel: false`, `caseFirst: "off"`,
+    /// `alternate: "non-ignorable"`, …, plus its ICU `version`), so those
+    /// defaults — absent or present — still match; `maxVariable` only
+    /// matters under `alternate: "shifted"` and `version` names the ICU
+    /// build, so neither is compared. Anything else is a collation the
+    /// declaration cannot express (ADR 0056 §1).
+    static func isCaseInsensitive(_ collation: Document) -> Bool {
+        func isDefault(_ key: String, _ expected: Bool) -> Bool {
+            collation[key] == nil || collation[key] as? Bool == expected
+        }
+        func isDefault(_ key: String, _ expected: String) -> Bool {
+            collation[key] == nil || collation[key] as? String == expected
+        }
+        return collation["locale"] as? String == "en"
+            && IndexPreparer.weight(collation["strength"] ?? Null()) == 2
+            && isDefault("caseLevel", false) && isDefault("caseFirst", "off")
+            && isDefault("numericOrdering", false) && isDefault("alternate", "non-ignorable")
+            && isDefault("normalization", false) && isDefault("backwards", false)
     }
 }
 
