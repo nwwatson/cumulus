@@ -139,7 +139,7 @@ wait on one of the first three.
 - [x] #296 — ODM: after-write hooks, or the verdict against them (verdict: explicit call, ADR 0040 §8; closes with ADR 0040's PR)
 - [x] #297 — Mail: mailers, HTML and text parts, headers, absolute URLs
 - [x] #298 — Mail: file, log and recording delivery
-- [ ] #324 — Mail: refuse a production boot while the delivery is `.log` (ADR 0042 decision 7; follow-up found reviewing #297)
+- [x] #324 — Mail: refuse a production boot while the delivery is `.log` (ADR 0042 decision 7; follow-up found reviewing #297)
 - [x] #299 — Mail: SendGrid HTTP delivery
 - [ ] #306 — Risk: SendGrid account, verified sender, secrets (needs the owner; start early, DNS takes time)
 - [x] #300 — Mail: deliverLater through the queue
@@ -153,7 +153,7 @@ wait on one of the first three.
 - [ ] #336 — Queue: log a line when a job succeeds (follow-up found building #304; pulled only if a Prose need or #314 wants it)
 - [x] #307 — Port: subscriber signup, magic link, session (prose-swift#19; needs #348, ADR 0050)
 - [ ] #303 — CLI: `cumulus g job|mailer` (after 19 has found the shapes by hand)
-- [ ] #308 — Port: unsubscribe and one-click List-Unsubscribe
+- [x] #308 — Port: unsubscribe and one-click List-Unsubscribe (prose-swift#20)
 - [x] #351 — Gap: routes can't declare a form-token-checked member or nested write action — `Member`, `NestedResources` (ADR 0057; found surveying #309; #310 needs it too)
 - [ ] #309 — Port: admin subscribers, labels, segments
 - [x] #311 — Port: scheduled post publishing (prose-swift#18)

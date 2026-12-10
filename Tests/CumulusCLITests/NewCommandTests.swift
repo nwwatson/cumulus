@@ -954,6 +954,37 @@ struct NewCommandTests {
         }
     }
 
+    /// #324, ADR 0052: once the app sets a sender, every environment other
+    /// than development and testing refuses to boot while the delivery is
+    /// `.log`. The README and `.env.example` say so, and the README no longer
+    /// claims production mail is logged (a new app has no sender and sends
+    /// nothing).
+    @Test("the app says when a .log delivery refuses to boot")
+    func theAppSaysWhenLogDeliveryRefusesToBoot() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            _ = try AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
+            ).generate()
+            func read(_ path: String) throws -> String {
+                try String(contentsOf: destination.appendingPathComponent(path), encoding: .utf8)
+            }
+
+            let readme = try read("README.md")
+            #expect(!readme.contains("Production mail is logged, not sent"))
+            #expect(readme.contains("`noSender`"))
+            #expect(readme.contains("to boot while `app.cumulus.mail.delivery` is `.log`"))
+            #expect(readme.contains("a staging environment needs its own"))
+
+            let envExample = try read(".env.example")
+            #expect(
+                envExample.contains("# app.cumulus.mail.delivery is .log, so give staging its own delivery."))
+
+            let configure = try read("app/config/configure.swift")
+            #expect(configure.contains("// naming app.cumulus.mail.delivery."))
+        }
+    }
+
     @Test("compose gives the app's jobs time to stop")
     func composeGivesTheAppsJobsTimeToStop() throws {
         try Self.withTemporaryDirectory { directory in
@@ -1616,11 +1647,14 @@ struct NewCommandTests {
 
     /// The generated app with its SendGrid block uncommented (#299, ADR 0042
     /// decision 7): a production boot without `SENDGRID_API_KEY`, or with it
-    /// empty, exits 1 naming it, with a key it boots (a boot sends nothing), and
-    /// development boots without one. Needs the asset manifest
-    /// `seedGeneratedDatabase` built. Runs before `routesInGeneratedApp`,
-    /// which leaves the app's routes file broken; the configure file is
-    /// restored and the app rebuilt afterwards.
+    /// empty, exits 1 naming it, with a key it boots (a boot sends nothing),
+    /// development boots without one, and staging refuses to boot on `.log`
+    /// (#324, ADR 0052). Then the restored generated app, which has no sender,
+    /// boots in production, and without `APP_URL` exits 1 (the entrypoint
+    /// catches a boot refusal). Needs the asset manifest `seedGeneratedDatabase`
+    /// built. Runs before `routesInGeneratedApp`, which leaves the app's
+    /// routes file broken; the configure file is restored and the app rebuilt
+    /// afterwards.
     private static func sendGridBootInGeneratedApp(app: URL, url: String) throws {
         let configureFile = app.appendingPathComponent("app/config/configure.swift")
         let original = try String(contentsOf: configureFile, encoding: .utf8)
@@ -1659,9 +1693,35 @@ struct NewCommandTests {
             [binary, "routes"], in: app, environment: ["MONGO_URL": url], unsetting: ["SENDGRID_API_KEY"])
         #expect(development.status == 0, "development boot without a key failed:\n\(development.output)")
 
+        // #324, ADR 0052: the block sets a sender everywhere and a delivery in
+        // production only, so staging keeps `.log` and refuses to boot.
+        let staging = try run(
+            [binary, "routes", "--env", "staging"], in: app, environment: production,
+            unsetting: ["SENDGRID_API_KEY"])
+        #expect(staging.status == 1, "expected exit 1 for staging on .log:\n\(staging.output)")
+        #expect(staging.output.contains("app.cumulus.mail.delivery"), "\(staging.output)")
+        #expect(!staging.output.contains("Fatal error"), "\(staging.output)")
+        #expect(!staging.output.contains("Assertion failed"), "\(staging.output)")
+
         try original.write(to: configureFile, atomically: true, encoding: .utf8)
         let restored = try run(["swift", "build", "--package-path", app.path])
         #expect(restored.status == 0, "rebuild with the generated configure failed:\n\(restored.output)")
+
+        // The generated app sets no sender, so production boots on `.log`.
+        let generated = try run(
+            [binary, "routes", "--env", "production"], in: app, environment: production,
+            unsetting: ["SENDGRID_API_KEY"])
+        #expect(generated.status == 0, "the generated app's production boot failed:\n\(generated.output)")
+
+        // A boot handler's refusal exits 1 through the entrypoint, not a trap:
+        // production without APP_URL (ADR 0042 decision 4).
+        let noBaseURL = try run(
+            [binary, "routes", "--env", "production"], in: app, environment: ["MONGO_URL": url],
+            unsetting: ["APP_URL", "SENDGRID_API_KEY"])
+        #expect(noBaseURL.status == 1, "expected exit 1 without APP_URL:\n\(noBaseURL.output)")
+        #expect(noBaseURL.output.contains("app.cumulus.baseURL"), "\(noBaseURL.output)")
+        #expect(!noBaseURL.output.contains("Fatal error"), "\(noBaseURL.output)")
+        #expect(!noBaseURL.output.contains("Assertion failed"), "\(noBaseURL.output)")
     }
 
     /// `App routes` and `cumulus routes` in the generated app (#114): the

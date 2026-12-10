@@ -307,14 +307,17 @@ environment requires it` and exits 1. Without `APP_URL` boot fails with an
 error naming `app.cumulus.baseURL`: production needs the origin it builds
 absolute URLs from.
 
-Production mail is logged, not sent, until the SendGrid block in
-`app/config/configure.swift` is uncommented. Production then refuses to
-boot without `SENDGRID_API_KEY` (pass it with `-e SENDGRID_API_KEY=...`, and
-uncomment its line in `compose.yaml`); development keeps writing mail to
-`tmp/mail/` and other environments keep logging. Set
-`MAIL_FROM` too (`-e MAIL_FROM=...`, and its line in `compose.yaml`): it must
-be a sender verified in the SendGrid account, and the fallback,
-`noreply@localhost`, is refused by SendGrid.
+A new app sets no mail sender, so it sends no mail: `deliverNow` throws
+`noSender` until the SendGrid block in `app/config/configure.swift` is
+uncommented. Production then refuses to boot without `SENDGRID_API_KEY`
+(pass it with `-e SENDGRID_API_KEY=...`, and uncomment its line in
+`compose.yaml`); development keeps writing mail to `tmp/mail/`. Once the
+sender is set, every environment other than development and testing refuses
+to boot while `app.cumulus.mail.delivery` is `.log`, the default: the block
+sets a delivery for production only, so a staging environment needs its own
+line. Set `MAIL_FROM` too (`-e MAIL_FROM=...`, and its line in
+`compose.yaml`): it must be a sender verified in the SendGrid account, and
+the fallback, `noreply@localhost`, is refused by SendGrid.
 
 If `Package.swift` points Cumulus at a local checkout (`cumulus new --path`),
 the checkout is outside the build context. Pass it as a named context, and

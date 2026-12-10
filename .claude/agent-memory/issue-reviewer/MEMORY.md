@@ -64,3 +64,4 @@
 - [Queue reset probes](cumulus-queue-reset-probes.md) — #341 (#338, ADR 0049 queue.reset) code clean; ADR sample false with two digest schedules (reset makes every schedule unseen); multi-schedule scratch probe.
 - [Model-name clash probes](cumulus-model-name-clash-probes.md) — #337 (#331, ADR 0048 PostRoute) no Blocking; merge-tree conflict check, prose-rails list diff (`YouTubeVideo`), --skip-build scan mutants.
 - [Bounded stop probes](cumulus-bounded-stop-probes.md) — #344 (#329/#322/#335) no Blocking; env-URL blackhole probe, Vapor's 10 s server stop stacks on the queue's 12 s, give-up log contradicts pinned state.
+- [Log delivery boot probes](cumulus-log-delivery-boot-probes.md) — #354 (#324, ADR 0052) no Blocking; guard side-by-side with BaseURL, stale `db prepare` comment, old entrypoints in ported apps, merge-tree for ADR index.

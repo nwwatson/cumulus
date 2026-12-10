@@ -898,6 +898,9 @@ try await mailer.digest(subscriber, posts: posts)?.deliverLater(on: req.queue) /
   text then HTML part, bodies 8-bit); `cumulus new` selects
   `.file(directory: "tmp/mail")` in development and git-ignores `tmp/mail/`.
   Rails: `delivery_method :file`.
+  Once `defaultFrom` is set, every environment but development and testing
+  refuses to boot on `.log` with `MailConfigurationError.logDelivery(environment:)`
+  (ADR 0052; `assets` exempt); an app with no sender boots on `.log`.
 - In tests, `let outbox = app.cumulus.mail.recording()` swaps in an in-memory
   `Outbox` (CumulusTesting; Rails: `ActionMailer::Base.deliveries`).
   `outbox.last(to: "a@example.com")` is a `SentMail` (`mail`, `from`,
