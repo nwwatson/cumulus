@@ -86,6 +86,19 @@ struct IndexTests {
         #expect(Index<Article>(\.status, \.publishedAt).description == "{ status: 1, publishedAt: 1 }")
     }
 
+    @Test("caseInsensitive keeps Mongo's default name and shows in the definition (ADR 0056)")
+    func caseInsensitiveOption() {
+        let index = Index<Article>(\.slug, unique: true, caseInsensitive: true)
+        #expect(index.caseInsensitive)
+        #expect(index.name == "slug_1")
+        #expect(index.specification.caseInsensitive)
+        #expect(index.description == "{ slug: 1 } unique case-insensitive")
+        #expect(!Index<Article>(\.slug).caseInsensitive)
+        #expect(
+            Index<Article>(\.slug, unique: true, caseInsensitive: true)
+                != Index<Article>(\.slug, unique: true))
+    }
+
     @Test("a declaration infers its model from the array literal")
     func inferredDeclaration() {
         #expect(Article.indexes.map(\.name) == ["slug_1", "status_1_publishedAt_1"])

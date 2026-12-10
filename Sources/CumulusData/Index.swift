@@ -31,6 +31,9 @@ public struct Index<M: Model>: Sendable, Equatable, CustomStringConvertible {
 
     /// Whether documents lacking the indexed fields are left out of it.
     public let sparse: Bool
+    /// Whether string keys compare ignoring case — the collation
+    /// `{locale: "en", strength: 2}` (ADR 0056 §1).
+    public let caseInsensitive: Bool
 
     /// Ascending, or text with the declared weights.
     package let kind: IndexKind
@@ -45,7 +48,17 @@ public struct Index<M: Model>: Sendable, Equatable, CustomStringConvertible {
     /// do an empty key list and a field named twice — all three are
     /// programmer errors in a declaration. A debug build prints a message
     /// naming the model first; a release build stops without one (ADR 0021).
-    public init(_ keys: PartialKeyPath<M>..., unique: Bool = false, sparse: Bool = false) {
+    ///
+    /// `caseInsensitive: true` creates the index with the collation
+    /// `{locale: "en", strength: 2}`, which compares strings ignoring case
+    /// but not accents: with `unique`, "VIP" and "vip" collide while each
+    /// keeps the case it was stored in. Pair it with
+    /// `.unique(\.name, caseSensitive: false)`. Rails analogue: the index
+    /// behind `uniqueness: { case_sensitive: false }` (ADR 0056 §1).
+    public init(
+        _ keys: PartialKeyPath<M>..., unique: Bool = false, sparse: Bool = false,
+        caseInsensitive: Bool = false
+    ) {
         guard !keys.isEmpty else {
             preconditionFailure("\(M.self).indexes: an Index needs at least one key")
         }
@@ -58,6 +71,7 @@ public struct Index<M: Model>: Sendable, Equatable, CustomStringConvertible {
         self.fields = fields
         self.unique = unique
         self.sparse = sparse
+        self.caseInsensitive = caseInsensitive
         self.kind = .ascending
     }
 
@@ -66,6 +80,7 @@ public struct Index<M: Model>: Sendable, Equatable, CustomStringConvertible {
         self.fields = fields
         self.unique = false
         self.sparse = false
+        self.caseInsensitive = false
         self.kind = kind
     }
 
@@ -147,7 +162,7 @@ public struct Index<M: Model>: Sendable, Equatable, CustomStringConvertible {
             return IndexSpecification(
                 collection: M.collection, name: name,
                 keys: fields.map { IndexKey(path: $0.string, order: 1) },
-                unique: unique, sparse: sparse)
+                unique: unique, sparse: sparse, caseInsensitive: caseInsensitive)
         case .text(let weights):
             var all: [String: Int] = [:]
             for field in fields { all[field.string] = weights[field] ?? 1 }

@@ -108,6 +108,15 @@ extension Condition {
         field(keyPath, "$in", values)
     }
 
+    /// The array field shares no element with `values` (`$nin`). A document
+    /// whose array is empty or missing matches, and an empty `values`
+    /// matches every document. Rails analogue: `where.not(id:
+    /// SubscriberLabeling.where(subscriber_label_id: ids).select(:subscriber_id))`
+    /// — Prose's `none_of` segment criterion (ADR 0054 §2).
+    public static func containsNone<E: Encodable>(_ keyPath: KeyPath<M, [E]>, _ values: [E]) -> Condition {
+        field(keyPath, "$nin", values)
+    }
+
     /// The document has the field at all (a stored `nil` counts, a missing
     /// key does not). Rails has no analogue — a SQL column always exists;
     /// Mongo's `$exists`.

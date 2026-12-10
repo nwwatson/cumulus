@@ -80,6 +80,8 @@ struct ConditionDocumentTests {
         cases.append((.contains(\.tags, "swift"), ["tags": "swift"]))
         cases.append(
             (.containsAny(\.tags, ["a", "b"]), ["tags": ["$in": ["a", "b"] as Document] as Document]))
+        cases.append(
+            (.containsNone(\.tags, ["a", "b"]), ["tags": ["$nin": ["a", "b"] as Document] as Document]))
         cases.append((.exists(\.publishedAt), ["publishedAt": ["$exists": true] as Document]))
         cases.append(
             (
