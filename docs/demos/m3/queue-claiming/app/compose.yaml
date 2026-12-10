@@ -1,0 +1,35 @@
+# The #305 probe's stack: one MongoDB and two workers of the same image
+# (two `App serve` processes on one database), plus a `tools` service for
+# one-off commands (`db prepare`, `enqueue`). Run by ../probe, which sets
+# COMPOSE_PROJECT_NAME. No port is published, and the workers have no
+# `restart:` policy, so a worker that exits stays exited and visible.
+x-app: &app
+  image: cumulus-305-probe
+  environment:
+    MONGO_URL: mongodb://mongo:27017/cumulus_305_probe
+    # Production defaults to `notice`, which hides the queue's start lines.
+    LOG_LEVEL: info
+    QUEUE_CONCURRENCY: "4"
+  depends_on:
+    mongo:
+      condition: service_healthy
+
+services:
+  mongo:
+    image: mongo:8
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ ping: 1 }).ok"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  worker-a: *app
+  worker-b: *app
+  tools:
+    <<: *app
+    profiles: ["tools"]
+    command: ["./.build/debug/App", "--help"]
+
+volumes:
+  mongo-data:

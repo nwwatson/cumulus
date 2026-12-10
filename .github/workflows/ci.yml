@@ -54,6 +54,8 @@ jobs:
         run: swift build --build-tests
       - name: Run tests
         run: swift test --skip-build
+      - name: Queue soak (#305; bin/check's fourth step)
+        run: CUMULUS_QUEUE_SOAK=1 swift test --skip-build --filter QueueSoakTests
       - name: bin/bench-rebuild (non-gating)
         continue-on-error: true
         timeout-minutes: 30
@@ -85,6 +87,8 @@ jobs:
         run: swift build --build-tests
       - name: Run tests (unit only — no MongoDB service on macOS runners)
         run: swift test --skip-build
+      - name: Queue soak (#305; skips itself without MongoDB)
+        run: CUMULUS_QUEUE_SOAK=1 swift test --skip-build --filter QueueSoakTests
       - name: bin/bench-rebuild (non-gating)
         continue-on-error: true
         timeout-minutes: 30

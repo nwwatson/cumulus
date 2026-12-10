@@ -136,6 +136,50 @@ struct QueueSchedulerTests {
         }
     }
 
+    @Test("two schedulers, two schedules, ten ticks: each schedule's job runs ten times, not twenty")
+    func twoSchedulersTenTicksEnqueueTenJobsPerSchedule() async throws {
+        let a = newToken()
+        let b = newToken()
+        // Two job types: a schedule's key is its stored name and cadence.
+        let first = Recurring.everyMinute(RecordingJob(token: a))
+        let second = Recurring.everyMinute(StrictJob(token: b, requiredField: 1))
+        let clock = TestClock()
+        try await withServingApps(
+            2, jobs: [], recurring: [first, second], configure: { $0.cumulus.queue.clock = clock.now }
+        ) { apps, db in
+            for served in apps { try await served.app.startup() }
+            let schedulers = try apps.map { try #require($0.app.cumulus.queue.scheduler) }
+            let workers = try apps.map { try #require($0.worker) }
+            for scheduler in schedulers { try await passes(scheduler, beyond: 0) }
+
+            for tick in 1...10 {
+                let before = schedulers.map(\.passesCompleted)
+                clock.set(seconds(Double(60 * tick)))
+                for (scheduler, count) in zip(schedulers, before) {
+                    try await passes(scheduler, beyond: count)
+                }
+                // Both passes at this tick have returned, so every job they
+                // enqueued is stored: all run and none left means exactly
+                // `tick` of each were ever enqueued. A run past `tick` ends
+                // the wait at once: a double enqueue fails here, by count.
+                try await eventually("tick \(tick)'s two jobs ran") {
+                    if runs(a).count > tick || runs(b).count > tick { return true }
+                    let stored = try await JobRecord.count(on: db)
+                    return runs(a).count == tick && runs(b).count == tick && stored == 0
+                }
+                #expect(runs(a).count == tick, "tick \(tick)")
+                #expect(runs(b).count == tick, "tick \(tick)")
+                if runs(a).count != tick || runs(b).count != tick { break }
+            }
+            for worker in workers { try await twoMoreClaims(worker) }
+            #expect(runs(a).count == 10)
+            #expect(runs(b).count == 10)
+            #expect(try await JobRecord.count(on: db) == 0)
+            #expect(try await lastRunAt(first.key, on: db) == seconds(600))
+            #expect(try await lastRunAt(second.key, on: db) == seconds(600))
+        }
+    }
+
     @Test("a scheduler starting after ten missed ticks enqueues the job once")
     func schedulerCatchesUpAtStart() async throws {
         let token = newToken()

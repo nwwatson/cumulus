@@ -1,0 +1,453 @@
+== cumulus #305 probe: job claiming across two worker processes ==
+docker:        29.8.2
+compose:       5.6.0
+host:          Darwin arm64
+cumulus index: 3a855830549b1fa2a38596a4acaf36269242666d (HEAD b24e503)
+swift image:   swift@sha256:27e5cc21c07d96c69772d5ac5051c96fbb5c0ea4732ffcc598f173d8a29e4670
+PROBE_REUSE_IMAGE=0 PROBE_ONLY=''
+project:       cumulus-305-probe-28839   image: cumulus-305-probe   database: cumulus_305_probe
+started:       2026-12-10T00:36:36Z
+
+== P0: build and start ==
+docker build took 1s
+build log lines naming 'Corrupted JSON' (harmless, ADR 0017): 0
+
+$ docker compose -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-305-probe.bIsBiL/app/compose.yaml up -d --wait mongo
+ Volume cumulus-305-probe-28839_mongo-data Creating 
+ Volume cumulus-305-probe-28839_mongo-data Creating 
+ Network cumulus-305-probe-28839_default Creating 
+ Network cumulus-305-probe-28839_default Creating 
+ Volume cumulus-305-probe-28839_mongo-data Created 
+ Volume cumulus-305-probe-28839_mongo-data Created 
+ Network cumulus-305-probe-28839_default Created 
+ Network cumulus-305-probe-28839_default Created 
+ Container cumulus-305-probe-28839-mongo-1 Creating 
+ Container cumulus-305-probe-28839-mongo-1 Created 
+ Container cumulus-305-probe-28839-mongo-1 Starting 
+ Container cumulus-305-probe-28839-mongo-1 Started 
+ Container cumulus-305-probe-28839-mongo-1 Waiting 
+ Container cumulus-305-probe-28839-mongo-1 Healthy 
+[exit status 0]
+mongod: 8.3.17
+
+$ App db prepare
+ Container cumulus-305-probe-28839-tools-run-f72ee2e6bc93 Creating 
+ Container cumulus-305-probe-28839-tools-run-f72ee2e6bc93 Created 
+create     probe_rows.jobKey_1  { jobKey: 1 } unique
+create     cumulus_jobs.availableAt_1  { availableAt: 1 } sparse
+created 2 indexes
+
+$ docker compose -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-305-probe.bIsBiL/app/compose.yaml up -d --no-build worker-a worker-b
+ Container cumulus-305-probe-28839-mongo-1 Running 
+ Container cumulus-305-probe-28839-worker-b-1 Creating 
+ Container cumulus-305-probe-28839-worker-a-1 Creating 
+ Container cumulus-305-probe-28839-worker-b-1 Created 
+ Container cumulus-305-probe-28839-worker-a-1 Created 
+ Container cumulus-305-probe-28839-mongo-1 Waiting 
+ Container cumulus-305-probe-28839-mongo-1 Waiting 
+ Container cumulus-305-probe-28839-mongo-1 Healthy 
+ Container cumulus-305-probe-28839-worker-b-1 Starting 
+ Container cumulus-305-probe-28839-mongo-1 Healthy 
+ Container cumulus-305-probe-28839-worker-a-1 Starting 
+ Container cumulus-305-probe-28839-worker-b-1 Started 
+ Container cumulus-305-probe-28839-worker-a-1 Started 
+[exit status 0]
+wait: 0.1s: both workers logged the queue's start lines
+
+$ docker compose logs worker-a worker-b | grep queue:
+worker-a-1  | [ INFO ] queue: running jobs in this process, concurrency 4, polling every 1.0 seconds
+worker-a-1  | [ INFO ] queue: running 1 recurring schedule in this process
+worker-b-1  | [ INFO ] queue: running jobs in this process, concurrency 4, polling every 1.0 seconds
+worker-b-1  | [ INFO ] queue: running 1 recurring schedule in this process
+worker-b-1  | [ INFO ] queue: recurring TickJob everyMinute seen for the first time; recorded 2026-12-10 00:36:00 +0000, runs from the next tick
+worker-a is host 7a557c17cdfa; worker-b is host 74f8e8beb416
+wait: 0.4s: cumulus_recurring holds the schedule
+L0 (lastRunAt once both schedulers had passed): 1796862960 = 2026-12-10T00:36:00.000Z
+probe_ticks at L0: 0
+
+== P1: 2,000 jobs across two processes ==
+
+$ docker compose -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-305-probe.bIsBiL/app/compose.yaml stop worker-a worker-b
+ Container cumulus-305-probe-28839-worker-a-1 Stopping 
+ Container cumulus-305-probe-28839-worker-b-1 Stopping 
+ Container cumulus-305-probe-28839-worker-a-1 Stopped 
+ Container cumulus-305-probe-28839-worker-b-1 Stopped 
+[exit status 0]
+
+$ App enqueue soak 2000
+ Container cumulus-305-probe-28839-tools-run-2dfab8ebd5aa Creating 
+ Container cumulus-305-probe-28839-tools-run-2dfab8ebd5aa Created 
+enqueued 2000 SoakJob (keys 0..<2000, sleep 0 ms) in 0.573142667 seconds
+queued SoakJob: 2000
+
+$ docker compose -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-305-probe.bIsBiL/app/compose.yaml start worker-a worker-b
+ Container cumulus-305-probe-28839-mongo-1 Waiting 
+ Container cumulus-305-probe-28839-mongo-1 Waiting 
+ Container cumulus-305-probe-28839-mongo-1 Healthy 
+ Container cumulus-305-probe-28839-worker-a-1 Starting 
+ Container cumulus-305-probe-28839-mongo-1 Healthy 
+ Container cumulus-305-probe-28839-worker-b-1 Starting 
+ Container cumulus-305-probe-28839-worker-a-1 Started 
+ Container cumulus-305-probe-28839-worker-b-1 Started 
+[exit status 0]
+wait: 1.7s: no SoakJob left
+drained in 2.5s from the workers' start
+per host:
+  74f8e8beb416 965
+  7a557c17cdfa 1035
+PASS  P1: probe_rows = 2000 (want 2000)
+PASS  P1: probe_duplicates = 0 (want 0)
+PASS  P1: SoakJob left in cumulus_jobs, any state = 0 (want 0)
+PASS  P1: hosts with rows = 2 (want 2: both processes took part)
+PASS  P1: worker-a logged 0 ERROR/WARNING lines since its start (want 0)
+PASS  P1: worker-b logged 0 ERROR/WARNING lines since its start (want 0)
+
+== P2: the claim's explain with 100,000 failed jobs ==
+failed jobs: 100000
+inserted in 1s
+cumulus_jobs: 100010 (100000 failed, 10 ready)
+indexes: [["_id_",{"_id":1},false],["availableAt_1",{"availableAt":1},true]]
+
+$ explain(findAndModify: the claim at now + 2 h), executionStats
+winning plan:        UPDATE <- LIMIT <- FETCH <- IXSCAN(availableAt_1)
+totalKeysExamined:   1
+totalDocsExamined:   1
+executionTimeMillis: 0
+COLLSCAN: no
+PASS  P2: no COLLSCAN in the claim's winning plan
+PASS  P2: the plan scans availableAt_1
+PASS  P2: totalDocsExamined = 1 (want <= 1)
+ExplainOnly removed: 10
+
+$ App enqueue soak 200 --from 2000
+ Container cumulus-305-probe-28839-tools-run-0bdf500e8524 Creating 
+ Container cumulus-305-probe-28839-tools-run-0bdf500e8524 Created 
+enqueued 200 SoakJob (keys 2000..<2200, sleep 0 ms) in 0.057902458 seconds
+wait: 0.4s: no SoakJob ready or running
+drained in 0.5s
+PASS  P2: probe_rows for keys 2000..2199 = 200 (want 200) beside 100,000 failed jobs
+PASS  P2: probe_duplicates = 0 (want 0)
+
+== P3: ten ticks, two schedulers ==
+waiting until lastRunAt >= L0 + 600 s (2026-12-10T00:46:00+00:00)
+wait: 548.3s: lastRunAt reached L0 + 600 s
+L0 = 1796862960, L1 = 1796863560: 10 ticks between them
+probe_ticks, per host:
+  74f8e8beb416 5
+  7a557c17cdfa 5
+probe_ticks, in order:
+  2026-12-10T00:37:00.278Z 7a557c17cdfa
+  2026-12-10T00:38:00.622Z 7a557c17cdfa
+  2026-12-10T00:39:00.850Z 7a557c17cdfa
+  2026-12-10T00:40:00.099Z 7a557c17cdfa
+  2026-12-10T00:41:00.408Z 7a557c17cdfa
+  2026-12-10T00:42:00.709Z 74f8e8beb416
+  2026-12-10T00:43:00.966Z 74f8e8beb416
+  2026-12-10T00:44:00.207Z 74f8e8beb416
+  2026-12-10T00:45:00.478Z 74f8e8beb416
+  2026-12-10T00:46:00.806Z 74f8e8beb416
+PASS  P3: probe_ticks = 10 (want 10, one per tick)
+PASS  P3: distinct minutes among the ticks' runs = 10 (want 10: no tick ran twice)
+
+== P4: kill -9 a worker mid-job ==
+$ App enqueue slow 30 --from 7000
+ Container cumulus-305-probe-28839-tools-run-a2cd162a267f Creating 
+ Container cumulus-305-probe-28839-tools-run-a2cd162a267f Created 
+enqueued 1 SlowJob (key 7000, 30 s)
+wait: 0.4s: the SlowJob started
+started on 74f8e8beb416 (worker-b): host, attempt, at = 74f8e8beb416 1 1796863567.842
+job document: state running, attempts 1, availableAt 2026-12-10T00:47:07.840Z
+
+$ docker kill -s KILL 74f8e8beb416
+74f8e8beb416
+[exit status 0]
+wait: 59.4s: a second run started
+second start: 7a557c17cdfa, attempt 2, 59.1s after the kill
+wait: 30.4s: the second run finished
+wait: 0.3s: no SlowJob left
+killed container: exited running=false exit=137
+PASS  P4: worker-b exit code = 137 (want 137)
+PASS  P4: the second run was on 7a557c17cdfa (want the survivor, worker-a)
+PASS  P4: the second run's attempt = 2 (want 2)
+waiting 75 s more, past another lease
+PASS  P4: 75 s later: started = 2, finished = 1 (want 2 and 1)
+PASS  P4: no SlowJob left in cumulus_jobs
+
+$ docker compose -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-305-probe.bIsBiL/app/compose.yaml up -d --no-build --no-recreate worker-a worker-b
+ Container cumulus-305-probe-28839-mongo-1 Running 
+ Container cumulus-305-probe-28839-worker-a-1 Running 
+ Container cumulus-305-probe-28839-mongo-1 Waiting 
+ Container cumulus-305-probe-28839-mongo-1 Waiting 
+ Container cumulus-305-probe-28839-mongo-1 Healthy 
+ Container cumulus-305-probe-28839-worker-b-1 Starting 
+ Container cumulus-305-probe-28839-mongo-1 Healthy 
+ Container cumulus-305-probe-28839-worker-b-1 Started 
+[exit status 0]
+probe_runs for key 7000:
+  2026-12-10T00:46:07.842Z started on 74f8e8beb416, attempt 1, job 6b19f64fe0115c94840ba303
+  2026-12-10T00:47:08.205Z started on 7a557c17cdfa, attempt 2, job 6b19f64fe0115c94840ba303
+  2026-12-10T00:47:38.213Z finished on 7a557c17cdfa, attempt 2, job 6b19f64fe0115c94840ba303
+PASS  P4: 10 s after worker-b came back: started = 2, finished = 1 (want 2 and 1)
+
+== P5: shutdown on a healthy stack (the control for P7) ==
+-- P5c: this daemon's default stop timeout (control: PID 1 ignores SIGTERM)
+
+$ docker run -d --name cumulus-305-probe-28839-stoptest --entrypoint sleep cumulus-305-probe 300
+c1727a4b6fd66683f46b5f8bb3bd12416be631c4f70ededc6e45557ed8fa4703
+[exit status 0]
+
+$ docker stop cumulus-305-probe-28839-stoptest
+cumulus-305-probe-28839-stoptest
+[exit status 0]
+bare docker stop took 3.2s; exit 137
+P5a, P5b and P7 therefore pass -t explicitly: -t 10 is the 10-second default ADR 0040 §7 assumes
+
+-- P5a: docker stop -t 10 an idle worker
+
+$ docker stop -t 10 7a557c17cdfad5926b9033d06de71a7427820a175b2326491c6dffc162970413
+7a557c17cdfad5926b9033d06de71a7427820a175b2326491c6dffc162970413
+[exit status 0]
+docker stop took 0.3s; worker-a exited running=false exit=0
+PASS  P5a: idle worker exit code = 0 (want 0)
+
+$ docker compose -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-305-probe.bIsBiL/app/compose.yaml start worker-a
+ Container cumulus-305-probe-28839-mongo-1 Waiting 
+ Container cumulus-305-probe-28839-mongo-1 Healthy 
+ Container cumulus-305-probe-28839-worker-a-1 Starting 
+ Container cumulus-305-probe-28839-worker-a-1 Started 
+[exit status 0]
+wait: 0.2s: worker-a is running again
+
+-- P5b: docker stop -t 10 the worker running a 60 s job
+$ App enqueue slow 60 --from 7100
+ Container cumulus-305-probe-28839-tools-run-691ab0ef06d6 Creating 
+ Container cumulus-305-probe-28839-tools-run-691ab0ef06d6 Created 
+enqueued 1 SlowJob (key 7100, 60 s)
+wait: 0.4s: the SlowJob started
+
+$ docker stop -t 10 74f8e8beb416
+74f8e8beb416
+[exit status 0]
+docker stop took 8.2s; worker-b exited running=false exit=0
+job document right after: state ready, attempts 0, availableAt 2026-12-10T00:49:24.749Z
+
+$ docker logs worker-b | grep 'still running at shutdown'
+2026-12-10T00:49:24.752701467Z [ WARNING ] job SlowJob 6b19f70b89e555280731d395 still running at shutdown: cancelled, and released to run again without using an attempt [job.id: 6b19f70b89e555280731d395, job.name: SlowJob]
+PASS  P5b: worker-b exit code = 0 (want 0)
+wait: 0.3s: the job started again
+second start: 7a557c17cdfa, attempt 1, 8.7s after the stop began
+PASS  P5b: the released job ran again as attempt 1 (want 1: the release took the attempt back)
+
+$ docker compose -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-305-probe.bIsBiL/app/compose.yaml start worker-b
+ Container cumulus-305-probe-28839-mongo-1 Waiting 
+ Container cumulus-305-probe-28839-mongo-1 Healthy 
+ Container cumulus-305-probe-28839-worker-b-1 Starting 
+ Container cumulus-305-probe-28839-worker-b-1 Started 
+[exit status 0]
+wait: 59.3s: the SlowJob finished
+wait: 0.3s: no SlowJob left
+probe_runs for key 7100:
+  2026-12-10T00:49:16.017Z started on 74f8e8beb416, attempt 1, job 6b19f70b89e555280731d395
+  2026-12-10T00:49:25.426Z started on 7a557c17cdfa, attempt 1, job 6b19f70b89e555280731d395
+  2026-12-10T00:50:25.431Z finished on 7a557c17cdfa, attempt 1, job 6b19f70b89e555280731d395
+
+== P6: MongoDB restarts with work in flight ==
+$ App enqueue soak 600 --sleep-ms 200 --from 3000
+ Container cumulus-305-probe-28839-tools-run-fddbe8c7915e Creating 
+ Container cumulus-305-probe-28839-tools-run-fddbe8c7915e Created 
+enqueued 600 SoakJob (keys 3000..<3600, sleep 200 ms) in 0.18070975 seconds
+SoakJob left before the stop: 480
+
+$ docker stop b53196200b45bb5bbe18c01ee7a70e6d67e1143612fe5db2604d53d8698fee82
+b53196200b45bb5bbe18c01ee7a70e6d67e1143612fe5db2604d53d8698fee82
+[exit status 0]
+mongo stopped in 0.3s
+after 20 s of outage:
+  worker-a: running running=true exit=0; 'job claim failed' lines: 20
+  first: 2026-12-10T00:50:31.065832886Z [ ERROR ] job claim failed: No hosts could be connected with, therefore no queries can be sent at the moment: The connection string could not be used to connect to a host. This may be due to a wrong connection string, or all connections are experiencing a timeout.
+  worker-b: running running=true exit=0; 'job claim failed' lines: 21
+  first: 2026-12-10T00:50:31.061879886Z [ ERROR ] job claim failed: No hosts could be connected with, therefore no queries can be sent at the moment: The connection string could not be used to connect to a host. This may be due to a wrong connection string, or all connections are experiencing a timeout.
+
+$ docker start b53196200b45bb5bbe18c01ee7a70e6d67e1143612fe5db2604d53d8698fee82
+b53196200b45bb5bbe18c01ee7a70e6d67e1143612fe5db2604d53d8698fee82
+[exit status 0]
+wait: 2.3s: mongo is healthy
+$ App enqueue soak 100 --from 4000
+ Container cumulus-305-probe-28839-tools-run-743cd3881a60 Creating 
+ Container cumulus-305-probe-28839-tools-run-743cd3881a60 Created 
+enqueued 100 SoakJob (keys 4000..<4100, sleep 0 ms) in 0.028858042 seconds
+wait: 37.4s: no SoakJob left
+drained 61.2s after the stop, 37.8s after mongo was healthy
+missing keys: none
+PASS  P6: rows for keys 3000..3599 and 4000..4099 = 700 (want 700: no lost job)
+PASS  P6: worker-a: running running=true exit=0 (want running, or exited non-zero)
+PASS  P6: worker-a logged 21 'job claim failed' lines from the stop on (want >= 1: not silent)
+PASS  P6: worker-a performed 258 jobs after mongo returned (want >= 1)
+PASS  P6: worker-b: running running=true exit=0 (want running, or exited non-zero)
+PASS  P6: worker-b logged 21 'job claim failed' lines from the stop on (want >= 1: not silent)
+PASS  P6: worker-b performed 258 jobs after mongo returned (want >= 1)
+
+longest silence per worker between the stop and the drain (gaps between log lines, and from the stop to the first line):
+  worker-a: 8.6 s, from 20.5 s after the stop
+  worker-b: 1.0 s, from 5.3 s after the stop
+
+log volume during the outage (lines from the stop to the start of mongo):
+  worker-a: 246 lines
+  worker-b: 246 lines
+
+duplicates for these keys: 0
+PASS  P6: duplicates = 0 (want <= 8: 4 slots x 2 workers in flight at the stop)
+PASS  P6: duplicates without a 'recording its outcome failed' line = 0 (want 0)
+
+== P7: a MongoDB that accepts connections and never answers ==
+wait: 0.4s: the queue is empty
+
+$ docker pause b53196200b45bb5bbe18c01ee7a70e6d67e1143612fe5db2604d53d8698fee82
+b53196200b45bb5bbe18c01ee7a70e6d67e1143612fe5db2604d53d8698fee82
+[exit status 0]
+
+-- P7a: docker stop -t 10 worker-a
+
+$ docker stop -t 10 7a557c17cdfad5926b9033d06de71a7427820a175b2326491c6dffc162970413
+7a557c17cdfad5926b9033d06de71a7427820a175b2326491c6dffc162970413
+[exit status 0]
+docker stop took 10.3s; worker-a exited running=false exit=137
+
+-- P7b: docker stop -t 120 worker-b
+
+$ docker stop -t 120 74f8e8beb416046ff6082a8742f4d43044c3e68957e8afbaff18944697338515
+74f8e8beb416046ff6082a8742f4d43044c3e68957e8afbaff18944697338515
+[exit status 0]
+docker stop -t 120 took 17.8s; worker-b exited running=false exit=0
+
+$ docker logs -t worker-b, from the pause on
+2026-12-10T00:52:07.050482833Z 
+2026-12-10T00:52:07.050557458Z [ WARNING ] Failed to do handshake: The query timed out: Unknown reason
+2026-12-10T00:52:07.050564375Z Solution(s):
+2026-12-10T00:52:07.050570041Z File a report on https://github.com/OpenKitten/MongoKitten/
+2026-12-10T00:52:07.051166666Z [ ERROR ] job claim failed: The query timed out: Unknown reason
+2026-12-10T00:52:07.051203500Z Solution(s):
+2026-12-10T00:52:07.051209458Z File a report on https://github.com/OpenKitten/MongoKitten/; trying again in 1.0 seconds
+
+$ docker logs -t worker-a, from the pause on
+MEASURED  P7a: worker-a: docker stop -t 10 took 10.3s, exit 137
+PASS  P7b: worker-b: stop took 17.8s, exit 0 (want under the 120 s timeout: stop() is bounded by the driver)
+
+$ docker unpause b53196200b45bb5bbe18c01ee7a70e6d67e1143612fe5db2604d53d8698fee82
+b53196200b45bb5bbe18c01ee7a70e6d67e1143612fe5db2604d53d8698fee82
+[exit status 0]
+wait: 2.3s: mongo is healthy
+
+$ docker compose -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-305-probe.bIsBiL/app/compose.yaml start worker-a worker-b
+ Container cumulus-305-probe-28839-mongo-1 Waiting 
+ Container cumulus-305-probe-28839-mongo-1 Waiting 
+ Container cumulus-305-probe-28839-mongo-1 Healthy 
+ Container cumulus-305-probe-28839-mongo-1 Healthy 
+ Container cumulus-305-probe-28839-worker-a-1 Starting 
+ Container cumulus-305-probe-28839-worker-b-1 Starting 
+ Container cumulus-305-probe-28839-worker-a-1 Started 
+ Container cumulus-305-probe-28839-worker-b-1 Started 
+[exit status 0]
+$ App enqueue soak 10 --from 5000
+ Container cumulus-305-probe-28839-tools-run-22e1d75dbc88 Creating 
+ Container cumulus-305-probe-28839-tools-run-22e1d75dbc88 Created 
+enqueued 10 SoakJob (keys 5000..<5010, sleep 0 ms) in 0.00394225 seconds
+wait: 1.7s: no SoakJob left
+PASS  P7: after unpause: rows for keys 5000..5009 = 10 (want 10)
+
+-- P7c: docker stop the worker running a 60 s job while MongoDB does not answer
+$ App enqueue slow 60 --from 7200
+ Container cumulus-305-probe-28839-tools-run-ba6fb3815c13 Creating 
+ Container cumulus-305-probe-28839-tools-run-ba6fb3815c13 Created 
+enqueued 1 SlowJob (key 7200, 60 s)
+wait: 1.7s: the SlowJob started
+
+$ docker pause b53196200b45bb5bbe18c01ee7a70e6d67e1143612fe5db2604d53d8698fee82
+b53196200b45bb5bbe18c01ee7a70e6d67e1143612fe5db2604d53d8698fee82
+[exit status 0]
+
+$ docker stop -t 10 7a557c17cdfa
+7a557c17cdfa
+[exit status 0]
+docker stop -t 10 took 10.2s; worker-a exited running=false exit=137
+
+$ docker unpause b53196200b45bb5bbe18c01ee7a70e6d67e1143612fe5db2604d53d8698fee82
+b53196200b45bb5bbe18c01ee7a70e6d67e1143612fe5db2604d53d8698fee82
+[exit status 0]
+wait: 2.3s: mongo is healthy
+job document after the unpause: state running, attempts 1, availableAt 2026-12-10T00:53:26.961Z
+
+$ docker logs -t worker-a, from the pause on
+(0 lines)
+wait: 0.4s: the job started again
+second start: 74f8e8beb416, attempt 1, 1.0s after the unpause
+MEASURED  P7c: worker-a exit 137; the job ran again as attempt 1
+
+$ docker compose -f /var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-305-probe.bIsBiL/app/compose.yaml start worker-a
+ Container cumulus-305-probe-28839-mongo-1 Waiting 
+ Container cumulus-305-probe-28839-mongo-1 Healthy 
+ Container cumulus-305-probe-28839-worker-a-1 Starting 
+ Container cumulus-305-probe-28839-worker-a-1 Started 
+[exit status 0]
+wait: 56.6s: the SlowJob finished
+wait: 0.4s: no SlowJob left
+probe_runs for key 7200:
+  2026-12-10T00:52:13.787Z started on 7a557c17cdfa, attempt 1, job 6b19f7bde2f4092a7ce89784
+  2026-12-10T00:52:26.965Z started on 74f8e8beb416, attempt 1, job 6b19f7bde2f4092a7ce89784
+  2026-12-10T00:53:26.966Z finished on 74f8e8beb416, attempt 1, job 6b19f7bde2f4092a7ce89784
+PASS  P7c: SlowJob 7200: started 2, finished 1 (want 2 and 1: run again once, not lost)
+
+== P8: workers cut off from the network, MongoDB up ==
+worker-a: running running=true exit=0
+worker-b: running running=true exit=0
+
+$ docker network disconnect cumulus-305-probe-28839_default 7a557c17cdfad5926b9033d06de71a7427820a175b2326491c6dffc162970413
+[exit status 0]
+
+$ docker network disconnect cumulus-305-probe-28839_default 74f8e8beb416046ff6082a8742f4d43044c3e68957e8afbaff18944697338515
+[exit status 0]
+$ App enqueue soak 100 --from 6000
+ Container cumulus-305-probe-28839-tools-run-53547504a73e Creating 
+ Container cumulus-305-probe-28839-tools-run-53547504a73e Created 
+enqueued 100 SoakJob (keys 6000..<6100, sleep 0 ms) in 0.030945458 seconds
+waiting 45 s, past the driver's 30 s timeout
+worker-a during the cut: running running=true exit=0; 'job claim failed' lines: 16
+worker-b during the cut: running running=true exit=0; 'job claim failed' lines: 11
+
+$ docker network connect cumulus-305-probe-28839_default 7a557c17cdfad5926b9033d06de71a7427820a175b2326491c6dffc162970413
+[exit status 0]
+
+$ docker network connect cumulus-305-probe-28839_default 74f8e8beb416046ff6082a8742f4d43044c3e68957e8afbaff18944697338515
+[exit status 0]
+wait: 1.7s: no SoakJob left
+drained 1.9s after the reconnect
+first job after the reconnect, per host:
+  74f8e8beb416: 24 rows, first 1 s after the reconnect
+  7a557c17cdfa: 76 rows, first -0 s after the reconnect
+PASS  P8: rows for keys 6000..6099 = 100 (want 100)
+PASS  P8: duplicates for keys 6000..6099 = 0 (want 0)
+PASS  P8: worker-a: running running=true exit=0 (want running, or exited non-zero)
+
+$ docker logs -t worker-a, from the cut on (the first 6 failure and driver lines, then a count)
+2026-12-10T00:53:59.851646594Z [ ERROR ] job claim failed: The query timed out: Unknown reason
+2026-12-10T00:53:59.851660511Z Solution(s):
+2026-12-10T00:53:59.851661511Z File a report on https://github.com/OpenKitten/MongoKitten/; trying again in 1.0 seconds
+2026-12-10T00:54:00.582706469Z [ WARNING ] Failed to do handshake: The query timed out: Unknown reason
+2026-12-10T00:54:00.582767553Z Solution(s):
+2026-12-10T00:54:00.582774553Z File a report on https://github.com/OpenKitten/MongoKitten/
+2026-12-10T00:54:15.683240462Z [ INFO ] queue: recurring TickJob everyMinute enqueued for its tick at 2026-12-10 00:54:00 +0000
+  ... 241 failure and driver lines in all, 235 not shown
+PASS  P8: worker-b: running running=true exit=0 (want running, or exited non-zero)
+
+$ docker logs -t worker-b, from the cut on (the first 6 failure and driver lines, then a count)
+2026-12-10T00:54:00.295259886Z [ ERROR ] job claim failed: The query timed out: Unknown reason
+2026-12-10T00:54:00.295329927Z Solution(s):
+2026-12-10T00:54:00.295335427Z File a report on https://github.com/OpenKitten/MongoKitten/; trying again in 1.0 seconds
+2026-12-10T00:54:05.982133930Z [ WARNING ] Failed to do handshake: The query timed out: Unknown reason
+2026-12-10T00:54:05.982186722Z Solution(s):
+2026-12-10T00:54:05.982192722Z File a report on https://github.com/OpenKitten/MongoKitten/
+  ... 182 failure and driver lines in all, 176 not shown
+
+== summary ==
+finished: 2026-12-10T00:54:18Z
+PASS: 38  FAIL: 0
