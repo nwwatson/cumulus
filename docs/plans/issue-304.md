@@ -851,3 +851,36 @@ cross it and be SIGKILLed with its jobs still claimed. Both
 the README's `-t` / `--stop-timeout` examples follow. A clean stop is
 unchanged (the server exits once the 8 s grace ends); only a hung stop
 waits longer. Both probes were re-run against the 15 s tree.
+
+## Amendment 2 (after review on PR #333): fixes for the review findings
+
+1. **One 15 s, pinned everywhere.** `DevRunner(app:).gracePeriod` is the
+   source of truth in tests. A test (in `NewCommandTests`) derives
+   `N = DevRunner(app: …).gracePeriod.components.seconds` and expects:
+   compose's app `stop_grace_period` equals `"\(N)s"`; the README Jobs
+   section contains `stop_grace_period: \(N)s`, `up to \(N) seconds` and
+   `-t \(N)`; the Deploy section contains `--stop-timeout \(N)`;
+   `docs/cli/dev-output.md` contains `up to \(N) seconds`. Replace the
+   literal `"stop_grace_period: 15s"` / `"--stop-timeout 15"` expectations
+   with these derived ones. The existing ">= grace + 2 s" checks stay.
+2. **Linux run of the process-driven test** — orchestrator runs
+   `swift test --filter DevRunnerTests` in `swift:6.2-noble`; no code.
+3. **Follow-ups filed** — orchestrator files two issues (ADR 0040 §7 and
+   `QueueWorker.swift`'s `shutdownGrace` doc say "under Docker's default
+   10-second stop timeout", false on Docker Desktop 29.8.2 where it is 3 s;
+   an `info` line when a job succeeds) and adds m3 checklist boxes. No
+   change to `Sources/CumulusQueue` or the ADR here.
+4. **Agent memory** — the orchestrator commits the `.claude/agent-memory`
+   updates in their own commit.
+
+Nits:
+- `compose.yaml` comment and `DevRunner.gracePeriod` doc: "a clean stop
+  takes about 9 seconds" → say it is with a job running (a stop with no
+  job running is near-instant).
+- README Jobs: "both wait 15 seconds before killing" → "both wait up to 15
+  seconds before killing"; rewrap that paragraph to the file's width.
+- README Jobs: "Every line the queue writes about a job … ends with the
+  job's name and id" overstates one case: the line for a record that
+  cannot be decoded carries only `job.id`. Say so.
+- Tailwind's watcher also gets the 15 s grace (`DevRunner` uses one
+  `gracePeriod` for both children): accepted, no change.

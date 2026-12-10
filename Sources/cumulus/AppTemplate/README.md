@@ -211,7 +211,9 @@ Job lines share the server's log stream: the `cumulus dev` terminal, or
 The second line is one a job's own `perform` wrote through `job.logger`.
 Every line the queue writes about a job, and every line `perform` writes
 through `job.logger`, ends with the job's name and id (`job.name`,
-`job.id`) and usually its attempt. A job that succeeds is deleted and the
+`job.id`) and usually its attempt. The one exception is the line for a
+record that cannot be decoded: the queue does not know its job, so that
+line carries only `job.id`. A job that succeeds is deleted and the
 queue logs nothing for it, so log from `perform` when a line is wanted. A
 job that used all its attempts stays in the `cumulus_jobs` collection with
 its `lastError`.
@@ -228,15 +230,16 @@ are in UTC.
 On SIGTERM (a `cumulus dev` rebuild, Ctrl-C, `docker compose stop`, a
 redeploy) the workers stop taking jobs, give running jobs 8 seconds, then
 cancel them and put them back to run again without using an attempt.
-`cumulus dev` and `compose.yaml` (`stop_grace_period: 15s`) both wait 15
-seconds before killing, to leave room for that on a loaded host. Keep that line in
-`compose.yaml`. A bare `docker stop <container>` on a container this compose
-file did not create needs `-t 15` (or `docker run --stop-timeout 15`),
-because Docker's own default may be shorter than 8 seconds. A server that is
-killed or crashes leaves its jobs claimed; they run again when the
-60-second claim expires, and that uses an attempt. Either way a job can run
-twice, so every job must be idempotent. A rebuild under `cumulus dev` while
-a job is running takes up to 8 seconds longer to restart.
+`cumulus dev` and `compose.yaml` (`stop_grace_period: 15s`) both wait
+up to 15 seconds before killing, to leave room for that on a loaded host.
+Keep that line in `compose.yaml`. A bare `docker stop <container>` on a
+container this compose file did not create needs `-t 15` (or `docker run
+--stop-timeout 15`), because Docker's own default may be shorter than 8
+seconds. A server that is killed or crashes leaves its jobs claimed; they
+run again when the 60-second claim expires, and that uses an attempt.
+Either way a job can run twice, so every job must be idempotent. A rebuild
+under `cumulus dev` while a job is running takes up to 8 seconds longer to
+restart.
 
 ## Deploy
 

@@ -988,6 +988,12 @@ struct NewCommandTests {
             let value = appLines[index].dropFirst("    stop_grace_period: ".count)
             #expect(value.hasSuffix("s"))
             let seconds = try #require(Int(value.dropLast()))
+            let devGrace = DevRunner(app: destination).gracePeriod.components.seconds
+            #expect(value == "\(devGrace)s", "compose and DevRunner.gracePeriod disagree")
+            let devOutput = try String(
+                contentsOf: Self.repoRoot.appendingPathComponent("docs/cli/dev-output.md"),
+                encoding: .utf8)
+            #expect(devOutput.contains("up to \(devGrace) seconds"))
             let grace = WorkerTimings().shutdownGrace
             #expect(.seconds(seconds) >= grace + .seconds(2))
 
@@ -1020,11 +1026,13 @@ struct NewCommandTests {
             #expect(jobs.upperBound <= deploy.lowerBound)
             let section = String(readme[jobs.upperBound..<deploy.lowerBound])
 
+            let devGrace = DevRunner(app: destination).gracePeriod.components.seconds
             for phrase in [
                 "App serve", "cumulus dev", "docker compose logs app", "app.cumulus.queue.jobs",
                 "app.cumulus.queue.recurring", "job.name", "job.id", "job.logger", "LOG_LEVEL=info",
                 "scheduler", "claimed once", "A separate worker container is not supported",
-                "stop_grace_period: 15s", "\(WorkerTimings().shutdownGrace.components.seconds) seconds",
+                "stop_grace_period: \(devGrace)s", "up to \(devGrace) seconds", "-t \(devGrace)",
+                "\(WorkerTimings().shutdownGrace.components.seconds) seconds",
                 "idempotent",
             ] {
                 #expect(section.contains(phrase), "the Jobs section lacks \(phrase)")
@@ -1050,7 +1058,7 @@ struct NewCommandTests {
             let failure = try #require(afterDeploy.range(of: "\n### When `db prepare` fails at start"))
             let deploySection = String(afterDeploy[..<failure.lowerBound])
             #expect(deploySection.contains("stop_grace_period"))
-            #expect(deploySection.contains("--stop-timeout 15"))
+            #expect(deploySection.contains("--stop-timeout \(devGrace)"))
         }
     }
 

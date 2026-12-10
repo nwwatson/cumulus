@@ -144,6 +144,8 @@ wait on one of the first three.
 - [x] #302 — Core: form tokens on public forms
 - [ ] #322 — Test: QueueWorker idle-claim test is timing-sensitive under load (follow-up from #301's gate)
 - [x] #304 — CLI: jobs under `cumulus dev` and in the generated app (workers run inside `serve`, ADR 0040 §7)
+- [ ] #335 — Docs: ADR 0040 §7 and `WorkerTimings` assume Docker's default stop timeout is 10 s (follow-up found building #304)
+- [ ] #336 — Queue: log a line when a job succeeds (follow-up found building #304; pulled only if a Prose need or #314 wants it)
 - [ ] #307 — Port: subscriber signup, magic link, session
 - [ ] #303 — CLI: `cumulus g job|mailer` (after 19 has found the shapes by hand)
 - [ ] #308 — Port: unsubscribe and one-click List-Unsubscribe
