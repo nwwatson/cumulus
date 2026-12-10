@@ -133,7 +133,6 @@ wait on one of the first three.
 - [x] #294 — Queue: recurring jobs
 - [ ] #329 — Queue: a dropped Mongo connection mid-claim hangs shutdown and a #293 test forever (follow-up found building #294)
 - [x] #305 — Risk: claiming and recurring enqueue under concurrent workers and crashes
-- [ ] #339 — Gap: the queue's 8 s shutdown grace assumes a 10 s stop timeout; Docker Desktop kills after 3 s (follow-up found by #305's probe; the fix is in the generated `compose.yaml`, after #304)
 - [x] #296 — ODM: after-write hooks, or the verdict against them (verdict: explicit call, ADR 0040 §8; closes with ADR 0040's PR)
 - [x] #297 — Mail: mailers, HTML and text parts, headers, absolute URLs
 - [x] #298 — Mail: file, log and recording delivery
