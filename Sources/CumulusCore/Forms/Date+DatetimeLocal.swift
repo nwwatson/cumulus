@@ -38,4 +38,22 @@ extension Date {
             + padded(parts.hour ?? 0, 2) + ":" + padded(parts.minute ?? 0, 2) + ":"
             + padded(parts.second ?? 0, 2)
     }
+
+    /// The date as the value of an `<input type="date">`: its UTC day,
+    /// written `yyyy-MM-dd` (ADR 0058 decision 2).
+    ///
+    /// Rails analogue: the value `f.date_field :subscribed_after` writes.
+    ///
+    /// ```html
+    /// <input type="date" name="subscribedAfter" value={ segment.subscribedAfter?.dateValue }>
+    /// ```
+    ///
+    /// `req.form` reads the value back as midnight UTC on that day, so a
+    /// date at midnight UTC survives a form opened and saved unchanged; any
+    /// other time of day is lost on save. A year outside 1…9999 is written as
+    /// ``datetimeLocal`` writes it and does not read back.
+    public var dateValue: String {
+        let value = datetimeLocal
+        return String(value[..<(value.lastIndex(of: "T") ?? value.endIndex)])
+    }
 }
