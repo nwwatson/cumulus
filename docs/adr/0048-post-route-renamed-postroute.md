@@ -81,7 +81,7 @@ route type look unlike the rest.
    README use the type.
 2. **The error case keeps its name.** `RouteError.postChecksFormToken`
    describes the HTTP method, which is still POST. Its message now names the
-   type: `PostRoute("unsubscribe") is outside Group(formToken: .skip); …`.
+   type: `PostRoute("/unsubscribe") is outside Group(formToken: .skip); …`.
 3. **`Get` is not renamed.** No Prose model is called `Get`. Renaming it for
    symmetry answers no need (prime directive 2), and `Get` is the most used
    route value in every app.
