@@ -1,6 +1,6 @@
 ---
 name: cumulus-queue-facts
-description: Verified facts for planning CumulusQueue work (ADR 0040) — the claim through MongoKitten, @Model on a package struct with a Document field, payload coding through an existential, the stdlib `Job` name, test isolation per database, #318 owning ADR 0040 §9's helpers, running `serve` in-process (wrapper command, signals, shutdown order, closed-pool stand-in for a dead server), and pinning worker wiring with a stepping clock and mutant tables
+description: Verified facts for planning CumulusQueue work (ADR 0040) — the claim through MongoKitten, @Model on a package struct with a Document field, payload coding through an existential, the stdlib `Job` name, test isolation per database, #318 owning ADR 0040 §9's helpers, running `serve` in-process (wrapper command, signals, shutdown order, closed-pool stand-in for a dead server), pinning worker wiring with a stepping clock and mutant tables, and #304's stop-timeout facts (serve needs 8.3 s to stop with a job; Docker's default stop timeout was 3 s, not 10)
 metadata:
   type: project
 ---
@@ -132,6 +132,40 @@ review, macOS 6.4.2)**
 - `t0` is Friday 2027-01-15 08:00:00 UTC (whole minute and hour).
 - Two ADR files share number 0021; "ADR 0021's rule for programmer errors"
   is `0021-optional-embedded-is-enforced-at-runtime.md`.
+
+**Jobs under `cumulus dev` and compose (probed 2026-12-09 planning #304,
+macOS 6.4.2 + Docker Desktop engine 29.8.2 linux/arm64)**
+- `App serve` with a job in `perform` takes 8.1–8.3 s from SIGTERM to exit
+  (macOS and in the container, as PID 1): the workers wait the whole 8 s
+  grace, then release. Idle it exits in 0.2 s. Anything that stops a
+  server must wait at least 10 s before SIGKILL.
+- **Docker's default stop timeout was 3 s here, not 10 s**: plain
+  `docker stop` and `docker compose stop` sent `kill 9` three seconds
+  after `kill 15` (`docker events`), for a plain `mongo:8` container too.
+  `Config.StopTimeout` is `<nil>` without `stop_grace_period`, 10 with
+  `stop_grace_period: 10s`, and then the stop is clean (exit 0, released).
+  Never plan against "Docker's default 10 s" (ADR 0040 §7 does); require
+  the explicit line, and `--stop-timeout 10` / `-t 10` for bare containers.
+  Exit code 137 vs 0 from `docker inspect` is the killed/clean witness.
+- A job that succeeds logs nothing from the framework; only `job.logger`
+  lines, failures, retries and the shutdown release are logged. Metadata
+  prints as `[job.attempt: 1, job.id: …, job.name: …]`. Production's
+  default level is `.notice` (Vapor), so `info` lines are hidden in the
+  container unless `LOG_LEVEL=info`.
+- A fresh `cumulus new` app runs no worker: the queue installs only when
+  `jobs` or `recurring` is set.
+- Under `cumulus dev` the server's argv is `/tmp/…/App serve` where
+  `pwd -P` says `/private/tmp/…`: find it as a child of the CLI's pid
+  (`ps -eo pid=,ppid=,args=`), not by path.
+- Probe recipe: `cumulus new --path <worktree>` + a sleeping `ProbeJob`
+  and a GET route that enqueues it; cold build 4 min, warm 70 s; image
+  build 262 s via check-docker's `--build-context` recipe. To test a CLI
+  change without editing the tree: `git archive HEAD` copy, patch,
+  `swift build --product cumulus` (20 s — the CLI links no Vapor). The
+  two scripts are in `docs/plans/issue-304.md`.
+- `CumulusCLITests` reads another target's `package` constants by adding
+  that target to its dependencies (`CumulusTesting` already links
+  CumulusQueue); prefer that to a text scan of the source.
 
 Related: [[cumulus-odm-write-facts]], [[cumulus-fixture-and-test-facts]],
 [[cumulus-public-type-naming-facts]].

@@ -57,3 +57,4 @@
 - [SendGrid delivery probes](cumulus-sendgrid-delivery-probes.md) — #327 (#299, SendGrid, ADR 0042 d7) no Blocking; which AC overrides the mail ADRs back; MAIL_FROM/empty-key/stub-shutdown gaps fixed in the PR; #300 notes posted on #300.
 - [Queue recurring probes](cumulus-queue-recurring-probes.md) — #330 (#294) no Blocking; tick oracle, refused-enqueue validator, held clock; 036a308 release: head-of-line blocking, three surviving mutants, APFS-clone mutant recipe.
 - [updateAll/batches probes](cumulus-update-all-batches-probes.md) — #328 (#295, ADR 0046) no Blocking; verify driver facts in checkouts, "traps untestable" false (exit tests exist), ADR corrections only in PR body.
+- [Jobs under dev probes](cumulus-jobs-under-dev-probes.md) — #333 (#304) no Blocking; 20-second bare `docker stop` probe (default was 3 s, not 10), transcript lines per criterion, three unlinked "15 s" pins.
