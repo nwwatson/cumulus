@@ -236,7 +236,7 @@ struct GeneratorNamesTests {
     @Test(
         "ordinary model names stay accepted",
         arguments: [
-            "Item", "Entry", "Event", "Task", "Tag", "Record", "Field", "Order", "Job", "Config", "Category",
+            "Item", "Entry", "Event", "Task", "Tag", "Record", "Field", "Order", "Config", "Category",
             "Child", "Html", "Title", "Result", "Data", "URL", "Note", "User", "Flag", "File", "Session",
             "Author",
         ])

@@ -1,0 +1,4 @@
+@template()
+SubscriberMailer#magicLink
+
+Find me in app/views/subscriber_mailer/magic_link.text.txt

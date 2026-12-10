@@ -77,10 +77,22 @@ struct FieldSpec: Equatable {
         "try", "await", "async", "any", "some", "consume", "copy", "borrowing", "consuming",
     ]
 
+    /// Who owns the fields: a model has generated members, indexes and a
+    /// form; a job (`g job`) has none of them.
+    enum Owner: Equatable {
+        /// `g model` and `g scaffold`.
+        case model
+        /// `g job`: the field is `name[:type[?]]`; `id`, `createdAt` and
+        /// `updatedAt` are ordinary names, `bool?` is allowed, and a
+        /// modifier is refused.
+        case job
+    }
+
     /// Parses one spec. The second `:` part is always the type, so
     /// `slug:unique` is an unknown type; a bare name is a `string`.
-    static func parse(_ spec: String) throws(FieldSpecError) -> FieldSpec {
+    static func parse(_ spec: String, for owner: Owner = .model) throws(FieldSpecError) -> FieldSpec {
         let parts = spec.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        if owner == .job, parts.count >= 3 { throw .jobFieldModifier(spec) }
         guard parts.count <= 3 else { throw .tooManyParts(spec) }
         let typed = parts[0]
         guard !typed.isEmpty else { throw .emptyName(spec) }
@@ -88,7 +100,7 @@ struct FieldSpec: Equatable {
             typed.allSatisfy(GeneratorNames.isIdentifierCharacter)
         else { throw .invalidName(typed) }
         let camel = camelCased(typed)
-        guard !reservedNames.contains(camel) else { throw .reservedName(typed) }
+        guard owner == .job || !reservedNames.contains(camel) else { throw .reservedName(typed) }
         guard !keywords.contains(camel) else { throw .keyword(typed) }
 
         var typeText = parts.count > 1 ? parts[1] : "string"
@@ -97,7 +109,7 @@ struct FieldSpec: Equatable {
         guard let type = FieldType(rawValue: typeText) else {
             throw .unknownType(spec: spec, type: typeText)
         }
-        guard !(type == .bool && isOptional) else { throw .optionalBool(spec) }
+        guard owner == .job || !(type == .bool && isOptional) else { throw .optionalBool(spec) }
 
         var modifier: FieldModifier?
         if parts.count == 3 {
@@ -112,10 +124,10 @@ struct FieldSpec: Equatable {
 
     /// Parses every spec in order, then refuses two that give one Swift name
     /// (`title:string title:text`, `category:references categoryID`).
-    static func parse(all specs: [String]) throws(FieldSpecError) -> [FieldSpec] {
+    static func parse(all specs: [String], for owner: Owner = .model) throws(FieldSpecError) -> [FieldSpec] {
         var fields: [FieldSpec] = []
         for spec in specs {
-            let field = try parse(spec)
+            let field = try parse(spec, for: owner)
             guard !fields.contains(where: { $0.name == field.name }) else { throw .duplicateName(field.name) }
             fields.append(field)
         }
@@ -153,6 +165,8 @@ enum FieldSpecError: Error, Equatable, CustomStringConvertible {
     case tooManyParts(String)
     /// Two specs that give the same Swift property name.
     case duplicateName(String)
+    /// A job field with more than a name and a type.
+    case jobFieldModifier(String)
 
     var description: String {
         switch self {
@@ -171,6 +185,10 @@ enum FieldSpecError: Error, Equatable, CustomStringConvertible {
                 + FieldType.accepted.joined(separator: ", ") + " (add ? for optional)"
             if type == "date" {
                 message += "; there is no date type, use datetime"
+            } else if type.lowercased() == "objectid" {
+                message +=
+                    "; for an ObjectID write name:references, which adds ID to the name "
+                    + "(newsletter:references declares newsletterID: ObjectID)"
             } else if type.contains(".") || type.first?.isUppercase == true {
                 message += "; enums are written by hand"
             }
@@ -183,6 +201,9 @@ enum FieldSpecError: Error, Equatable, CustomStringConvertible {
             return "'\(spec)' has too many ':' parts; write name[:type[?]][:modifier]"
         case .duplicateName(let name):
             return "two fields are named '\(name)'"
+        case .jobFieldModifier(let spec):
+            return "'\(spec)' has more than a name and a type; a job's field is name[:type[?]], "
+                + "with no unique or index"
         }
     }
 }

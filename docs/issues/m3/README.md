@@ -154,7 +154,7 @@ wait on one of the first three.
 - [x] #335 — Docs: ADR 0040 §7 and `WorkerTimings` assume Docker's default stop timeout is 10 s (follow-up found building #304)
 - [ ] #336 — Queue: log a line when a job succeeds (follow-up found building #304; pulled only if a Prose need or #314 wants it)
 - [x] #307 — Port: subscriber signup, magic link, session (prose-swift#19; needs #348, ADR 0050)
-- [ ] #303 — CLI: `cumulus g job|mailer` (after 19 has found the shapes by hand)
+- [x] #303 — CLI: `cumulus g job|mailer` (after 19 has found the shapes by hand; `newsletterID:ObjectID` is spelled `newsletter:references`)
 - [x] #308 — Port: unsubscribe and one-click List-Unsubscribe (prose-swift#20)
 - [x] #351 — Gap: routes can't declare a form-token-checked member or nested write action — `Member`, `NestedResources` (ADR 0057; found surveying #309; #310 needs it too)
 - [x] #352 — Gap: forms can't read an `<input type="date">` value — `yyyy-MM-dd` reads as midnight UTC, `Date.dateValue` (ADR 0058; found surveying #309)

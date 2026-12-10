@@ -103,6 +103,8 @@ struct GeneratorNames: Equatable {
         // `inout ValidationErrors<…>`, `: String, Codable, Sendable` and
         // `: Error, CustomStringConvertible`.
         "RequestLocal", "ValidationErrors", "Codable", "CustomStringConvertible",
+        // What `g job` and `g mailer` write.
+        "Job", "JobContext", "Mail", "EmailAddress",
     ]
 
     /// Refuses `type` when it is reserved or is the namespace's own type.
@@ -225,6 +227,17 @@ struct GeneratorNames: Equatable {
         return name.split(separator: "_").map { upperFirst(String($0)) }.joined()
     }
 
+    /// The type for a job or mailer `name` with `suffix` (`Job`, `Mailer`):
+    /// `SendNewsletter`, `send_newsletter`, `SendNewsletterJob` and
+    /// `send_newsletter_job` all give `SendNewsletterJob`. The match is on
+    /// the type-cased name, so `subscribermailer` gives
+    /// `SubscribermailerMailer`. A name that is only the suffix is refused.
+    static func suffixedType(_ name: String, suffix: String) throws(GeneratorNameError) -> String {
+        let type = try typeName(name)
+        if type == suffix { throw .suffixOnly(name: name, suffix: suffix) }
+        return type.hasSuffix(suffix) ? type : type + suffix
+    }
+
     /// A single-segment namespace (`admin`, `Admin`) as its type name.
     static func namespaceName(_ name: String) throws(GeneratorNameError) -> String {
         guard !name.contains("/"), !name.contains("::"), !name.contains(".") else {
@@ -326,6 +339,8 @@ enum GeneratorNameError: Error, Equatable, CustomStringConvertible {
     /// A model or controller named for a type the generated code spells,
     /// which it would shadow.
     case reservedType(String)
+    /// A job or mailer name that is only its suffix: `job`, `Mailer`.
+    case suffixOnly(name: String, suffix: String)
 
     var description: String {
         switch self {
@@ -344,6 +359,10 @@ enum GeneratorNameError: Error, Equatable, CustomStringConvertible {
         case .reservedType(let name):
             return "'\(name)' cannot be used: the generated code spells the type \(name), which this "
                 + "name would shadow"
+        case .suffixOnly(let name, let suffix):
+            let kind = suffix.lowercased()
+            let example = suffix == "Job" ? "SendNewsletter" : "Subscriber"
+            return "'\(name)' names no \(kind): give its name, such as \(example)"
         }
     }
 }
