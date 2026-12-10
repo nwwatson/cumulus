@@ -245,7 +245,8 @@ public struct JobQueue: Sendable {
     /// ```
     ///
     /// Throws ``QueueError/unregistered(name:)``, writing nothing, when
-    /// `J` is neither in ``jobs`` nor scheduled in ``recurring``. Calling it before
+    /// `J` is not in ``jobs``, not scheduled in ``recurring`` and not a
+    /// framework job. Calling it before
     /// `app.cumulus.database.connect()` is a programmer error and traps, as
     /// `req.db` does. Rails analogue: `perform_later`.
     public func enqueue<J: Job>(_ job: J) async throws {

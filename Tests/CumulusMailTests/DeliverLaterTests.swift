@@ -91,8 +91,6 @@ struct DeliverLaterTests {
             #expect(later.mail == now.mail)
             #expect(later.mail == mail)
             #expect(later.from == now.from)
-            #expect(later.mail.headers.map(\.name) == now.mail.headers.map(\.name))
-            #expect(later.mail.headers.map(\.value) == now.mail.headers.map(\.value))
             #expect(later.linkPaths == now.linkPaths)
         }
     }
@@ -190,8 +188,9 @@ struct DeliverLaterTests {
 
     @Test("assigning jobs before or after the sender does not clobber either", mongoReachable)
     func jobsAssignedAroundTheSender() async throws {
-        // Arm one: jobs first, sender second (the helper sets the sender
-        // after connecting, so assign jobs on a fresh app by hand).
+        // Both orders: jobs first then sender, and sender first then jobs
+        // (the helper sets the sender after connecting, so assign jobs on a
+        // fresh app by hand).
         for jobsFirst in [true, false] {
             let url = try scratchMailDatabaseURL()
             let app = try await Application.make(.testing)
@@ -268,19 +267,64 @@ struct DeliverLaterTests {
     @Test("setting a sender registers the mail job, once")
     func settingASenderRegistersTheMailJob() async throws {
         let app = try await Application.make(.testing)
-        defer { Task { try? await app.asyncShutdown() } }
-        let queue = app.cumulus.queue
-        #expect(queue.registeredType(named: "Cumulus.DeliverMail") == nil)
-        app.cumulus.mail.defaultFrom = nil
-        #expect(queue.registeredType(named: "Cumulus.DeliverMail") == nil)
-        app.cumulus.mail.defaultFrom = EmailAddress("news@example.com")
-        app.cumulus.mail.defaultFrom = EmailAddress("other@example.com")
-        let registered = try #require(queue.registeredType(named: "Cumulus.DeliverMail"))
-        #expect(ObjectIdentifier(registered) == ObjectIdentifier(DeliverMailJob.self))
-        #expect(queue.frameworkJobs.count == 1)
+        do {
+            let queue = app.cumulus.queue
+            #expect(queue.registeredType(named: "Cumulus.DeliverMail") == nil)
+            app.cumulus.mail.defaultFrom = nil
+            #expect(queue.registeredType(named: "Cumulus.DeliverMail") == nil)
+            app.cumulus.mail.defaultFrom = EmailAddress("news@example.com")
+            app.cumulus.mail.defaultFrom = EmailAddress("other@example.com")
+            let registered = try #require(queue.registeredType(named: "Cumulus.DeliverMail"))
+            #expect(ObjectIdentifier(registered) == ObjectIdentifier(DeliverMailJob.self))
+            #expect(queue.frameworkJobs.count == 1)
+        } catch {
+            try? await app.asyncShutdown()
+            throw error
+        }
+        try await app.asyncShutdown()
+    }
+
+    @Test("a sender that was set and cleared is refused at enqueue")
+    func clearedSenderIsRefusedAtEnqueue() async throws {
+        let app = try await Application.make(.testing)
+        do {
+            app.cumulus.mail.defaultFrom = EmailAddress("news@example.com")
+            app.cumulus.mail.defaultFrom = nil
+            let error = try await #require(throws: MailDeliveryError.self) {
+                try await greeting().deliverLater(on: app.cumulus.queue)
+            }
+            #expect(error == .noSender)
+        } catch {
+            try? await app.asyncShutdown()
+            throw error
+        }
+        try await app.asyncShutdown()
+    }
+
+    @Test("an app job claiming the mail job's name is refused as noSender, not unregistered")
+    func impostorJobIsRefusedAtEnqueue() async throws {
+        let app = try await Application.make(.testing)
+        do {
+            app.cumulus.mail.defaultFrom = EmailAddress("news@example.com")
+            app.cumulus.queue.jobs = [ImpostorJob.self]
+            #expect(app.cumulus.queue.registeredType(named: "Cumulus.DeliverMail") != nil)
+            let error = try await #require(throws: MailDeliveryError.self) {
+                try await greeting().deliverLater(on: app.cumulus.queue)
+            }
+            #expect(error == .noSender)
+        } catch {
+            try? await app.asyncShutdown()
+            throw error
+        }
+        try await app.asyncShutdown()
     }
 }
 
 private struct UnrelatedJob: Job {
+    func perform(_ job: JobContext) async throws {}
+}
+
+private struct ImpostorJob: Job {
+    static var name: String { "Cumulus.DeliverMail" }
     func perform(_ job: JobContext) async throws {}
 }

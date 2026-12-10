@@ -37,7 +37,12 @@ extension Mail {
     /// try await digestMailer.digest(subscriber, posts: posts)?.deliverLater(on: req.queue)
     /// ```
     public func deliverLater(on queue: JobQueue) async throws {
-        guard queue.registeredType(named: DeliverMailJob.name) != nil else {
+        // Registration stays after the sender is cleared, so check both; and
+        // check the type, since an app job may claim the stored name.
+        guard queue.application.cumulus.mail.defaultFrom != nil,
+            let registered = queue.registeredType(named: DeliverMailJob.name),
+            ObjectIdentifier(registered) == ObjectIdentifier(DeliverMailJob.self)
+        else {
             throw MailDeliveryError.noSender
         }
         try checkHeaderValues(from: nil)

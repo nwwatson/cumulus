@@ -147,7 +147,9 @@ package struct JobRunner: Sendable {
         let queue = application.cumulus.queue
         guard let type = queue.registeredType(named: record.name) else {
             return try await fail(
-                "job type \(record.name) is not registered in app.cumulus.queue.jobs; cannot run it")
+                "job type \(record.name) is not registered in this process; cannot run it. For an app job, "
+                    + "add it to app.cumulus.queue.jobs; for a framework job, set the configuration that "
+                    + "registers it (for Cumulus.DeliverMail, app.cumulus.mail.defaultFrom)")
         }
         guard record.attempts <= type.maxAttempts else {
             return try await fail(

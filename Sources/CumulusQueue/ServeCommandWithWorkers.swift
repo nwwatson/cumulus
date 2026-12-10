@@ -3,7 +3,7 @@ import Vapor
 /// `App serve`, then the queue's worker and recurring scheduler (ADR 0040
 /// §6, §7). Installed in place of Vapor's `serve` — and as the default
 /// command when `serve` was, so a bare `App` runs it too — by the queue's
-/// install, once `jobs` or `recurring` is set.
+/// install, once `jobs` or `recurring` is set or a framework job is registered.
 ///
 /// Wrapping the command, rather than reading the process's arguments at
 /// boot, is how the queue tells `serve` from every other command: `db
