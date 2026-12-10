@@ -162,7 +162,8 @@ wait on one of the first three.
 - [ ] #362 — Gap: a template property of type `[ObjectID: …]` warns that BSON is not imported (ADR 0051; found porting #309; not blocking, the port passes rows)
 - [x] #311 — Port: scheduled post publishing (prose-swift#18)
 - [x] #364 — Gap: the ODM has no substring condition, Rails' `LIKE '%q%'` — `.contains(\.title, q, caseSensitive: false)` (ADR 0059; found porting #310)
-- [ ] #310 — Port: newsletters — compose, preview, send, schedule
+- [x] #310 — Port: newsletters — compose, preview, send, schedule (prose-swift#24; needs #364)
+- [ ] #370 — Gap: Mail has no custom metadata (SendGrid `custom_args`) for event webhooks (M5; found porting #310; not blocking)
 - [ ] #312 — Port: mailing lists, email preferences, new-post mail
 - [ ] #313 — Port: weekly and monthly digests
 - [ ] #314 — M3 demo: a scheduled newsletter reaches a real inbox — run the milestone demo
