@@ -131,7 +131,7 @@ wait on one of the first three.
 - [x] #318 — CumulusTesting: `enqueued` and `performEnqueued`, ADR 0040 §9 (follow-up found planning #292; blocks #300 and #303)
 - [x] #293 — Queue: worker loop, graceful shutdown, stale-claim recovery
 - [x] #294 — Queue: recurring jobs
-- [ ] #329 — Queue: a dropped Mongo connection mid-claim hangs shutdown and a #293 test forever (follow-up found building #294)
+- [x] #329 — Queue: a dropped Mongo connection mid-claim hangs shutdown and a #293 test forever (follow-up found building #294; `stop()` is bounded, ADR 0040 §7; the upstream MongoKitten report is pending, the owner files it after merge)
 - [x] #331 — Gap: CumulusCore's `Post` route value is ambiguous with an app's `Post` model (ADR 0048: renamed `PostRoute`; found porting #311)
 - [x] #305 — Risk: claiming and recurring enqueue under concurrent workers and crashes
 - [x] #296 — ODM: after-write hooks, or the verdict against them (verdict: explicit call, ADR 0040 §8; closes with ADR 0040's PR)
@@ -143,7 +143,7 @@ wait on one of the first three.
 - [ ] #300 — Mail: deliverLater through the queue
 - [x] #301 — Core: signed, expiring, purpose-scoped tokens
 - [x] #302 — Core: form tokens on public forms
-- [ ] #322 — Test: QueueWorker idle-claim test is timing-sensitive under load (follow-up from #301's gate)
+- [x] #322 — Test: QueueWorker idle-claim test is timing-sensitive under load (follow-up from #301's gate)
 - [x] #338 — Gap: an app test cannot empty the queue's collections — `queue.reset()` (ADR 0049; found porting #311; #310 and #313 need it)
 - [x] #304 — CLI: jobs under `cumulus dev` and in the generated app (workers run inside `serve`, ADR 0040 §7)
 - [x] #335 — Docs: ADR 0040 §7 and `WorkerTimings` assume Docker's default stop timeout is 10 s (follow-up found building #304)

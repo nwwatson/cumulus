@@ -184,13 +184,17 @@ struct QueueWorkerTests {
             let start = ContinuousClock.now
             try await served.app.startup()
             let worker = try #require(served.worker)
-            try await Task.sleep(for: .milliseconds(1100))
+            // Waiting for the count, not sleeping: the lower bound no longer
+            // depends on scheduling. A worker that stops polling never gets
+            // here.
+            try await eventually("the idle worker claimed three times") { worker.claimsIssued >= 3 }
+            // The count before the clock: time read after the count can only
+            // be longer, so the bound holds under any load.
             let claims = worker.claimsIssued
             let elapsed = start.duration(to: .now)
             // A sleep never returns early, so claim k+1 starts at least k
             // intervals after the first.
             #expect(claims <= Int(elapsed / .milliseconds(200)) + 1, "\(claims) claims in \(elapsed)")
-            #expect(claims >= 2)
         }
     }
 
@@ -354,7 +358,7 @@ struct QueueWorkerTests {
             jobs: [GatedJob.self],
             configure: {
                 $0.cumulus.queue.timings = WorkerTimings(
-                    heartbeatInterval: .milliseconds(50), shutdownGrace: .seconds(5))
+                    heartbeatInterval: .milliseconds(50), shutdownGrace: .seconds(60))
             }
         ) { apps, db in
             let served = apps[0]
@@ -375,7 +379,10 @@ struct QueueWorkerTests {
             openGateForAll(token)
             let opened = ContinuousClock.now
             try await shutdown.value
-            #expect(opened.duration(to: .now) < .seconds(2))
+            // Shutdown returned because the job finished, not because the 60 s
+            // grace ran out; 30 s of slack says so under any load.
+            #expect(opened.duration(to: .now) < .seconds(30))
+            #expect(served.logs.entries(.error, containing: "did not stop within").isEmpty)
             #expect(runs(token).count == 1)
             #expect(try await JobRecord.count(on: db) == 0)
         }
