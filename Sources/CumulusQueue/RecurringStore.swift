@@ -51,6 +51,13 @@ package struct RecurringStore: Sendable {
         return reply.updatableCount == 1
     }
 
+    /// Deletes every schedule's record, so each schedule is as if it had
+    /// never run. Only `JobQueue.reset()` in CumulusTesting calls it
+    /// (ADR 0049).
+    package func removeAll() async throws {
+        _ = try await collection.deleteAll(where: [:])
+    }
+
     /// Releases a claim whose enqueue failed: the conditional update
     /// `{ _id: key, lastRunAt: tick } → { $set: { lastRunAt: back } }`,
     /// with `back` earlier than `tick`, so the next pass can claim `tick`

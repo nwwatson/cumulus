@@ -20,7 +20,9 @@ extension JobQueue {
     /// yet runs the tick it is called at, where the scheduler only records
     /// it (a deploy does not run a schedule's past tick). So the first call
     /// in a test enqueues every declared schedule's job — the digests
-    /// included. Once a schedule is recorded the two behave the same.
+    /// included. Once a schedule is recorded the two behave the same. The
+    /// record outlives the test, so call ``JobQueue/reset()`` first in any
+    /// test that ticks a schedule (ADR 0049).
     ///
     /// Calling it before `app.cumulus.database.connect()` is a programmer
     /// error and traps, as `enqueue` does. Rails analogue: none in Solid

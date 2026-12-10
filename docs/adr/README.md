@@ -54,3 +54,4 @@ sessions append here before implementation begins.
 - [0045 — File delivery names, encoding and the outbox's reading rules](0045-file-delivery-names-and-outbox-reading-rules.md)
 - [0046 — Query writes and batches: `updateAll` returns the match count, `batches(of:)` walks by `_id`](0046-query-update-all-and-batches.md)
 - [0047 — `performEnqueued`: failure order, `JobNotPerformed`, and the drain's clock](0047-perform-enqueued-failures-and-clock.md)
+- [0049 — `queue.reset()`: a test empties the queue before it ticks a schedule](0049-queue-reset-for-tests.md)
