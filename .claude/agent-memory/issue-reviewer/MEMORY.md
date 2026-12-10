@@ -60,4 +60,4 @@
 - [Queue test helper probes](cumulus-queue-test-helper-probes.md) — #334 (#318, ADR 0047 enqueued/performEnqueued) no Blocking; lost-job arm unpinned, `now` truncated to ms, four green probes, #322 flake.
 - [Jobs under dev probes](cumulus-jobs-under-dev-probes.md) — #333 (#304) no Blocking; 20-second bare `docker stop` probe (default was 3 s, not 10), transcript lines per criterion, three unlinked "15 s" pins.
 - [Queue claiming risk probes](cumulus-queue-claiming-risk-probes.md) — #340 (#305) no Blocking; cancelled driver call ends at ~41 s (forwarder recipe), tree-hash provenance, README stale after master merge, kind:gap label check.
-- [deliverLater probes](cumulus-deliver-later-probes.md) — #343 (#300) no Blocking; registered-not-sender guard, runner "not registered" advice wrong for framework jobs, stale "jobs or recurring" docs.
+- [deliverLater probes](cumulus-deliver-later-probes.md) — #343 (#300) no Blocking, fix commit de4ee2b clean; registered-not-sender guard (fixed), Mongo-free guard tests pin by trap, mail example hard-coded in two queue strings.

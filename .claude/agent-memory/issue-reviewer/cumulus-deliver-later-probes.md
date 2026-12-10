@@ -40,3 +40,22 @@ port meet the same edges.
 
 Related: [[cumulus-mail-delivery-probes]], [[cumulus-sendgrid-delivery-probes]],
 [[cumulus-queue-test-helper-probes]], [[cumulus-queue-worker-probes]].
+
+## Fix commit de4ee2b (plan amendment 1, 2026-12-09): no Blocking
+
+The guard now checks `defaultFrom != nil` and type identity; the two queue
+messages cover framework jobs. Graded by reading plus the same filter with
+`QueueIntegrationTests` added (14 + 28 tests).
+
+- A Mongo-free "refused at enqueue" test pins its guard by a trap, not an
+  expectation: a guard that wrongly passes reaches `JobQueue.enqueue`'s
+  `preconditionFailure` (no database). Say so when asked "would it fail
+  without the fix"; it is a red run, but a crashed one.
+- Once `deliverLater` checks type identity, `QueueError.unregistered` can no
+  longer name the mail job, so the mail example in that string is only an
+  example. Two CumulusQueue strings hard-code it; recheck them when a second
+  framework job lands.
+- An impostor job with a sender set gets the "no sender" message, as the
+  amendment asked; the boot `duplicateName` check is the real report.
+- Scope check for "strings and docs only": count the changed lines in
+  `git diff <c>^ <c> -- Sources/CumulusQueue` and read each one.
