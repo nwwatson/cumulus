@@ -412,3 +412,12 @@ The staging test stays as planned (exit 1 plus the message). Also confirm,
 in the generated-app build, that a base-URL refusal (production, no
 `APP_URL`) now exits 1 rather than trapping; add that as an assertion if
 it fits the existing run cheaply.
+
+## Amendment 2 (2026-12-10, owner-approved after review of PR #354)
+
+Review non-blocking finding 1: the comments in
+`Sources/CumulusData/DatabaseCommands.swift` (`DatabasePrepareCommand.run`
+and the command after it) said the generated `Entrypoint.main` rethrows
+an error from `app.execute()`. Reword them: the generated entrypoint now
+exits 1, `exit(_:)` stays so `--check` keeps its own status, and apps
+generated before #324 still trap. Comments only; no behaviour change.

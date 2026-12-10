@@ -61,14 +61,16 @@ struct DatabasePrepareCommand: AsyncCommand {
 
     func run(using context: CommandContext, signature: Signature) async throws {
         // Every non-zero outcome ends in `exit(_:)` rather than a thrown
-        // error: `app.execute()` rethrows, the generated `Entrypoint.main`
-        // rethrows, and Swift traps on an error escaping `main` ("Fatal
-        // error: Error raised at top level", SIGTRAP — exit 133 on macOS,
-        // 132 on Linux), so a `--check` gate or a conflict would end in a
-        // backtrace with an unreadable status. The pool is closed first;
-        // nothing else in a `db prepare` process (no server was started)
-        // needs `asyncShutdown`. Success returns normally and `Entrypoint`
-        // shuts the app down and exits 0.
+        // error. The generated `Entrypoint.main` catches an error from
+        // `app.execute()` and exits 1 (#324), but that collapses every
+        // failure to one status, and `--check` reports its own
+        // (`IndexReport.exitStatus`). Apps generated before #324 rethrow
+        // instead, and Swift traps on an error escaping `main` ("Fatal
+        // error: Error raised at top level", SIGTRAP: exit 133 on macOS,
+        // 132 on Linux), a backtrace with an unreadable status. The pool is
+        // closed first; nothing else in a `db prepare` process (no server
+        // was started) needs `asyncShutdown`. Success returns normally and
+        // `Entrypoint` shuts the app down and exits 0.
         guard let db = context.application.cumulus.database.current else {
             context.console.error(
                 "db prepare needs a database: call app.cumulus.database.connect() in configure(_:)")
@@ -121,9 +123,9 @@ struct DatabaseSeedCommand: AsyncCommand {
 
     func run(using context: CommandContext, signature: Signature) async throws {
         // Every non-zero outcome prints and calls `exit(1)` after closing the
-        // pool, for the reason `DatabasePrepareCommand.run` gives: an error
-        // escaping the generated `Entrypoint.main` traps. Success returns
-        // normally.
+        // pool, for the reason `DatabasePrepareCommand.run` gives: an app
+        // generated before #324 traps on an error escaping
+        // `Entrypoint.main`. Success returns normally.
         guard let db = context.application.cumulus.database.current else {
             context.console.error(
                 "db seed needs a database: call app.cumulus.database.connect() in configure(_:)")
