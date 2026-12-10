@@ -91,11 +91,13 @@ package final class QueueWorker: Sendable {
     /// It also waits for a claim in flight, and cancelling the task group
     /// does not interrupt a MongoKitten call. When MongoDB accepts
     /// connections but does not answer, `stop()` returns only when the
-    /// driver's query timeout fails that claim, about 30 s after it was
-    /// sent (#305's probe: 31 s after the pause, `docker stop -t 120`
-    /// returning in 17.8 s), which is longer than the 8-second grace and
-    /// Docker's 10-second stop timeout. The container is then killed
-    /// (`-t 10`: 10.3 s, exit 137) and a release not yet sent is never
+    /// driver's query timeout fails that claim, 30 to about 40 s after it
+    /// was sent (#305's probe: 31 s after the pause, `docker stop -t 120`
+    /// returning in 17.8 s; a claim cancelled at grace expiry returned after
+    /// up to 41 s in #305's review). That is longer than the 8-second grace,
+    /// the probe's `docker stop -t 10` and the generated compose's 15 s
+    /// `stop_grace_period`. The container is then killed (`-t 10`: 10.3 s,
+    /// exit 137) and a release not yet sent is never
     /// written: each running job comes back when its lease expires, with its
     /// attempt counted. A release already sent when the process died is
     /// applied if the server resumes (the probe's P7c). Bounding this wait

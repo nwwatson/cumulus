@@ -9,7 +9,8 @@
 # CUMULUS_QUEUE_SOAK=1 (eight serving apps drain 2,000 jobs, and a claim's
 # `explain` runs over 100,000 stored jobs). It runs alone because it loads
 # the machine while the main run's suites run in parallel; the main run
-# reports it skipped. Budget: under 30 s on the development machine.
+# reports it skipped. Budget: about 15 s on the development machine
+# (10.9-13.3 s measured for #305).
 # CUMULUS_SKIP_SOAK=1 skips the step; without MongoDB the suite skips
 # itself.
 #

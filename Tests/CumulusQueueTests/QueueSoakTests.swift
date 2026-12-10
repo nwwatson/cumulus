@@ -85,7 +85,8 @@ private func prepare(_ app: Application) async throws -> [String] {
 
 /// The `explain` of the claim `JobStore.claim(at:)` sends at `now`: the same
 /// filter, sort and update, as a raw `findAndModify`. `explain` modifies
-/// nothing.
+/// nothing. This is a hand copy of `JobStore.claim(at:)`'s query, and that
+/// method's doc comment names this test: change the two together.
 private func explainClaim(at now: Date, on db: Database) async throws -> Document {
     let findAndModify: Document = [
         "findAndModify": JobRecord.collection,

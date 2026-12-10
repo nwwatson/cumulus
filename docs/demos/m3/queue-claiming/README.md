@@ -237,11 +237,15 @@ duplicates. The scheduler caught up its missed 00:54 tick at 00:54:15.
    host, a worker with a running job is SIGKILLed after 3 s: no release,
    the job waits out its lease and uses an attempt (seen in a development
    run of this probe: 3.2 s, exit 137, job left `running` with `attempts
-   1`). The generated app's `compose.yaml` sets no `stop_grace_period`.
-   Gap issue: drafted for filing (see the PR).
+   1`). Already tracked: #304 pins `stop_grace_period: 15s` in the
+   generated app's `compose.yaml`, and #335 corrects ADR 0040 §7's and
+   `WorkerTimings`' 10 s assumption (#339, filed from this run, was closed
+   as its duplicate).
 2. **A worker cut off from MongoDB is silent for the driver's 30 s timeout**
    (P8), and a worker whose MongoDB stops answering cannot stop for up to
-   30 s (P7b), longer than the grace and Docker's 10 s. Both are #329's
+   30 to about 40 s (P7b: 31 s; a claim cancelled at grace expiry took up
+   to 41 s in #305's review), longer than the grace, the probe's `-t 10`
+   and the generated compose's 15 s. Both are #329's
    subject (bounding the wait on a MongoKitten call); recorded there, no
    new issue.
 3. **#329's forever hang did not reproduce.** Every hung call in P6, P7

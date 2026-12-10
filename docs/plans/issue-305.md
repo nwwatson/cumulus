@@ -735,3 +735,14 @@ eight-worker test, a raw `explain` test, a consumer package with its own
 image, an eight-scenario fault-injection script whose one recorded run takes
 about half an hour, and judgment about which results are faults; it also
 sits on a known driver hang (#329) that can stall the gate.
+
+## Review amendment (PR #340, 2026-12-09)
+
+The owner asked for the review's should-fix items to be made on the same PR:
+
+1. Demo README finding 1: the generated compose already pins `stop_grace_period: 15s` (#304); the wording is #335; #339 closed as its duplicate.
+2. `QueueWorker.stop()` doc: the bound is 30 to about 40 s (a cancelled claim took up to 41 s in review); compare with the probe's `-t 10` and the generated 15 s, not "Docker's 10 s".
+3. Label #329 and #335 `kind:gap` (AC 8).
+4. PR body: the during-outage evidence is P8, not P6 (done in the body).
+5. `JobStore.claim` doc names `claimUsesTheSparseIndexAmongFailedJobs`, whose `explainClaim` is a hand copy; both comments say to change them together.
+Nits: one soak budget (about 15 s) in `bin/check`, the test and the PR; the probe's run time is about 20 minutes.

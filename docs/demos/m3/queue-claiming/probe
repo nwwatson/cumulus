@@ -6,7 +6,7 @@
 # workers cut off from the network? Two containers of one `App serve` image
 # (app/ beside this file) on one mongo:8. Its output, unedited, is
 # transcript.txt beside this file; README.md reads it. NOT part of
-# bin/check: it needs a Docker daemon, an image build and about 35 minutes.
+# bin/check: it needs a Docker daemon, an image build and about 20 minutes.
 #
 # Portable to macOS's bash 3.2: no `timeout(1)`, no `sed -i`, no `date +%N`
 # (sub-second times come from python3). Every wait is a counted loop with a

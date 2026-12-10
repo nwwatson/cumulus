@@ -59,6 +59,10 @@ package struct JobStore: Sendable {
     ///
     /// `now` should already be a whole BSON millisecond
     /// (`snappedToBSONMillisecond`), so the returned instants reload equal.
+    ///
+    /// `QueueSoakTests.claimUsesTheSparseIndexAmongFailedJobs` explains a
+    /// hand copy of this query (filter, sort, update): change both together,
+    /// or that test keeps passing on the old query.
     package func claim(at now: Date) async throws -> JobRecord? {
         let reply = try await collection.findOneAndUpdate(
             where: ["availableAt": ["$lte": now] as Document],
