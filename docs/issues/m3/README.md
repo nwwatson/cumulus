@@ -147,6 +147,8 @@ wait on one of the first three.
 - [x] #301 — Core: signed, expiring, purpose-scoped tokens
 - [x] #302 — Core: form tokens on public forms
 - [x] #322 — Test: QueueWorker idle-claim test is timing-sensitive under load (follow-up from #301's gate)
+- [x] #358 — Test: two tests hard-coded the `cumulus_test` database name, and the refused-host test's 5 s wall-clock bound failed under load (asserts on the refusal reason instead; found on the gates of #341, #343, #356 and #357)
+- [ ] #365 — Test: `CompileFailTests` and `PublicTypeNameTests` block the cooperative pool while `swiftc` runs, stalling every async test in `CumulusDataTests` (follow-up found planning #358)
 - [x] #338 — Gap: an app test cannot empty the queue's collections — `queue.reset()` (ADR 0049; found porting #311; #310 and #313 need it)
 - [x] #347 — Gap: `BaseURL` hides its origin, so the port cannot build `Current.baseURL` from `app.cumulus.baseURL` (ADR 0050; found porting #307)
 - [x] #350 — Gap: ODM array fields — `addToSet`/`pull` updates, `containsNone`, a count per element (ADR 0054; found surveying #309; #312 likely needs it)
