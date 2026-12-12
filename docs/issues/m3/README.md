@@ -165,7 +165,8 @@ wait on one of the first three.
 - [x] #362 — Gap: a template property of type `[ObjectID: …]` warns that BSON is not imported (ADR 0051, ADR 0060; found porting #309; not blocking, the port passes rows)
 - [x] #311 — Port: scheduled post publishing (prose-swift#18)
 - [ ] #310 — Port: newsletters — compose, preview, send, schedule
-- [ ] #312 — Port: mailing lists, email preferences, new-post mail
+- [x] #312 — Port: mailing lists, email preferences, new-post mail (prose-swift#23; a newsletter campaign targeting a list lands with #310)
+- [x] #366 — Gap: a full-document `save` undoes a field another writer just claimed (reopens ADR 0026 decision 7; found reviewing #312; ADR 0061 `readonlyFields`, #374; prose-swift#26)
 - [ ] #313 — Port: weekly and monthly digests
 - [ ] #314 — M3 demo: a scheduled newsletter reaches a real inbox — run the milestone demo
 - [ ] Tick epic #20 and close it

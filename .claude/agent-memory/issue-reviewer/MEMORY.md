@@ -65,3 +65,4 @@
 - [Model-name clash probes](cumulus-model-name-clash-probes.md) — #337 (#331, ADR 0048 PostRoute) no Blocking; merge-tree conflict check, prose-rails list diff (`YouTubeVideo`), --skip-build scan mutants.
 - [Bounded stop probes](cumulus-bounded-stop-probes.md) — #344 (#329/#322/#335) no Blocking; env-URL blackhole probe, Vapor's 10 s server stop stacks on the queue's 12 s, give-up log contradicts pinned state.
 - [Log delivery boot probes](cumulus-log-delivery-boot-probes.md) — #354 (#324, ADR 0052) no Blocking; guard side-by-side with BaseURL, stale `db prepare` comment, old entrypoints in ported apps, merge-tree for ADR index.
+- [Mailing list port probes](cumulus-mailing-list-port-probes.md) — #312 (prose-swift) no Blocking; replace-save erases an updateAll claim, Rails data migration not ported (importer stamp), marker field vs hidden "".
