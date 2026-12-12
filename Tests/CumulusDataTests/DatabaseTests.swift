@@ -20,21 +20,23 @@ private struct Registered {
 struct DatabaseTests {
     @Test("a refused host fails fast with the redacted URL")
     func refusedHostFailsFast() async {
-        let start = ContinuousClock.now
         let error = await #expect(throws: DatabaseError.self) {
             try await Database.connect(
                 to: "mongodb://u:s3cret@localhost:1/x", logger: Logger(label: "test"))
         }
-        let elapsed = ContinuousClock.now - start
 
-        guard case .unreachable = error else {
+        guard case .unreachable(_, let reason) = error else {
             Issue.record("expected .unreachable, got \(String(describing: error))")
             return
         }
         #expect(error?.description.contains("localhost:1/x") == true)
         #expect(error?.description.contains("s3cret") == false)
-        // Observed 0.01 s; the bound is generous so the assertion cannot flake.
-        #expect(elapsed < .seconds(5))
+        // The reason proves the attempt ended on the kernel's refusal and not
+        // on NIO's 10 s connect timeout (whose reason is `Connect timeout
+        // (10 s)`). No clock is read: this target's compile-fail tests block
+        // the cooperative pool, so elapsed time here measures them (#358).
+        #expect(reason.contains("Connection refused"))
+        #expect(!reason.localizedCaseInsensitiveContains("timeout"))
     }
 
     @Test(
@@ -61,7 +63,8 @@ struct DatabaseTests {
             try await app.cumulus.database.connect(to: TestDatabase.url)
             let req = Request(application: app, on: app.eventLoopGroup.next())
 
-            #expect(req.db.mongo.name == "cumulus_test")
+            let named = try DatabaseURL.settings(from: TestDatabase.url).targetDatabase
+            #expect(req.db.mongo.name == named)
             #expect(app.cumulus.database.current?.mongo === req.db.mongo)
         }
     }

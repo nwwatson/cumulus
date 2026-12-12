@@ -403,18 +403,21 @@ struct DriverBoundaryTests {
         #expect(violations.isEmpty, "driver import outside CumulusData/CumulusQueue: \(violations)")
     }
 
-    @Test("nothing re-exports the driver")
+    @Test("the only re-export is the scoped ObjectId import")
     func nothingReExportsTheDriver() throws {
         let files = Self.swiftFiles(under: "Sources")
         #expect(files.contains("Sources/CumulusData/Database.swift"))
 
-        var violations: [String] = []
+        // ADR 0060 authorises exactly this one line; a second `@_exported`, or
+        // a widened one, fails.
+        var found: [String] = []
         for file in files {
             for line in try Self.strippedLines(file) where line.text.contains("@_exported") {
-                violations.append("\(file):\(line.number)")
+                let collapsed = line.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                found.append("\(file): \(collapsed)")
             }
         }
-        #expect(violations.isEmpty, "@_exported found: \(violations)")
+        #expect(found == ["Sources/CumulusData/Macros.swift: @_exported import struct MongoKitten.ObjectId"])
     }
 
     struct Hit: Hashable {
