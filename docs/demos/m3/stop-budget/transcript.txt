@@ -1,0 +1,89 @@
+== cumulus #345 stop-budget probe ==
+date:   2026-12-10T22:18:35Z
+commit: aad41a797f63fdf59d66b016e78bff2ca7ac6c9a plus the index
+docker: Docker Desktop 4.95.0 (242831) 29.8.2
+host:   Darwin arm64
+project=cumulus-345-probe-69530 image=cumulus-345-probe scratch=/var/folders/p2/rg7h0t7x7jsg3_dglkjl39_m0000gp/T//cumulus-345-probe.wGNEXi
+
+== setup ==
+Build complete! (6.05 sec)
+generated app: probe345 with TickJob and an every-minute schedule
+docker build: exit 0 after 135.63 s
+compose changes against the generated file:
+17,19c17
+<     build: .
+<     ports:
+<       - "8080:8080"
+---
+>     image: cumulus-345-probe
+20a19
+>       LOG_LEVEL: info
+
+== P0: the generated stop timeout ==
+ Container cumulus-345-probe-69530-app-1 Healthy 
+PASS  P0 stop timeout: docker inspect Config.StopTimeout is 30 (stop_grace_period in compose.yaml)
+
+== P1: control, MongoDB healthy, docker compose stop app ==
+SIGTERM at 22:21:35
+stop took 0.21 s, exit 0
+PASS  P1 clean stop: exit 0 in 0.21 s (want 0, under 3 s)
+MEASURED P1 0.21 s
+
+== P2: MongoDB silent, no request but the health check ==
+ Container cumulus-345-probe-69530-app-1 Healthy 
+mongo paused at 2026-12-10T22:21:50Z
+SIGTERM at 22:21:57
+stop took 10.25 s, exit 0
+PASS  P2 stop inside the timeout: exit 0 in 10.25 s (want 0, under 30 s)
+MEASURED P2 10.25 s
+-- app log since the pause
+2026-12-10T22:22:07.887871421Z [ ERROR ] queue: the worker did not stop within 10.0 seconds: a job has not returned or a MongoDB call has not returned. Giving up. A job that ignored cancellation had i
+
+== P3 run 1: MongoDB silent, scheduler pass and a request in flight, docker compose stop app ==
+ Container cumulus-345-probe-69530-app-1 Healthy 
+mongo paused at 2026-12-10T22:22:55Z
+SIGTERM at 22:23:01
+stop took 22.33 s, exit 0
+PASS  P3.1 stop inside the timeout: exit 0 in 22.33 s (want 0, under 30 s)
+MEASURED P3.1 22.33 s
+-- app log since the pause
+2026-12-10T22:23:03.800040794Z [ ERROR ] queue: the recurring scheduler did not stop within 2.0 seconds: a pass has not returned. Giving up; a tick that pass claimed and has not enqueued may be lost
+2026-12-10T22:23:13.810554548Z [ ERROR ] queue: the worker did not stop within 10.0 seconds: a job has not returned or a MongoDB call has not returned. Giving up. A job that ignored cancellation had i
+2026-12-10T22:23:23.819781136Z [ ERROR ] Could not stop HTTP server: Abort.500: Server stop took too long.
+PASS  P3.1 give-up lines: 3 of: scheduler did not stop, worker did not stop, Could not stop HTTP server (want 3)
+
+== P3 run 2: MongoDB silent, scheduler pass and a request in flight, docker compose stop app ==
+ Container cumulus-345-probe-69530-app-1 Healthy 
+mongo paused at 2026-12-10T22:23:55Z
+SIGTERM at 22:24:01
+stop took 22.32 s, exit 0
+PASS  P3.2 stop inside the timeout: exit 0 in 22.32 s (want 0, under 30 s)
+MEASURED P3.2 22.32 s
+-- app log since the pause
+2026-12-10T22:24:03.812955002Z [ ERROR ] queue: the recurring scheduler did not stop within 2.0 seconds: a pass has not returned. Giving up; a tick that pass claimed and has not enqueued may be lost
+2026-12-10T22:24:13.822309923Z [ ERROR ] queue: the worker did not stop within 10.0 seconds: a job has not returned or a MongoDB call has not returned. Giving up. A job that ignored cancellation had i
+2026-12-10T22:24:23.830139011Z [ ERROR ] Could not stop HTTP server: Abort.500: Server stop took too long.
+PASS  P3.2 give-up lines: 3 of: scheduler did not stop, worker did not stop, Could not stop HTTP server (want 3)
+
+== P3 run 3: MongoDB silent, scheduler pass and a request in flight, docker compose stop app ==
+ Container cumulus-345-probe-69530-app-1 Healthy 
+mongo paused at 2026-12-10T22:24:55Z
+SIGTERM at 22:25:01
+stop took 22.32 s, exit 0
+PASS  P3.3 stop inside the timeout: exit 0 in 22.32 s (want 0, under 30 s)
+MEASURED P3.3 22.32 s
+-- app log since the pause
+2026-12-10T22:25:03.818165877Z [ ERROR ] queue: the recurring scheduler did not stop within 2.0 seconds: a pass has not returned. Giving up; a tick that pass claimed and has not enqueued may be lost
+2026-12-10T22:25:13.828406840Z [ ERROR ] queue: the worker did not stop within 10.0 seconds: a job has not returned or a MongoDB call has not returned. Giving up. A job that ignored cancellation had i
+2026-12-10T22:25:23.836268386Z [ ERROR ] Could not stop HTTP server: Abort.500: Server stop took too long.
+PASS  P3.3 give-up lines: 3 of: scheduler did not stop, worker did not stop, Could not stop HTTP server (want 3)
+
+== P4: P3's setup, docker stop -t 15 (the stop timeout before #345) ==
+ Container cumulus-345-probe-69530-app-1 Healthy 
+mongo paused at 2026-12-10T22:25:55Z
+SIGTERM at 22:26:01
+stop took 15.21 s, exit 137
+PASS  P4 killed at 15 s: exit 137 in 15.21 s (want 137)
+MEASURED P4 15.21 s
+
+== 10 passed, 0 failed ==

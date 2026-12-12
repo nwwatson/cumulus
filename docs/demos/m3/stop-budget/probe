@@ -1,0 +1,303 @@
+#!/usr/bin/env bash
+# The stop-budget probe (cumulus #345, M3): with MongoDB accepting
+# connections and never answering, and a request in flight, does a generated
+# app exit inside the stop timeout its own compose.yaml states (ADR 0040 §7)?
+# One generated app (`cumulus new`, plus one job type and an every-minute
+# schedule so the queue installs) behind its generated Dockerfile and
+# compose.yaml, on a mongo:8. Its output, unedited, is transcript.txt beside
+# this file; README.md reads it. NOT part of bin/check: it needs a Docker
+# daemon, an image build and several minutes.
+#
+# Portable to macOS's bash 3.2: no `timeout(1)`, no `sed -i`, no `date +%N`
+# (sub-second times come from python3). Modelled on
+# docs/demos/m3/queue-claiming/probe.
+#
+# Sources are scratch copies under one mktemp directory: the repository is
+# `git archive`d from the index (stage edits first: what the next commit
+# would contain); the compile happens inside `docker build`, except for the
+# `cumulus` CLI that generates the app.
+#
+# Every assertion prints PASS or FAIL; the script carries on after a FAIL and
+# exits 1 at the end if any failed. A FAIL is a finding. Recorded times are
+# printed as MEASURED.
+#
+# Names: compose project cumulus-345-probe-<pid> (COMPOSE_PROJECT_NAME),
+# image cumulus-345-probe, database probe345_production on the project's own
+# mongo:8 (no published port). Cleanup is `docker compose down -v` and
+# `docker rmi`, run by the EXIT trap; nothing is removed by pattern.
+#
+# MongoDB is silenced with `docker pause` on the project's mongo container:
+# it keeps its connections and answers nothing (#305, P7).
+#
+# The generated compose.yaml is changed in three places only: `build: .`
+# becomes the built image, the published port is dropped (8080 may be taken)
+# and LOG_LEVEL=info is added. `stop_grace_period` is NOT touched: the probe
+# tests the generated value.
+set -uo pipefail
+REPO="$(git rev-parse --show-toplevel)"
+
+for tool in docker git tar python3; do
+  command -v "$tool" >/dev/null 2>&1 || {
+    echo "error: $tool not found on PATH" >&2
+    exit 1
+  }
+done
+docker compose version >/dev/null 2>&1 || {
+  echo "error: 'docker compose' is not available" >&2
+  exit 1
+}
+
+IMAGE="cumulus-345-probe"
+PROJECT="cumulus-345-probe-$$"
+export COMPOSE_PROJECT_NAME="$PROJECT"
+SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/cumulus-345-probe.XXXXXX")"
+BUILT_IMAGE=0
+COMPOSE_STARTED=0
+DC=(docker compose -f "$SCRATCH/compose.yaml")
+FAILURES=0
+PASSES=0
+
+cleanup() {
+  status=$?
+  set +e
+  if [ "$COMPOSE_STARTED" = 1 ]; then
+    mongo_id="$("${DC[@]}" ps -a -q mongo 2>/dev/null)"
+    [ -n "$mongo_id" ] && docker unpause "$mongo_id" >/dev/null 2>&1
+    "${DC[@]}" down -v >/dev/null 2>&1
+  fi
+  if [ "$BUILT_IMAGE" = 1 ]; then
+    docker rmi "$IMAGE" >/dev/null 2>&1
+  fi
+  rm -rf "$SCRATCH"
+  exit "$status"
+}
+trap cleanup EXIT
+
+# check NAME CONDITION-EXIT-STATUS DETAIL: prints PASS or FAIL.
+check() {
+  if [ "$2" = 0 ]; then
+    echo "PASS  $1: $3"
+    PASSES=$((PASSES + 1))
+  else
+    echo "FAIL  $1: $3"
+    FAILURES=$((FAILURES + 1))
+  fi
+}
+
+# is EXPRESSION: exit status 0 when the python expression is true.
+is() {
+  python3 -I -c "import sys; sys.exit(0 if ($1) else 1)"
+}
+
+now() {
+  python3 -I -c 'import time; print("%.2f" % time.time())'
+}
+
+since() {
+  python3 -I -c "import time; print('%.2f' % (time.time() - $1))"
+}
+
+echo "== cumulus #345 stop-budget probe =="
+echo "date:   $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+echo "commit: $(git -C "$REPO" rev-parse HEAD) plus the index"
+echo "docker: $(docker version --format '{{.Server.Platform.Name}} {{.Server.Version}}' 2>&1)"
+echo "host:   $(uname -sm)"
+echo "project=$PROJECT image=$IMAGE scratch=$SCRATCH"
+
+# ---- Setup: the app the generator writes, with a queue ----------------------
+echo
+echo "== setup =="
+mkdir -p "$SCRATCH/cumulus"
+git -C "$REPO" archive "$(git -C "$REPO" write-tree)" | tar -x -C "$SCRATCH/cumulus"
+(cd "$SCRATCH/cumulus" && swift build --product cumulus 2>&1 | tail -1)
+# `--path` is relative to the working directory.
+(cd "$SCRATCH" && cumulus/.build/debug/cumulus new probe345 --path cumulus >/dev/null) || {
+  echo "error: cumulus new failed" >&2
+  exit 1
+}
+mkdir -p "$SCRATCH/probe345/app/jobs"
+cat >"$SCRATCH/probe345/app/jobs/TickJob.swift" <<'SWIFT'
+import CumulusQueue
+import Vapor
+
+struct TickJob: Job {
+    func perform(_ job: JobContext) async throws {
+        job.logger.info("tick")
+    }
+}
+
+func probeJobs(_ app: Application) {
+    app.cumulus.queue.jobs = [TickJob.self]
+    app.cumulus.queue.recurring = [.everyMinute(TickJob())]
+}
+SWIFT
+CONFIGURE="$SCRATCH/probe345/app/config/configure.swift"
+grep -q '^    try app.cumulus.routes(Routes.self)$' "$CONFIGURE" || {
+  echo "error: insertion point not found in configure.swift" >&2
+  exit 1
+}
+python3 -I - "$CONFIGURE" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+a = "    try app.cumulus.routes(Routes.self)\n"
+open(p, "w").write(s.replace(a, "    probeJobs(app)\n" + a, 1))
+PY
+echo "generated app: probe345 with TickJob and an every-minute schedule"
+START=$(now)
+docker build --build-context "cumulus=$SCRATCH/cumulus" -t "$IMAGE" "$SCRATCH/probe345" >"$SCRATCH/build.log" 2>&1
+RC=$?
+BUILT_IMAGE=1
+echo "docker build: exit $RC after $(since "$START") s"
+[ "$RC" = 0 ] || {
+  tail -20 "$SCRATCH/build.log"
+  exit 1
+}
+
+python3 -I - "$SCRATCH/probe345/compose.yaml" "$SCRATCH/compose.yaml" "$IMAGE" <<'PY'
+import sys
+src, dst, image = sys.argv[1:4]
+out = []
+lines = open(src).read().split("\n")
+i = 0
+while i < len(lines):
+    l = lines[i]
+    if l == "    build: .":
+        out.append("    image: " + image)
+    elif l == "    ports:":
+        i += 1  # the one mapping line
+    elif l == "    environment:":
+        out.append(l)
+        out.append("      LOG_LEVEL: info")
+    else:
+        out.append(l)
+    i += 1
+open(dst, "w").write("\n".join(out))
+PY
+echo "compose changes against the generated file:"
+diff "$SCRATCH/probe345/compose.yaml" "$SCRATCH/compose.yaml"
+
+# ---- Scenario plumbing -------------------------------------------------------
+APP=""
+MONGO=""
+PAUSED=""
+
+# start: bring the stack up and wait for the health check.
+start() {
+  COMPOSE_STARTED=1
+  "${DC[@]}" up -d --wait 2>&1 | tail -1
+  APP="$("${DC[@]}" ps -q app)"
+  MONGO="$("${DC[@]}" ps -q mongo)"
+  sleep 3
+}
+
+# pause_mongo: MongoDB accepts connections and answers nothing.
+pause_mongo() {
+  PAUSED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  docker pause "$MONGO" >/dev/null
+  echo "mongo paused at $PAUSED"
+}
+
+# hold_request: a GET /up whose response is never read; /up pings MongoDB,
+# so it is in flight until the driver's 30-second query timeout.
+hold_request() {
+  docker exec -d "$APP" bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080; printf "GET /up HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3; sleep 300'
+}
+
+# stop_app STOPKIND: sets ELAPSED and EXITCODE. STOPKIND is "compose" (the
+# generated stop timeout) or "-t N".
+stop_app() {
+  echo "SIGTERM at $(date -u +%H:%M:%S)"
+  T0=$(now)
+  if [ "$1" = compose ]; then
+    "${DC[@]}" stop app >/dev/null 2>&1
+  else
+    docker stop $1 "$APP" >/dev/null
+  fi
+  ELAPSED=$(since "$T0")
+  EXITCODE=$(docker inspect --format '{{.State.ExitCode}}' "$APP")
+  echo "stop took $ELAPSED s, exit $EXITCODE"
+}
+
+finish() {
+  "${DC[@]}" down -v >/dev/null 2>&1
+  COMPOSE_STARTED=0
+}
+
+# worst_case LABEL STOPKIND: the timing that reaches the worst case. The
+# scheduler's pass is in flight (a minute tick, MongoDB already silent), a
+# held request is in flight, and SIGTERM comes about 6 s after the pause: the
+# driver's 30-second query timeout has not yet ended the requests.
+worst_case() {
+  start
+  python3 -I -c 'import time; t=time.time(); time.sleep((55 - t % 60) % 60)'
+  pause_mongo
+  python3 -I -c 'import time; t=time.time(); time.sleep(60 - t % 60 + 0.5)'
+  hold_request
+  sleep 1
+  stop_app "$2"
+}
+
+give_up_lines() {
+  docker logs -t --since "$PAUSED" "$APP" 2>&1 | grep -c "$1"
+}
+
+# ---- P0: the stop timeout the generated file sets ---------------------------
+echo
+echo "== P0: the generated stop timeout =="
+start
+TIMEOUT=$(docker inspect --format '{{.Config.StopTimeout}}' "$APP")
+[ "$TIMEOUT" = 30 ]
+check "P0 stop timeout" $? "docker inspect Config.StopTimeout is $TIMEOUT (stop_grace_period in compose.yaml)"
+
+# ---- P1: control, MongoDB healthy -------------------------------------------
+echo
+echo "== P1: control, MongoDB healthy, docker compose stop app =="
+stop_app compose
+[ "$EXITCODE" = 0 ] && is "$ELAPSED < 3"
+check "P1 clean stop" $? "exit $EXITCODE in $ELAPSED s (want 0, under 3 s)"
+echo "MEASURED P1 $ELAPSED s"
+finish
+
+# ---- P2: MongoDB silent, the health check as the only request ---------------
+echo
+echo "== P2: MongoDB silent, no request but the health check =="
+start
+pause_mongo
+sleep 7
+stop_app compose
+[ "$EXITCODE" = 0 ] && is "$ELAPSED < 30"
+check "P2 stop inside the timeout" $? "exit $EXITCODE in $ELAPSED s (want 0, under 30 s)"
+echo "MEASURED P2 $ELAPSED s"
+echo "-- app log since the pause"
+docker logs -t --since "$PAUSED" "$APP" 2>&1 | grep -E "did not stop|Could not stop" | cut -c1-200
+finish
+
+# ---- P3: the worst case, three runs -----------------------------------------
+for run in 1 2 3; do
+  echo
+  echo "== P3 run $run: MongoDB silent, scheduler pass and a request in flight, docker compose stop app =="
+  worst_case "P3.$run" compose
+  [ "$EXITCODE" = 0 ] && is "$ELAPSED < 30"
+  check "P3.$run stop inside the timeout" $? "exit $EXITCODE in $ELAPSED s (want 0, under 30 s)"
+  echo "MEASURED P3.$run $ELAPSED s"
+  echo "-- app log since the pause"
+  docker logs -t --since "$PAUSED" "$APP" 2>&1 | grep -E "did not stop|Could not stop" | cut -c1-200
+  n=$(give_up_lines "did not stop\|Could not stop")
+  [ "$n" -ge 3 ]
+  check "P3.$run give-up lines" $? "$n of: scheduler did not stop, worker did not stop, Could not stop HTTP server (want 3)"
+  finish
+done
+
+# ---- P4: negative control, the value before this change ---------------------
+echo
+echo "== P4: P3's setup, docker stop -t 15 (the stop timeout before #345) =="
+worst_case P4 "-t 15"
+[ "$EXITCODE" = 137 ]
+check "P4 killed at 15 s" $? "exit $EXITCODE in $ELAPSED s (want 137)"
+echo "MEASURED P4 $ELAPSED s"
+finish
+
+echo
+echo "== $PASSES passed, $FAILURES failed =="
+[ "$FAILURES" = 0 ]

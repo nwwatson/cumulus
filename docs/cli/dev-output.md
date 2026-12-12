@@ -55,13 +55,15 @@ These may change wording without notice; #27 must not assert on them:
 ## Stopping the server
 
 On a rebuild, Ctrl-C or SIGTERM, `cumulus dev` sends the server SIGTERM and
-waits up to 15 seconds before SIGKILL (`DevRunner.gracePeriod`). The
+waits up to 30 seconds before SIGKILL (`DevRunner.gracePeriod`). The
 server's job workers use up to 8 of them (ADR 0040 §7): they give running
-jobs that long, then cancel them and put them back to run again. The next
+jobs that long, then cancel them and put them back to run again; the HTTP
+server then waits up to 10 seconds for requests in flight. The worst case,
+with MongoDB silent, is 22 seconds. The next
 server starts only after the old one exited, so two sets of workers never
 run at once. A rebuild with a job running therefore takes up to 8 seconds
 longer to restart. The value is pinned by `DevRunnerTests` "the default
-grace period outlasts the queue's shutdown grace".
+grace period outlasts the queue's and the HTTP server's worst-case stop".
 
 ## Numbers
 
