@@ -24,13 +24,15 @@ struct DevRunner {
     /// editors' write-then-rename saves into two builds.
     var pollInterval: Duration = .milliseconds(500)
     /// How long a stopped child gets between SIGTERM and SIGKILL.
-    /// Fifteen seconds: `App serve` gives running jobs 8 seconds before it
-    /// cancels them and puts them back (ADR 0040 §7), a clean stop with a job
+    /// Thirty seconds: `App serve` gives running jobs 8 seconds before it
+    /// cancels them and puts them back, then the HTTP server waits up to 10
+    /// seconds for requests in flight (ADR 0040 §7). A clean stop with a job
     /// running took about 9 seconds in the #304 probes (one with none is
-    /// near-instant), and a server killed sooner leaves its jobs claimed
-    /// until their leases expire. It is also the generated compose file's
+    /// near-instant); the worst case, with MongoDB silent, is 22 seconds
+    /// (#345). A server killed sooner leaves its jobs claimed until their
+    /// leases expire. It is also the generated compose file's
     /// `stop_grace_period`, so a restart here behaves as a deploy does.
-    var gracePeriod: Duration = .seconds(15)
+    var gracePeriod: Duration = .seconds(30)
 
     init(app: URL, builder: (any AppBuilding)? = nil) {
         self.app = app

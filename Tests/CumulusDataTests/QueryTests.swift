@@ -109,6 +109,22 @@ struct ConditionDocumentTests {
     }
 }
 
+@Suite("Substring pattern escaping")
+struct LiteralPatternTests {
+    @Test(
+        "every metacharacter, NUL and a metacharacter with a mark attached are escaped",
+        arguments: [
+            ("plain", "plain"), ("", ""), ("\\", "\\\\"), ("^", "\\^"), ("$", "\\$"), (".", "\\."),
+            ("|", "\\|"), ("?", "\\?"), ("*", "\\*"), ("+", "\\+"), ("(", "\\("), (")", "\\)"),
+            ("[", "\\["), ("]", "\\]"), ("{", "\\{"), ("}", "\\}"), ("-", "\\-"), ("/", "\\/"),
+            ("#", "\\#"), ("a\0b", "a\\x00b"), (".\u{301}", "\\.\u{301}"),
+            ("*\u{FE0F}\u{20E3}", "\\*\u{FE0F}\u{20E3}"), ("é", "é"),
+        ])
+    func escapes(text: String, pattern: String) {
+        #expect(Condition<Article>.literalPattern(text) == pattern)
+    }
+}
+
 @Suite("Query composition")
 struct QueryCompositionTests {
     @Test("an empty query has an empty filter")

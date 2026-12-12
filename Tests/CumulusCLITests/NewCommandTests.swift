@@ -1027,7 +1027,7 @@ struct NewCommandTests {
                 encoding: .utf8)
             #expect(devOutput.contains("up to \(devGrace) seconds"))
             let grace = WorkerTimings().shutdownGrace
-            #expect(.seconds(seconds) >= grace + .seconds(2))
+            #expect(.seconds(seconds) >= StopBudget.worstCase + StopBudget.headroom)
 
             var comment: [String] = []
             var cursor = index - 1
@@ -1038,6 +1038,8 @@ struct NewCommandTests {
             let commentText = comment.joined(separator: "\n")
             #expect(commentText.contains("SIGTERM"))
             #expect(commentText.contains("\(grace.components.seconds) seconds"))
+            #expect(commentText.contains("\(StopBudget.worstCase.components.seconds) seconds"))
+            #expect(commentText.contains("\(StopBudget.httpServer.components.seconds) seconds"))
         }
     }
 
@@ -1065,6 +1067,7 @@ struct NewCommandTests {
                 "scheduler", "claimed once", "A separate worker container is not supported",
                 "stop_grace_period: \(devGrace)s", "up to \(devGrace) seconds", "-t \(devGrace)",
                 "\(WorkerTimings().shutdownGrace.components.seconds) seconds",
+                "\(StopBudget.worstCase.components.seconds) seconds",
                 "idempotent",
             ] {
                 #expect(section.contains(phrase), "the Jobs section lacks \(phrase)")

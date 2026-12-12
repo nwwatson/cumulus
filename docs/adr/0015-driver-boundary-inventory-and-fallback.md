@@ -28,6 +28,7 @@ Mongo-backed but does not name the driver). `CumulusFixtures`, `CumulusTesting`
 and the `cumulus new` template import no driver module. Tests obtain a
 connection through `Database.connect` / `app.cumulus.database.connect`, never
 `MongoDatabase.connect`.
+*(ADR 0060: one scoped re-export, of `ObjectId`, now sits in `Macros.swift`; the test pins that exact line.)*
 
 Pinned by `DriverBoundaryTests` (`Tests/CumulusDataTests/
 DriverBoundaryTests.swift`), a textual scan of the source tree with
