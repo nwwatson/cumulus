@@ -300,6 +300,10 @@ to see.
 
 ### 7. Partial updates: none — `save` replaces the document
 
+*Amended by ADR 0061:* a model may declare `readonlyFields`. `save` leaves
+those fields as stored, which keeps a conditional `updateAll` claim from
+being undone (#366). It still replaces every other field.
+
 `save` sends `replaceOne({ _id }, document)` with the whole encoded
 model. There is no snapshot, no diff and no `$set`. ADR 0013 §11's open
 choice is answered with neither option, and #206 closes on this ADR.
