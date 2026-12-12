@@ -76,6 +76,12 @@ extension Model {
     /// stored (never created, or deleted since it was read) throws and
     /// writes nothing. A save that changes nothing succeeds.
     ///
+    /// The fields `readonlyFields` names are the exception: they keep their
+    /// stored values, or stay absent, whatever the model carries, so a
+    /// conditional `updateAll` claim survives a save of a copy read before
+    /// it (ADR 0061). The replacement is then one pipeline update, still a
+    /// single atomic write.
+    ///
     /// In order: `beforeValidation(_:)`, the `validations`, `beforeSave(_:)`,
     /// then the stamp and the write; `beforeCreate(_:)` never runs here, and
     /// the hooks see `write.operation == .update`.
@@ -105,7 +111,14 @@ extension Model {
         // the hooks so a refused write leaves `self` unstamped.
         var stamped = self
         stamped.stampTimestamps(at: write.now, creating: false)
-        let reply = try await db.mongo[Self.collection].updateEncoded(where: ["_id": id], to: stamped)
+        let reply: UpdateReply
+        let readonly = Self.readonlyFieldNames
+        if readonly.isEmpty {
+            reply = try await db.mongo[Self.collection].updateEncoded(where: ["_id": id], to: stamped)
+        } else {
+            reply = try await db.mongo[Self.collection].updateOne(
+                where: ["_id": id], to: try Self.replacementKeeping(readonly, of: stamped))
+        }
         // A refused replacement also reports zero matched, so `writeErrors`
         // must be read first or a duplicate key would surface as
         // `ModelNotFound`. Not found is zero *matched*: an unchanged
@@ -120,6 +133,40 @@ extension Model {
         }
         guard reply.updatableCount > 0 else { throw ModelNotFound<Self>(id: id) }
         self = stamped
+    }
+
+    /// The top-level field names `readonlyFields` declares, or a trap for a
+    /// KeyPath that is not one (ADR 0061 §1). A debug build prints a message
+    /// naming the model first; a release build stops without one (ADR 0021).
+    static var readonlyFieldNames: [String] {
+        readonlyFields.map { keyPath in
+            let path = Condition<Self>.path(keyPath)
+            guard !path.contains("."), path != "_id" else {
+                preconditionFailure(
+                    "\(Self.self).readonlyFields: \(path) is not a top-level field save can leave alone (ADR 0061 §1)"
+                )
+            }
+            return path
+        }
+    }
+
+    /// A one-stage update pipeline that replaces the document with `model`
+    /// but keeps each of `fields` as stored (ADR 0061 §2): `$literal` stops a
+    /// string starting with `$` from being read as a field path, and a stored
+    /// field that is absent stays absent.
+    static func replacementKeeping(_ fields: [String], of model: Self) throws -> Document {
+        // The model's own value of each field is dropped first: a stored
+        // field that is absent resolves to nothing below, and must not fall
+        // back to what the model carries.
+        var encoded = try BSONEncoder().encode(model)
+        var kept = Document()
+        for field in fields {
+            encoded[field] = nil
+            kept[field] = "$\(field)"
+        }
+        let merge: Document = ["$mergeObjects": [["$literal": encoded] as Document, kept] as Document]
+        let pipeline: Document = [["$replaceWith": merge] as Document]
+        return pipeline
     }
 
     /// Removes the stored document that has this model's `_id`. Rails
