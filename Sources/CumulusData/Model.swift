@@ -62,6 +62,23 @@ public protocol Model: Codable, Sendable {
     /// not class macros run at load.
     static var validations: [ValidationRule<Self>] { get }
 
+    /// The fields `save(on:)` never writes; it leaves each as stored, so a
+    /// conditional `updateAll` that claims one cannot be undone by a save
+    /// of a copy read before the claim. Defaults to none.
+    ///
+    /// ```swift
+    /// static var readonlyFields: [PartialKeyPath<Post>] { [\.subscribersNotifiedAt] }
+    /// ```
+    ///
+    /// `create(on:)` and `insert(on:)` still write them, and `updateAll`
+    /// writes whatever it names. After a save the value on `self` is what it
+    /// carried, not what is stored. Each KeyPath must name a top-level stored
+    /// field other than `id`; anything else traps at the first save. Rails
+    /// analogue: `attr_readonly :subscribers_notified_at`. The divergence
+    /// (ADR 0061): assigning the field is not an error, and the list is
+    /// KeyPaths checked by the compiler rather than symbols.
+    static var readonlyFields: [PartialKeyPath<Self>] { get }
+
     /// Sets `createdAt` (only when `creating`) and `updatedAt` to `now`;
     /// called by `create(on:)` and `save(on:)` just before they write, never
     /// by `insert` (ADR 0026 §8). Defaults to doing nothing.
@@ -142,6 +159,8 @@ extension Model {
     public static var indexes: [Index<Self>] { [] }
 
     public static var validations: [ValidationRule<Self>] { [] }
+
+    public static var readonlyFields: [PartialKeyPath<Self>] { [] }
 
     public mutating func stampTimestamps(at now: Date, creating: Bool) {}
 
