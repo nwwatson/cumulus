@@ -28,9 +28,12 @@ stored property, so templates met it first.
 an extension. CumulusData imported MongoKitten with a plain `import`, which
 is not passed on to files that import CumulusData, so the module that
 declares the conformance was not imported by the app's file. Swift 6.4
-checks this for stored properties; Swift 6.2 does not. The diagnostic is a
-warning that `-warnings-as-errors` does not raise, so `treatAllWarnings(as:
-.error)` never failed on it, and the compiler may make it an error later.
+checks this for stored properties; Swift 6.2 does not. On an internal
+stored property (every template prop) the diagnostic is a warning that
+`-warnings-as-errors` does not raise, so `treatAllWarnings(as: .error)`
+never failed on it. On a `public` stored property it is already a hard
+error on Swift 6.4.2, so an app or library that exposes such a property
+cannot build without this record's fix.
 
 ## The decision
 
@@ -44,7 +47,10 @@ warning that `-warnings-as-errors` does not raise, so `treatAllWarnings(as:
    of ADR 0051 decision 1 stand.
 2. **What an app can see that it could not before:** the name `ObjectId`.
    It is the same type as `ObjectID`. Apps write `ObjectID`; generators,
-   docs and the fixture app keep that spelling.
+   docs and the fixture app keep that spelling. The module names also
+   become usable as qualifiers: `BSON.ObjectId` and `MongoKitten.ObjectId`
+   compile in a file that imports only CumulusData. Nothing else is
+   reachable through them; `BSON.Document` still fails.
 3. **What still does not come through:** every other BSON and MongoKitten
    name. `Document`, `Primitive` and `MongoDatabase` fail with "cannot find
    type" in a file that imports only CumulusData. An app that uses
@@ -58,8 +64,13 @@ warning that `-warnings-as-errors` does not raise, so `treatAllWarnings(as:
 
 - ADR 0051 decision 3 said neither module `@_exported`s anything and BSON's
   `ObjectId` does not leak in. CumulusData now re-exports that one name. The
-  rest of the decision holds: an app type named `ObjectId` would still win,
-  and no Foundation name is involved.
+  rest of the decision holds only in part. An app type named `ObjectId`
+  still wins inside the module that declares it. In a file that imports
+  that module and CumulusData (the shape of a `@testable import App` test
+  file), the bare name `ObjectId` now resolves to BSON's type, without an
+  ambiguity error (probed on Swift 6.4.2). No app declares such a type
+  today; one that does should name it something else. No Foundation name
+  is involved.
 - ADR 0015 said `@_exported` is absent from `Sources/`. It is now present
   once. The inventory table is unchanged: `ObjectId` was already its first
   row, allowed because BSON is the wire format.
