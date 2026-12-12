@@ -231,15 +231,20 @@ are in UTC.
 
 On SIGTERM (a `cumulus dev` rebuild, Ctrl-C, `docker compose stop`, a
 redeploy) the workers stop taking jobs, give running jobs 8 seconds, then
-cancel them and put them back to run again without using an attempt.
-`cumulus dev` and `compose.yaml` (`stop_grace_period: 15s`) both wait
-up to 15 seconds before killing, to leave room for that on a loaded host.
-Keep that line in `compose.yaml`. A bare `docker stop <container>` on a
-container this compose file did not create needs `-t 15` (or `docker run
---stop-timeout 15`), because Docker's own default may be shorter than 8
-seconds. A server that is killed or crashes leaves its jobs claimed; they
-run again when the 60-second claim expires, and that uses an attempt.
-Either way a job can run twice, so every job must be idempotent. A rebuild
+cancel them and put them back to run again without using an attempt;
+then the HTTP server waits up to 10 seconds for requests in flight. A
+clean stop takes about 9 seconds with a job running. The worst case is
+22 seconds, when MongoDB has stopped answering: 12 for the jobs to give
+up, then 10 for the server. `cumulus dev` and `compose.yaml`
+(`stop_grace_period: 30s`) both wait up to 30 seconds before killing, to
+leave room for that. Keep that line in `compose.yaml`, and raise it by the
+same amount if you raise Vapor's `shutdownTimeout`. A bare `docker stop
+<container>` on a container this compose file did not create needs
+`-t 30` (or `docker run --stop-timeout 30`), because Docker's own default
+may be shorter than 22 seconds. A server that is killed or crashes leaves
+its jobs claimed; they run again when the 60-second claim expires, and
+that uses an attempt. Either way a job can run twice, so every job must be
+idempotent. A rebuild
 under `cumulus dev` while a job is running takes up to 8 seconds longer to
 restart.
 
@@ -298,7 +303,7 @@ To run the bare image against your own MongoDB:
 
 ```
 docker build -t __APP_NAME__ .
-docker run --rm --stop-timeout 15 -p 8080:8080 -e MONGO_URL=mongodb://host:27017/<database> \
+docker run --rm --stop-timeout 30 -p 8080:8080 -e MONGO_URL=mongodb://host:27017/<database> \
   -e APP_URL=https://example.com __APP_NAME__
 ```
 

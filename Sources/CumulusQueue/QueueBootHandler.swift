@@ -25,7 +25,8 @@ struct QueueBootHandler: LifecycleHandler {
     /// + 2 = 12 s at worst. That is the queue's share of shutdown: Vapor
     /// stops its HTTP server after the lifecycle handlers, which can add up
     /// to its `shutdownTimeout` (10 s by default) with requests in flight
-    /// (#345 tracks the generated app's total budget). Lifecycle handlers
+    /// (22 s at worst, inside the generated 30 s stop timeout: ADR 0040 §7).
+    /// Lifecycle handlers
     /// shut down before application storage does, so the database is still
     /// open for these writes.
     func shutdownAsync(_ application: Application) async {
