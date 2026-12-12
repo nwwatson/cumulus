@@ -122,7 +122,8 @@ struct FixtureAppTests {
     )
     func connectsWhenTheTestServerIsReachable() async throws {
         try await withApp(configure: CumulusFixtures.configure) { app in
-            #expect(app.cumulus.database.current?.mongo.name == "cumulus_test")
+            let named = try DatabaseURL.settings(from: TestDatabase.url).targetDatabase
+            #expect(app.cumulus.database.current?.mongo.name == named)
         }
     }
 
