@@ -63,7 +63,10 @@ struct SubstringIntegrationTests {
 
     @Test("metacharacters in the substring are literal")
     func metacharactersAreLiteral() async throws {
-        let titles = ["50% off", "a.b", "axb", "(draft)", "c:\\path", "[x] done", "a+b", "x|y", "^start$"]
+        let titles = [
+            "50% off", "a.b", "axb", "(draft)", "c:\\path", "[x] done", "a+b", "x|y", "^start$", "a\0b",
+            "x\u{301}", "*\u{FE0F}\u{20E3}", "#\u{FE0F}\u{20E3}",
+        ]
         try await withTitles(titles.map { ($0, nil) }) { db async throws in
             func titles(_ substring: String) async throws -> [String] {
                 try await Titled.where(.contains(\.title, substring)).all(on: db).map(\.title)
@@ -77,8 +80,12 @@ struct SubstringIntegrationTests {
             #expect(try await titles("x|y") == ["x|y"])
             #expect(try await titles("^start$") == ["^start$"])
             #expect(try await titles(".*").isEmpty)
-            // A NUL byte is escaped, not sent raw (the server refuses that).
-            #expect(try await titles("a\0b").isEmpty)
+            // A NUL byte is sent as `\x00` (the server refuses it raw) and
+            // still matches one.
+            #expect(try await titles("a\0b") == ["a\0b"])
+            // A metacharacter with a mark attached is still escaped.
+            #expect(try await titles(".\u{301}").isEmpty)
+            #expect(try await titles("*\u{FE0F}\u{20E3}") == ["*\u{FE0F}\u{20E3}"])
         }
     }
 

@@ -130,7 +130,9 @@ extension Condition {
     /// does: ASCII, as SQLite's `LIKE`, and the Unicode letters Mongo's
     /// PCRE folds. An empty `substring` matches every document whose field
     /// is a string. No index serves the match; it is for admin lists, and
-    /// public search is `Query.text` (ADR 0016).
+    /// public search is `Query.text` (ADR 0016). The server refuses a
+    /// pattern over 32,764 bytes, and escaping can double the length, so a
+    /// caller taking unbounded input should cap it first.
     public static func contains(
         _ keyPath: KeyPath<M, String>, _ substring: String, caseSensitive: Bool = true
     ) -> Condition {
@@ -155,20 +157,23 @@ extension Condition {
     }
 
     /// `text` as a PCRE pattern matching exactly that text: each
-    /// metacharacter gets a backslash.
+    /// metacharacter gets a backslash. Walks Unicode scalars, not
+    /// `Character`s: a metacharacter with a combining mark or emoji
+    /// selector after it (`*️⃣`, `.` + U+0301) is one `Character` that
+    /// equals no metacharacter, yet the server reads its first scalar as one.
     static func literalPattern(_ text: String) -> String {
-        var pattern = ""
-        for character in text {
+        var pattern = String.UnicodeScalarView()
+        for scalar in text.unicodeScalars {
             // The server refuses a pattern holding a NUL byte; PCRE's `\x00`
             // escape matches one without putting it in the pattern.
-            if character == "\0" {
-                pattern.append("\\x00")
+            if scalar == "\0" {
+                pattern.append(contentsOf: "\\x00".unicodeScalars)
                 continue
             }
-            if "\\^$.|?*+()[]{}-/#".contains(character) { pattern.append("\\") }
-            pattern.append(character)
+            if "\\^$.|?*+()[]{}-/#".unicodeScalars.contains(scalar) { pattern.append("\\") }
+            pattern.append(scalar)
         }
-        return pattern
+        return String(pattern)
     }
 
     /// The document has the field at all (a stored `nil` counts, a missing

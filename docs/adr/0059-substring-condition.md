@@ -67,7 +67,8 @@ handle on `identities` (a second query for the identity ids, then
    in it is escaped, so `%`, `_`, `.`, `*`, `(` and `\` match themselves.
    This is what `sanitize_sql_like` does for `LIKE`. There is no wildcard
    syntax. A NUL byte, which the server refuses inside a pattern,
-   is sent as the escape `\x00`.
+   is sent as the escape `\x00`. A pattern over the server's 32,764-byte limit is
+   refused; capping the input is the caller's job.
 4. **Case-insensitive means Mongo's `i` option.** It folds ASCII, as
    SQLite's `LIKE` does, and also the Unicode letters Mongo's PCRE folds
    (`É`/`é`). That is a superset of Prose's behaviour, and a search for a
@@ -113,10 +114,11 @@ match.
 
 - **CumulusData:** two factories in `Condition.swift`, building
   `{path: {$regex: <escaped>, $options: "i"}}` (no `$options` when case
-  sensitive). The escaping is a private helper. No public type is added,
+  sensitive). The escaping is an internal helper that walks Unicode scalars, so a
+  metacharacter with a combining mark attached is still escaped. No public type is added,
   and no driver type is public.
-- **Tests:** `ConditionTests`/`QueryTests` pin the filter document and the
-  escaping; an integration test against MongoDB pins the matches
+- **Tests:** `QueryTests` pins the filter document and, per
+  metacharacter, the escaping; an integration test against MongoDB pins the matches
   (substring, case, metacharacters, `nil` and missing optionals, accents).
 - **Docs:** the conventions skill lists `.contains` beside the array
   conditions.
