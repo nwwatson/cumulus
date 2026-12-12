@@ -163,10 +163,12 @@ struct DevRunnerTests {
         #expect(signalled.wait(timeout: .now() + .seconds(1)) == .success)
     }
 
-    @Test("the default grace period outlasts the queue's shutdown grace")
-    func defaultGraceOutlastsTheQueuesShutdownGrace() {
+    @Test("the default grace period outlasts the queue's and the HTTP server's worst-case stop")
+    func defaultGraceOutlastsTheWorstCaseStop() {
         let runner = DevRunner(app: URL(fileURLWithPath: "/x"))
-        #expect(runner.gracePeriod >= WorkerTimings().shutdownGrace + .seconds(2))
+        #expect(StopBudget.queue == .seconds(12))
+        #expect(StopBudget.httpServer == .seconds(10))
+        #expect(runner.gracePeriod >= StopBudget.worstCase + StopBudget.headroom)
     }
 
     @Test("a restart lets the old server finish stopping before the next one starts")

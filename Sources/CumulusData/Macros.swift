@@ -1,9 +1,17 @@
 import MongoKitten
 
+// ADR 0060: re-export the one name, so `ObjectId`'s `Hashable` conformance
+// (declared in BSON, which a plain import does not pass on) reaches files that
+// import only CumulusData. Swift 6.4 warns about a stored `[ObjectID: …]`
+// otherwise.
+@_exported import struct MongoKitten.ObjectId
+
 /// A document's `_id`. Rails analogue: the integer `id` primary key.
 ///
 /// BSON's `ObjectId`, re-exported under this name so a model file needs only
-/// `import CumulusData` (ADR 0013 §12).
+/// `import CumulusData` (ADR 0013 §12). The conformances (`Hashable`,
+/// `Comparable`) travel with that import too, and `ObjectId` is the same type
+/// (ADR 0060); write `ObjectID`.
 public typealias ObjectID = ObjectId
 
 /// Makes a struct a persisted `Model` stored in `collection`.

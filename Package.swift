@@ -257,10 +257,13 @@ let package = Package(
             // naming rules against the framework's (ADR 0033). CumulusQueue
             // for `WorkerTimings`: the dev loop's and the compose file's stop
             // timeouts are pinned against the queue's shutdown grace (#304).
+            // Vapor for `HTTPServer.Configuration`'s default `shutdownTimeout`,
+            // the other half of the stop budget (#345).
             dependencies: [
                 "cumulus-cli", "CumulusCore", "CumulusData", "CumulusQueue", "CumulusTemplates",
                 "CumulusTesting",
                 .product(name: "MongoKitten", package: "MongoKitten"),
+                .product(name: "Vapor", package: "vapor"),
             ],
             // Generator goldens are read from the source tree via #filePath;
             // their `.swift` files must not compile into the test target.

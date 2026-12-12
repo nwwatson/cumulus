@@ -38,12 +38,14 @@ services:
       # MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM}
     # How long Docker waits after SIGTERM before it kills the container.
     # The app runs the jobs (README "Jobs"): on SIGTERM it gives running
-    # jobs 8 seconds, then cancels them and puts them back to run again.
+    # jobs 8 seconds, then cancels them and puts them back to run again;
+    # then the HTTP server waits up to 10 seconds for requests in flight.
     # A clean stop with a job running takes about 9 seconds (near-instant
-    # with none); 15 leaves room for a loaded host or a slow MongoDB at
-    # shutdown. Keep this above 8 seconds, and keep the line: without it
-    # some Docker versions kill after 3 seconds, mid-job.
-    stop_grace_period: 15s
+    # with none). The worst case is 22 seconds, when MongoDB has stopped
+    # answering: 12 for the jobs to give up, then 10 for the server.
+    # Keep this above 22 seconds, and keep the line: without it some
+    # Docker versions kill after 3 seconds, mid-job.
+    stop_grace_period: 30s
     depends_on:
       mongo:
         condition: service_healthy

@@ -14,13 +14,14 @@ package struct WorkerTimings: Sendable, Equatable {
     /// How long running jobs are given at shutdown before they are
     /// cancelled and their claims released. ADR 0040 §7: 8 s. Whatever stops
     /// the process must give it at least the grace plus a margin; the
-    /// generated `stop_grace_period` is 15 s.
+    /// generated `stop_grace_period` is 30 s, which covers the whole stop
+    /// (ADR 0040 §7, #345).
     package var shutdownGrace: Duration
     /// How long ``QueueWorker/stop()`` waits beyond the grace for releases to
     /// be written and cancelled jobs to return, and how long the recurring
     /// scheduler's `stop()` waits for a pass, before giving up and logging
-    /// (ADR 0040 §7). 2 s, matching the "+ 2 s" the stop timeouts of
-    /// `cumulus dev` and the generated app already allow.
+    /// (ADR 0040 §7). 2 s, inside the 30 s stop timeouts of
+    /// `cumulus dev` and the generated app.
     package var shutdownMargin: Duration
     /// The longest the recurring scheduler sleeps before reading the clock
     /// again while it waits for the next tick: 30 s, so a wall-clock jump
@@ -122,8 +123,8 @@ package final class QueueWorker: Sendable {
     /// `QueueBootHandler.shutdownAsync` is the scheduler's margin, then this
     /// limit: 12 s. That is the queue's share of shutdown: Vapor stops its
     /// HTTP server after the lifecycle handlers, which can add up to its
-    /// `shutdownTimeout` (10 s by default) with requests in flight (#345
-    /// tracks the generated app's total budget). The
+    /// `shutdownTimeout` (10 s by default) with requests in flight: 22 s
+    /// at worst, inside the generated 30 s stop timeout (ADR 0040 §7). The
     /// measurements are in `docs/demos/m3/queue-claiming/transcript.txt`
     /// (P7).
     package func stop() async {

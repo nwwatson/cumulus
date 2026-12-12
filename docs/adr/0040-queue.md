@@ -363,11 +363,13 @@ test that `db prepare` starts no worker.
   job's retries. Whatever stops the process must wait longer than the grace
   plus a margin before it kills it. Docker's own default is not long enough
   (about 3 seconds, measured on Docker Desktop engine 29.8.2, #304), so the
-  generated `compose.yaml` sets `stop_grace_period: 15s`, `cumulus dev`
-  waits 15 seconds, and the generated README tells users of a bare container
-  to pass `-t 15` or `docker run --stop-timeout 15`. *Amended 2026-12-09
+  generated `compose.yaml` sets `stop_grace_period: 30s`, `cumulus dev`
+  waits 30 seconds, and the generated README tells users of a bare container
+  to pass `-t 30` or `docker run --stop-timeout 30`. *Amended 2026-12-09
   (#335): this bullet gave "under Docker's default 10-second stop timeout"
-  as the reason for 8 seconds. The grace is unchanged.*
+  as the reason for 8 seconds. The grace is unchanged.* *Amended 2026-12-10
+  (#345): the three figures were 15; see "Shutdown is bounded" for why they
+  are 30.*
 - **Shutdown is bounded.** `stop()` does not wait without limit for work
   that does not return. The scheduler waits 2 seconds for a pass in flight.
   The worker waits the 8-second grace, then 2 more seconds for the releases
@@ -384,8 +386,33 @@ test that `db prepare` starts no worker.
   while implementing #329.* The 12 seconds is the queue's share of
   shutdown, not the process's: Vapor stops its HTTP server after the
   lifecycle handlers, and with requests in flight that can add up to its
-  `shutdownTimeout` (10 seconds by default). #345 tracks the generated app's
-  total stop budget.
+  `shutdownTimeout` (10 seconds by default). *Amended 2026-12-10 while
+  implementing #345.* **The generated app's stop budget is 30 seconds.** The
+  worst case is 2 + 8 + 2 + 10 = 22 seconds: the queue's 12, then the HTTP
+  server's 10, which Vapor starts only after the lifecycle handlers return
+  and which keeps accepting requests meanwhile. It happens when MongoDB
+  accepts connections and never answers: `/up` pings the database with no
+  deadline of its own, so the health check is a request in flight most of
+  the time. The probe measured 22.3 seconds three times with the generated
+  `docker compose stop` exiting 0, and the old 15-second timeout killing
+  the same setup (exit 137): `docs/demos/m3/stop-budget/transcript.txt`.
+  30 leaves about 8 seconds for a loaded host. The timeout is a ceiling: a
+  clean stop takes 0.2 seconds idle and about 9 with a job running. An app
+  that raises Vapor's `shutdownTimeout` raises the stop timeout by the same
+  amount; nothing enforces it. `CumulusCLITests` pin the generated
+  `stop_grace_period`, `DevRunner.gracePeriod` and the README against the
+  worst case computed from `WorkerTimings` and Vapor's default, so a change
+  to either fails a test. *Rejected:* lowering `shutdownTimeout` in the
+  generated `configure.swift` (to fit 15 seconds it would be about 1
+  second, cutting off healthy slow requests on every deploy, and it adds a
+  line to every app for an outage); making the queue's handler start the
+  HTTP server's stop so the two overlap (it ties CumulusQueue to the order
+  inside Vapor's `ServeCommand` and changes what an app serves during the
+  grace); a deadline on `/up`'s ping (any request that touches MongoDB is in
+  flight the same way, and cancelling a task does not interrupt a MongoKitten
+  call); accepting the kill (it is one number, and a slow job plus a slow
+  request on a healthy stack would be killed too). Measured on Docker Desktop
+  only.
 - **No database:** a worker that cannot reach MongoDB logs each failed claim
   and keeps trying with the same interval; `/up` (ADR 0019) already reports
   the database down.
