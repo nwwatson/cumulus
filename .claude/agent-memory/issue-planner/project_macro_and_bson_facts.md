@@ -293,3 +293,44 @@ Vapor's `Environment ==` compares `name` only.
   `Swift.min`.
 - `f(_ first: T, _ rest: T..., on:)` called as `f(on: x)` fails with
   `missing argument for parameter #1 in call` on both toolchains.
+
+**Macro-emitted protocol members, real-macro swiftc probes (probed
+2026-12-12 on a patched scratch copy, #376; 6.4.2 macOS and 6.2.4
+`swift:6.2-noble`)**
+- An extension macro may only emit names its `@attached(extension, names:)`
+  list covers (`Sources/CumulusData/Macros.swift`). A new emitted member
+  without `named(x)` fails every model: `declaration name 'x' is not
+  covered by macro 'Model'`. ADR "What it touches" lists have missed this
+  file; add it to any plan that emits a new member.
+- A member the macro emits collides with a same-named member in a
+  same-module extension, whatever its type: `invalid redeclaration of 'x'`
+  on the user's line. Inside `#if` in the struct body the same error lands
+  at `macro expansion @Model:N`. From **another module** the extension
+  compiles and is silently unused (the witness is fixed). "Extensions
+  collide" is a same-module claim only.
+- Removing a protocol default makes soundness independent of any syntactic
+  macro check: an accepted-but-wrong declaration is `does not conform`,
+  never silent. Hand-written `Model` conformers exist only in
+  `Tests/CumulusDataTests/ModelTests.swift` and six `CompileFail/`
+  fixtures; they break when a default goes (fixtures at test time, not
+  build time).
+- `static let x: [PartialKeyPath<T>] = …` is a Swift 6 error (`not
+  concurrency-safe because non-'Sendable' type`); never recommend
+  `static let` for KeyPath lists in a message or doc.
+- Real `@Model` under bare `swiftc -typecheck`: the CompileFail harness
+  arguments plus `-load-plugin-executable <.build/debug>/<tool>#CumulusDataMacros`,
+  tool = `CumulusDataMacros` on macOS, `CumulusDataMacros-tool` on Linux.
+  Macro diagnostics print at the fixture's own line with a
+  `(from macro 'Model')` suffix. This is the only Linux proof of macro
+  behaviour (CumulusDataMacrosTests is not built there).
+- Fixture shape that pins "requirement has no default": a plain struct,
+  then `extension Post: Model {}  // COMPILE-FAIL`; the error and the note
+  `protocol requires property 'x'` land on that line.
+- ADR 0061 pipeline save: the first `save` after `create` reports modified
+  1 (`$mergeObjects` moves readonly fields to the end); an identical second
+  one reports matched 1, modified 0. An "unchanged save" test needs the
+  same clock, a prior save, and a driver-level witness.
+- prose-swift's local checkout can sit on a stale branch: build
+  `git archive origin/master` in a scratch dir beside a `cumulus` sibling
+  (a symlink to the patched tree works), 128 s cold. Warm scratch copy of
+  cumulus via `cp -cR <main>/.build`: first rebuild 85 s.

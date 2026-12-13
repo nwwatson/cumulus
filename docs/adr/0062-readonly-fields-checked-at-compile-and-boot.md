@@ -62,8 +62,8 @@ struct Post {
     var subscribersNotifiedAt: Date?
 
     static let readonlyFields = [\Post.subscribersNotifiedAt]
-    // error: 'readonlyFields' must be declared as 'static var readonlyFields: [PartialKeyPath<Post>]'
-    //        (or 'static let'); as written it would not satisfy 'Model' and save would ignore it
+    // error: 'readonlyFields' must be declared as 'static var readonlyFields: [PartialKeyPath<Post>]';
+    //        '@Model' cannot check any other spelling against the 'Model' requirement
 }
 
 extension Post {
@@ -113,10 +113,18 @@ the macro, which already reads every member of a `@Model` struct (ADR
   So `readonlyFields` has to live in the struct body, next to the stored
   fields it names. This restriction is the price of making the miss
   impossible: the macro can't see extensions, and anything it can't see
-  could otherwise reintroduce the silent default.
-- **Hand-written conformers:** a hand-written `Model` (none exists, since
-  `fieldPath` makes the macro the only practical author) now fails to
-  conform without the requirement, instead of silently getting `[]`.
+  could otherwise reintroduce the silent default. The redeclaration rule
+  holds within the model's own module, on Swift 6.2 and 6.4 alike. An
+  extension in *another* module still compiles and is silently unused.
+  An app is one module, so this is a recorded limit rather than a hole
+  the M3 apps can fall into.
+- `@Model`'s attached-macro `names:` list (`Sources/CumulusData/Macros.swift`)
+  gains `named(readonlyFields)`.
+- **Hand-written conformers:** no source target or generator template has
+  one, because `fieldPath` makes the macro the only practical author. A
+  few test fixtures do, and they gain the member. A hand-written `Model`
+  now fails to conform without the requirement instead of silently
+  getting `[]`.
 
 ### 2. A `readonlyFields` in the struct body must be spelled with the requirement's type
 
@@ -135,7 +143,10 @@ These are all errors:
 As with every other `@Model` diagnostic, the macro then emits no extension.
 The check is syntactic, so it stays exact: it accepts only spellings that
 are certain to satisfy the requirement. A type alias for the array is
-refused, and the error says how to spell the type instead.
+refused, and the error says how to spell the type instead. The message
+names `static var`. A `static let` stored KeyPath array passes the macro,
+but Swift 6 refuses it on concurrency grounds (`PartialKeyPath` isn't
+`Sendable`), so the message doesn't recommend it.
 
 ### 3. Each registered model's readonly KeyPaths are resolved at boot
 
