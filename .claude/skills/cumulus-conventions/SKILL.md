@@ -420,6 +420,15 @@ helper struct. A target that applies the plugin must link CumulusData (the
   (`[M]` per batch) and `each(batchSize:on:)` (one `M` at a time) walk by
   `_id` ascending, replacing the query's sort, one fresh query per batch —
   use them in jobs instead of `all(on:)` over an audience.
+- Readonly fields (ADR 0061, ADR 0062): `static var readonlyFields:
+  [PartialKeyPath<Post>] { [\.subscribersNotifiedAt] }` in the struct body,
+  spelled exactly so; it counts only there. `save` leaves those fields as
+  stored; `create`, `insert` and `updateAll` still write them. Any other
+  spelling, or a static or instance declaration in a same-module extension,
+  is a compile error; one in another module's extension, or a protocol or
+  constrained-extension default, is silently unused. A path that is not a
+  top-level stored field (embedded, computed, `\.id`) stops the app at
+  `app.cumulus.models = …`.
 - Validations (ADR 0030): `static var validations: [ValidationRule<Post>] {
   [.presence(\.title), .length(\.metaDescription, max: 160), .format(\.slug,
   Slug.format), .unique(\.slug), .custom { post, errors, write in … }] }`.

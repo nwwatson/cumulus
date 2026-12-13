@@ -49,6 +49,18 @@ public typealias ObjectID = ObjectId
 /// generated `init(from:)` does not spell property types either, so a nested
 /// struct may name its enclosing type's members bare in annotations too.
 ///
+/// Unless the struct body declares `readonlyFields`, the macro also emits
+/// `static var readonlyFields: [PartialKeyPath<T>] { [] }`, so `Model` needs
+/// no default for it to miss, and it always emits an unavailable instance
+/// `var readonlyFields: Never` (ADR 0062). `readonlyFields` counts only when
+/// declared in the struct body, as
+/// `static var readonlyFields: [PartialKeyPath<T>]` (or
+/// `[PartialKeyPath<Self>]`); any other spelling in the body is a `@Model`
+/// error. In the model's own module, an extension that declares it, static
+/// or instance, is a redeclaration error. Known limits: an extension in
+/// another module, and a default in a protocol extension or a constrained
+/// extension, compile and are silently unused.
+///
 /// When the struct declares `var createdAt: Date` or `var updatedAt: Date`
 /// (either or both), the macro also emits `stampTimestamps(at:creating:)`,
 /// which `create(on:)` and `save(on:)` call to set them; a `let` or a `Date?`
@@ -58,7 +70,7 @@ public typealias ObjectID = ObjectId
 @attached(
     extension, conformances: Model,
     names: named(collection), named(CodingKeys), named(init(from:)), named(encode(to:)),
-    named(fieldPath), named(stampTimestamps)
+    named(fieldPath), named(readonlyFields), named(stampTimestamps)
 )
 public macro Model(_ collection: String) = #externalMacro(module: "CumulusDataMacros", type: "ModelMacro")
 

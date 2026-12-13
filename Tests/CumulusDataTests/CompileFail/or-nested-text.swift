@@ -13,6 +13,7 @@ struct Post: Model {
     static func fieldPath(_ keyPath: PartialKeyPath<Post>) -> FieldPath? {
         keyPath == \Post.id ? "_id" : keyPath == \Post.title ? "title" : nil
     }
+    static var readonlyFields: [PartialKeyPath<Post>] { [] }
 
     static var indexes: [Index<Post>] { [.text(\.title)] }
 }
@@ -23,6 +24,7 @@ struct Category: Model {
     static func fieldPath(_ keyPath: PartialKeyPath<Category>) -> FieldPath? {
         keyPath == \Category.id ? "_id" : keyPath == \Category.name ? "name" : nil
     }
+    static var readonlyFields: [PartialKeyPath<Category>] { [] }
 }
 
 func searches() -> [Query<Post>] {

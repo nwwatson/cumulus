@@ -1,6 +1,6 @@
 # 0061 — `readonlyFields`: fields `save` never writes, so a conditional `updateAll` owns them
 
-**Status:** accepted · 2026-12-12 · amends 0026 decision 7
+**Status:** accepted · 2026-12-12 · amends 0026 decision 7 · amended by 0062
 
 Issue #366. Found reviewing the #312 port (prose-swift#23).
 
@@ -99,6 +99,10 @@ contract and diverges in two ways:
   `save` resolves it: a computed property, a path into an embedded value
   (`\.typography.headingFont`), or `\.id`. A debug build first prints a
   message naming the model (ADR 0021), as `Index` does.
+  *Amended by ADR 0062:* `@Model` now emits the `[]` default and refuses a
+  body declaration that isn't typed `[PartialKeyPath<Self>]`, the protocol
+  default is gone, and a bad KeyPath stops the app when `app.cumulus.models`
+  is set (and `db prepare` throws), not at the first `save`.
 
 ### 2. `save` keeps replace semantics and preserves readonly fields atomically
 
@@ -136,7 +140,8 @@ tested against MongoDB 8 (PRD §7).
   - `save` in `Model+Write.swift`;
   - a resolver that traps on bad paths.
 - **Tests:** CumulusDataTests, against a real Mongo.
-- No macro change, no migration and no dependency.
+- No macro change, no migration and no dependency. *(Amended by ADR 0062:
+  `@Model` checks and defaults `readonlyFields`.)*
 - **prose-swift:** `Post.readonlyFields`. Then the "Known race" paragraph in
   `Post+Notifiable.swift` goes.
 

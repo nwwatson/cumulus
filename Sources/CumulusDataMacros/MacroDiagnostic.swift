@@ -54,4 +54,15 @@ struct MacroDiagnostic: DiagnosticMessage {
             "stored property '\(name)' is a 'let' with a default value, which '@\(macro)' cannot decode; declare it with 'var'"
         )
     }
+
+    /// A member named `readonlyFields` in a `@Model` struct body that is not
+    /// a `static var` or `static let` annotated `[PartialKeyPath<Self>]` or
+    /// `[PartialKeyPath<T>]` (ADR 0062 §2). Swift 6 refuses the `static let`
+    /// on concurrency grounds, so the message names `static var` only.
+    static func readonlyFieldsSpelling(_ typeName: String) -> MacroDiagnostic {
+        MacroDiagnostic(
+            "readonlyFieldsSpelling",
+            "'readonlyFields' must be declared as 'static var readonlyFields: [PartialKeyPath<\(typeName)>]'; '@Model' cannot check any other spelling against the 'Model' requirement"
+        )
+    }
 }

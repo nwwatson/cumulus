@@ -18,6 +18,7 @@ struct Post: Model {
         keyPath == \Post.id
             ? "_id" : keyPath == \Post.title ? "title" : keyPath == \Post.publishedAt ? "publishedAt" : nil
     }
+    static var readonlyFields: [PartialKeyPath<Post>] { [] }
 }
 
 func neighbour(
