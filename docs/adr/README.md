@@ -66,3 +66,4 @@ sessions append here before implementation begins.
 - [0059 — `Condition.contains(_:_:caseSensitive:)`: a substring match on a `String` field](0059-substring-condition.md)
 - [0060 — CumulusData re-exports `ObjectId`, so its conformances reach app files](0060-objectid-conformances-reach-app-files.md)
 - [0061 — `readonlyFields`: fields `save` never writes, so a conditional `updateAll` owns them](0061-readonly-fields.md)
+- [0062 — `readonlyFields` is checked by `@Model` at compile time and resolved at boot](0062-readonly-fields-checked-at-compile-and-boot.md)
