@@ -170,7 +170,7 @@ wait on one of the first three.
 - [x] #312 — Port: mailing lists, email preferences, new-post mail (prose-swift#23; a newsletter campaign targeting a list lands with #310)
 - [x] #366 — Gap: a full-document `save` undoes a field another writer just claimed (reopens ADR 0026 decision 7; found reviewing #312; ADR 0061 `readonlyFields`, #374; prose-swift#26)
 - [x] #376 — Gap: readonlyFields is silently ignored when its type is inferred, and a bad KeyPath traps at first save (ADR 0062; found reviewing #374)
-- [ ] #313 — Port: weekly and monthly digests
+- [x] #313 — Port: weekly and monthly digests (prose-swift#27; app-only, no framework gap)
 - [ ] #314 — M3 demo: a scheduled newsletter reaches a real inbox — run the milestone demo
 - [ ] Tick epic #20 and close it
 - [ ] Expand M4 (`/expand-milestone 4`)
