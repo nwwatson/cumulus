@@ -82,6 +82,12 @@ struct ConditionDocumentTests {
             (.containsAny(\.tags, ["a", "b"]), ["tags": ["$in": ["a", "b"] as Document] as Document]))
         cases.append(
             (.containsNone(\.tags, ["a", "b"]), ["tags": ["$nin": ["a", "b"] as Document] as Document]))
+        cases.append((.contains(\.title, "a.b"), ["title": ["$regex": "a\\.b"] as Document]))
+        cases.append(
+            (
+                .contains(\.title, "News", caseSensitive: false),
+                ["title": ["$regex": "News", "$options": "i"] as Document]
+            ))
         cases.append((.exists(\.publishedAt), ["publishedAt": ["$exists": true] as Document]))
         cases.append(
             (
@@ -100,6 +106,22 @@ struct ConditionDocumentTests {
     func descriptionIsTheFragment() {
         let condition: Condition<Article> = \.title == "a"
         #expect(condition.description == #"["title": "a"]"#)
+    }
+}
+
+@Suite("Substring pattern escaping")
+struct LiteralPatternTests {
+    @Test(
+        "every metacharacter, NUL and a metacharacter with a mark attached are escaped",
+        arguments: [
+            ("plain", "plain"), ("", ""), ("\\", "\\\\"), ("^", "\\^"), ("$", "\\$"), (".", "\\."),
+            ("|", "\\|"), ("?", "\\?"), ("*", "\\*"), ("+", "\\+"), ("(", "\\("), (")", "\\)"),
+            ("[", "\\["), ("]", "\\]"), ("{", "\\{"), ("}", "\\}"), ("-", "\\-"), ("/", "\\/"),
+            ("#", "\\#"), ("a\0b", "a\\x00b"), (".\u{301}", "\\.\u{301}"),
+            ("*\u{FE0F}\u{20E3}", "\\*\u{FE0F}\u{20E3}"), ("é", "é"),
+        ])
+    func escapes(text: String, pattern: String) {
+        #expect(Condition<Article>.literalPattern(text) == pattern)
     }
 }
 

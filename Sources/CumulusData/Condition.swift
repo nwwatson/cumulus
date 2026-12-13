@@ -117,6 +117,65 @@ extension Condition {
         field(keyPath, "$nin", values)
     }
 
+    /// The string field has `substring` somewhere in it. Rails analogue:
+    /// `where("title LIKE ?", "%#{sanitize_sql_like(q)}%")` (ADR 0059).
+    ///
+    /// ```swift
+    /// newsletters = newsletters.where(.contains(\.title, search, caseSensitive: false))
+    /// ```
+    ///
+    /// `substring` is literal: every regular-expression metacharacter in it
+    /// is escaped, so `%`, `.` or `(` typed into a search box match
+    /// themselves. `caseSensitive: false` folds case as Mongo's `i` option
+    /// does: ASCII, as SQLite's `LIKE`, and the Unicode letters Mongo's
+    /// PCRE folds. An empty `substring` matches every document whose field
+    /// is a string. No index serves the match; it is for admin lists, and
+    /// public search is `Query.text` (ADR 0016). The server refuses a
+    /// pattern over 32,764 bytes, and escaping can double the length, so a
+    /// caller taking unbounded input should cap it first.
+    public static func contains(
+        _ keyPath: KeyPath<M, String>, _ substring: String, caseSensitive: Bool = true
+    ) -> Condition {
+        substringMatch(keyPath, substring, caseSensitive: caseSensitive)
+    }
+
+    /// The optional string field has `substring` somewhere in it; a `nil` or
+    /// missing field never matches. See the non-optional overload.
+    public static func contains(
+        _ keyPath: KeyPath<M, String?>, _ substring: String, caseSensitive: Bool = true
+    ) -> Condition {
+        substringMatch(keyPath, substring, caseSensitive: caseSensitive)
+    }
+
+    /// `{path: {$regex: <escaped>}}`, with `$options: "i"` when case is folded.
+    private static func substringMatch(
+        _ keyPath: PartialKeyPath<M>, _ substring: String, caseSensitive: Bool
+    ) -> Condition {
+        var match: Document = ["$regex": literalPattern(substring)]
+        if !caseSensitive { match["$options"] = "i" }
+        return Condition([path(keyPath): match])
+    }
+
+    /// `text` as a PCRE pattern matching exactly that text: each
+    /// metacharacter gets a backslash. Walks Unicode scalars, not
+    /// `Character`s: a metacharacter with a combining mark or emoji
+    /// selector after it (`*️⃣`, `.` + U+0301) is one `Character` that
+    /// equals no metacharacter, yet the server reads its first scalar as one.
+    static func literalPattern(_ text: String) -> String {
+        var pattern = String.UnicodeScalarView()
+        for scalar in text.unicodeScalars {
+            // The server refuses a pattern holding a NUL byte; PCRE's `\x00`
+            // escape matches one without putting it in the pattern.
+            if scalar == "\0" {
+                pattern.append(contentsOf: "\\x00".unicodeScalars)
+                continue
+            }
+            if "\\^$.|?*+()[]{}-/#".unicodeScalars.contains(scalar) { pattern.append("\\") }
+            pattern.append(scalar)
+        }
+        return String(pattern)
+    }
+
     /// The document has the field at all (a stored `nil` counts, a missing
     /// key does not). Rails has no analogue — a SQL column always exists;
     /// Mongo's `$exists`.
