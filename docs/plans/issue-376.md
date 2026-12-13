@@ -434,3 +434,31 @@ medium — the design is settled and probed end to end, but it spans the
 macro, the protocol, three runtime entry points, 16 re-pinned expansions,
 a harness change for real-macro compile-fail fixtures, and a Linux
 container check.
+
+## Amendment — review round 1 (PR #377)
+
+The reviewer raised one Blocking finding, which this plan now closes. The orchestrator has already updated ADR 0062 §1 to match.
+
+1. **Instance twin.**
+   - In `Sources/CumulusDataMacros/ModelMacro.swift`, always emit an unavailable instance member alongside the static one. Emit it both when the default static member is emitted (`.absent`) and when the body declares the static member (`.declared`). Use `properties.access` for its access level:
+     ```swift
+     @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<T>]' in the struct body")
+     var readonlyFields: Never {
+         fatalError()
+     }
+     ```
+   - Confirm that the conformance, `T.readonlyFields`, the emitted `init(from:)`/`encode(to:)` and `fieldPath` are unaffected.
+   - Confirm that warnings-as-errors stays clean, both in the expansion and at the use sites.
+   - If `fatalError()` in an unavailable getter warns, use whatever body compiles cleanly, and report what you chose.
+2. **`@Model`'s `names:`.** `named(readonlyFields)` already covers the twin, since it is the same name. Verify this.
+3. **Re-pin.** Re-pin the macro expansion tests, including the accepted-spelling (`.declared`) tests, which now expect the twin.
+4. **New compile-fail fixture** `Tests/CumulusDataTests/CompileFail/readonly-fields-instance-in-extension.swift`. It contains `extension M { var readonlyFields: [PartialKeyPath<M>] { [] } }` and expects `invalid redeclaration of 'readonlyFields'`. Add a test for it in `CompileFailTests.swift`.
+5. **Docs.**
+   - `Sources/CumulusData/Macros.swift` and the `Model.readonlyFields` `///` in `Model.swift` must state the real rule: `readonlyFields` counts only when declared in the struct body.
+   - Same-module extensions, static or instance, are redeclaration errors.
+   - Other-module extensions and protocol-extension or constrained-extension defaults are silently unused. These are known limits, per ADR 0062 §1.
+   - Update the cumulus-conventions SKILL bullet if it says otherwise.
+6. **Not in scope:**
+   - Should-fix 2 (release-build trap message): this is recorded in ADR 0062 §3 and follows ADR 0021.
+   - Should-fix 3 (misspelt name).
+   - The nits.

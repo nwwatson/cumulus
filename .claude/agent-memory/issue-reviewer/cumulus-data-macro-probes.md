@@ -76,3 +76,36 @@ pins as layout checks; rerun `swift test --filter CumulusDataMacrosTests`
 (under 1 s once built).
 
 Related: [[cumulus-review-workflow]], [[cumulus-parser-diagnostic-wording]].
+
+## #377 (#376, ADR 0062 readonlyFields, 2026-12-12): one Blocking
+
+The design: `Model` loses its `[]` default, `@Model` emits the member when
+the body has none, so an extension declaration collides. **A macro-emitted
+member only catches what Swift's redeclaration rule catches.** Shapes that
+still compiled silently, all reproduced:
+
+- `extension Post { var readonlyFields: [PartialKeyPath<Post>] { … } }`:
+  instance and static members of one name coexist. Blocking (the ADR said
+  "of any type"). Proven remedy: an `@available(*, unavailable)` instance
+  twin in the emitted extension makes it a redeclaration.
+- `protocol Notifiable: Model {}` with an extension default: the emitted
+  concrete member wins the witness. On master the refined default won, so
+  this shape went from working to silently off (standalone run proved both).
+- A misspelt name (`readOnlyFields`), and another-module extension (recorded).
+- Fail closed, fine: `#if`-wrapped or tuple-pattern declaration (redeclaration
+  error located in the macro expansion), `private`, a shadowing
+  `PartialKeyPath`, `static let` (Swift 6 concurrency error).
+
+**Recipe:** for "every form is an error" claims, do not use ZZScratchProbe;
+replicate `CompileFailTests.typecheckArguments` in a zsh script
+(`-I .build/debug -I …/Modules`, every modulemap as `-Xcc
+-fmodule-map-file=`, `-load-plugin-executable
+.build/debug/CumulusDataMacros#CumulusDataMacros`, `-warnings-as-errors`)
+and typecheck one-shape files from the scratchpad, about 3 s each, 20
+shapes in one loop, worktree untouched. Always cross the listed bad forms
+with "in an extension" and "via a protocol extension".
+
+Boot traps are `preconditionFailure`, so a release build stops with no
+message (ADR 0021); when an AC says "with a message", grade met in debug
+and say the typed `db prepare` error is unreachable for registered models,
+because `configure` traps in the `models` setter first.

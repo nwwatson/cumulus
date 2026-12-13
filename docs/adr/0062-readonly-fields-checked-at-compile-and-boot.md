@@ -108,8 +108,14 @@ the macro, which already reads every member of a `@Model` struct (ADR
 - The protocol extension's `[]` default is removed. A model now gets
   `readonlyFields` either from its own body or from the macro, never from
   an inference miss.
-- **Extensions:** a declaration in an extension, of any type, now collides
-  with the emitted member as `invalid redeclaration of 'readonlyFields'`.
+- **Extensions:** `@Model` also emits an unavailable instance twin,
+  `@available(*, unavailable, message: …) var readonlyFields: Never`. It is
+  emitted whether the default is emitted or the body declared the static
+  member. A declaration in an extension, static or instance and of any
+  type, now collides with one of the two as `invalid redeclaration of
+  'readonlyFields'`. Without the twin, an instance member in an extension
+  would compile beside the static one and be silently ignored (found in
+  the review of #377).
   So `readonlyFields` has to live in the struct body, next to the stored
   fields it names. This restriction is the price of making the miss
   impossible: the macro can't see extensions, and anything it can't see
@@ -118,6 +124,13 @@ the macro, which already reads every member of a `@Model` struct (ADR
   extension in *another* module still compiles and is silently unused.
   An app is one module, so this is a recorded limit rather than a hole
   the M3 apps can fall into.
+- **Protocol-extension defaults are not witnesses any more.** On master,
+  a `static var readonlyFields` in an extension of a refined protocol
+  (`extension Notifiable`), or in `extension Model where Self == Post`,
+  became the witness. Now the macro's concrete member shadows it, and it
+  is silently unused. The macro can't see either, so this is a second
+  recorded limit: `readonlyFields` counts only when it is declared in the
+  struct body. Nothing in Cumulus or prose-swift uses that shape.
 - `@Model`'s attached-macro `names:` list (`Sources/CumulusData/Macros.swift`)
   gains `named(readonlyFields)`.
 - **Hand-written conformers:** no source target or generator template has
