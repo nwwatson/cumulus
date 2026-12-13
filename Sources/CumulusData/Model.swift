@@ -72,10 +72,13 @@ public protocol Model: Codable, Sendable {
     /// static var readonlyFields: [PartialKeyPath<Post>] { [\.subscribersNotifiedAt] }
     /// ```
     ///
-    /// Declare it in the struct body with exactly this annotation
-    /// (`[PartialKeyPath<Self>]` too): one in an extension is a
-    /// redeclaration error, and any other spelling is a `@Model` error
-    /// (ADR 0062). `create(on:)` and `insert(on:)` still write them, and
+    /// It counts only when declared in the struct body, with exactly this
+    /// annotation (`[PartialKeyPath<Self>]` too); any other spelling there is
+    /// a `@Model` error (ADR 0062). In the model's own module, an extension
+    /// that declares it, static or instance, is a redeclaration error. Known
+    /// limits: an extension in another module, and a default in a protocol
+    /// extension or a constrained extension, compile and are silently
+    /// unused. `create(on:)` and `insert(on:)` still write them, and
     /// `updateAll` writes whatever it names. After a save the value on `self`
     /// is what it carried, not what is stored. Each KeyPath must name a
     /// top-level stored field other than `id`. Anything else stops the app

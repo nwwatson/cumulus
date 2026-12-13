@@ -41,6 +41,13 @@ struct ModelMacro: ExtensionMacro {
             members.append(
                 "\(properties.access)static var readonlyFields: [PartialKeyPath<\(typeName)>] {\n    []\n}")
         }
+        // The instance twin makes an instance `readonlyFields` in a
+        // same-module extension a redeclaration error too, so it cannot be
+        // silently ignored (ADR 0062 §1). Emitted whenever the static member
+        // is settled, by the body or by the macro.
+        members.append(
+            "@available(*, unavailable, message: \"declare 'static var readonlyFields: [PartialKeyPath<\(typeName)>]' in the struct body\")\n\(properties.access)var readonlyFields: Never {\n    fatalError()\n}"
+        )
         if let stamper = properties.stampTimestamps { members.append(stamper) }
         // The compiler passes `protocols` empty when the struct already
         // declares `Model`; a second conformance would be a redundant one.
@@ -50,9 +57,11 @@ struct ModelMacro: ExtensionMacro {
 
     /// How the struct body settles `readonlyFields` (ADR 0062).
     private enum ReadonlyFields {
-        /// Nothing named `readonlyFields`: the macro emits the empty list.
+        /// Nothing named `readonlyFields`: the macro emits the empty list
+        /// and the unavailable instance twin.
         case absent
-        /// Declared with an accepted spelling: the macro emits nothing.
+        /// Declared with an accepted spelling: the macro emits only the
+        /// unavailable instance twin.
         case declared
         /// Some member of that name is spelled otherwise and was reported.
         case refused

@@ -269,6 +269,17 @@ struct CompileFailTests {
     }
 
     @Test(
+        "an instance readonlyFields declared in an extension does not compile",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func instanceReadonlyFieldsInAnExtensionDoesNotCompile() throws {
+        try Self.expectCompileFailure(
+            fixture: "readonly-fields-instance-in-extension.swift",
+            naming: ["invalid redeclaration of 'readonlyFields'"]
+        )
+    }
+
+    @Test(
         "a readonlyFields of inferred type does not compile, and the message names the spelling",
         .enabled(if: swiftcRuns, "swiftc is not available")
     )

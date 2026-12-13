@@ -4,8 +4,9 @@ import Testing
 /// `@Model`'s expansion, pinned from the tool's formatted output. The
 /// `Category` pin is ADR 0013's listing ("What `@Model` expands to") —
 /// same declarations, laid out by `BasicFormat` rather than on one line —
-/// and the pin adds the `_cumulusEmbeddedFieldPath` lines and the empty
-/// `readonlyFields` (ADR 0062) on top of the listing, plus the `self.` the generated assignments and `encode` arguments
+/// and the pin adds the `_cumulusEmbeddedFieldPath` lines, the empty
+/// `readonlyFields` and its unavailable instance twin (ADR 0062) on top of
+/// the listing, plus the `self.` the generated assignments and `encode` arguments
 /// carry so a property named `c` cannot shadow the container. `init(from:)`
 /// differs from the listing: local generic `required`/`optional` functions
 /// take the type from the assignment target, and a defaulted property keeps
@@ -97,6 +98,11 @@ struct ModelMacroExpansionTests {
                 static var readonlyFields: [PartialKeyPath<Category>] {
                     []
                 }
+
+                @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<Category>]' in the struct body")
+                var readonlyFields: Never {
+                    fatalError()
+                }
             }
             """)
     }
@@ -147,6 +153,11 @@ struct ModelMacroExpansionTests {
 
                 public static var readonlyFields: [PartialKeyPath<Tag>] {
                     []
+                }
+
+                @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<Tag>]' in the struct body")
+                public var readonlyFields: Never {
+                    fatalError()
                 }
             }
             """)
@@ -206,6 +217,11 @@ struct ModelMacroExpansionTests {
 
                 static var readonlyFields: [PartialKeyPath<Key>] {
                     []
+                }
+
+                @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<Key>]' in the struct body")
+                var readonlyFields: Never {
+                    fatalError()
                 }
             }
             """)
@@ -284,6 +300,11 @@ struct ModelMacroExpansionTests {
                 static var readonlyFields: [PartialKeyPath<Page>] {
                     []
                 }
+
+                @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<Page>]' in the struct body")
+                var readonlyFields: Never {
+                    fatalError()
+                }
             }
             """)
     }
@@ -361,6 +382,11 @@ struct ModelMacroExpansionTests {
                 static var readonlyFields: [PartialKeyPath<Post>] {
                     []
                 }
+
+                @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<Post>]' in the struct body")
+                var readonlyFields: Never {
+                    fatalError()
+                }
             }
             """)
     }
@@ -424,6 +450,11 @@ struct ModelMacroExpansionTests {
 
                 static var readonlyFields: [PartialKeyPath<Thing>] {
                     []
+                }
+
+                @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<Thing>]' in the struct body")
+                var readonlyFields: Never {
+                    fatalError()
                 }
             }
             """, compilerAddsConformance: false)
@@ -521,6 +552,11 @@ struct ModelMacroExpansionTests {
                 static var readonlyFields: [PartialKeyPath<Settings>] {
                     []
                 }
+
+                @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<Settings>]' in the struct body")
+                var readonlyFields: Never {
+                    fatalError()
+                }
             }
             """)
     }
@@ -594,6 +630,11 @@ struct ModelMacroExpansionTests {
 
                 static var readonlyFields: [PartialKeyPath<Shadowed>] {
                     []
+                }
+
+                @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<Shadowed>]' in the struct body")
+                var readonlyFields: Never {
+                    fatalError()
                 }
             }
             """)
@@ -673,6 +714,11 @@ struct ModelMacroExpansionTests {
                 static var readonlyFields: [PartialKeyPath<Outer.M>] {
                     []
                 }
+
+                @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<Outer.M>]' in the struct body")
+                var readonlyFields: Never {
+                    fatalError()
+                }
             }
             """)
     }
@@ -747,6 +793,11 @@ struct ModelMacroExpansionTests {
                     []
                 }
 
+                @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<Post>]' in the struct body")
+                var readonlyFields: Never {
+                    fatalError()
+                }
+
                 mutating func stampTimestamps(at now: Date, creating: Bool) {
                     func stamp(_ property: inout Date) {
                         property = now
@@ -816,6 +867,11 @@ struct ModelMacroExpansionTests {
 
                 static var readonlyFields: [PartialKeyPath<Note>] {
                     []
+                }
+
+                @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<Note>]' in the struct body")
+                var readonlyFields: Never {
+                    fatalError()
                 }
 
                 mutating func stampTimestamps(at now: Date, creating: Bool) {
@@ -888,6 +944,11 @@ struct ModelMacroExpansionTests {
                     []
                 }
 
+                @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<Note>]' in the struct body")
+                var readonlyFields: Never {
+                    fatalError()
+                }
+
                 mutating func stampTimestamps(at now: Date, creating: Bool) {
                     func stamp(_ property: inout Date) {
                         property = now
@@ -956,6 +1017,11 @@ struct ModelMacroExpansionTests {
 
                 public static var readonlyFields: [PartialKeyPath<Post>] {
                     []
+                }
+
+                @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<Post>]' in the struct body")
+                public var readonlyFields: Never {
+                    fatalError()
                 }
 
                 public mutating func stampTimestamps(at now: Foundation.Date, creating: Bool) {
@@ -1038,6 +1104,11 @@ struct ModelMacroExpansionTests {
                 static var readonlyFields: [PartialKeyPath<Note>] {
                     []
                 }
+
+                @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<Note>]' in the struct body")
+                var readonlyFields: Never {
+                    fatalError()
+                }
             }
             """)
     }
@@ -1096,6 +1167,11 @@ struct ModelMacroExpansionTests {
 
                 static var readonlyFields: [PartialKeyPath<Note>] {
                     []
+                }
+
+                @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<Note>]' in the struct body")
+                var readonlyFields: Never {
+                    fatalError()
                 }
             }
             """)
@@ -1184,6 +1260,11 @@ struct ModelMacroExpansionTests {
                     []
                 }
 
+                @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<Outer.M>]' in the struct body")
+                var readonlyFields: Never {
+                    fatalError()
+                }
+
                 mutating func stampTimestamps(at now: Date, creating: Bool) {
                     func stamp(_ property: inout Date) {
                         property = now
@@ -1202,7 +1283,9 @@ struct ModelMacroExpansionTests {
     // MARK: readonlyFields (ADR 0062)
 
     /// A `readonlyFields` the struct body declares with the requirement's
-    /// type is left alone: the extension emits none of its own.
+    /// type is left alone: the extension emits no static member of its own,
+    /// only the unavailable instance twin that makes an instance
+    /// `readonlyFields` in an extension a redeclaration error.
     @Test(arguments: [
         "static var readonlyFields: [PartialKeyPath<Post>] {\n        []\n    }",
         "static var readonlyFields: [PartialKeyPath<Self>] {\n        []\n    }",
@@ -1210,7 +1293,7 @@ struct ModelMacroExpansionTests {
         "static var readonlyFields: Swift.Array<Swift.PartialKeyPath<Post>> {\n        []\n    }",
         "static let readonlyFields: [PartialKeyPath<Post>] = []",
     ])
-    func declaredReadonlyFieldsEmitsNone(_ declaration: String) {
+    func declaredReadonlyFieldsEmitsOnlyTheTwin(_ declaration: String) {
         expandsTo(
             """
             @Model("posts")
@@ -1254,6 +1337,11 @@ struct ModelMacroExpansionTests {
                         return "_id"
                     }
                     return nil
+                }
+
+                @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<Post>]' in the struct body")
+                var readonlyFields: Never {
+                    fatalError()
                 }
             }
             """)
@@ -1312,6 +1400,11 @@ struct ModelMacroExpansionTests {
                         return "_id"
                     }
                     return nil
+                }
+
+                @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<Outer.M>]' in the struct body")
+                var readonlyFields: Never {
+                    fatalError()
                 }
             }
             """)
