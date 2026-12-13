@@ -109,3 +109,13 @@ Boot traps are `preconditionFailure`, so a release build stops with no
 message (ADR 0021); when an AC says "with a message", grade met in debug
 and say the typed `db prepare` error is unreachable for registered models,
 because `configure` traps in the `models` setter first.
+
+**#377 round 2 (8ec73f1): clean.** The unavailable instance twin
+(`var readonlyFields: Never`) was adopted; 17 re-probes passed (public,
+nested, declared-in-body, `: Model` written by hand, Equatable/Hashable
+synthesis, generic `M.readonlyFields`). `p.readonlyFields` still reports
+"static member cannot be used on instance", not the twin's message, so the
+`unavailable` text is never shown in practice. Before re-probing after a
+fix commit, confirm the plugin binary is the new one (`strings
+.build/debug/CumulusDataMacros | grep` a string the fix added) rather than
+trusting mtimes.
