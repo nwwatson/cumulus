@@ -9,7 +9,8 @@ import MongoKitten
 /// (declared defaults apply to keys a stored document lacks; a `nil`
 /// optional is encoded as an absent key, as synthesized Codable does), the
 /// `id` → `"_id"` rename, `fieldPath(_:)`, and `stampTimestamps(at:creating:)`
-/// when the struct declares `createdAt` or `updatedAt`. `indexes` and
+/// when the struct declares `createdAt` or `updatedAt`, and an empty
+/// `readonlyFields` when the struct body declares none. `indexes` and
 /// `validations` are the struct's own to declare; both default to none. So
 /// are the write hooks `beforeValidation(_:)`, `beforeSave(_:)` and
 /// `beforeCreate(_:)`, which default to doing nothing (ADR 0026 §5).
@@ -64,19 +65,27 @@ public protocol Model: Codable, Sendable {
 
     /// The fields `save(on:)` never writes; it leaves each as stored, so a
     /// conditional `updateAll` that claims one cannot be undone by a save
-    /// of a copy read before the claim. Defaults to none.
+    /// of a copy read before the claim. `@Model` supplies an empty list when
+    /// the struct body declares none.
     ///
     /// ```swift
     /// static var readonlyFields: [PartialKeyPath<Post>] { [\.subscribersNotifiedAt] }
     /// ```
     ///
-    /// `create(on:)` and `insert(on:)` still write them, and `updateAll`
-    /// writes whatever it names. After a save the value on `self` is what it
-    /// carried, not what is stored. Each KeyPath must name a top-level stored
-    /// field other than `id`; anything else traps at the first save. Rails
-    /// analogue: `attr_readonly :subscribers_notified_at`. The divergence
-    /// (ADR 0061): assigning the field is not an error, and the list is
-    /// KeyPaths checked by the compiler rather than symbols.
+    /// Declare it in the struct body with exactly this annotation
+    /// (`[PartialKeyPath<Self>]` too): one in an extension is a
+    /// redeclaration error, and any other spelling is a `@Model` error
+    /// (ADR 0062). `create(on:)` and `insert(on:)` still write them, and
+    /// `updateAll` writes whatever it names. After a save the value on `self`
+    /// is what it carried, not what is stored. Each KeyPath must name a
+    /// top-level stored field other than `id`. Anything else stops the app
+    /// when the model is registered in `app.cumulus.models`, `db prepare`
+    /// reports it as an error, and a model that is not registered traps at
+    /// its first save; a debug build prints the message, a release build
+    /// stops without it (ADR 0021). Rails analogue:
+    /// `attr_readonly :subscribers_notified_at`. The divergence (ADR 0061,
+    /// ADR 0062): assigning the field is not an error, and the list is
+    /// KeyPaths checked by the compiler and at boot rather than symbols.
     static var readonlyFields: [PartialKeyPath<Self>] { get }
 
     /// Sets `createdAt` (only when `creating`) and `updatedAt` to `now`;
@@ -159,8 +168,6 @@ extension Model {
     public static var indexes: [Index<Self>] { [] }
 
     public static var validations: [ValidationRule<Self>] { [] }
-
-    public static var readonlyFields: [PartialKeyPath<Self>] { [] }
 
     public mutating func stampTimestamps(at now: Date, creating: Bool) {}
 

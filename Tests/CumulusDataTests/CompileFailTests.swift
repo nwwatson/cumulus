@@ -8,7 +8,9 @@ import Testing
 /// inside `<style>` (#165, ADR 0021, the `view-css-` fixtures),
 /// `HTMLBuffer.escaped` in text-only positions (#274, ADR 0038, the
 /// `view-escaped-` fixtures), the validation rules (#204, ADR 0030, the `validation-` fixture), and
-/// `Query.updateAll` with no change (#295, ADR 0046, `update-all-without-changes.swift`) that no
+/// `Query.updateAll` with no change (#295, ADR 0046, `update-all-without-changes.swift`), and
+/// `readonlyFields` declared where it would miss the requirement (#376, ADR 0062, the
+/// `readonly-fields-` fixtures, which expand the real `@Model` plugin) that no
 /// runtime test can pin: each fixture under `CompileFail/` is handed to
 /// `swiftc -typecheck` against the `CumulusData` module `swift build` just
 /// produced, and must fail at its marked line.
@@ -255,6 +257,39 @@ struct CompileFailTests {
         )
     }
 
+    @Test(
+        "a readonlyFields declared in an extension does not compile",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func readonlyFieldsInAnExtensionDoesNotCompile() throws {
+        try Self.expectCompileFailure(
+            fixture: "readonly-fields-in-extension.swift",
+            naming: ["invalid redeclaration of 'readonlyFields'"]
+        )
+    }
+
+    @Test(
+        "a readonlyFields of inferred type does not compile, and the message names the spelling",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func readonlyFieldsOfInferredTypeDoesNotCompile() throws {
+        try Self.expectCompileFailure(
+            fixture: "readonly-fields-inferred-type.swift",
+            naming: ["'readonlyFields' must be declared as", "[PartialKeyPath<Post>]"]
+        )
+    }
+
+    @Test(
+        "a hand-written Model without readonlyFields does not conform",
+        .enabled(if: swiftcRuns, "swiftc is not available")
+    )
+    func handWrittenModelWithoutReadonlyFieldsDoesNotConform() throws {
+        try Self.expectCompileFailure(
+            fixture: "readonly-fields-hand-conformance.swift",
+            naming: ["does not conform to protocol 'Model'", "protocol requires property 'readonlyFields'"]
+        )
+    }
+
     // MARK: Harness
 
     /// The marker a fixture puts on the one line that must not compile.
@@ -333,7 +368,9 @@ struct CompileFailTests {
     /// `-typecheck` in Swift 6 mode against the built modules: `-I` for the Swift modules,
     /// `-fmodule-map-file` for every clang module map the import graph can
     /// reach (SwiftPM's generated maps, the native build system's per-target
-    /// maps, and the checkouts' `include/` maps).
+    /// maps, and the checkouts' `include/` maps), and `-load-plugin-executable`
+    /// for the `@Model` plugin when it is built (`CumulusDataMacros-tool` in a
+    /// Linux native build, `CumulusDataMacros` on macOS).
     static func typecheckArguments(for file: URL) -> [String] {
         let manager = FileManager.default
         let build = packageRoot.appending(path: ".build")
@@ -365,11 +402,20 @@ struct CompileFailTests {
         // Swift 5 mode an unapplied method reference is not inferred
         // `@Sendable` (SE-0418), and 6.2.4 promotes the resulting warning
         // under the control's `-warnings-as-errors` (#112).
+        // The `readonly-fields-` fixtures expand the real `@Model`; their
+        // controls fail if the plugin did not load.
+        let plugins = ["CumulusDataMacros-tool", "CumulusDataMacros"]
+            .map { debug.appending(path: $0).path }
+            .filter { manager.isExecutableFile(atPath: $0) }
+            .prefix(1)
+            .flatMap { ["-load-plugin-executable", "\($0)#CumulusDataMacros"] }
+
         return [
             "-typecheck", "-swift-version", "6", "-I", debug.path, "-I",
             debug.appending(path: "Modules").path,
         ]
             + moduleMaps.flatMap { ["-Xcc", "-fmodule-map-file=\($0)"] }
+            + plugins
             + [file.path]
     }
 

@@ -54,9 +54,16 @@ package struct IndexPreparer {
     /// indexes already dropped or created stay, as Mongo has no transaction
     /// for index builds. Anything else — the connection failing,
     /// `listIndexes` refused for another reason — is thrown.
+    ///
+    /// Before any of that, every model's `readonlyFields` is resolved: the
+    /// first KeyPath `save` could not leave alone throws
+    /// ``InvalidReadonlyFields`` before the server is touched (ADR 0062).
     package static func prepare(
         models: [any Model.Type], on db: Database, options: IndexPrepareOptions
     ) async throws -> IndexReport {
+        for model in models {
+            if let problem = model.readonlyFieldsProblem { throw InvalidReadonlyFields(message: problem) }
+        }
         var collections: [String] = []
         var declared: [String: [IndexDeclaration]] = [:]
         for model in models {
@@ -507,6 +514,15 @@ package struct IndexPrepareOptions: Hashable, Sendable {
         self.prune = prune
         self.force = force
     }
+}
+
+/// A model's `readonlyFields` names a KeyPath `save` cannot leave alone, so
+/// `db prepare` stopped before touching the server (ADR 0062). The message
+/// names the model and `readonlyFields`.
+package struct InvalidReadonlyFields: Error, Sendable, Equatable, CustomStringConvertible {
+    package let message: String
+
+    package var description: String { message }
 }
 
 /// A server refusal that stopped `db prepare`, with what it was doing.

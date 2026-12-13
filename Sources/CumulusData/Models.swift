@@ -12,11 +12,20 @@ extension Application.Cumulus {
     /// Rails analogue: none needed in Rails, which finds `ActiveRecord`
     /// subclasses by loading `app/models` at runtime. Swift has no runtime
     /// class enumeration, so the app lists its models in one place (ADR
-    /// 0013 §8); a model left out keeps working but gets no indexes.
-    /// Defaults to empty, and `db prepare` says so.
+    /// 0013 §8); a model left out keeps working but gets no indexes and no
+    /// boot check of its `readonlyFields`. Setting the list stops the app
+    /// when a model's `readonlyFields` names a KeyPath `save` cannot leave
+    /// alone (ADR 0062); a debug build prints the message, a release build
+    /// stops without it (ADR 0021). Defaults to empty, and `db prepare` says
+    /// so.
     public var models: [any Model.Type] {
         get { application.storage[ModelsKey.self] ?? [] }
-        nonmutating set { application.storage[ModelsKey.self] = newValue }
+        nonmutating set {
+            for model in newValue {
+                if let problem = model.readonlyFieldsProblem { preconditionFailure(problem) }
+            }
+            application.storage[ModelsKey.self] = newValue
+        }
     }
 
     /// Models the framework itself owns — `cumulus_jobs` (ADR 0040 §3) —
@@ -29,8 +38,10 @@ extension Application.Cumulus {
     }
 
     /// Adds `model` to ``frameworkModels`` unless it is already there, so a
-    /// subsystem configured twice registers its collection once.
+    /// subsystem configured twice registers its collection once. Stops the
+    /// app on a bad `readonlyFields`, as ``models`` does.
     package func registerFrameworkModel(_ model: any Model.Type) {
+        if let problem = model.readonlyFieldsProblem { preconditionFailure(problem) }
         var current = frameworkModels
         guard !current.contains(where: { ObjectIdentifier($0) == ObjectIdentifier(model) }) else { return }
         current.append(model)

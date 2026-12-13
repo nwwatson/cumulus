@@ -135,19 +135,48 @@ extension Model {
         self = stamped
     }
 
-    /// The top-level field names `readonlyFields` declares, or a trap for a
-    /// KeyPath that is not one (ADR 0061 §1). A debug build prints a message
-    /// naming the model first; a release build stops without one (ADR 0021).
+    /// The top-level field names `readonlyFields` declares, or a trap with
+    /// ``readonlyFieldsProblem``'s message for a KeyPath that is not one
+    /// (ADR 0061 §1, ADR 0062). A debug build prints the message; a release
+    /// build stops without it (ADR 0021).
     static var readonlyFieldNames: [String] {
-        readonlyFields.map { keyPath in
-            let path = Condition<Self>.path(keyPath)
-            guard !path.contains("."), path != "_id" else {
-                preconditionFailure(
-                    "\(Self.self).readonlyFields: \(path) is not a top-level field save can leave alone (ADR 0061 §1)"
+        let resolved = resolvedReadonlyFields
+        if let problem = resolved.problem { preconditionFailure(problem) }
+        return resolved.names
+    }
+
+    /// Why `readonlyFields` cannot be honoured — the first KeyPath that is
+    /// not a top-level stored field other than `id`, with a message naming
+    /// the model and `readonlyFields` — or `nil` when every one is. It never
+    /// traps: `app.cumulus.models` and `db prepare` check it at boot.
+    static var readonlyFieldsProblem: String? {
+        resolvedReadonlyFields.problem
+    }
+
+    /// `readonlyFields` resolved in order: every field name, or the message
+    /// for the first KeyPath `save` cannot leave alone.
+    private static var resolvedReadonlyFields: (names: [String], problem: String?) {
+        var names: [String] = []
+        for keyPath in readonlyFields {
+            let prefix = "\(Self.self).readonlyFields: \(keyPath) is"
+            guard let path = fieldPath(keyPath)?.string else {
+                return (
+                    [],
+                    "\(prefix) not a stored field of \(Self.self); a computed property, an array element and a path through an optional are not (ADR 0061 §1, ADR 0062)"
                 )
             }
-            return path
+            if path == "_id" {
+                return ([], "\(prefix) _id, which save never changes; remove it (ADR 0061 §1, ADR 0062)")
+            }
+            if path.contains(".") {
+                return (
+                    [],
+                    "\(prefix) \(path), which is not a top-level stored field save can leave alone (ADR 0061 §1, ADR 0062)"
+                )
+            }
+            names.append(path)
         }
+        return (names, nil)
     }
 
     /// A one-stage update pipeline that replaces the document with `model`

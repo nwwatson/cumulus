@@ -4,8 +4,8 @@ import Testing
 /// `@Model`'s expansion, pinned from the tool's formatted output. The
 /// `Category` pin is ADR 0013's listing ("What `@Model` expands to") —
 /// same declarations, laid out by `BasicFormat` rather than on one line —
-/// and the pin adds the `_cumulusEmbeddedFieldPath` lines on top of the
-/// listing, plus the `self.` the generated assignments and `encode` arguments
+/// and the pin adds the `_cumulusEmbeddedFieldPath` lines and the empty
+/// `readonlyFields` (ADR 0062) on top of the listing, plus the `self.` the generated assignments and `encode` arguments
 /// carry so a property named `c` cannot shadow the container. `init(from:)`
 /// differs from the listing: local generic `required`/`optional` functions
 /// take the type from the assignment target, and a defaulted property keeps
@@ -93,6 +93,10 @@ struct ModelMacroExpansionTests {
                     }
                     return nil
                 }
+
+                static var readonlyFields: [PartialKeyPath<Category>] {
+                    []
+                }
             }
             """)
     }
@@ -139,6 +143,10 @@ struct ModelMacroExpansionTests {
                         return "_id"
                     }
                     return nil
+                }
+
+                public static var readonlyFields: [PartialKeyPath<Tag>] {
+                    []
                 }
             }
             """)
@@ -194,6 +202,10 @@ struct ModelMacroExpansionTests {
                         return path
                     }
                     return nil
+                }
+
+                static var readonlyFields: [PartialKeyPath<Key>] {
+                    []
                 }
             }
             """)
@@ -268,6 +280,10 @@ struct ModelMacroExpansionTests {
                     }
                     return nil
                 }
+
+                static var readonlyFields: [PartialKeyPath<Page>] {
+                    []
+                }
             }
             """)
     }
@@ -341,6 +357,10 @@ struct ModelMacroExpansionTests {
                     }
                     return nil
                 }
+
+                static var readonlyFields: [PartialKeyPath<Post>] {
+                    []
+                }
             }
             """)
     }
@@ -400,6 +420,10 @@ struct ModelMacroExpansionTests {
                         return path
                     }
                     return nil
+                }
+
+                static var readonlyFields: [PartialKeyPath<Thing>] {
+                    []
                 }
             }
             """, compilerAddsConformance: false)
@@ -493,6 +517,10 @@ struct ModelMacroExpansionTests {
                     }
                     return nil
                 }
+
+                static var readonlyFields: [PartialKeyPath<Settings>] {
+                    []
+                }
             }
             """)
     }
@@ -562,6 +590,10 @@ struct ModelMacroExpansionTests {
                         return path
                     }
                     return nil
+                }
+
+                static var readonlyFields: [PartialKeyPath<Shadowed>] {
+                    []
                 }
             }
             """)
@@ -637,6 +669,10 @@ struct ModelMacroExpansionTests {
                     }
                     return nil
                 }
+
+                static var readonlyFields: [PartialKeyPath<Outer.M>] {
+                    []
+                }
             }
             """)
     }
@@ -707,6 +743,10 @@ struct ModelMacroExpansionTests {
                     return nil
                 }
 
+                static var readonlyFields: [PartialKeyPath<Post>] {
+                    []
+                }
+
                 mutating func stampTimestamps(at now: Date, creating: Bool) {
                     func stamp(_ property: inout Date) {
                         property = now
@@ -772,6 +812,10 @@ struct ModelMacroExpansionTests {
                         return path
                     }
                     return nil
+                }
+
+                static var readonlyFields: [PartialKeyPath<Note>] {
+                    []
                 }
 
                 mutating func stampTimestamps(at now: Date, creating: Bool) {
@@ -840,6 +884,10 @@ struct ModelMacroExpansionTests {
                     return nil
                 }
 
+                static var readonlyFields: [PartialKeyPath<Note>] {
+                    []
+                }
+
                 mutating func stampTimestamps(at now: Date, creating: Bool) {
                     func stamp(_ property: inout Date) {
                         property = now
@@ -904,6 +952,10 @@ struct ModelMacroExpansionTests {
                         return path
                     }
                     return nil
+                }
+
+                public static var readonlyFields: [PartialKeyPath<Post>] {
+                    []
                 }
 
                 public mutating func stampTimestamps(at now: Foundation.Date, creating: Bool) {
@@ -982,6 +1034,10 @@ struct ModelMacroExpansionTests {
                     }
                     return nil
                 }
+
+                static var readonlyFields: [PartialKeyPath<Note>] {
+                    []
+                }
             }
             """)
     }
@@ -1036,6 +1092,10 @@ struct ModelMacroExpansionTests {
                         return path
                     }
                     return nil
+                }
+
+                static var readonlyFields: [PartialKeyPath<Note>] {
+                    []
                 }
             }
             """)
@@ -1120,6 +1180,10 @@ struct ModelMacroExpansionTests {
                     return nil
                 }
 
+                static var readonlyFields: [PartialKeyPath<Outer.M>] {
+                    []
+                }
+
                 mutating func stampTimestamps(at now: Date, creating: Bool) {
                     func stamp(_ property: inout Date) {
                         property = now
@@ -1130,6 +1194,124 @@ struct ModelMacroExpansionTests {
                         stamp(&self.createdAt)
                     }
                     stamp(&self.updatedAt)
+                }
+            }
+            """)
+    }
+
+    // MARK: readonlyFields (ADR 0062)
+
+    /// A `readonlyFields` the struct body declares with the requirement's
+    /// type is left alone: the extension emits none of its own.
+    @Test(arguments: [
+        "static var readonlyFields: [PartialKeyPath<Post>] {\n        []\n    }",
+        "static var readonlyFields: [PartialKeyPath<Self>] {\n        []\n    }",
+        "static var readonlyFields: Array<PartialKeyPath<Post>> {\n        []\n    }",
+        "static var readonlyFields: Swift.Array<Swift.PartialKeyPath<Post>> {\n        []\n    }",
+        "static let readonlyFields: [PartialKeyPath<Post>] = []",
+    ])
+    func declaredReadonlyFieldsEmitsNone(_ declaration: String) {
+        expandsTo(
+            """
+            @Model("posts")
+            struct Post {
+                var id: ObjectID
+
+                \(declaration)
+            }
+            """,
+            """
+            struct Post {
+                var id: ObjectID
+
+                \(declaration)
+            }
+
+            extension Post: CumulusData.Model {
+                static var collection: String {
+                    "posts"
+                }
+
+                enum CodingKeys: String, CodingKey {
+                    case id = "_id"
+                }
+
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: CodingKeys.self)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
+                    }
+                    self.id = try required(.id)
+                }
+
+                func encode(to encoder: any Encoder) throws {
+                    var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(self.id, forKey: .id)
+                }
+
+                static func fieldPath(_ keyPath: PartialKeyPath<Post>) -> CumulusData.FieldPath? {
+                    if keyPath == \\Post.id {
+                        return "_id"
+                    }
+                    return nil
+                }
+            }
+            """)
+    }
+
+    /// A nested struct may name itself by its qualified name.
+    @Test func nestedModelDeclaresReadonlyFieldsByItsQualifiedName() {
+        expandsTo(
+            """
+            struct Outer {
+                @Model("ms")
+                struct M {
+                    var id: ObjectID
+
+                    static var readonlyFields: [PartialKeyPath<Outer.M>] {
+                        []
+                    }
+                }
+            }
+            """,
+            """
+            struct Outer {
+                struct M {
+                    var id: ObjectID
+
+                    static var readonlyFields: [PartialKeyPath<Outer.M>] {
+                        []
+                    }
+                }
+            }
+
+            extension Outer.M: CumulusData.Model {
+                static var collection: String {
+                    "ms"
+                }
+
+                enum CodingKeys: String, CodingKey {
+                    case id = "_id"
+                }
+
+                init(from decoder: any Decoder) throws {
+                    let c = try decoder.container(keyedBy: CodingKeys.self)
+                    func required<__macro_local_1TfMu_: Decodable>(_ key: CodingKeys) throws -> __macro_local_1TfMu_ {
+                        try c.decode(__macro_local_1TfMu_.self, forKey: key)
+                    }
+                    self.id = try required(.id)
+                }
+
+                func encode(to encoder: any Encoder) throws {
+                    var c = encoder.container(keyedBy: CodingKeys.self)
+                    try c.encode(self.id, forKey: .id)
+                }
+
+                static func fieldPath(_ keyPath: PartialKeyPath<Outer.M>) -> CumulusData.FieldPath? {
+                    if keyPath == \\Outer.M.id {
+                        return "_id"
+                    }
+                    return nil
                 }
             }
             """)
@@ -1456,6 +1638,44 @@ struct ModelMacroDiagnosticTests {
                 DiagnosticSpec(
                     message: "'@Model' struct 'Thing' needs a stored property 'id: ObjectID'", line: 2,
                     column: 8)
+            ])
+    }
+
+    // MARK: readonlyFields (ADR 0062)
+
+    /// Each spelling that would miss the `Model` requirement, or that the
+    /// macro cannot prove meets it, is refused at its name.
+    @Test(arguments: [
+        ("static let readonlyFields = [\\Post.at]", 16),
+        ("static var readonlyFields: [KeyPath<Post, Date?>] {\n        [\\.at]\n    }", 16),
+        ("static var readonlyFields: [WritableKeyPath<Post, Date?>] {\n        [\\.at]\n    }", 16),
+        ("static var readonlyFields: [PartialKeyPath<Other>] {\n        []\n    }", 16),
+        ("var readonlyFields: [PartialKeyPath<Post>] {\n        [\\.at]\n    }", 9),
+        ("static func readonlyFields() -> [PartialKeyPath<Post>] {\n        [\\.at]\n    }", 17),
+        ("static var readonlyFields: Paths {\n        [\\.at]\n    }", 16),
+    ])
+    func refusesAReadonlyFieldsSpelling(_ declaration: String, column: Int) {
+        expandsTo(
+            """
+            @Model("posts")
+            struct Post {
+                var id: ObjectID
+                var at: Date?
+                \(declaration)
+            }
+            """,
+            """
+            struct Post {
+                var id: ObjectID
+                var at: Date?
+                \(declaration)
+            }
+            """,
+            diagnostics: [
+                DiagnosticSpec(
+                    message:
+                        "'readonlyFields' must be declared as 'static var readonlyFields: [PartialKeyPath<Post>]'; '@Model' cannot check any other spelling against the 'Model' requirement",
+                    line: 5, column: column)
             ])
     }
 }

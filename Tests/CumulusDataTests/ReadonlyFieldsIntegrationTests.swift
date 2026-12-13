@@ -9,9 +9,10 @@ import VaporTesting
 
 // `readonlyFields` against a real server (#366, ADR 0061): `save` replaces
 // the document but leaves each readonly field as stored, so a conditional
-// `updateAll` claim survives a save of a copy read before it. The suite is
-// the only writer of `readonly_probe` and drops it at the start and the end
-// of every case.
+// `updateAll` claim survives a save of a copy read before it. A KeyPath
+// `save` cannot honour is caught at boot and by `db prepare` (#376, ADR
+// 0062). The suite is the only writer of `readonly_probe` and drops it at the
+// start and the end of every case.
 
 @Model("readonly_probe")
 private struct Claimable: Equatable {
@@ -161,6 +162,46 @@ struct ReadonlyFieldsIntegrationTests {
             #expect(failure?.errors[\.slug] == ["has already been taken"])
         }
     }
+
+    @Test("db prepare throws on a bad readonlyFields before it touches the server")
+    func prepareThrowsBeforeTouchingTheServer() async throws {
+        try await withApp { app in
+            let db = try await app.cumulus.database.connect(to: TestDatabase.url)
+            func drop() async { try? await db.mongo[Claimable.collection].drop() }
+            await drop()
+            let error = await #expect(throws: InvalidReadonlyFields.self) {
+                _ = try await IndexPreparer.prepare(
+                    models: [Claimable.self, Kiln.self], on: db, options: .init())
+            }
+            #expect(error?.message.hasPrefix("Kiln.readonlyFields: ") == true)
+            #expect(error?.description == error?.message)
+            // The valid model listed first was not prepared.
+            #expect(try await IndexPreparer.listedIndexes(of: Claimable.collection, on: db) == nil)
+            await drop()
+        }
+    }
+
+    @Test("a save that changes nothing on the pipeline path succeeds")
+    func unchangedSaveSucceeds() async throws {
+        try await withClaimables { db async throws in
+            let atT0 = db.withClock { t0 }
+            var post = claimable("f")
+            try await post.create(on: atT0)
+            // This first save does modify: `$mergeObjects` moves the readonly
+            // fields to the end of the document.
+            try await post.save(on: atT0)
+
+            // The witness: the same replacement now matches one document and
+            // modifies none, so the next save is an unchanged one.
+            let witness = try await db.mongo[Claimable.collection].updateOne(
+                where: ["_id": post.id],
+                to: try Claimable.replacementKeeping(["claimedAt", "count"], of: post))
+            #expect(witness.updatableCount == 1)
+            #expect(witness.updatedCount == 0)
+
+            try await post.save(on: atT0)
+        }
+    }
 }
 
 @Embedded
@@ -183,10 +224,35 @@ private struct Shelf {
     static var readonlyFields: [PartialKeyPath<Shelf>] { [\.id] }
 }
 
+@Model("readonly_computed_probe")
+private struct Rack {
+    var id: ObjectID
+    var tags: [String]
+    var size: Int { tags.count }
+
+    static var readonlyFields: [PartialKeyPath<Rack>] { [\.size] }
+}
+
 // The trap fires in every configuration; the message prints in debug builds
 // only (ADR 0021), so the stderr assertion is a debug-configuration pin.
 @Suite("readonlyFields traps")
 struct ReadonlyFieldsTrapTests {
+    /// The KeyPath's own rendering is never asserted: a computed component
+    /// prints `\Rack.size` on macOS and `<computed 0x…>` on Linux.
+    @Test("readonlyFieldsProblem names the model and readonlyFields, without trapping")
+    func problems() throws {
+        let kiln = try #require(Kiln.readonlyFieldsProblem)
+        #expect(kiln.hasPrefix("Kiln.readonlyFields: "))
+        #expect(kiln.contains("is glaze.colour, which is not a top-level stored field"))
+        let shelf = try #require(Shelf.readonlyFieldsProblem)
+        #expect(shelf.hasPrefix("Shelf.readonlyFields: "))
+        #expect(shelf.contains("is _id, which save never changes"))
+        let rack = try #require(Rack.readonlyFieldsProblem)
+        #expect(rack.hasPrefix("Rack.readonlyFields: "))
+        #expect(rack.contains("is not a stored field of"))
+        #expect(Claimable.readonlyFieldsProblem == nil)
+    }
+
     @Test("a path into an embedded value traps")
     func embeddedPathTraps() async throws {
         let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
@@ -194,7 +260,51 @@ struct ReadonlyFieldsTrapTests {
         }
         #if DEBUG
             let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
-            #expect(stderr.contains("Kiln.readonlyFields: glaze.colour is not a top-level field"))
+            #expect(stderr.contains("Kiln.readonlyFields: "))
+            #expect(stderr.contains("is glaze.colour, which is not a top-level stored field"))
+        #else
+            _ = result
+        #endif
+    }
+
+    @Test("a computed property traps, naming the model and readonlyFields")
+    func computedPathTraps() async throws {
+        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
+            _ = Rack.readonlyFieldNames
+        }
+        #if DEBUG
+            let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
+            #expect(stderr.contains("Rack.readonlyFields: "))
+        #else
+            _ = result
+        #endif
+    }
+
+    @Test("registering a model with a bad readonlyFields stops the app")
+    func registeringTraps() async throws {
+        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
+            try await withApp { app in
+                app.cumulus.models = [Rack.self]
+            }
+        }
+        #if DEBUG
+            let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
+            #expect(stderr.contains("Rack.readonlyFields: "))
+        #else
+            _ = result
+        #endif
+    }
+
+    @Test("registering a framework model with a bad readonlyFields stops the app")
+    func registeringAFrameworkModelTraps() async throws {
+        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
+            try await withApp { app in
+                app.cumulus.registerFrameworkModel(Kiln.self)
+            }
+        }
+        #if DEBUG
+            let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
+            #expect(stderr.contains("Kiln.readonlyFields: "))
         #else
             _ = result
         #endif

@@ -12,6 +12,7 @@ struct Post: Model {
     static func fieldPath(_ keyPath: PartialKeyPath<Post>) -> FieldPath? {
         keyPath == \Post.id ? "_id" : keyPath == \Post.title ? "title" : nil
     }
+    static var readonlyFields: [PartialKeyPath<Post>] { [] }
 }
 
 func retitle(on db: Database) async throws {
