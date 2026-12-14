@@ -1,3 +1,4 @@
+import CumulusTestSubprocess
 import Foundation
 import Testing
 
@@ -105,13 +106,13 @@ struct TailwindTests {
     }
 
     @Test("build runs the bin/tailwindcss stub with the build command")
-    func buildRunsTheStub() throws {
-        try Self.withTemporaryDirectory { app in
+    func buildRunsTheStub() async throws {
+        try await Self.withTemporaryDirectory { app in
             try Self.writeEntry(in: app)
             try Self.stub(
                 in: app, body: "echo \"$@\" >> \"$(dirname \"$0\")/argv.txt\"\nprintf '/* built */' > \"$4\"")
 
-            let built = try Tailwind.build(in: app, path: "")
+            let built = try await onBlockingThread { try Tailwind.build(in: app, path: "") }
             #expect(built)
 
             let argv = try String(contentsOf: app.appendingPathComponent("bin/argv.txt"), encoding: .utf8)
@@ -137,11 +138,13 @@ struct TailwindTests {
     }
 
     @Test("a failing binary throws tailwindFailed with its status")
-    func buildFailureThrows() throws {
-        try Self.withTemporaryDirectory { app in
+    func buildFailureThrows() async throws {
+        try await Self.withTemporaryDirectory { app in
             try Self.writeEntry(in: app)
             try Self.stub(in: app, body: "exit 3")
-            #expect(throws: AssetError.tailwindFailed(status: 3)) { try Tailwind.build(in: app, path: "") }
+            await #expect(throws: AssetError.tailwindFailed(status: 3)) {
+                try await onBlockingThread { try Tailwind.build(in: app, path: "") }
+            }
         }
     }
 
@@ -174,5 +177,13 @@ struct TailwindTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         try body(directory)
+    }
+
+    private static func withTemporaryDirectory(_ body: (URL) async throws -> Void) async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cumulus-tailwind-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try await body(directory)
     }
 }

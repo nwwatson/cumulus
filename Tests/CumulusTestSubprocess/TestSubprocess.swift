@@ -13,7 +13,8 @@ import Foundation
 /// A plain target under `Tests/`, not part of `CumulusTesting`: apps link that
 /// product, and this is the repo's own test plumbing. A target at all because
 /// test targets cannot depend on each other, and `CumulusDataTests`,
-/// `CumulusTemplatesTests` and `CumulusCLITests` all need it (#379).
+/// `CumulusAssetsTests`, `CumulusTemplatesTests` and `CumulusCLITests` all
+/// need it (#379).
 package enum TestSubprocess {
     /// Which of the child's streams `run` captures.
     package enum Capture: Sendable {

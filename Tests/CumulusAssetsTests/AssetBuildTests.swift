@@ -1,3 +1,4 @@
+import CumulusTestSubprocess
 import Foundation
 import Testing
 
@@ -10,6 +11,14 @@ private func withAppRoot(_ body: (URL) throws -> Void) throws {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
     try body(root)
+}
+
+private func withAppRoot(_ body: (URL) async throws -> Void) async throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("cumulus-assets-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try await body(root)
 }
 
 private func write(_ contents: String, to relativePath: String, in root: URL) throws {
@@ -344,12 +353,12 @@ struct AssetBuildTests {
     }
 
     @Test("the build runs Tailwind first and digests its output")
-    func buildsTailwindFirst() throws {
-        try withAppRoot { root in
+    func buildsTailwindFirst() async throws {
+        try await withAppRoot { root in
             try write("@import \"tailwindcss\";\n", to: Tailwind.entryPath, in: root)
             try Self.tailwindStub(in: root)
 
-            let report = try AssetBuild.run(appRoot: root, path: "")
+            let report = try await onBlockingThread { try AssetBuild.run(appRoot: root, path: "") }
 
             #expect(report.tailwindBuilt)
             #expect(report.lines.first == "tailwind: built app/assets/builds/tailwind.css")
