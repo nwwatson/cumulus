@@ -156,7 +156,7 @@ wait on one of the first three.
 - [x] #353 — Gap: case-insensitive uniqueness, Rails' `uniqueness: { case_sensitive: false }` (ADR 0056; found surveying #309)
 - [x] #304 — CLI: jobs under `cumulus dev` and in the generated app (workers run inside `serve`, ADR 0040 §7)
 - [x] #335 — Docs: ADR 0040 §7 and `WorkerTimings` assume Docker's default stop timeout is 10 s (follow-up found building #304)
-- [ ] #336 — Queue: log a line when a job succeeds (follow-up found building #304; pulled only if a Prose need or #314 wants it)
+- [x] #336 — Queue: log a line when a job succeeds (follow-up found building #304; pulled into M3 by the owner for #314's demo)
 - [x] #307 — Port: subscriber signup, magic link, session (prose-swift#19; needs #348, ADR 0050)
 - [x] #303 — CLI: `cumulus g job|mailer` (after 19 has found the shapes by hand; `newsletterID:ObjectID` is spelled `newsletter:references`)
 - [x] #308 — Port: unsubscribe and one-click List-Unsubscribe (prose-swift#20)

@@ -323,11 +323,19 @@ struct QueueIntegrationTests {
     func succeededJobIsDeleted() async throws {
         try await withQueue(jobs: [RecordingJob.self]) { app, db async throws in
             let token = newToken()
+            let logs = QueueLogs()
+            app.logger = Logger(label: "cumulus.queue.test") { _ in QueueLogHandler(logs: logs) }
             try await app.cumulus.queue.enqueue(RecordingJob(token: token), availableAt: t0, on: db)
+            let enqueued = try await storedJob(db)
             let runner = JobRunner(application: app, db: db)
             #expect(try await runner.runNext(at: seconds(5)) == .succeeded)
             #expect(try await JobRecord.count(on: db) == 0)
             #expect(runs(token) == [Run(attempt: 1, now: seconds(5), jobsCounted: 1)])
+            let lines = logs.entries(.info, containing: "job succeeded in")
+            #expect(lines.count == 1)
+            #expect(lines.first?.metadata["job.id"] == enqueued.id.hexString)
+            #expect(lines.first?.metadata["job.name"] == "RecordingJob")
+            #expect(lines.first?.metadata["job.attempt"] == "1")
         }
     }
 

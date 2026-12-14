@@ -263,6 +263,41 @@ struct QueueWorkerTests {
         }
     }
 
+    @Test("a job that succeeds is logged once at info with its id, name, attempt and duration")
+    func succeededJobIsLoggedAtInfo() async throws {
+        try await withServingApps(jobs: [GatedJob.self]) { apps, db in
+            let served = apps[0]
+            let token = newToken()
+            try await served.app.cumulus.queue.enqueue(GatedJob(token: token))
+            let id = try #require(try await JobRecord.all(on: db).first).id
+            try await served.app.startup()
+            try await eventually("the job started") { gate(token).started == 1 }
+            try await Task.sleep(for: .milliseconds(50))
+            openGateForAll(token)
+
+            func succeeded() -> [QueueLogs.Entry] {
+                served.logs.entries(.info, containing: "job succeeded in")
+            }
+            try await eventually("the success line was logged") { succeeded().count == 1 }
+            let entry = try #require(succeeded().first)
+            #expect(entry.metadata["job.name"] == "GatedJob")
+            #expect(entry.metadata["job.id"] == id.hexString)
+            #expect(entry.metadata["job.attempt"] == "1")
+
+            let prefix = "job succeeded in "
+            let suffix = " ms"
+            #expect(entry.message.hasPrefix(prefix) && entry.message.hasSuffix(suffix))
+            let number = String(entry.message.dropFirst(prefix.count).dropLast(suffix.count))
+            let parts = number.split(separator: ".", omittingEmptySubsequences: false)
+            #expect(parts.count == 2 && parts[1].count == 1 && number.allSatisfy { $0.isNumber || $0 == "." })
+            // Only a lower bound: a sleep never returns early, however loaded the machine is.
+            #expect((Double(number) ?? 0) >= 50.0)
+
+            try await eventually("the job was deleted") { try await JobRecord.count(on: db) == 0 }
+            #expect(succeeded().count == 1)
+        }
+    }
+
     @Test("a heartbeat that matches nothing warns once, naming the job, and lets it finish")
     func lostLeaseIsWarnedAndJobFinishes() async throws {
         try await withServingApps(jobs: [GatedJob.self]) { apps, db in
@@ -295,6 +330,7 @@ struct QueueWorkerTests {
             try await eventually("its outcome write matched nothing") {
                 !served.logs.entries(.warning, containing: "superseded").isEmpty
             }
+            #expect(served.logs.entries(.info, containing: "job succeeded").isEmpty)
             let job = try #require(try await storedJob(db))
             #expect(job.claim == other)
             #expect(job.state == .running)
@@ -348,6 +384,10 @@ struct QueueWorkerTests {
             #expect(after.count == 3)
             #expect(after.allSatisfy { $0.state == .ready && $0.attempts == 0 && $0.claim == nil })
             #expect(runs(cooperative).isEmpty)
+            #expect(
+                served.logs.entries(.info, containing: "job succeeded").allSatisfy {
+                    $0.metadata["job.name"] != "GatedJob"
+                })
             #expect(runs(unclaimed).isEmpty)
         }
     }
@@ -592,6 +632,15 @@ struct QueueWorkerTests {
             try await served.app.startup()
 
             try await eventually("the next job ran") { runs(next).count == 1 }
+            try await eventually("the next job's success line was logged") {
+                served.logs.entries(.info, containing: "job succeeded in").filter {
+                    $0.metadata["job.name"] == "RecordingJob"
+                }.count == 1
+            }
+            #expect(
+                served.logs.entries(.info, containing: "job succeeded").allSatisfy {
+                    $0.metadata["job.name"] != "FailingJob"
+                })
             let errors = served.logs.entries.filter {
                 $0.level == .error && $0.metadata["job.name"] == "FailingJob"
             }

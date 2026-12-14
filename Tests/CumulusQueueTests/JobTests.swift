@@ -51,3 +51,20 @@ struct JobTests {
         #expect(PatientJob.retryDelay(after: 3) == .seconds(30))
     }
 }
+
+// The line `JobRunner` logs when a job succeeds. No MongoDB.
+
+@Suite("Job success line")
+struct JobSucceededMessageTests {
+    @Test(
+        "the duration is milliseconds with one truncated decimal",
+        arguments: [
+            (Duration.zero, "job succeeded in 0.0 ms"),
+            (.microseconds(12_340), "job succeeded in 12.3 ms"),
+            (.microseconds(999), "job succeeded in 0.9 ms"),
+            (.milliseconds(1500), "job succeeded in 1500.0 ms"),
+        ])
+    func formatsTheDuration(duration: Duration, message: String) {
+        #expect(JobRunner.succeededMessage(after: duration) == message)
+    }
+}
