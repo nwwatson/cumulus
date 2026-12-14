@@ -211,9 +211,10 @@ macOS 6.4.2 + Docker Desktop engine 29.8.2 linux/arm64)**
   Never plan against "Docker's default 10 s" (ADR 0040 §7 does); require
   the explicit line, and `--stop-timeout 10` / `-t 10` for bare containers.
   Exit code 137 vs 0 from `docker inspect` is the killed/clean witness.
-- Until #336 lands a job that succeeds logs nothing from the framework
-  (grep `job succeeded in` in JobRunner.swift to see whether it has); only
-  `job.logger` lines, failures, retries and the shutdown release are logged.
+- A job that succeeds logs one info line, `job succeeded in <ms> ms` (#336,
+  PR #381), timed around `perform` alone (`JobRunner.timedPerform`), and
+  only once the success delete matched; superseded and released claims log
+  no success line. Failures, retries and the shutdown release log too.
   The log level is Vapor's alone (`Logger.Level.detect`: `--log`, then
   `LOG_LEVEL`, then notice/info) — Cumulus sets none. Log-line plans: every
   job line's id/name/attempt are logger metadata set in `runReporting`;

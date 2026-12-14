@@ -166,21 +166,13 @@ package struct JobRunner: Sendable {
             application: application, db: store.db, queue: queue, logger: logger, attempt: record.attempts,
             now: now)
         let thrown: (any Error)?
-        let started = ContinuousClock.now
         let elapsed: Duration
         if let supervision {
-            thrown = await performWithHeartbeat(
+            (thrown, elapsed) = await performWithHeartbeat(
                 job, context, record: record, claim: claim, supervision: supervision, logger: logger)
-            elapsed = ContinuousClock.now - started
             guard supervision.stillHeld() else { return report(.released, thrown: thrown) }
         } else {
-            do {
-                try await job.perform(context)
-                thrown = nil
-            } catch {
-                thrown = error
-            }
-            elapsed = ContinuousClock.now - started
+            (thrown, elapsed) = await Self.timedPerform(job, context)
         }
         if let error = thrown {
             let message = String(describing: error)
@@ -209,28 +201,36 @@ package struct JobRunner: Sendable {
         return "job succeeded in \(tenths / 10).\(tenths % 10) ms"
     }
 
+    /// Runs `perform`, and returns what it threw and how long it took.
+    private static func timedPerform(_ job: any Job, _ context: JobContext) async -> (
+        thrown: (any Error)?, elapsed: Duration
+    ) {
+        let started = ContinuousClock.now
+        do {
+            try await job.perform(context)
+            return (nil, ContinuousClock.now - started)
+        } catch {
+            return (error, ContinuousClock.now - started)
+        }
+    }
+
     /// Runs `perform` with a sibling task renewing the lease, and returns
-    /// what `perform` threw. The heartbeat is cancelled and awaited before
+    /// what `perform` threw and how long `perform` alone took (stopping the
+    /// heartbeat is not counted). The heartbeat is cancelled and awaited before
     /// this returns, so it cannot race the outcome write (a renewal landing
     /// after the success delete would warn of a lease that was not lost).
     private func performWithHeartbeat(
         _ job: any Job, _ context: JobContext, record: JobRecord, claim: ObjectID,
         supervision: JobSupervision, logger: Logger
-    ) async -> (any Error)? {
+    ) async -> (thrown: (any Error)?, elapsed: Duration) {
         await withTaskGroup(of: Void.self) { group in
             group.addTask {
                 await heartbeat(record: record, claim: claim, supervision: supervision, logger: logger)
             }
-            let thrown: (any Error)?
-            do {
-                try await job.perform(context)
-                thrown = nil
-            } catch {
-                thrown = error
-            }
+            let outcome = await Self.timedPerform(job, context)
             group.cancelAll()
             await group.waitForAll()
-            return thrown
+            return outcome
         }
     }
 
