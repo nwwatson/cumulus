@@ -142,7 +142,7 @@ wait on one of the first three.
 - [x] #298 — Mail: file, log and recording delivery
 - [x] #324 — Mail: refuse a production boot while the delivery is `.log` (ADR 0042 decision 7; follow-up found reviewing #297)
 - [x] #299 — Mail: SendGrid HTTP delivery
-- [ ] #306 — Risk: SendGrid account, verified sender, secrets (needs the owner; start early, DNS takes time)
+- [x] #306 — Risk: SendGrid account, verified sender, secrets (done by the owner, 2026-12-14; account, domain and sender to be recorded in `docs/demos/m3/README.md` with #314)
 - [x] #300 — Mail: deliverLater through the queue
 - [x] #301 — Core: signed, expiring, purpose-scoped tokens
 - [x] #302 — Core: form tokens on public forms
