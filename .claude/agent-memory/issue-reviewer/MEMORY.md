@@ -67,3 +67,4 @@
 - [Log delivery boot probes](cumulus-log-delivery-boot-probes.md) — #354 (#324, ADR 0052) no Blocking; guard side-by-side with BaseURL, stale `db prepare` comment, old entrypoints in ported apps, merge-tree for ADR index.
 - [Mailing list port probes](cumulus-mailing-list-port-probes.md) — #312 (prose-swift) no Blocking; replace-save erases an updateAll claim, Rails data migration not ported (importer stamp), marker field vs hidden "".
 - [Digest port probes](cumulus-digest-port-probes.md) — #313 (prose-swift) r1 no Blocking, r2 clean; partial updateAll defeats readonlyFields, "decision N" citations with no source, enqueued-isEmpty pins unretryable.
+- [Queue log line probes](cumulus-queue-log-line-probes.md) — #381 (#336, `job succeeded in` info line) no Blocking; what pins level/metadata/README, negatives need a later log to wait on, grep|head loses the test summary.
