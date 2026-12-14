@@ -166,7 +166,12 @@ let package = Package(
         // of blocking a cooperative-pool thread. Foundation-only, `package`
         // access, and no product, so no app can import it. Not part of
         // `CumulusTesting`, which apps link; a target because test targets
-        // cannot depend on each other.
+        // cannot depend on each other. The repo's `.dockerignore` strips
+        // `Tests/` from the build context a generated app's image build
+        // uses; that is safe only because no product reaches this target
+        // and SwiftPM does not validate unreachable targets. If anything
+        // under `Sources/` depends on it, that build fails with
+        // `invalid custom path`.
         .target(
             name: "CumulusTestSubprocess", path: "Tests/CumulusTestSubprocess",
             swiftSettings: strictWarnings

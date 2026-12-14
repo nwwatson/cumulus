@@ -573,3 +573,13 @@ medium — the runner itself is settled and probed, but about 45 tests in eight
 files change shape, the tests of blocking production code need a second
 mechanism (a dedicated thread) with a rule about where expectations may run,
 and the proof needs a generator build and a Linux container run.
+
+## Amendment: review follow-ups (user-approved 2026-12-14)
+
+The independent review of PR #383 found no blockers. The user asked for its two Should Fix items to land before merge. Both are comment-only; no behaviour changes.
+
+1. **`Package.swift`, the `CumulusTestSubprocess` comment.** Add that the target lives under `Tests/`, which the cumulus build context strips via `.dockerignore` for a generated app's image build. That is safe only because no product reaches the target: SwiftPM does not validate targets no product depends on. If anything under `Sources/` ever depends on it, loading fails with `invalid custom path`. Verify with `bin/check-docker`, run once against this manifest.
+2. **`SourceLocationTests` suite doc.** Record the fan-out. Freeing the pool removed the accidental cap on parallel compilers: a peak of about 68 `swiftc`/`swift-frontend` processes was sampled on 10 cores. On Linux every test target runs in one process, so the burst runs beside the wall-clock-sensitive queue and data tests. If a Linux flake appears there, the first fix to reach for is "stub modules built once" (see Non-Goals).
+3. **Nit, issue-planner memory.** In `project_fixture_and_test_facts.md`, the "blocking sites nobody has an issue for" line now points at #382.
+
+Gates: `swift format lint`, `bin/check`, and one `bin/check-docker`.

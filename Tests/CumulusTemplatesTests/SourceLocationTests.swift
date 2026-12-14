@@ -17,7 +17,11 @@ import Testing
 /// Every test runs three compilers (two stub modules and the check), each
 /// awaited without blocking a pool thread (#379). The suite stays parallel,
 /// unlike `CompileFailTests`: serialized, its 35 cases took 17 to 23 seconds
-/// against about 4 (#379).
+/// against about 4 (#379). Freeing the pool also removed the accidental cap on
+/// parallel compilers: a peak of about 68 `swiftc`/`swift-frontend` processes
+/// was sampled on 10 cores. On Linux every test target runs in one process,
+/// beside the wall-clock-sensitive queue and data tests; if a flake appears
+/// there, the first fix is building the stub modules once.
 @Suite("Source location")
 struct SourceLocationTests {
     /// Whether a `swiftc` on `PATH` runs at all; the suite skips without one,

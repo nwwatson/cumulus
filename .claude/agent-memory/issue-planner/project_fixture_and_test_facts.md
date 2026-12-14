@@ -236,7 +236,7 @@ rest as current.
 - Baselines: `--filter CumulusTemplatesTests` 439 tests; `--filter
   CumulusCLITests` 231 tests in 2.5-2.8 s without the generator build. The
   first run after a build is two to three times slower; discard it.
-- Other blocking sites nobody has an issue for: `TemplateCompilerToolTests`
+- Other blocking sites, now tracked in #382: `TemplateCompilerToolTests`
   (pipe read) and `TailwindTests` (`Tailwind.build`).
 - Scratch-copy recipe: `cp -cR <worktree> <scratch>` then
   `swift build --build-tests` took 122 s (the copied `.build` is not reused).
