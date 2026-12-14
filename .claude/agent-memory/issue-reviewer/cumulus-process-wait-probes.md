@@ -42,3 +42,40 @@ CLI test helpers, and the review questions repeat.
 
 Related: [[cumulus-database-boot-probes]], [[cumulus-codegen-probes]],
 [[cumulus-dev-supervisor-probes]].
+
+## PR #383 (issue #379, 2026-12-14) — no Blocking
+
+Moved the #365 runner into a plain target `Tests/CumulusTestSubprocess`
+(`package` access, no product) used by three test targets, and added
+`onBlockingThread` (a `Thread` + continuation) for tests of production code
+that blocks by design. Checks that paid off:
+
+- **`.dockerignore` drops `Tests/`, and the new target lives there.** A
+  generated app's image build ships the checkout without `Tests/`. Probed
+  with a two-package replica (dependency with a non-product `.target(path:
+  "Tests/Helper")` whose directory is missing): builds on 6.4.2 and in
+  `swift:6.2-noble`, because SwiftPM does not validate a dependency's
+  targets that no product reaches. Control: make a product target depend on
+  it and loading fails with `invalid custom path`. So the rule is "nothing
+  under `Sources/` may ever depend on a target under `Tests/`". Re-run this
+  probe for any new non-test target placed under `Tests/`. About 20 s.
+- **Un-blocking the pool removes the accidental cap on compilers.** Sample
+  `pgrep -f 'swift-frontend|swiftc' | wc -l` every 50 ms during the run:
+  peak 68 processes (about 34 compilers) on 10 cores, where the blocked
+  pool used to cap it near the core count. Not a failure on macOS (3.2-3.6
+  s, `Lexer` done at 0.07-0.14 s), but on Linux everything shares one
+  process. Ask for the figure whenever a parallel compiler suite goes
+  non-blocking.
+- **Expectations inside thread closures:** `grep -A14 onBlockingThread |
+  grep '#expect\|#require\|Issue.record'` must be empty; also read the
+  `ScriptedBuilder` closures, which run on that thread too.
+- **Transitive callers:** `command.run()` in the Routes/Db/Dev command
+  tests reaches `runToCompletion` in production, but every such test
+  refuses (`notAnApplication`) before spawning. Read them, do not assume.
+- `ls "$TMPDIR" | grep cumulus-` is noisy (thousands of old entries, SwiftPM
+  lock files); date the entries with `ls -ldT` before calling a leak.
+- Timings reproduced within load noise: Templates 3.2-3.6 s, CLI 2.67-2.74
+  s, compile-fail suites 37 tests in 7.1 s.
+- Left open by the PR, disclosed: `OneShotServer.request()` semaphore wait
+  on the pool; #382 for `TemplateCompilerToolTests` and `TailwindTests`.
+  Not run by the reviewer: `bin/check`, the generator build, `bin/check-docker`.
