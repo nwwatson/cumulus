@@ -1081,13 +1081,14 @@ struct NewCommandTests {
             .map { try String(contentsOf: $0, encoding: .utf8) }
             .joined(separator: "\n")
             for phrase in [
-                "queue: running jobs in this process", "job failed, retrying at",
+                "queue: running jobs in this process", "job failed, retrying at", "job succeeded in",
                 "released to run again without using an attempt",
             ] {
                 #expect(section.contains(phrase), "the README does not quote \(phrase)")
                 #expect(queueText.contains(phrase), "the queue no longer logs \(phrase)")
             }
 
+            #expect(!section.contains("logs nothing"))
             #expect(String(readme[run.upperBound..<jobs.lowerBound]).contains(#"see "Jobs""#))
             let afterDeploy = readme[deploy.upperBound...]
             let failure = try #require(afterDeploy.range(of: "\n### When `db prepare` fails at start"))

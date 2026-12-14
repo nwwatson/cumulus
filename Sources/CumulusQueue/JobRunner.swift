@@ -5,7 +5,7 @@ import Vapor
 
 /// What became of one claimed job.
 package enum JobOutcome: Equatable, Sendable {
-    /// `perform` returned; the job was deleted.
+    /// `perform` returned; the job was deleted and a line logged at info.
     case succeeded
     /// `perform` threw; the job is claimable again from `availableAt`.
     case retried(availableAt: Date)
@@ -102,7 +102,7 @@ package struct JobRunner: Sendable {
     /// 2. `attempts` past the type's `maxAttempts` (its workers kept dying)
     ///    → failed without running, "worker lost the job";
     /// 3. a payload that does not decode → failed, with the decoding error;
-    /// 4. `perform` returns → deleted;
+    /// 4. `perform` returns → deleted, and logged at info with its duration;
     /// 5. `perform` throws an ``UnretryableError``, or throws on the last
     ///    attempt → failed;
     /// 6. `perform` throws otherwise → retried at `now` +
@@ -166,9 +166,12 @@ package struct JobRunner: Sendable {
             application: application, db: store.db, queue: queue, logger: logger, attempt: record.attempts,
             now: now)
         let thrown: (any Error)?
+        let started = ContinuousClock.now
+        let elapsed: Duration
         if let supervision {
             thrown = await performWithHeartbeat(
                 job, context, record: record, claim: claim, supervision: supervision, logger: logger)
+            elapsed = ContinuousClock.now - started
             guard supervision.stillHeld() else { return report(.released, thrown: thrown) }
         } else {
             do {
@@ -177,6 +180,7 @@ package struct JobRunner: Sendable {
             } catch {
                 thrown = error
             }
+            elapsed = ContinuousClock.now - started
         }
         if let error = thrown {
             let message = String(describing: error)
@@ -191,7 +195,18 @@ package struct JobRunner: Sendable {
             return report(matched ? .retried(availableAt: availableAt) : superseded(logger), thrown: error)
         }
         let matched = try await store.succeed(id: record.id, claim: claim)
-        return report(matched ? .succeeded : superseded(logger))
+        guard matched else { return report(superseded(logger)) }
+        logger.info("\(Self.succeededMessage(after: elapsed))")
+        return report(.succeeded)
+    }
+
+    /// The line logged for a job that succeeded: `perform`'s duration in
+    /// milliseconds, one decimal, truncated. Rails analogue: Active Job's
+    /// "Performed … in 12.3ms".
+    package static func succeededMessage(after duration: Duration) -> String {
+        let (seconds, attoseconds) = duration.components
+        let tenths = seconds * 10_000 + attoseconds / 100_000_000_000_000
+        return "job succeeded in \(tenths / 10).\(tenths % 10) ms"
     }
 
     /// Runs `perform` with a sibling task renewing the lease, and returns

@@ -205,6 +205,7 @@ Job lines share the server's log stream: the `cumulus dev` terminal, or
 ```
 [ INFO ] queue: running jobs in this process, concurrency 3, polling every 1.0 seconds
 [ INFO ] newsletter sent [job.attempt: 1, job.id: 6b19d85a9a23392bb91ca1e3, job.name: SendNewsletterJob]
+[ INFO ] job succeeded in 12.3 ms [job.attempt: 1, job.id: 6b19d85a9a23392bb91ca1e3, job.name: SendNewsletterJob]
 [ ERROR ] job failed, retrying at <time>: <error> [job.attempt: 1, job.id: …, job.name: SendNewsletterJob]
 [ ERROR ] job failed: <error> [job.attempt: 5, job.id: …, job.name: SendNewsletterJob]
 [ WARNING ] job SendNewsletterJob … still running at shutdown: cancelled, and released to run again without using an attempt [job.id: …, job.name: SendNewsletterJob]
@@ -215,10 +216,10 @@ Every line the queue writes about a job, and every line `perform` writes
 through `job.logger`, ends with the job's name and id (`job.name`,
 `job.id`) and usually its attempt. The one exception is the line for a
 record that cannot be decoded: the queue does not know its job, so that
-line carries only `job.id`. A job that succeeds is deleted and the
-queue logs nothing for it, so log from `perform` when a line is wanted. A
-job that used all its attempts stays in the `cumulus_jobs` collection with
-its `lastError`.
+line carries only `job.id`. A job that succeeds is deleted, and the
+queue logs the third line for it: how long `perform` took. A job that
+used all its attempts stays in the `cumulus_jobs` collection with its
+`lastError`.
 
 Production logs at `notice`, so the `INFO` lines above are hidden in the
 container; set `LOG_LEVEL=info` (under `environment:` in `compose.yaml`) to
