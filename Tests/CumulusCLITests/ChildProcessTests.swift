@@ -1,3 +1,4 @@
+import CumulusTestSubprocess
 import Foundation
 import Synchronization
 import Testing

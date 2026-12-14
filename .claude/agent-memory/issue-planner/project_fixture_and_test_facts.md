@@ -240,3 +240,23 @@ rest as current.
   (pipe read) and `TailwindTests` (`Tailwind.build`).
 - Scratch-copy recipe: `cp -cR <worktree> <scratch>` then
   `swift build --build-tests` took 122 s (the copied `.build` is not reused).
+
+**Planning #382 (2026-12-14): what the shared test target did and did not
+hold, and two probe facts.** Check whether #382 landed before citing.
+- After #379, `Tests/CumulusTestSubprocess` held only `TestSubprocess.run`.
+  `onBlockingThread` (the dedicated-`Thread` hop) was an internal function
+  in `Tests/CumulusCLITests/GeneratorTestSupport.swift`, so another test
+  target could not reach it; #382's plan moves it into the shared target as
+  `package`. Before planning "reuse the #379 helper", grep for where the
+  helper actually is.
+- **Cheap way to make the template compiler emit a lot of stderr:**
+  `Diagnostic.render()` echoes the offending source line as a snippet, so
+  one erroring line of N bytes gives about N bytes of diagnostics
+  (`"<h1>{ post.title" + 200,000 x` gave 200,124 bytes, error at 1:5, 0.08 s).
+- The built tool at `.build/out/Products/Debug/cumulus-template-compiler`
+  can be run directly for such probes; an unread stderr pipe hangs it above
+  64 KB (the tool writes one block with one `FileHandle.write`).
+- A test whose failure mode is a hang needs a kill timer for its red proof;
+  macOS has no `timeout`: `perl -e 'alarm 90; exec @ARGV' swift test …`.
+  `.timeLimit` does not help when the thread is blocked in `write`.
+
