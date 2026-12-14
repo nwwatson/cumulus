@@ -33,8 +33,8 @@ struct DatabaseTests {
         #expect(error?.description.contains("s3cret") == false)
         // The reason proves the attempt ended on the kernel's refusal and not
         // on NIO's 10 s connect timeout (whose reason is `Connect timeout
-        // (10 s)`). No clock is read: this target's compile-fail tests block
-        // the cooperative pool, so elapsed time here measures them (#358).
+        // (10 s)`). No clock is read: elapsed time in a parallel test run
+        // measures the machine's load, not the connect (#358).
         #expect(reason.contains("Connection refused"))
         #expect(!reason.localizedCaseInsensitiveContains("timeout"))
     }
