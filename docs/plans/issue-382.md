@@ -357,3 +357,42 @@ low — two test helpers change shape, one helper moves between targets with
 its body unchanged, and one test is added; no production code, no new API, and
 the only cross-file effect is three import lines. Agrees with the issue's
 `complexity:low` label.
+
+## Amendment 1 — review of PR #384 (approved by the user: "Apply both fixes")
+
+The issue-reviewer found two should-fix items. Both are applied on the same
+branch; nothing else changes.
+
+1. **A third site in the same target: `AssetBuildTests.buildsTailwindFirst`**
+   (`Tests/CumulusAssetsTests/AssetBuildTests.swift`, about line 347). It
+   reaches the stub `bin/tailwindcss` wait through `AssetBuild.run` →
+   `Tailwind.build`, synchronously on the pool. It is the only test in that
+   file that spawns the stub (`missingBinaryWritesNothing` fails before
+   spawning; the others have no entry stylesheet). Fix it the same way as
+   `TailwindTests`:
+   - add `import CumulusTestSubprocess`;
+   - add a private file-scope async overload of `withAppRoot` next to the
+     sync one (same body, `async throws`, `try await body(root)`); the
+     other tests keep the sync one;
+   - make `buildsTailwindFirst` `async throws`, call
+     `try await withAppRoot { root in … }`, and replace the build with
+     `let report = try await onBlockingThread { try AssetBuild.run(appRoot: root, path: "") }`
+     (`AssetBuild.Report` is `Sendable`). Every `#expect`/`#require` stays
+     outside the closure.
+   - Update the consumer list in the doc comment of
+     `Tests/CumulusTestSubprocess/BlockingThread.swift` to name
+     `AssetBuild.run` alongside `Tailwind.build`, and the target list in
+     `Tests/CumulusTestSubprocess/TestSubprocess.swift`'s header comment
+     if it enumerates consuming test targets (add `CumulusAssetsTests`).
+   - Out of reach, mention only: `Tests/CumulusCoreTests/AssetsTests.swift`
+     reaches the same wait through production `AssetsBuildCommand`; not
+     changed here.
+2. **`Package.swift` line length.** The `CumulusAssetsTests` `.testTarget`
+   line is 127 columns (limit 110). Break it like the neighbouring targets
+   (`name:` / `dependencies:` / `swiftSettings:` on their own lines) and
+   confirm `swift format lint --strict Package.swift` is clean.
+
+Verification: `swift format lint --strict Package.swift`;
+`swift test --filter "CumulusAssetsTests|CumulusTemplateCompilerTests"`;
+then the orchestrator re-runs `bin/check` and the `swift:6.2-noble`
+container run.

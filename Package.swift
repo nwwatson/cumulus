@@ -213,7 +213,9 @@ let package = Package(
             swiftSettings: strictWarnings
         ),
         .testTarget(
-            name: "CumulusAssetsTests", dependencies: ["CumulusAssets", "CumulusTestSubprocess"], swiftSettings: strictWarnings
+            name: "CumulusAssetsTests",
+            dependencies: ["CumulusAssets", "CumulusTestSubprocess"],
+            swiftSettings: strictWarnings
         ),
         .testTarget(
             name: "CumulusTemplatesTests",
