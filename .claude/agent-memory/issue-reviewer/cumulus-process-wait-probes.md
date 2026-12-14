@@ -79,3 +79,36 @@ that blocks by design. Checks that paid off:
 - Left open by the PR, disclosed: `OneShotServer.request()` semaphore wait
   on the pool; #382 for `TemplateCompilerToolTests` and `TailwindTests`.
   Not run by the reviewer: `bin/check`, the generator build, `bin/check-docker`.
+
+## PR #384 (issue #382, 2026-12-14) — no Blocking
+
+Moved `onBlockingThread` into `Tests/CumulusTestSubprocess` (body
+byte-identical; prove with a `sed`-extracted `diff` against the base
+commit), wrapped two `TailwindTests`, and gave the in-process
+`TemplateCompilerTool.run` helper a temp file as stderr. Checks that paid
+off:
+
+- **A grep for `Process()|Pipe()|waitUntilExit|DispatchSemaphore` in the
+  test target proves nothing when the blocking is inside `Sources/`.** It
+  printed nothing, yet `AssetBuildTests.buildsTailwindFirst` (same target)
+  still spawns the stub synchronously through `AssetBuild.run` ->
+  `Tailwind.build`, and `CumulusCoreTests/AssetsTests.buildCommandRunsTailwind`
+  does it through `AssetsBuildCommand`. Find such sites by grepping the
+  tests for the *fixture* (`bin/tailwindcss`, `#!/bin/sh`) and by grepping
+  `Sources/` for callers of the blocking function. The AC named two sites,
+  so this was Should Fix, not Blocking; the PR body's "last follow-up"
+  claim was the thing to correct.
+- **`bin/check` does not lint `Package.swift`** (`--recursive Sources Tests
+  Plugins`). Run `swift format lint --strict Package.swift` by hand on any
+  PR that edits the manifest; this one added a 127-column line (limit 110).
+  Linting a copy outside the repo needs `--configuration .swift-format`, or
+  the default 2-space config reports hundreds of false errors.
+- **Cheap red proof for a "cannot deadlock on large output" test**, no
+  rebuild: run the built `.build/out/Products/Debug/cumulus-template-compiler`
+  on a 200 KB one-line template as `( perl -e 'alarm 5; exec @ARGV' tool in
+  out view 2>&1 >/dev/null; echo $? >&2 ) | sleep 8` -> 142; with `2>file`
+  it exits 1 with 200,148 bytes. About 10 s.
+- Targeted run: `swift test --filter
+  "CumulusAssetsTests|CumulusTemplateCompilerTests"` is 9 + 44 tests, under
+  0.2 s, three runs green; no new `cumulus-template-tool*` or
+  `cumulus-tailwind-*` entries in `$TMPDIR`.
