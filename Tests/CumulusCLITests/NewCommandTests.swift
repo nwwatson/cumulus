@@ -1,6 +1,7 @@
 import ArgumentParser
 import CumulusData
 import CumulusQueue
+import CumulusTestSubprocess
 import CumulusTesting
 import Foundation
 import MongoKitten
@@ -739,8 +740,8 @@ struct NewCommandTests {
     /// when, the command is `./App serve`. Runs the real script against a
     /// stub `App`; no Docker daemon.
     @Test("the entrypoint prepares the database only for serve")
-    func entrypointPreparesTheDatabaseOnlyForServe() throws {
-        try Self.withTemporaryDirectory { directory in
+    func entrypointPreparesTheDatabaseOnlyForServe() async throws {
+        try await Self.withTemporaryDirectory { directory in
             let destination = directory.appendingPathComponent("hello")
             let generator = AppGenerator(
                 destination: destination, appName: "hello", cumulusDependency: .path("../cumulus"))
@@ -776,18 +777,18 @@ struct NewCommandTests {
                     .split(separator: "\n").map(String.init)
             }
 
-            let serve = try Self.run(
+            let serve = try await Self.run(
                 ["./bin/docker-entrypoint", "./App", "serve", "--port", "1"], in: work)
             #expect(serve.status == 0, "\(serve.output)")
             #expect(recorded() == ["db prepare", "serve --port 1"])
 
             try FileManager.default.removeItem(at: argv)
-            let routes = try Self.run(["./bin/docker-entrypoint", "./App", "routes"], in: work)
+            let routes = try await Self.run(["./bin/docker-entrypoint", "./App", "routes"], in: work)
             #expect(routes.status == 0, "\(routes.output)")
             #expect(recorded() == ["routes"])
 
             try FileManager.default.removeItem(at: argv)
-            let other = try Self.run(["./bin/docker-entrypoint", "ls"], in: work)
+            let other = try await Self.run(["./bin/docker-entrypoint", "ls"], in: work)
             #expect(other.status == 0, "\(other.output)")
             #expect(recorded().isEmpty)
 
@@ -796,7 +797,7 @@ struct NewCommandTests {
             try? FileManager.default.removeItem(at: argv)
             try writeStub(
                 "#!/bin/sh\necho \"$@\" >> argv.txt\n[ \"$1 $2\" = \"db prepare\" ] && exit 1\nexit 0\n")
-            let failing = try Self.run(
+            let failing = try await Self.run(
                 ["./bin/docker-entrypoint", "./App", "serve", "--port", "1"], in: work)
             #expect(failing.status == 1, "\(failing.output)")
             #expect(recorded() == ["db prepare"], "\(failing.output)")
@@ -1143,8 +1144,8 @@ struct NewCommandTests {
 
     /// Runs the generated script against a listener on a free port.
     @Test("the healthcheck is healthy only for a 200 from /up")
-    func healthcheckIsHealthyOnlyFor200() throws {
-        try Self.withTemporaryDirectory { directory in
+    func healthcheckIsHealthyOnlyFor200() async throws {
+        try await Self.withTemporaryDirectory { directory in
             let destination = directory.appendingPathComponent("hello")
             _ = try AppGenerator(
                 destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
@@ -1152,19 +1153,19 @@ struct NewCommandTests {
             let script = "./bin/docker-healthcheck"
 
             let ok = try OneShotServer(response: "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
-            let okRun = try Self.run([script, String(ok.port)], in: destination)
+            let okRun = try await Self.run([script, String(ok.port)], in: destination)
             #expect(okRun.status == 0, "\(okRun.output)")
             #expect(ok.request().hasPrefix("GET /up HTTP/1.1\r\n"), "\(ok.request())")
 
             let down = try OneShotServer(
                 response: "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 11\r\n\r\nunavailable")
-            let downRun = try Self.run([script, String(down.port)], in: destination)
+            let downRun = try await Self.run([script, String(down.port)], in: destination)
             #expect(downRun.status == 1, "\(downRun.output)")
 
             let closed = try OneShotServer(response: "")
             let closedPort = closed.port
             closed.close()
-            let closedRun = try Self.run([script, String(closedPort)], in: destination)
+            let closedRun = try await Self.run([script, String(closedPort)], in: destination)
             #expect(closedRun.status == 1, "\(closedRun.output)")
         }
     }
@@ -1408,7 +1409,7 @@ struct NewCommandTests {
         let databaseReachable = await TestDatabase.isReachable()
         let generatedDatabase = try Self.generatedDatabaseURL()
         do {
-            try Self.withTemporaryDirectory { directory in
+            try await Self.withTemporaryDirectory { directory in
                 let destination = directory.appendingPathComponent("hello")
                 let dependency = CumulusDependency.path(
                     AppGenerator.relativePath(from: destination, to: Self.repoRoot))
@@ -1418,21 +1419,21 @@ struct NewCommandTests {
                 try Self.plantRenderedFormProbe(in: destination)
                 try Self.plantOutboxProbe(in: destination)
 
-                let build = try Self.run(
+                let build = try await Self.run(
                     ["swift", "build", "--build-tests", "--package-path", destination.path])
                 #expect(build.status == 0, "swift build failed:\n\(build.output)")
 
-                try Self.missingMongoURLFailsCleanly(app: destination)
+                try await Self.missingMongoURLFailsCleanly(app: destination)
 
                 guard databaseReachable else { return }
-                let test = try Self.run(
+                let test = try await Self.run(
                     ["swift", "test", "--skip-build", "--package-path", destination.path])
                 #expect(test.status == 0, "swift test failed:\n\(test.output)")
 
-                try Self.prepareGeneratedDatabase(app: destination, url: generatedDatabase)
-                try Self.seedGeneratedDatabase(app: destination, url: generatedDatabase)
-                try Self.sendGridBootInGeneratedApp(app: destination, url: generatedDatabase)
-                try Self.routesInGeneratedApp(app: destination, url: generatedDatabase)
+                try await Self.prepareGeneratedDatabase(app: destination, url: generatedDatabase)
+                try await Self.seedGeneratedDatabase(app: destination, url: generatedDatabase)
+                try await Self.sendGridBootInGeneratedApp(app: destination, url: generatedDatabase)
+                try await Self.routesInGeneratedApp(app: destination, url: generatedDatabase)
             }
         } catch {
             if databaseReachable { await Self.dropDatabase(generatedDatabase) }
@@ -1520,12 +1521,12 @@ struct NewCommandTests {
 
     /// A production-environment boot without `MONGO_URL` (#119): exit status
     /// 1 and the #103 message, not a trap with a backtrace. Needs no MongoDB.
-    private static func missingMongoURLFailsCleanly(app: URL) throws {
-        let bin = try run(["swift", "build", "--show-bin-path", "--package-path", app.path])
+    private static func missingMongoURLFailsCleanly(app: URL) async throws {
+        let bin = try await run(["swift", "build", "--show-bin-path", "--package-path", app.path])
         let binPath = bin.output.split(separator: "\n").last.map(String.init) ?? ""
         let binary = binPath.trimmingCharacters(in: .whitespaces) + "/App"
 
-        let result = try run(
+        let result = try await run(
             [binary, "db", "prepare", "--env", "production"], in: app, unsetting: ["MONGO_URL"])
         #expect(result.status == 1, "expected exit 1:\n\(result.output)")
         #expect(
@@ -1549,25 +1550,25 @@ struct NewCommandTests {
     /// nothing to do, passes `--check`, and documents the drain rule in
     /// `--help`. The one place a test touches a second database — the
     /// generated app's, which the caller drops.
-    private static func prepareGeneratedDatabase(app: URL, url: String) throws {
-        let bin = try run(["swift", "build", "--show-bin-path", "--package-path", app.path])
+    private static func prepareGeneratedDatabase(app: URL, url: String) async throws {
+        let bin = try await run(["swift", "build", "--show-bin-path", "--package-path", app.path])
         // The last line: `run` merges stderr, where SwiftPM may say more.
         let binPath = bin.output.split(separator: "\n").last.map(String.init) ?? ""
         let binary = binPath.trimmingCharacters(in: .whitespaces) + "/App"
         let environment = ["MONGO_URL": url]
 
-        let first = try run([binary, "db", "prepare"], in: app, environment: environment)
+        let first = try await run([binary, "db", "prepare"], in: app, environment: environment)
         #expect(first.status == 0, "db prepare failed:\n\(first.output)")
         #expect(first.output.contains("create     notes.title_1  { title: 1 }"), "\(first.output)")
 
-        let second = try run([binary, "db", "prepare"], in: app, environment: environment)
+        let second = try await run([binary, "db", "prepare"], in: app, environment: environment)
         #expect(second.status == 0, "second db prepare failed:\n\(second.output)")
         #expect(second.output.contains("nothing to do"), "\(second.output)")
 
-        let check = try run([binary, "db", "prepare", "--check"], in: app, environment: environment)
+        let check = try await run([binary, "db", "prepare", "--check"], in: app, environment: environment)
         #expect(check.status == 0, "db prepare --check failed:\n\(check.output)")
 
-        let help = try run([binary, "db", "prepare", "--help"], in: app, environment: environment)
+        let help = try await run([binary, "db", "prepare", "--help"], in: app, environment: environment)
         #expect(help.output.contains("fully drained"), "\(help.output)")
     }
 
@@ -1578,17 +1579,17 @@ struct NewCommandTests {
     /// naming its error. The only place the real `exit(1)` paths run — no
     /// `Fatal error` trap on any of them. The throwing seeds file is
     /// restored afterwards, so later steps build the app as generated.
-    private static func seedGeneratedDatabase(app: URL, url: String) throws {
-        func binary() throws -> String {
-            let bin = try run(["swift", "build", "--show-bin-path", "--package-path", app.path])
+    private static func seedGeneratedDatabase(app: URL, url: String) async throws {
+        func binary() async throws -> String {
+            let bin = try await run(["swift", "build", "--show-bin-path", "--package-path", app.path])
             let binPath = bin.output.split(separator: "\n").last.map(String.init) ?? ""
             return binPath.trimmingCharacters(in: .whitespaces) + "/App"
         }
         let environment = ["MONGO_URL": url]
-        let appBinary = try binary()
+        let appBinary = try await binary()
 
         for attempt in ["first", "second"] {
-            let seed = try run([appBinary, "db", "seed"], in: app, environment: environment)
+            let seed = try await run([appBinary, "db", "seed"], in: app, environment: environment)
             #expect(seed.status == 0, "\(attempt) db seed failed:\n\(seed.output)")
             #expect(seed.output.contains("seeded: notes 0"), "\(seed.output)")
         }
@@ -1600,13 +1601,13 @@ struct NewCommandTests {
         let tailwind = app.appendingPathComponent("app/assets/tailwind/application.css")
         let tailwindAside = app.appendingPathComponent("tailwind-application.css.aside")
         try FileManager.default.moveItem(at: tailwind, to: tailwindAside)
-        let assets = try run([appBinary, "assets", "build"], in: app, environment: environment)
+        let assets = try await run([appBinary, "assets", "build"], in: app, environment: environment)
         try FileManager.default.moveItem(at: tailwindAside, to: tailwind)
         #expect(assets.status == 0, "App assets build failed:\n\(assets.output)")
 
         // A production boot also needs a base URL (ADR 0042 decision 4).
         let production = environment.merging(["APP_URL": "https://example.test"]) { $1 }
-        let refused = try run(
+        let refused = try await run(
             [appBinary, "db", "seed", "--env", "production"], in: app, environment: production)
         #expect(refused.status == 1, "expected exit 1:\n\(refused.output)")
         #expect(
@@ -1615,7 +1616,7 @@ struct NewCommandTests {
             "\(refused.output)")
         #expect(!refused.output.contains("Fatal error"), "\(refused.output)")
 
-        let allowed = try run(
+        let allowed = try await run(
             [appBinary, "db", "seed", "--env", "production", "--allow-production"], in: app,
             environment: production)
         #expect(allowed.status == 0, "db seed --allow-production failed:\n\(allowed.output)")
@@ -1635,9 +1636,9 @@ struct NewCommandTests {
         }
 
         """.write(to: seedsFile, atomically: true, encoding: .utf8)
-        let rebuild = try run(["swift", "build", "--package-path", app.path])
+        let rebuild = try await run(["swift", "build", "--package-path", app.path])
         #expect(rebuild.status == 0, "rebuild with a throwing seeds function failed:\n\(rebuild.output)")
-        let failed = try run([try binary(), "db", "seed"], in: app, environment: environment)
+        let failed = try await run([try await binary(), "db", "seed"], in: app, environment: environment)
         #expect(failed.status == 1, "expected exit 1:\n\(failed.output)")
         #expect(
             failed.output.contains("error: the seeds function threw: GeneratorSeedProbeFailed"),
@@ -1645,7 +1646,7 @@ struct NewCommandTests {
         #expect(!failed.output.contains("Fatal error"), "\(failed.output)")
 
         try original.write(to: seedsFile, atomically: true, encoding: .utf8)
-        let restored = try run(["swift", "build", "--package-path", app.path])
+        let restored = try await run(["swift", "build", "--package-path", app.path])
         #expect(restored.status == 0, "rebuild with the generated seeds function failed:\n\(restored.output)")
     }
 
@@ -1659,7 +1660,7 @@ struct NewCommandTests {
     /// built. Runs before `routesInGeneratedApp`, which leaves the app's
     /// routes file broken; the configure file is restored and the app rebuilt
     /// afterwards.
-    private static func sendGridBootInGeneratedApp(app: URL, url: String) throws {
+    private static func sendGridBootInGeneratedApp(app: URL, url: String) async throws {
         let configureFile = app.appendingPathComponent("app/config/configure.swift")
         let original = try String(contentsOf: configureFile, encoding: .utf8)
         defer { try? original.write(to: configureFile, atomically: true, encoding: .utf8) }
@@ -1668,38 +1669,38 @@ struct NewCommandTests {
         try #require(enabled != original, "the SendGrid block is not in configure.swift")
         try enabled.write(to: configureFile, atomically: true, encoding: .utf8)
 
-        let rebuild = try run(["swift", "build", "--package-path", app.path])
+        let rebuild = try await run(["swift", "build", "--package-path", app.path])
         #expect(rebuild.status == 0, "rebuild with the SendGrid block failed:\n\(rebuild.output)")
-        let bin = try run(["swift", "build", "--show-bin-path", "--package-path", app.path])
+        let bin = try await run(["swift", "build", "--show-bin-path", "--package-path", app.path])
         let binPath = bin.output.split(separator: "\n").last.map(String.init) ?? ""
         let binary = binPath.trimmingCharacters(in: .whitespaces) + "/App"
         let production = ["MONGO_URL": url, "APP_URL": "https://example.test"]
 
-        let missing = try run(
+        let missing = try await run(
             [binary, "routes", "--env", "production"], in: app, environment: production,
             unsetting: ["SENDGRID_API_KEY"])
         #expect(missing.status == 1, "expected exit 1:\n\(missing.output)")
         #expect(missing.output.contains("SENDGRID_API_KEY is not set"), "\(missing.output)")
         #expect(!missing.output.contains("Fatal error"), "\(missing.output)")
 
-        let empty = try run(
+        let empty = try await run(
             [binary, "routes", "--env", "production"], in: app,
             environment: production.merging(["SENDGRID_API_KEY": ""]) { $1 })
         #expect(empty.status == 1, "expected exit 1 for an empty key:\n\(empty.output)")
         #expect(empty.output.contains("SENDGRID_API_KEY is not set"), "\(empty.output)")
 
-        let withKey = try run(
+        let withKey = try await run(
             [binary, "routes", "--env", "production"], in: app,
             environment: production.merging(["SENDGRID_API_KEY": "SG.not-a-real-key"]) { $1 })
         #expect(withKey.status == 0, "production boot with a key failed:\n\(withKey.output)")
 
-        let development = try run(
+        let development = try await run(
             [binary, "routes"], in: app, environment: ["MONGO_URL": url], unsetting: ["SENDGRID_API_KEY"])
         #expect(development.status == 0, "development boot without a key failed:\n\(development.output)")
 
         // #324, ADR 0052: the block sets a sender everywhere and a delivery in
         // production only, so staging keeps `.log` and refuses to boot.
-        let staging = try run(
+        let staging = try await run(
             [binary, "routes", "--env", "staging"], in: app, environment: production,
             unsetting: ["SENDGRID_API_KEY"])
         #expect(staging.status == 1, "expected exit 1 for staging on .log:\n\(staging.output)")
@@ -1708,18 +1709,18 @@ struct NewCommandTests {
         #expect(!staging.output.contains("Assertion failed"), "\(staging.output)")
 
         try original.write(to: configureFile, atomically: true, encoding: .utf8)
-        let restored = try run(["swift", "build", "--package-path", app.path])
+        let restored = try await run(["swift", "build", "--package-path", app.path])
         #expect(restored.status == 0, "rebuild with the generated configure failed:\n\(restored.output)")
 
         // The generated app sets no sender, so production boots on `.log`.
-        let generated = try run(
+        let generated = try await run(
             [binary, "routes", "--env", "production"], in: app, environment: production,
             unsetting: ["SENDGRID_API_KEY"])
         #expect(generated.status == 0, "the generated app's production boot failed:\n\(generated.output)")
 
         // A boot handler's refusal exits 1 through the entrypoint, not a trap:
         // production without APP_URL (ADR 0042 decision 4).
-        let noBaseURL = try run(
+        let noBaseURL = try await run(
             [binary, "routes", "--env", "production"], in: app, environment: ["MONGO_URL": url],
             unsetting: ["APP_URL", "SENDGRID_API_KEY"])
         #expect(noBaseURL.status == 1, "expected exit 1 without APP_URL:\n\(noBaseURL.output)")
@@ -1733,8 +1734,8 @@ struct NewCommandTests {
     /// and prints the same line, and a build error exits non-zero with
     /// swiftc's diagnostic. The failing build comes last; it leaves the
     /// app's routes file broken.
-    private static func routesInGeneratedApp(app: URL, url: String) throws {
-        let bin = try run(["swift", "build", "--show-bin-path", "--package-path", app.path])
+    private static func routesInGeneratedApp(app: URL, url: String) async throws {
+        let bin = try await run(["swift", "build", "--show-bin-path", "--package-path", app.path])
         let binPath = bin.output.split(separator: "\n").last.map(String.init) ?? ""
         let binary = binPath.trimmingCharacters(in: .whitespaces) + "/App"
         let environment = ["MONGO_URL": url]
@@ -1743,7 +1744,7 @@ struct NewCommandTests {
             output.split(separator: "\n").contains { $0.wholeMatch(of: pattern) != nil }
         }
 
-        let framework = try run([binary, "routes"], in: app, environment: environment)
+        let framework = try await run([binary, "routes"], in: app, environment: environment)
         #expect(framework.status == 0, "App routes failed:\n\(framework.output)")
         #expect(hasRootRow(framework.output), "\(framework.output)")
 
@@ -1754,14 +1755,14 @@ struct NewCommandTests {
         let cli = repoRoot.appendingPathComponent(".build/debug/cumulus").path
         #expect(FileManager.default.isExecutableFile(atPath: cli), "no cumulus binary at \(cli)")
 
-        let viaCLI = try run([cli, "routes", app.path], environment: environment)
+        let viaCLI = try await run([cli, "routes", app.path], environment: environment)
         #expect(viaCLI.status == 0, "cumulus routes failed:\n\(viaCLI.output)")
         #expect(hasRootRow(viaCLI.output), "\(viaCLI.output)")
 
         let routes = app.appendingPathComponent("app/config/routes.swift")
         let source = try String(contentsOf: routes, encoding: .utf8)
         try (source + "\nlet broken: Int = \"x\"\n").write(to: routes, atomically: true, encoding: .utf8)
-        let broken = try run([cli, "routes", app.path], environment: environment)
+        let broken = try await run([cli, "routes", app.path], environment: environment)
         #expect(broken.status != 0, "cumulus routes succeeded on a broken app:\n\(broken.output)")
         #expect(broken.output.contains("error:"), "\(broken.output)")
     }
@@ -1778,27 +1779,17 @@ struct NewCommandTests {
 
     /// Runs `arguments` via `/usr/bin/env`, inheriting the environment, and
     /// captures combined stdout/stderr for a legible failure message.
+    /// Suspends, rather than blocks, until the child exits (#379).
     private static func run(
         _ arguments: [String], in directory: URL? = nil, environment: [String: String] = [:],
         unsetting: [String] = []
-    ) throws -> (status: Int32, output: String) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = arguments
-        if let directory { process.currentDirectoryURL = directory }
+    ) async throws -> (status: Int32, output: String) {
+        var merged: [String: String]?
         if !environment.isEmpty || !unsetting.isEmpty {
-            var merged = ProcessInfo.processInfo.environment.merging(environment) { $1 }
-            for key in unsetting { merged[key] = nil }
-            process.environment = merged
+            merged = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+            for key in unsetting { merged?[key] = nil }
         }
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        var data = Data()
-        let status = try runToCompletion(process) {
-            data = pipe.fileHandleForReading.readDataToEndOfFile()
-        }
-        return (status, String(decoding: data, as: UTF8.self))
+        return try await TestSubprocess.run(arguments, in: directory, environment: merged)
     }
 
     private static func withTemporaryDirectory(_ body: (URL) throws -> Void) throws {
@@ -1807,5 +1798,14 @@ struct NewCommandTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         try body(directory)
+    }
+
+    /// `withTemporaryDirectory` for a body that awaits.
+    private static func withTemporaryDirectory(_ body: (URL) async throws -> Void) async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cumulus-new-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try await body(directory)
     }
 }

@@ -1,4 +1,5 @@
 import CumulusData
+import CumulusTestSubprocess
 import CumulusTesting
 import Foundation
 import Testing
@@ -52,25 +53,14 @@ enum GeneratorTestSupport {
     }
 
     /// Runs `arguments` via `/usr/bin/env`, inheriting the environment plus
-    /// `environment`, and captures combined stdout and stderr.
+    /// `environment`, and captures combined stdout and stderr. Suspends,
+    /// rather than blocks, until the child exits (#379).
     static func run(
         _ arguments: [String], in directory: URL? = nil, environment: [String: String] = [:]
-    ) throws -> (status: Int32, output: String) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = arguments
-        if let directory { process.currentDirectoryURL = directory }
-        if !environment.isEmpty {
-            process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
-        }
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        var data = Data()
-        let status = try runToCompletion(process) {
-            data = pipe.fileHandleForReading.readDataToEndOfFile()
-        }
-        return (status, String(decoding: data, as: UTF8.self))
+    ) async throws -> (status: Int32, output: String) {
+        let merged =
+            environment.isEmpty ? nil : ProcessInfo.processInfo.environment.merging(environment) { $1 }
+        return try await TestSubprocess.run(arguments, in: directory, environment: merged)
     }
 
     /// A fresh `cumulus new` app named `hello` under `directory`.
@@ -93,6 +83,21 @@ enum GeneratorTestSupport {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         try body(directory)
+    }
+
+    /// Runs `body` with a fresh `cumulus new` app, for a body that awaits.
+    static func withApp(_ body: (URL) async throws -> Void) async throws {
+        try await withTemporaryDirectory { directory in try await body(try makeApp(in: directory)) }
+    }
+
+    /// Runs `body` with a fresh, empty temporary directory, removed after,
+    /// for a body that awaits.
+    static func withTemporaryDirectory(_ body: (URL) async throws -> Void) async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cumulus-generate-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try await body(directory)
     }
 
     /// Parses `arguments` as the CLI does and runs the command.
@@ -184,5 +189,22 @@ enum GeneratorTestSupport {
             }
         }
         return "same lines, different bytes"
+    }
+}
+
+/// Runs `body` on a dedicated thread and suspends until it returns (#379):
+/// for tests whose subject is production code that blocks by design
+/// (`runToCompletion`, `ChildProcess.stop`, `DevRunner.loop`), so the wait
+/// holds that thread and not a cooperative-pool one. A `Thread`, not
+/// `DispatchQueue.global()`: on Linux Swift's default executor is built on
+/// libdispatch's global queues, so a global-queue thread is not provably
+/// outside the pool. Keep every `#expect` and `#require` out of `body`: on
+/// Swift 6.2 an expectation that fails on a detached thread is not
+/// attributed to the test. Return values and assert in the test.
+func onBlockingThread<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
+    try await withCheckedThrowingContinuation { continuation in
+        Thread.detachNewThread {
+            continuation.resume(with: Result { try body() })
+        }
     }
 }

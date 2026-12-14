@@ -160,6 +160,18 @@ let package = Package(
             swiftSettings: strictWarnings
         ),
 
+        // The repo's own child-process runner for test targets (#379): a
+        // continuation-based exit wait with output to a temporary file, so a
+        // test that runs `swiftc`, `swift build` or a script suspends instead
+        // of blocking a cooperative-pool thread. Foundation-only, `package`
+        // access, and no product, so no app can import it. Not part of
+        // `CumulusTesting`, which apps link; a target because test targets
+        // cannot depend on each other.
+        .target(
+            name: "CumulusTestSubprocess", path: "Tests/CumulusTestSubprocess",
+            swiftSettings: strictWarnings
+        ),
+
         // MARK: CLI
         .executableTarget(
             name: "cumulus-cli",
@@ -198,7 +210,7 @@ let package = Package(
         ),
         .testTarget(
             name: "CumulusTemplatesTests",
-            dependencies: ["CumulusTemplates"],
+            dependencies: ["CumulusTemplates", "CumulusTestSubprocess"],
             // Golden fixtures are read from the source tree via #filePath, not
             // from a resource bundle — update mode has to write them back.
             exclude: ["Goldens", "GoldenHarnessFixtures"],
@@ -207,7 +219,7 @@ let package = Package(
         .testTarget(
             name: "CumulusDataTests",
             dependencies: [
-                "CumulusData", "CumulusView", "CumulusTesting",
+                "CumulusData", "CumulusView", "CumulusTesting", "CumulusTestSubprocess",
                 .product(name: "VaporTesting", package: "vapor"),
                 .product(name: "MongoKitten", package: "MongoKitten"),
             ],
@@ -261,7 +273,7 @@ let package = Package(
             // the other half of the stop budget (#345).
             dependencies: [
                 "cumulus-cli", "CumulusCore", "CumulusData", "CumulusQueue", "CumulusTemplates",
-                "CumulusTesting",
+                "CumulusTesting", "CumulusTestSubprocess",
                 .product(name: "MongoKitten", package: "MongoKitten"),
                 .product(name: "Vapor", package: "vapor"),
             ],

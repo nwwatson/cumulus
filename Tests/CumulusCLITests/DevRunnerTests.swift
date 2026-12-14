@@ -29,7 +29,7 @@ struct DevRunnerTests {
     }
 
     @Test("shutdown during the build ends the loop without launching")
-    func shutdownDuringTheBuildEndsTheLoop() throws {
+    func shutdownDuringTheBuildEndsTheLoop() async throws {
         let app = try Self.temporaryApp()
         defer { try? FileManager.default.removeItem(at: app) }
         let inbox = DevRunner.Inbox()
@@ -39,14 +39,16 @@ struct DevRunnerTests {
             },
             binaryPath: { URL(fileURLWithPath: "/x/App") })
 
-        try Self.runner(app: app, builder: builder).loop(inbox)
+        // `loop` blocks, so it runs off the cooperative pool (#379); `DevRunner`
+        // is not `Sendable`, so it is built there too.
+        try await onBlockingThread { try Self.runner(app: app, builder: builder).loop(inbox) }
 
         #expect(builder.buildCount == 1)
         #expect(builder.binaryPathCount == 0)
     }
 
     @Test("shutdown during --show-bin-path is quiet")
-    func shutdownDuringShowBinPathIsQuiet() throws {
+    func shutdownDuringShowBinPathIsQuiet() async throws {
         let app = try Self.temporaryApp()
         defer { try? FileManager.default.removeItem(at: app) }
         let inbox = DevRunner.Inbox()
@@ -59,26 +61,30 @@ struct DevRunnerTests {
                 throw DevError.binaryNotFound("/x/App")
             })
 
-        try Self.runner(app: app, builder: builder).loop(inbox)
+        // `loop` blocks, so it runs off the cooperative pool (#379); `DevRunner`
+        // is not `Sendable`, so it is built there too.
+        try await onBlockingThread { try Self.runner(app: app, builder: builder).loop(inbox) }
 
         #expect(builder.binaryPathCount == 1)
     }
 
     @Test("a missing binary without shutdown is still an error")
-    func missingBinaryWithoutShutdownStillThrows() throws {
+    func missingBinaryWithoutShutdownStillThrows() async throws {
         let app = try Self.temporaryApp()
         defer { try? FileManager.default.removeItem(at: app) }
         let inbox = DevRunner.Inbox()
         let builder = ScriptedBuilder(
             build: { (true, .seconds(1)) },
             binaryPath: { throw DevError.binaryNotFound("/x/App") })
-        let runner = Self.runner(app: app, builder: builder)
 
-        #expect(throws: DevError.binaryNotFound("/x/App")) { try runner.loop(inbox) }
+        // Off the cooperative pool (#379); `DevRunner` is built there.
+        await #expect(throws: DevError.binaryNotFound("/x/App")) {
+            try await onBlockingThread { try Self.runner(app: app, builder: builder).loop(inbox) }
+        }
     }
 
     @Test("a source saved during the build queues exactly one more build")
-    func sourceSavedDuringTheBuildQueuesOneMoreBuild() throws {
+    func sourceSavedDuringTheBuildQueuesOneMoreBuild() async throws {
         let app = try Self.temporaryApp()
         defer { try? FileManager.default.removeItem(at: app) }
         let inbox = DevRunner.Inbox()
@@ -95,14 +101,16 @@ struct DevRunnerTests {
             },
             binaryPath: { URL(fileURLWithPath: "/x/App") })
 
-        try Self.runner(app: app, builder: builder).loop(inbox)
+        // `loop` blocks, so it runs off the cooperative pool (#379); `DevRunner`
+        // is not `Sendable`, so it is built there too.
+        try await onBlockingThread { try Self.runner(app: app, builder: builder).loop(inbox) }
 
         #expect(builder.buildCount == 2)
         #expect(builder.binaryPathCount == 0)
     }
 
     @Test("only Package.resolved written during the build does not rebuild")
-    func packageResolvedWrittenDuringTheBuildDoesNotRebuild() throws {
+    func packageResolvedWrittenDuringTheBuildDoesNotRebuild() async throws {
         let app = try Self.temporaryApp()
         defer { try? FileManager.default.removeItem(at: app) }
         let inbox = DevRunner.Inbox()
@@ -116,51 +124,68 @@ struct DevRunnerTests {
         // At a 20 ms poll a spurious rebuild would have started by ~40 ms.
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { inbox.push(.shutdown) }
 
-        try Self.runner(app: app, builder: builder).loop(inbox)
+        // `loop` blocks, so it runs off the cooperative pool (#379); `DevRunner`
+        // is not `Sendable`, so it is built there too.
+        try await onBlockingThread { try Self.runner(app: app, builder: builder).loop(inbox) }
 
         #expect(builder.buildCount == 1)
     }
 
     @Test("children spawned after the signal handlers are installed still honour SIGTERM")
-    func childrenSpawnedAfterInstallHonourSIGTERM() throws {
+    func childrenSpawnedAfterInstallHonourSIGTERM() async throws {
         // The one and only test in this process that calls
         // `installSignalHandlers`: libdispatch on Linux installs its
         // `sigaction` handler once per signal per process, so a second
         // install would leave `SIG_IGN` in place permanently — for this test
         // and every later one. Do not add another.
-        let signalled = DispatchSemaphore(value: 0)
-        let sources = DevRunner.installSignalHandlers { signalled.signal() }
-        defer {
-            sources.forEach { $0.cancel() }
-            signal(SIGINT, SIG_DFL)
-            signal(SIGTERM, SIG_DFL)
+        //
+        // The whole sequence blocks (the install's registration wait, `stop`,
+        // the semaphores), so it runs in order on one thread off the
+        // cooperative pool (#379). The sources are not `Sendable` and never
+        // leave it; the expectations stay on the test's task.
+        let outcome = try await onBlockingThread {
+            let signalled = DispatchSemaphore(value: 0)
+            let sources = DevRunner.installSignalHandlers { signalled.signal() }
+            defer {
+                sources.forEach { $0.cancel() }
+                signal(SIGINT, SIG_DFL)
+                signal(SIGTERM, SIG_DFL)
+            }
+
+            // No sleep: `installSignalHandlers` returns only once the sources are
+            // registered, so this child cannot inherit `SIG_IGN`.
+            let statuses = Mutex<[Int32]>([])
+            let cooperative = ChildProcessTests.shell(#"trap "exit 3" TERM; while true; do sleep 0.1; done"#)
+            try cooperative.start { status in statuses.withLock { $0.append(status) } }
+            // Let the shell install its trap before the SIGTERM arrives.
+            Thread.sleep(forTimeInterval: 0.3)
+            cooperative.stop(gracePeriod: .seconds(5))
+
+            // The `sleep` lets the spawn settle: on Linux a self-directed signal
+            // issued in the first instant after `posix_spawn` is unreliably
+            // delivered (probed: the same script with no sleep survives, with
+            // one it is killed), which is a property of corelibs' spawn path,
+            // not of the disposition. A leaked `SIG_IGN` is not time-dependent,
+            // so the delay costs this assertion nothing.
+            let exited = DispatchSemaphore(value: 0)
+            let selfSignalling = ChildProcessTests.shell("sleep 0.1; kill -TERM $$; echo survived; exit 9")
+            try selfSignalling.start { _ in exited.signal() }
+            let exitedInTime = exited.wait(timeout: .now() + .seconds(5)) == .success
+            let reason = selfSignalling.terminationReason
+
+            // The registration wait is what makes an immediate self-signal safe.
+            kill(getpid(), SIGTERM)
+            let signalledInTime = signalled.wait(timeout: .now() + .seconds(1)) == .success
+            return (
+                statuses: statuses.withLock { $0 }, exitedInTime: exitedInTime,
+                reason: reason, signalledInTime: signalledInTime
+            )
         }
 
-        // No sleep: `installSignalHandlers` returns only once the sources are
-        // registered, so this child cannot inherit `SIG_IGN`.
-        let statuses = Mutex<[Int32]>([])
-        let cooperative = ChildProcessTests.shell(#"trap "exit 3" TERM; while true; do sleep 0.1; done"#)
-        try cooperative.start { status in statuses.withLock { $0.append(status) } }
-        // Let the shell install its trap before the SIGTERM arrives.
-        Thread.sleep(forTimeInterval: 0.3)
-        cooperative.stop(gracePeriod: .seconds(5))
-        #expect(statuses.withLock { $0 } == [3])
-
-        // The `sleep` lets the spawn settle: on Linux a self-directed signal
-        // issued in the first instant after `posix_spawn` is unreliably
-        // delivered (probed: the same script with no sleep survives, with
-        // one it is killed), which is a property of corelibs' spawn path,
-        // not of the disposition. A leaked `SIG_IGN` is not time-dependent,
-        // so the delay costs this assertion nothing.
-        let exited = DispatchSemaphore(value: 0)
-        let selfSignalling = ChildProcessTests.shell("sleep 0.1; kill -TERM $$; echo survived; exit 9")
-        try selfSignalling.start { _ in exited.signal() }
-        #expect(exited.wait(timeout: .now() + .seconds(5)) == .success)
-        #expect(selfSignalling.terminationReason == .uncaughtSignal)
-
-        // The registration wait is what makes an immediate self-signal safe.
-        kill(getpid(), SIGTERM)
-        #expect(signalled.wait(timeout: .now() + .seconds(1)) == .success)
+        #expect(outcome.statuses == [3])
+        #expect(outcome.exitedInTime)
+        #expect(outcome.reason == .uncaughtSignal)
+        #expect(outcome.signalledInTime)
     }
 
     @Test("the default grace period outlasts the queue's and the HTTP server's worst-case stop")
@@ -172,7 +197,7 @@ struct DevRunnerTests {
     }
 
     @Test("a restart lets the old server finish stopping before the next one starts")
-    func restartLetsTheOldServerFinishStopping() throws {
+    func restartLetsTheOldServerFinishStopping() async throws {
         let app = try Self.temporaryApp()
         defer { try? FileManager.default.removeItem(at: app) }
         let script = app.appendingPathComponent("FakeApp")
@@ -214,10 +239,14 @@ struct DevRunnerTests {
             inbox.push(.shutdown)
         }
 
-        var runner = DevRunner(app: app, builder: builder)
-        runner.pollInterval = .milliseconds(20)
-        runner.gracePeriod = .seconds(5)
-        try runner.loop(inbox)
+        // `loop` blocks, so it runs off the cooperative pool (#379); `DevRunner`
+        // is not `Sendable`, so it is built there too.
+        try await onBlockingThread {
+            var runner = DevRunner(app: app, builder: builder)
+            runner.pollInterval = .milliseconds(20)
+            runner.gracePeriod = .seconds(5)
+            try runner.loop(inbox)
+        }
 
         #expect(lines() == ["started", "stopped", "started", "stopped"])
         #expect(builder.buildCount == 2)
