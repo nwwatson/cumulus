@@ -30,8 +30,9 @@ import Testing
 /// `driver-document-not-reexported.swift` pins that the one re-exported name,
 /// `ObjectId`, brings no other driver name with it.
 ///
-/// The suite is `.serialized` so at most one compiler runs at a time and the
-/// compilers do not starve the other tests' CPU (#365).
+/// The suite is `.serialized` so at most one compiler per suite runs at a
+/// time (with `PublicTypeNameTests`, two at once) and the compilers do not
+/// starve the other tests' CPU (#365).
 @Suite("Compile-fail fixtures", .serialized)
 struct CompileFailTests {
     /// Whether a `swiftc` on `PATH` runs at all; the suite skips without one,
