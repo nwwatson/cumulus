@@ -468,7 +468,7 @@ struct GenerateScaffoldCommandTests {
         let databaseReachable = await TestDatabase.isReachable()
         let generatedDatabase = try GeneratorTestSupport.generatedDatabaseURL(named: "cumulus_generated_213")
         do {
-            try GeneratorTestSupport.withTemporaryDirectory { directory in
+            try await GeneratorTestSupport.withTemporaryDirectory { directory in
                 let app = directory.appendingPathComponent("hello")
                 let dependency = CumulusDependency.path(
                     AppGenerator.relativePath(from: app, to: GeneratorTestSupport.repoRoot))
@@ -488,19 +488,19 @@ struct GenerateScaffoldCommandTests {
                 }
                 try Self.applyPrintedLines(to: app)
 
-                let lint = try GeneratorTestSupport.run(
+                let lint = try await GeneratorTestSupport.run(
                     [
                         "swift", "format", "lint", "--strict", "--configuration",
                         app.appendingPathComponent(".swift-format").path, "--recursive", "app", "Tests",
                     ], in: app)
                 #expect(lint.status == 0, "swift format lint failed:\n\(lint.output)")
 
-                let build = try GeneratorTestSupport.run(
+                let build = try await GeneratorTestSupport.run(
                     ["swift", "build", "--build-tests", "--package-path", app.path])
                 #expect(build.status == 0, "swift build failed:\n\(build.output)")
 
                 if databaseReachable {
-                    let test = try GeneratorTestSupport.run(
+                    let test = try await GeneratorTestSupport.run(
                         ["swift", "test", "--skip-build", "--package-path", app.path],
                         environment: ["CUMULUS_TEST_MONGO_URL": generatedDatabase])
                     #expect(test.status == 0, "swift test failed:\n\(test.output)")
@@ -514,7 +514,7 @@ struct GenerateScaffoldCommandTests {
                     #expect(test.output.contains("Suite \"Admin::Reports controller\" passed"))
                 }
                 // Last: it leaves the app unbuildable.
-                try Self.skipOverASafeHTMLModelFailsAtTheControl(app: app)
+                try await Self.skipOverASafeHTMLModelFailsAtTheControl(app: app)
             }
         } catch {
             if databaseReachable { await GeneratorTestSupport.dropDatabase(generatedDatabase) }
@@ -526,7 +526,7 @@ struct GenerateScaffoldCommandTests {
     /// `g scaffold --skip` over an existing model whose fields are `SafeHTML`
     /// must fail to compile at the generated textarea (ADR 0036), not write
     /// the markup raw. Runs last in the same app: it leaves it unbuildable.
-    private static func skipOverASafeHTMLModelFailsAtTheControl(app: URL) throws {
+    private static func skipOverASafeHTMLModelFailsAtTheControl(app: URL) async throws {
         let modelURL = app.appendingPathComponent("app/models/Memo.swift")
         let model = """
             import CumulusData
@@ -586,7 +586,7 @@ struct GenerateScaffoldCommandTests {
         let notesLine = try line(startingWith: "{ memo.notes ")
 
         // Not `--build-tests`: the generated tests build `Memo` from Strings.
-        let build = try GeneratorTestSupport.run(["swift", "build", "--package-path", app.path])
+        let build = try await GeneratorTestSupport.run(["swift", "build", "--package-path", app.path])
         let output = build.output.replacingOccurrences(
             of: "\u{1B}\\[[0-9;]*m", with: "", options: .regularExpression)
         #expect(

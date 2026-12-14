@@ -411,7 +411,7 @@ struct GenerateAuthCommandTests {
         let databaseReachable = await TestDatabase.isReachable()
         let generatedDatabase = try GeneratorTestSupport.generatedDatabaseURL(named: "cumulus_generated_212")
         do {
-            try GeneratorTestSupport.withTemporaryDirectory { directory in
+            try await GeneratorTestSupport.withTemporaryDirectory { directory in
                 let app = directory.appendingPathComponent("hello")
                 let dependency = CumulusDependency.path(
                     AppGenerator.relativePath(from: app, to: GeneratorTestSupport.repoRoot))
@@ -423,14 +423,14 @@ struct GenerateAuthCommandTests {
                 #expect(written.allSatisfy { $0.action == .create })
                 try Self.applyPrintedLines(to: app)
 
-                let lint = try GeneratorTestSupport.run(
+                let lint = try await GeneratorTestSupport.run(
                     [
                         "swift", "format", "lint", "--strict", "--configuration",
                         app.appendingPathComponent(".swift-format").path, "--recursive", "app", "Tests",
                     ], in: app)
                 #expect(lint.status == 0, "swift format lint failed:\n\(lint.output)")
 
-                let build = try GeneratorTestSupport.run([
+                let build = try await GeneratorTestSupport.run([
                     "swift", "build", "--build-tests", "--package-path", app.path,
                 ])
                 #expect(build.status == 0, "swift build failed:\n\(build.output)")
@@ -456,14 +456,14 @@ struct GenerateAuthCommandTests {
                     }
                     #expect(try GeneratorTestSupport.snapshot(app) == mine, "\(policy) changed a file")
                 }
-                let rebuild = try GeneratorTestSupport.run([
+                let rebuild = try await GeneratorTestSupport.run([
                     "swift", "build", "--build-tests", "--package-path", app.path,
                 ])
                 #expect(
                     rebuild.status == 0, "swift build with the app's own Current failed:\n\(rebuild.output)")
 
                 guard databaseReachable else { return }
-                let test = try GeneratorTestSupport.run(
+                let test = try await GeneratorTestSupport.run(
                     ["swift", "test", "--skip-build", "--package-path", app.path],
                     environment: ["CUMULUS_TEST_MONGO_URL": generatedDatabase])
                 #expect(test.status == 0, "swift test failed:\n\(test.output)")

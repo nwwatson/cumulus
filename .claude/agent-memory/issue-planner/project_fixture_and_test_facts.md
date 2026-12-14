@@ -195,3 +195,48 @@ such a URL (only two failed before #358) and drop that database after.
 Queue, mail and CLI helpers derive scratch names from the URL's host only.
 A full `swift test` took about 4 minutes at load 50+; a scratch copy's
 first `swift build --build-tests` 154 s.
+
+**Child processes in tests — what landed and what was probed (2026-12-14,
+#379 planning; macOS 6.4.2 and `swift:6.2-noble`).** #365 landed (PR #380):
+`CompileFailTests.swiftc` is the continuation + temp-file wait and both
+compile suites are `.serialized`. Check whether #379 landed before citing the
+rest as current.
+- **Synchronous `@Test` bodies also run on the cooperative pool**, so a sync
+  test that blocks counts exactly like an async one.
+- **Two kinds of site.** A test that spawns its own child gets the
+  continuation wait. A test whose subject is blocking production code
+  (`runToCompletion`, `ChildProcess.stop`, `DevRunner.loop`) cannot; it hops
+  to a `Thread.detachNewThread` and awaits a continuation. Use `Thread`, not
+  `DispatchQueue.global()` (Linux's default executor sits on the global
+  queues).
+- **An `#expect` that fails on a detached thread is reported against
+  "«unknown»" on 6.2.4 and the test itself passes** (the run still fails);
+  6.4 attributes it correctly. Plans must keep expectations on the test's
+  task and have blocking closures return values.
+- **Sync and async overloads taking a closure: the closure body picks.** A
+  body with `await` selects the async overload; a body without selects the
+  sync one even in an async caller, and `await` on that call is an error
+  under warnings-as-errors ("no 'async' operations occur within 'await'
+  expression"). Both toolchains.
+- **A plain `.target` with `path: "Tests/<Name>"` and `package` declarations
+  is usable by several test targets** on both platforms; no product, so apps
+  cannot import it, and the `Sources/**` policy scans do not see it. Test
+  targets cannot depend on each other, which is why a helper shared by test
+  targets needs this or copies.
+- **Combined stdout+stderr to a file needs the same `FileHandle` for both**
+  (shared offset keeps order; probed with 800 KB of output and 40 concurrent
+  children on Linux).
+- **`.serialized` is not a universal fix for compiler suites.**
+  `SourceLocationTests` runs three compilers per test: master 3.0-3.5 s,
+  non-blocking and parallel 4.1-4.2 s, non-blocking and serialized 17-23 s,
+  stub modules built once 1.2 s. Measure before copying #365's choice.
+- `DevRunner` is not `Sendable` (`any AppBuilding`); `ChildProcess`,
+  `DevRunner.Inbox` are. A dispatch signal source installed from a detached
+  thread still gets a process-directed SIGTERM on both platforms.
+- Baselines: `--filter CumulusTemplatesTests` 439 tests; `--filter
+  CumulusCLITests` 231 tests in 2.5-2.8 s without the generator build. The
+  first run after a build is two to three times slower; discard it.
+- Other blocking sites, now tracked in #382: `TemplateCompilerToolTests`
+  (pipe read) and `TailwindTests` (`Tailwind.build`).
+- Scratch-copy recipe: `cp -cR <worktree> <scratch>` then
+  `swift build --build-tests` took 122 s (the copied `.build` is not reused).

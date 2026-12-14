@@ -1,3 +1,4 @@
+import CumulusTestSubprocess
 import Foundation
 import Testing
 
@@ -436,36 +437,12 @@ struct CompileFailTests {
             + [file.path]
     }
 
-    /// Runs `swiftc` and suspends, rather than blocks, until it exits (#365):
-    /// these tests run on the cooperative pool, and a blocking wait per
-    /// compiler starved every async test in the target. The wait is a
-    /// continuation the `terminationHandler` resumes. Standard error goes to
-    /// a file, not a pipe, so there is nothing to drain: no blocking read,
-    /// and no full-pipe deadlock with a chatty compiler.
+    /// Runs `swiftc` in the temporary directory and returns its exit status
+    /// and standard error, suspending rather than blocking until it exits
+    /// (#365): `TestSubprocess.run` says why.
     static func swiftc(_ arguments: [String]) async throws -> (status: Int32, stderr: String) {
-        let errorFile = FileManager.default.temporaryDirectory
-            .appending(path: "cumulus-swiftc-stderr-\(UUID().uuidString).txt")
-        guard FileManager.default.createFile(atPath: errorFile.path, contents: nil) else {
-            throw CocoaError(.fileWriteUnknown)
-        }
-        defer { try? FileManager.default.removeItem(at: errorFile) }
-        let errorHandle = try FileHandle(forWritingTo: errorFile)
-        defer { try? errorHandle.close() }
-        let status: Int32 = try await withCheckedThrowingContinuation { continuation in
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            process.arguments = ["swiftc"] + arguments
-            process.currentDirectoryURL = FileManager.default.temporaryDirectory
-            process.standardError = errorHandle
-            process.standardOutput = FileHandle.nullDevice
-            process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
-            do {
-                try process.run()
-            } catch {
-                process.terminationHandler = nil
-                continuation.resume(throwing: error)
-            }
-        }
-        return (status, String(decoding: try Data(contentsOf: errorFile), as: UTF8.self))
+        let run = try await TestSubprocess.run(
+            ["swiftc"] + arguments, in: FileManager.default.temporaryDirectory, capturing: .standardError)
+        return (run.status, run.output)
     }
 }

@@ -63,7 +63,7 @@ struct GeneratedJobAndMailerBuildTests {
         let generatedDatabase = try GeneratorTestSupport.generatedDatabaseURL(named: "cumulus_generated_303")
         defer { if databaseReachable { Task { await GeneratorTestSupport.dropDatabase(generatedDatabase) } } }
         var outcome: Outcome?
-        try GeneratorTestSupport.withTemporaryDirectory { directory in
+        try await GeneratorTestSupport.withTemporaryDirectory { directory in
             let app = directory.appendingPathComponent("hello")
             let dependency = CumulusDependency.path(
                 AppGenerator.relativePath(from: app, to: GeneratorTestSupport.repoRoot))
@@ -85,23 +85,23 @@ struct GeneratedJobAndMailerBuildTests {
             }
             try applyPrintedStep(to: app, jobs: ["SendNewsletterJob", "CleanupJob"])
 
-            let lint = try GeneratorTestSupport.run(
+            let lint = try await GeneratorTestSupport.run(
                 [
                     "swift", "format", "lint", "--strict", "--configuration",
                     app.appendingPathComponent(".swift-format").path, "--recursive", "app", "Tests",
                 ], in: app)
-            let build = try GeneratorTestSupport.run(
+            let build = try await GeneratorTestSupport.run(
                 ["swift", "build", "--build-tests", "--package-path", app.path])
             var mailerTests = (status: Int32(1), output: "the build failed")
             var appTests: (status: Int32, output: String)?
             if build.status == 0 {
-                mailerTests = try GeneratorTestSupport.run(
+                mailerTests = try await GeneratorTestSupport.run(
                     [
                         "swift", "test", "--skip-build", "--package-path", app.path, "--filter",
                         "SubscriberMailerTests|DigestMailerTests",
                     ])
                 if databaseReachable {
-                    appTests = try GeneratorTestSupport.run(
+                    appTests = try await GeneratorTestSupport.run(
                         ["swift", "test", "--skip-build", "--package-path", app.path],
                         environment: ["CUMULUS_TEST_MONGO_URL": generatedDatabase])
                 }

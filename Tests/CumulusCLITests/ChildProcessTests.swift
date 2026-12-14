@@ -7,29 +7,39 @@ import Testing
 @Suite("child process", .timeLimit(.minutes(1)))
 struct ChildProcessTests {
     @Test("stop terminates a cooperative child and waits")
-    func stopTerminatesACooperativeChild() throws {
-        let statuses = Mutex<[Int32]>([])
+    func stopTerminatesACooperativeChild() async throws {
         let child = Self.shell(#"trap "exit 3" TERM; while true; do sleep 0.1; done"#)
-        try child.start { status in statuses.withLock { $0.append(status) } }
-        #expect(child.isRunning)
-        // Let the shell install its trap before the SIGTERM arrives.
-        Thread.sleep(forTimeInterval: 0.3)
+        // `stop` blocks until the child exits, so the sequence runs off the
+        // cooperative pool (#379); the expectations stay on the test's task.
+        let (wasRunning, statuses) = try await onBlockingThread {
+            let statuses = Mutex<[Int32]>([])
+            try child.start { status in statuses.withLock { $0.append(status) } }
+            let wasRunning = child.isRunning
+            // Let the shell install its trap before the SIGTERM arrives.
+            Thread.sleep(forTimeInterval: 0.3)
 
-        child.stop(gracePeriod: .seconds(5))
+            child.stop(gracePeriod: .seconds(5))
+            return (wasRunning, statuses.withLock { $0 })
+        }
 
+        #expect(wasRunning)
         #expect(!child.isRunning)
-        #expect(statuses.withLock { $0 } == [3])
+        #expect(statuses == [3])
     }
 
     @Test("stop escalates to SIGKILL after the grace period")
-    func stopEscalatesToSIGKILL() throws {
+    func stopEscalatesToSIGKILL() async throws {
         let child = Self.shell(#"trap "" TERM; while true; do sleep 0.1; done"#)
-        try child.start { _ in }
-        // Let the shell install its trap before the SIGTERM arrives.
-        Thread.sleep(forTimeInterval: 0.3)
+        // Off the cooperative pool (#379); the clock times `stop` alone, not
+        // the thread's start-up.
+        let elapsed = try await onBlockingThread {
+            try child.start { _ in }
+            // Let the shell install its trap before the SIGTERM arrives.
+            Thread.sleep(forTimeInterval: 0.3)
 
-        let clock = ContinuousClock()
-        let elapsed = clock.measure { child.stop(gracePeriod: .milliseconds(300)) }
+            let clock = ContinuousClock()
+            return clock.measure { child.stop(gracePeriod: .milliseconds(300)) }
+        }
 
         #expect(!child.isRunning)
         #expect(child.terminationReason == .uncaughtSignal)
@@ -37,18 +47,23 @@ struct ChildProcessTests {
     }
 
     @Test("stop is idempotent")
-    func stopIsIdempotent() throws {
-        let statuses = Mutex<[Int32]>([])
+    func stopIsIdempotent() async throws {
         let child = Self.shell("while true; do sleep 0.1; done")
-        try child.start { status in statuses.withLock { $0.append(status) } }
+        // Off the cooperative pool (#379); the clock times the second `stop`
+        // alone, not the thread's start-up.
+        let (elapsed, exits) = try await onBlockingThread {
+            let statuses = Mutex<[Int32]>([])
+            try child.start { status in statuses.withLock { $0.append(status) } }
 
-        child.stop(gracePeriod: .seconds(5))
-        let clock = ContinuousClock()
-        let elapsed = clock.measure { child.stop(gracePeriod: .seconds(5)) }
+            child.stop(gracePeriod: .seconds(5))
+            let clock = ContinuousClock()
+            let elapsed = clock.measure { child.stop(gracePeriod: .seconds(5)) }
+            return (elapsed, statuses.withLock { $0.count })
+        }
 
         #expect(!child.isRunning)
         #expect(elapsed < .milliseconds(100))
-        #expect(statuses.withLock { $0.count } == 1)
+        #expect(exits == 1)
     }
 
     @Test("stop before start is a no-op")

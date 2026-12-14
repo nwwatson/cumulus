@@ -1,4 +1,5 @@
 import CumulusTemplates
+import CumulusTestSubprocess
 import Foundation
 import Testing
 
@@ -12,21 +13,32 @@ import Testing
 /// already proved by `Tests/CumulusViewTests/CompiledGoldens/`. It is also
 /// where generated code is handed to `swiftc`, so positive "this shape
 /// compiles" pins for compiler decisions live here too.
+///
+/// Every test runs three compilers (two stub modules and the check), each
+/// awaited without blocking a pool thread (#379). The suite stays parallel,
+/// unlike `CompileFailTests`: serialized, its 35 cases took 17 to 23 seconds
+/// against about 4 (#379). Freeing the pool also removed the accidental cap on
+/// parallel compilers: a peak of about 68 `swiftc`/`swift-frontend` processes
+/// was sampled on 10 cores. On Linux every test target runs in one process,
+/// beside the wall-clock-sensitive queue and data tests; if a flake appears
+/// there, the first fix is building the stub modules once.
 @Suite("Source location")
 struct SourceLocationTests {
     /// Whether a `swiftc` on `PATH` runs at all; the suite skips without one,
     /// the same courtesy the Mongo suites extend.
-    static let swiftcRuns: Bool = {
-        (try? SourceLocationTests.swiftc(["-version"], in: FileManager.default.temporaryDirectory))?
+    private static let swiftcProbe = Task {
+        (try? await SourceLocationTests.swiftc(["-version"], in: FileManager.default.temporaryDirectory))?
             .status == 0
-    }()
+    }
+
+    static var swiftcRuns: Bool { get async { await swiftcProbe.value } }
 
     @Test(
         "a Swift type error in a template expression is reported at the template's file and line",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func typeErrorReportsTheTemplateLine() throws {
-        try Self.expectTypeError(
+    func typeErrorReportsTheTemplateLine() async throws {
+        try await Self.expectTypeError(
             in: "@template(post: Post)\n<h1>{ post.titel }</h1>",
             reportedAt: "posts/show.html:2:",
             naming: "titel"
@@ -38,10 +50,10 @@ struct SourceLocationTests {
     /// from the pragma to the expression's own line.
     @Test(
         "a type error in an expression on the line after its brace is reported at that line",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func typeErrorOnALaterLineReportsThatLine() throws {
-        try Self.expectTypeError(
+    func typeErrorOnALaterLineReportsThatLine() async throws {
+        try await Self.expectTypeError(
             in: "@template(post: Post)\n<h1>{\n  post.titel }</h1>",
             reportedAt: "posts/show.html:3:",
             naming: "titel"
@@ -52,10 +64,10 @@ struct SourceLocationTests {
     /// verbatim, so this proves swiftc counts a kept CRLF as one line.
     @Test(
         "a CRLF template reports a type error at the expression's line",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func aCarriageReturnLineFeedTemplateReportsTheExpressionLine() throws {
-        try Self.expectTypeError(
+    func aCarriageReturnLineFeedTemplateReportsTheExpressionLine() async throws {
+        try await Self.expectTypeError(
             in: "@template(post: Post)\r\n<h1>{\r\n  post.titel }</h1>",
             reportedAt: "posts/show.html:3:",
             naming: "titel"
@@ -73,10 +85,10 @@ struct SourceLocationTests {
     /// (`TemplateCodegen`, "What `#sourceLocation` can and cannot do").
     @Test(
         "an empty @else if condition is reported at the arm's template line",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func emptyElseIfConditionIsReportedAtTheArmsLine() throws {
-        try Self.expectTypeError(
+    func emptyElseIfConditionIsReportedAtTheArmsLine() async throws {
+        try await Self.expectTypeError(
             in: "@template(post: Post)\n@if post.title.isEmpty {\n  x\n}\n@else if {\n  y\n}",
             reportedAt: "posts/show.html:5:",
             naming: "missing condition in 'if' statement"
@@ -90,10 +102,10 @@ struct SourceLocationTests {
 
     @Test(
         "children passed to a component that declares no slot is an extra argument at the tag's line",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func childrenToASlotlessComponentIsAnExtraArgument() throws {
-        try Self.expectTypeError(
+    func childrenToASlotlessComponentIsAnExtraArgument() async throws {
+        try await Self.expectTypeError(
             in: "@template(post: Post)\n<Divider limit={ 3 } title=\"x\">\n  x\n</Divider>",
             reportedAt: "posts/show.html:2:",
             naming: "extra argument 'children'"
@@ -102,10 +114,10 @@ struct SourceLocationTests {
 
     @Test(
         "a wrong prop type is reported at the tag's line",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func wrongPropTypeIsReportedAtTheTemplateLine() throws {
-        try Self.expectTypeError(
+    func wrongPropTypeIsReportedAtTheTemplateLine() async throws {
+        try await Self.expectTypeError(
             in: "@template(post: Post)\n<Divider limit=\"three\" title=\"x\" />",
             reportedAt: "posts/show.html:2:",
             naming: "cannot convert value of type 'String'"
@@ -114,10 +126,10 @@ struct SourceLocationTests {
 
     @Test(
         "a missing required prop is reported at the tag's line",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func missingRequiredPropIsReportedAtTheTemplateLine() throws {
-        try Self.expectTypeError(
+    func missingRequiredPropIsReportedAtTheTemplateLine() async throws {
+        try await Self.expectTypeError(
             in: "@template(post: Post)\n<Divider limit={ 3 } />",
             reportedAt: "posts/show.html:2:",
             naming: "missing argument for parameter 'title'"
@@ -126,10 +138,10 @@ struct SourceLocationTests {
 
     @Test(
         "an unknown component is reported at the tag's line",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func unknownComponentIsReportedAtTheTemplateLine() throws {
-        try Self.expectTypeError(
+    func unknownComponentIsReportedAtTheTemplateLine() async throws {
+        try await Self.expectTypeError(
             in: "@template(post: Post)\n<Nope title=\"x\" />",
             reportedAt: "posts/show.html:2:",
             naming: "cannot find 'Nope' in scope"
@@ -140,10 +152,10 @@ struct SourceLocationTests {
     /// its labels in declaration order, and codegen cannot reorder them.
     @Test(
         "attributes out of the header's order are reported at the tag's line",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func attributesOutOfHeaderOrderAreReportedAtTheTemplateLine() throws {
-        try Self.expectTypeError(
+    func attributesOutOfHeaderOrderAreReportedAtTheTemplateLine() async throws {
+        try await Self.expectTypeError(
             in: "@template(post: Post)\n<Divider title=\"x\" limit={ 3 } />",
             reportedAt: "posts/show.html:2:",
             naming: "must precede"
@@ -154,10 +166,10 @@ struct SourceLocationTests {
     /// one statement under the open tag's line.
     @Test(
         "a multi-line tag reports its attributes at the open tag's line",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func multiLineTagReportsTheOpenTagLine() throws {
-        try Self.expectTypeError(
+    func multiLineTagReportsTheOpenTagLine() async throws {
+        try await Self.expectTypeError(
             in: "@template(post: Post)\n<Divider\n  limit=\"three\"\n  title=\"x\"\n/>",
             reportedAt: "posts/show.html:2:",
             naming: "cannot convert value of type 'String'"
@@ -177,10 +189,10 @@ struct SourceLocationTests {
     /// still resolve).
     @Test(
         "a render prop compiles beside the generated render(into:context:) method",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func aRenderPropCompilesAgainstTheGeneratedMethod() throws {
-        let result = try Self.typecheck(
+    func aRenderPropCompilesAgainstTheGeneratedMethod() async throws {
+        let result = try await Self.typecheck(
             "@template(render: String, children: Slot)\n<p>{ render }</p>@children"
         )
         #expect(result.status == 0, "\(result.stderr)")
@@ -192,10 +204,10 @@ struct SourceLocationTests {
     /// the same line is Swift's, not asserted.
     @Test(
         "a prop named after a keyword is refused by swiftc at the header line",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func aKeywordPropIsRefusedBySwiftcOnTheHeaderLine() throws {
-        try Self.expectTypeError(
+    func aKeywordPropIsRefusedBySwiftcOnTheHeaderLine() async throws {
+        try await Self.expectTypeError(
             in: "@template(self: String)\n<p>hi</p>",
             reportedAt: "posts/show.html:1:",
             naming: "keyword 'self' cannot be used as an identifier"
@@ -207,10 +219,10 @@ struct SourceLocationTests {
     /// separately, still on the template's header line.
     @Test(
         "a prop named Type is refused by swiftc at the header line with the metatype message",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func aTypePropIsRefusedBySwiftcOnTheHeaderLine() throws {
-        try Self.expectTypeError(
+    func aTypePropIsRefusedBySwiftcOnTheHeaderLine() async throws {
+        try await Self.expectTypeError(
             in: "@template(Type: String)\n<p>hi</p>",
             reportedAt: "posts/show.html:1:",
             naming: "type member must not be named 'Type'"
@@ -227,10 +239,10 @@ struct SourceLocationTests {
     /// rename both together.
     @Test(
         "a Slot prop collides with the layout's Slot closure, reported in the generated file",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func aSlotPropCollidesWithTheLayoutSlotInTheGeneratedFile() throws {
-        try Self.expectTypeError(
+    func aSlotPropCollidesWithTheLayoutSlotInTheGeneratedFile() async throws {
+        try await Self.expectTypeError(
             in: "@template(Slot: String)\n@layout(Card(title: \"x\"))\n<p>hi</p>",
             reportedAt: "generated.swift:",
             naming: "use of 'Slot' refers to instance method rather than struct 'Slot'"
@@ -242,10 +254,10 @@ struct SourceLocationTests {
     /// on the template's tag line rather than the generated file.
     @Test(
         "a Slot prop collides with a component body's Slot closure at the tag's line",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func aSlotPropCollidesWithAComponentBodyAtTheTagsLine() throws {
-        try Self.expectTypeError(
+    func aSlotPropCollidesWithAComponentBodyAtTheTagsLine() async throws {
+        try await Self.expectTypeError(
             in: "@template(Slot: String)\n<Card title=\"x\">\n  y\n</Card>",
             reportedAt: "posts/show.html:2:",
             naming: "use of 'Slot' refers to instance method rather than struct 'Slot'"
@@ -257,10 +269,10 @@ struct SourceLocationTests {
     /// prop compiles in a template that emits no `Slot` closure.
     @Test(
         "a Slot prop compiles in a template that emits no Slot closure",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func aSlotPropCompilesInABareTemplate() throws {
-        let result = try Self.typecheck("@template(Slot: String)\n<p>hi</p>")
+    func aSlotPropCompilesInABareTemplate() async throws {
+        let result = try await Self.typecheck("@template(Slot: String)\n<p>hi</p>")
         #expect(result.status == 0, "\(result.stderr)")
     }
 
@@ -270,10 +282,10 @@ struct SourceLocationTests {
     /// their types in a prop and in an expression.
     @Test(
         "a template names ObjectID in a prop and Date in an expression",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func aTemplateNamesFoundationAndCumulusDataTypes() throws {
-        let result = try Self.typecheck(
+    func aTemplateNamesFoundationAndCumulusDataTypes() async throws {
+        let result = try await Self.typecheck(
             "@template(names: [ObjectID: String], at: Date)\n<p>{ Date(timeIntervalSince1970: 0) < at ? \"after\" : \"before\" }</p>"
         )
         #expect(result.status == 0, "\(result.stderr)")
@@ -290,10 +302,10 @@ struct SourceLocationTests {
 
     @Test(
         "a String inside style is unavailable, reported at the template's line",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func aStringInsideStyleIsUnavailableAtTheTemplateLine() throws {
-        try Self.expectTypeError(
+    func aStringInsideStyleIsUnavailableAtTheTemplateLine() async throws {
+        try await Self.expectTypeError(
             in: "@template(font: String)\n<p>x</p>\n<style>:root \\{ --font-display: { font }; \\}</style>",
             reportedAt: "posts/show.html:3:",
             naming: "'css' is unavailable"
@@ -302,10 +314,10 @@ struct SourceLocationTests {
 
     @Test(
         "a SafeCSS inside style typechecks",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func aSafeCSSInsideStyleTypechecks() throws {
-        let result = try Self.typecheck(
+    func aSafeCSSInsideStyleTypechecks() async throws {
+        let result = try await Self.typecheck(
             "@template(font: SafeCSS)\n<p>x</p>\n<style>:root \\{ --font-display: { font }; \\}</style>"
         )
         #expect(result.status == 0, "\(result.stderr)")
@@ -321,7 +333,7 @@ struct SourceLocationTests {
 
     @Test(
         "a SafeHTML in a text-only position is unavailable, reported at the template's line",
-        .enabled(if: swiftcRuns, "swiftc is not available"),
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns },
         arguments: [
             "<textarea name=\"b\">{ body }</textarea>",
             "<title>{ body }</title>",
@@ -329,8 +341,8 @@ struct SourceLocationTests {
             "<p title=\"{ body }\">x</p>",
         ]
     )
-    func aSafeHTMLInATextOnlyPositionIsUnavailableAtTheTemplateLine(markup: String) throws {
-        try Self.expectTypeError(
+    func aSafeHTMLInATextOnlyPositionIsUnavailableAtTheTemplateLine(markup: String) async throws {
+        try await Self.expectTypeError(
             in: "@template(body: SafeHTML)\n<p>x</p>\n\(markup)",
             reportedAt: "posts/show.html:3:",
             naming: "'escaped' is unavailable"
@@ -339,10 +351,10 @@ struct SourceLocationTests {
 
     @Test(
         "an optional SafeHTML in a textarea is unavailable, reported at the template's line",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func anOptionalSafeHTMLInATextareaIsUnavailableAtTheTemplateLine() throws {
-        try Self.expectTypeError(
+    func anOptionalSafeHTMLInATextareaIsUnavailableAtTheTemplateLine() async throws {
+        try await Self.expectTypeError(
             in: "@template(body: SafeHTML?)\n<p>x</p>\n<textarea name=\"b\">{ body }</textarea>",
             reportedAt: "posts/show.html:3:",
             naming: "'escaped' is unavailable"
@@ -351,10 +363,10 @@ struct SourceLocationTests {
 
     @Test(
         "the refusal of a SafeHTML in a textarea names the fix",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func theRefusalOfASafeHTMLNamesTheFix() throws {
-        try Self.expectTypeError(
+    func theRefusalOfASafeHTMLNamesTheFix() async throws {
+        try await Self.expectTypeError(
             in: "@template(body: SafeHTML)\n<p>x</p>\n<textarea name=\"b\">{ body }</textarea>",
             reportedAt: "posts/show.html:3:",
             naming: "write `.value`"
@@ -363,15 +375,15 @@ struct SourceLocationTests {
 
     @Test(
         "a SafeHTML's value in a textarea, and a SafeHTML in element text or noscript, typecheck",
-        .enabled(if: swiftcRuns, "swiftc is not available"),
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns },
         arguments: [
             "<textarea name=\"b\">{ body.value }</textarea>",
             "<div>{ body }</div>",
             "<noscript>{ body }</noscript>",
         ]
     )
-    func aSafeHTMLOutsideATextOnlyPositionTypechecks(markup: String) throws {
-        let result = try Self.typecheck("@template(body: SafeHTML)\n<p>x</p>\n\(markup)")
+    func aSafeHTMLOutsideATextOnlyPositionTypechecks(markup: String) async throws {
+        let result = try await Self.typecheck("@template(body: SafeHTML)\n<p>x</p>\n\(markup)")
         #expect(result.status == 0, "\(result.stderr)")
         #expect(!result.stderr.contains("warning:"), "\(result.stderr)")
     }
@@ -385,10 +397,10 @@ struct SourceLocationTests {
 
     @Test(
         "filling a slot the layout does not declare is a Swift error at the @fill line",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func fillingAnUndeclaredSlotIsASwiftErrorAtTheFillLine() throws {
-        try Self.expectTypeError(
+    func fillingAnUndeclaredSlotIsASwiftErrorAtTheFillLine() async throws {
+        try await Self.expectTypeError(
             in:
                 "@template(post: Post)\n@layout(Card(title: post.title))\n@fill(sidebar) {\n<p>x</p>\n}\n<p>y</p>",
             reportedAt: "posts/show.html:3:",
@@ -398,10 +410,10 @@ struct SourceLocationTests {
 
     @Test(
         "filling a prop that is not a slot is a Swift error at the @fill line",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func fillingANonSlotPropIsASwiftErrorAtTheFillLine() throws {
-        try Self.expectTypeError(
+    func fillingANonSlotPropIsASwiftErrorAtTheFillLine() async throws {
+        try await Self.expectTypeError(
             in:
                 "@template(post: Post)\n@layout(Card(title: post.title))\n@fill(title) {\n<p>x</p>\n}\n<p>y</p>",
             reportedAt: "posts/show.html:3:",
@@ -411,10 +423,10 @@ struct SourceLocationTests {
 
     @Test(
         "a fill of a declared Slot? type-checks",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func aDeclaredFillTypechecks() throws {
-        let result = try Self.typecheck(
+    func aDeclaredFillTypechecks() async throws {
+        let result = try await Self.typecheck(
             "@template(post: Post)\n@layout(Page(title: post.title))\n"
                 + "@fill(head) { <meta name=\"a\" content={ post.title }> }\n<p>y</p>"
         )
@@ -428,10 +440,10 @@ struct SourceLocationTests {
     /// its absence is pinned.
     @Test(
         "a named slot renders bare and inside @if let without a warning",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func aNamedSlotRendersBareAndInsideIfLetWithoutAWarning() throws {
-        let result = try Self.typecheck(
+    func aNamedSlotRendersBareAndInsideIfLetWithoutAWarning() async throws {
+        let result = try await Self.typecheck(
             "@template(head: Slot?, sidebar: Slot?)\n<head>@slot(head)</head>\n"
                 + "@if let sidebar { <aside>@slot(sidebar)</aside> }"
         )
@@ -447,10 +459,10 @@ struct SourceLocationTests {
 
     @Test(
         "two views with one basename produce no #fileID warning",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func twoViewsWithOneBasenameProduceNoFileIDWarning() throws {
-        let compile = try Self.compileToObjects(
+    func twoViewsWithOneBasenameProduceNoFileIDWarning() async throws {
+        let compile = try await Self.compileToObjects(
             views: ["posts/show.html", "users/show.html"],
             pragmaFile: PragmaFileName.derive(fromViewPath:)
         )
@@ -462,10 +474,10 @@ struct SourceLocationTests {
     /// warn, which proves the case above would catch a regression.
     @Test(
         "two views with one basename warn when the pragma carries the raw view path",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await SourceLocationTests.swiftcRuns }
     )
-    func rawViewPathsProduceTheFileIDWarning() throws {
-        let compile = try Self.compileToObjects(
+    func rawViewPathsProduceTheFileIDWarning() async throws {
+        let compile = try await Self.compileToObjects(
             views: ["posts/show.html", "users/show.html"],
             pragmaFile: { $0 }
         )
@@ -479,7 +491,7 @@ struct SourceLocationTests {
     private static func compileToObjects(
         views: [String],
         pragmaFile: (String) -> String
-    ) throws -> (status: Int32, stderr: String) {
+    ) async throws -> (status: Int32, stderr: String) {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("cumulus-fileid-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -497,9 +509,9 @@ struct SourceLocationTests {
             try swift.write(to: directory.appendingPathComponent(file), atomically: true, encoding: .utf8)
             files.append(file)
         }
-        try buildStubModules(in: directory)
+        try await buildStubModules(in: directory)
 
-        return try swiftc(
+        return try await swiftc(
             ["-c", "-parse-as-library", "-module-name", "App", "-I", directory.path] + files,
             in: directory
         )
@@ -513,7 +525,7 @@ struct SourceLocationTests {
     private static func typecheck(
         _ template: String,
         sourceLocation: SourceLocation = #_sourceLocation
-    ) throws -> (status: Int32, stderr: String) {
+    ) async throws -> (status: Int32, stderr: String) {
         let result = TemplateCompiler(source: template, path: "posts/show.html").compile()
         let swift = try #require(
             result.swift,
@@ -530,9 +542,9 @@ struct SourceLocationTests {
             to: directory.appendingPathComponent("generated.swift"), atomically: true, encoding: .utf8)
         try models.write(
             to: directory.appendingPathComponent("models.swift"), atomically: true, encoding: .utf8)
-        try buildStubModules(in: directory, sourceLocation: sourceLocation)
+        try await buildStubModules(in: directory, sourceLocation: sourceLocation)
 
-        return try swiftc(
+        return try await swiftc(
             ["-typecheck", "-I", directory.path, "generated.swift", "models.swift"],
             in: directory
         )
@@ -545,8 +557,8 @@ struct SourceLocationTests {
         reportedAt prefix: String,
         naming expected: String,
         sourceLocation: SourceLocation = #_sourceLocation
-    ) throws {
-        let result = try typecheck(template, sourceLocation: sourceLocation)
+    ) async throws {
+        let result = try await typecheck(template, sourceLocation: sourceLocation)
         #expect(result.status != 0, sourceLocation: sourceLocation)
 
         // Only the diagnostic line itself: the snippet swiftc prints below it
@@ -600,11 +612,11 @@ struct SourceLocationTests {
     private static func buildStubModules(
         in directory: URL,
         sourceLocation: SourceLocation = #_sourceLocation
-    ) throws {
+    ) async throws {
         for (name, source) in [("CumulusView", stubRuntime), ("CumulusData", stubData)] {
             try source.write(
                 to: directory.appendingPathComponent("\(name).swift"), atomically: true, encoding: .utf8)
-            let module = try swiftc(
+            let module = try await swiftc(
                 [
                     "-emit-module", "-module-name", name, "-parse-as-library",
                     "-emit-module-path", "\(name).swiftmodule", "\(name).swift",
@@ -684,35 +696,15 @@ struct SourceLocationTests {
         }
         """
 
-    /// Runs `swiftc` through `/usr/bin/env` in `directory` and returns its exit
-    /// status and standard error.
-    ///
-    /// Waits on a `terminationHandler`-signalled semaphore before
-    /// `waitUntilExit()`, not a bare `run()` → drain → `waitUntilExit()`:
-    /// on Linux (`swift-corelibs-foundation`), `waitUntilExit()` as the
-    /// *first* wait on a child never returns, and draining the pipe first
-    /// does not avoid it (`Sources/cumulus/Subprocess.swift`, the canonical
-    /// copy of this fix — duplicated here because this target cannot depend
-    /// on `cumulus-cli`, and `CumulusTemplates` stays dependency-free).
-    private static func swiftc(_ arguments: [String], in directory: URL) throws -> (
+    /// Runs `swiftc` in `directory` and returns its exit status and standard
+    /// error, suspending rather than blocking until it exits (#379):
+    /// `TestSubprocess.run` says why. `directory` matters: callers pass file
+    /// names relative to it.
+    private static func swiftc(_ arguments: [String], in directory: URL) async throws -> (
         status: Int32, stderr: String
     ) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["swiftc"] + arguments
-        process.currentDirectoryURL = directory
-        let errorPipe = Pipe()
-        process.standardError = errorPipe
-        process.standardOutput = FileHandle.nullDevice
-        let exited = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in exited.signal() }
-        try process.run()
-        // Drain while the child runs, so a chatty compiler cannot fill the
-        // pipe and block on it.
-        let data = errorPipe.fileHandleForReading.readDataToEndOfFile()
-        exited.wait()
-        process.waitUntilExit()
-        process.terminationHandler = nil
-        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+        let run = try await TestSubprocess.run(
+            ["swiftc"] + arguments, in: directory, capturing: .standardError)
+        return (run.status, run.output)
     }
 }
