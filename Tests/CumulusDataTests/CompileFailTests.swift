@@ -29,20 +29,26 @@ import Testing
 /// `objectid-keyed-stored-property.swift` (#362, ADR 0060) is the second, and
 /// `driver-document-not-reexported.swift` pins that the one re-exported name,
 /// `ObjectId`, brings no other driver name with it.
-@Suite("Compile-fail fixtures")
+///
+/// The suite is `.serialized` so at most one compiler per suite runs at a
+/// time (with `PublicTypeNameTests`, two at once) and the compilers do not
+/// starve the other tests' CPU (#365).
+@Suite("Compile-fail fixtures", .serialized)
 struct CompileFailTests {
     /// Whether a `swiftc` on `PATH` runs at all; the suite skips without one,
     /// the courtesy `SourceLocationTests` extends.
-    static let swiftcRuns: Bool = {
-        (try? CompileFailTests.swiftc(["-version"]))?.status == 0
-    }()
+    private static let swiftcProbe = Task {
+        (try? await CompileFailTests.swiftc(["-version"]))?.status == 0
+    }
+
+    static var swiftcRuns: Bool { get async { await swiftcProbe.value } }
 
     @Test(
         "a condition on a KeyPath rooted at another model does not compile",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func wrongRootKeyPathDoesNotCompile() throws {
-        try Self.expectCompileFailure(
+    func wrongRootKeyPathDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
             fixture: "wrong-root-keypath.swift",
             naming: ["KeyPath<Category, String>", "KeyPath<Post, String>"]
         )
@@ -50,10 +56,10 @@ struct CompileFailTests {
 
     @Test(
         "an index key rooted at another model does not compile",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func wrongRootIndexKeyPathDoesNotCompile() throws {
-        try Self.expectCompileFailure(
+    func wrongRootIndexKeyPathDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
             fixture: "wrong-root-index-keypath.swift",
             naming: ["PartialKeyPath<Category>", "PartialKeyPath<Post>"]
         )
@@ -61,10 +67,10 @@ struct CompileFailTests {
 
     @Test(
         "a validation rule on a KeyPath rooted at another model does not compile",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func wrongRootValidationKeyPathDoesNotCompile() throws {
-        try Self.expectCompileFailure(
+    func wrongRootValidationKeyPathDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
             fixture: "validation-wrong-root-keypath.swift",
             naming: ["KeyPath<Category, String>", "KeyPath<Post, String>"]
         )
@@ -72,10 +78,10 @@ struct CompileFailTests {
 
     @Test(
         "a text search nested in or does not compile",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func orNestedTextDoesNotCompile() throws {
-        try Self.expectCompileFailure(
+    func orNestedTextDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
             fixture: "or-nested-text.swift",
             naming: ["Query<Post>", "Condition<Post>"]
         )
@@ -83,18 +89,18 @@ struct CompileFailTests {
 
     @Test(
         "Condition and SortDirection are spellable beside Foundation and Vapor",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func queryTypeNamesCompileBesideFoundationAndVapor() throws {
-        try Self.expectCompiles(fixture: "query-type-names-beside-vapor.swift")
+    func queryTypeNamesCompileBesideFoundationAndVapor() async throws {
+        try await Self.expectCompiles(fixture: "query-type-names-beside-vapor.swift")
     }
 
     @Test(
         "a stored property keyed by ObjectID compiles without a warning",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func objectIDKeyedStoredPropertyCompilesWithoutAWarning() throws {
-        try Self.expectCompiles(fixture: "objectid-keyed-stored-property.swift")
+    func objectIDKeyedStoredPropertyCompilesWithoutAWarning() async throws {
+        try await Self.expectCompiles(fixture: "objectid-keyed-stored-property.swift")
     }
 
     /// The issue's case on generated code: `codegen-imported-names.swift` is a
@@ -104,22 +110,22 @@ struct CompileFailTests {
     /// after the fix; the macOS run is the one that proves it.
     @Test(
         "a generated template with an ObjectID-keyed prop compiles without a warning",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func generatedObjectIDKeyedPropCompilesWithoutAWarning() throws {
+    func generatedObjectIDKeyedPropCompilesWithoutAWarning() async throws {
         let file = Self.packageRoot.appending(
             path: "Tests/CumulusViewTests/CompiledGoldens/codegen-imported-names.swift")
         let text = try String(contentsOf: file, encoding: .utf8)
         try #require(text.contains("[ObjectID:"), "the golden no longer stores an ObjectID-keyed prop")
-        try Self.expectCompilesWithoutWarnings(file)
+        try await Self.expectCompilesWithoutWarnings(file)
     }
 
     @Test(
         "no driver name but ObjectId comes with CumulusData",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func noDriverNameButObjectIdComesWithCumulusData() throws {
-        try Self.expectCompileFailure(
+    func noDriverNameButObjectIdComesWithCumulusData() async throws {
+        try await Self.expectCompileFailure(
             fixture: "driver-document-not-reexported.swift",
             naming: ["cannot find type 'Document' in scope"]
         )
@@ -127,10 +133,10 @@ struct CompileFailTests {
 
     @Test(
         "a Resources action the controller does not define does not compile",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func routesUnknownActionDoesNotCompile() throws {
-        try Self.expectCompileFailure(
+    func routesUnknownActionDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
             fixture: "routes-unknown-action.swift",
             naming: ["type 'PostsController' has no member 'edit'"]
         )
@@ -138,10 +144,10 @@ struct CompileFailTests {
 
     @Test(
         "a Get without a placeholder has no path(_:) helper",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func routesGetWithoutPlaceholderPathDoesNotCompile() throws {
-        try Self.expectCompileFailure(
+    func routesGetWithoutPlaceholderPathDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
             fixture: "routes-get-without-placeholder-path.swift",
             naming: ["cannot conform to 'LosslessStringConvertible'"]
         )
@@ -149,10 +155,10 @@ struct CompileFailTests {
 
     @Test(
         "a write action that returns a page does not compile",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func routesWriteActionReturningAPageDoesNotCompile() throws {
-        try Self.expectCompileFailure(
+    func routesWriteActionReturningAPageDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
             fixture: "routes-write-action-returns-page.swift",
             naming: ["to expected argument type", "async throws -> FormOutcome'"]
         )
@@ -160,10 +166,10 @@ struct CompileFailTests {
 
     @Test(
         "a singular resource's write action that returns a page does not compile",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func singularWriteActionReturningAPageDoesNotCompile() throws {
-        try Self.expectCompileFailure(
+    func singularWriteActionReturningAPageDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
             fixture: "routes-singular-write-action-returns-page.swift",
             naming: ["to expected argument type", "async throws -> FormOutcome'"]
         )
@@ -171,10 +177,10 @@ struct CompileFailTests {
 
     @Test(
         "SafeHTML does not reach an XMLBuffer",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func safeHTMLDoesNotReachAnXMLBuffer() throws {
-        try Self.expectCompileFailure(
+    func safeHTMLDoesNotReachAnXMLBuffer() async throws {
+        try await Self.expectCompileFailure(
             fixture: "view-safehtml-into-xml-buffer.swift",
             naming: ["requires that 'SafeHTML' conform to 'CustomStringConvertible'"]
         )
@@ -182,10 +188,10 @@ struct CompileFailTests {
 
     @Test(
         "a String inside style does not compile, and the message names the remedy",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func cssOfAStringDoesNotCompile() throws {
-        try Self.expectCompileFailure(
+    func cssOfAStringDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
             fixture: "view-css-string.swift",
             naming: ["'css' is unavailable", "a String inside <style>", "SafeCSS(trusted:)", "style="]
         )
@@ -193,10 +199,10 @@ struct CompileFailTests {
 
     @Test(
         "a Substring inside style does not compile, and the message names the remedy",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func cssOfASubstringDoesNotCompile() throws {
-        try Self.expectCompileFailure(
+    func cssOfASubstringDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
             fixture: "view-css-substring.swift",
             naming: ["'css' is unavailable", "a Substring inside <style>", "SafeCSS(trusted:)", "style="]
         )
@@ -204,10 +210,10 @@ struct CompileFailTests {
 
     @Test(
         "SafeHTML inside style does not compile, and the message names the remedy",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func cssOfSafeHTMLDoesNotCompile() throws {
-        try Self.expectCompileFailure(
+    func cssOfSafeHTMLDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
             fixture: "view-css-safehtml.swift",
             naming: ["'css' is unavailable", "SafeHTML is trusted as HTML", "SafeCSS(trusted:)", "style="]
         )
@@ -215,10 +221,10 @@ struct CompileFailTests {
 
     @Test(
         "any other describable value inside style does not compile, and the message names the remedy",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func cssOfADescribableValueDoesNotCompile() throws {
-        try Self.expectCompileFailure(
+    func cssOfADescribableValueDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
             fixture: "view-css-describable.swift",
             naming: ["'css' is unavailable", "only SafeCSS and numbers", "SafeCSS(trusted:)", "style="]
         )
@@ -226,10 +232,10 @@ struct CompileFailTests {
 
     @Test(
         "SafeHTML in a text-only position does not compile, and the message names .value",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func escapedOfSafeHTMLDoesNotCompile() throws {
-        try Self.expectCompileFailure(
+    func escapedOfSafeHTMLDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
             fixture: "view-escaped-safehtml.swift",
             naming: ["'escaped' is unavailable", "SafeHTML is written raw", "`.value`"]
         )
@@ -237,10 +243,10 @@ struct CompileFailTests {
 
     @Test(
         "an optional SafeHTML in a text-only position does not compile, and the message names ?.value",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func escapedOfOptionalSafeHTMLDoesNotCompile() throws {
-        try Self.expectCompileFailure(
+    func escapedOfOptionalSafeHTMLDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
             fixture: "view-escaped-optional-safehtml.swift",
             naming: ["'escaped' is unavailable", "SafeHTML is written raw", "`?.value`"]
         )
@@ -248,10 +254,10 @@ struct CompileFailTests {
 
     @Test(
         "updateAll with no change does not compile",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func updateAllWithoutChangesDoesNotCompile() throws {
-        try Self.expectCompileFailure(
+    func updateAllWithoutChangesDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
             fixture: "update-all-without-changes.swift",
             naming: ["missing argument for parameter #1"]
         )
@@ -259,10 +265,10 @@ struct CompileFailTests {
 
     @Test(
         "a readonlyFields declared in an extension does not compile",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func readonlyFieldsInAnExtensionDoesNotCompile() throws {
-        try Self.expectCompileFailure(
+    func readonlyFieldsInAnExtensionDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
             fixture: "readonly-fields-in-extension.swift",
             naming: ["invalid redeclaration of 'readonlyFields'"]
         )
@@ -270,10 +276,10 @@ struct CompileFailTests {
 
     @Test(
         "an instance readonlyFields declared in an extension does not compile",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func instanceReadonlyFieldsInAnExtensionDoesNotCompile() throws {
-        try Self.expectCompileFailure(
+    func instanceReadonlyFieldsInAnExtensionDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
             fixture: "readonly-fields-instance-in-extension.swift",
             naming: ["invalid redeclaration of 'readonlyFields'"]
         )
@@ -281,10 +287,10 @@ struct CompileFailTests {
 
     @Test(
         "a readonlyFields of inferred type does not compile, and the message names the spelling",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func readonlyFieldsOfInferredTypeDoesNotCompile() throws {
-        try Self.expectCompileFailure(
+    func readonlyFieldsOfInferredTypeDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
             fixture: "readonly-fields-inferred-type.swift",
             naming: ["'readonlyFields' must be declared as", "[PartialKeyPath<Post>]"]
         )
@@ -292,10 +298,10 @@ struct CompileFailTests {
 
     @Test(
         "a hand-written Model without readonlyFields does not conform",
-        .enabled(if: swiftcRuns, "swiftc is not available")
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
     )
-    func handWrittenModelWithoutReadonlyFieldsDoesNotConform() throws {
-        try Self.expectCompileFailure(
+    func handWrittenModelWithoutReadonlyFieldsDoesNotConform() async throws {
+        try await Self.expectCompileFailure(
             fixture: "readonly-fields-hand-conformance.swift",
             naming: ["does not conform to protocol 'Model'", "protocol requires property 'readonlyFields'"]
         )
@@ -314,7 +320,7 @@ struct CompileFailTests {
     /// line (must succeed, with no warnings).
     static func expectCompileFailure(
         fixture: String, naming: [String], sourceLocation: SourceLocation = #_sourceLocation
-    ) throws {
+    ) async throws {
         let fixtureURL = packageRoot.appending(path: "Tests/CumulusDataTests/CompileFail/\(fixture)")
         let source = try String(contentsOf: fixtureURL, encoding: .utf8)
         let lines = source.components(separatedBy: "\n")
@@ -322,7 +328,7 @@ struct CompileFailTests {
             lines.firstIndex { $0.contains(marker) }, "\(fixture) has no \(marker) line",
             sourceLocation: sourceLocation)
 
-        let negative = try swiftc(typecheckArguments(for: fixtureURL))
+        let negative = try await swiftc(typecheckArguments(for: fixtureURL))
         #expect(negative.status != 0, "\(fixture) compiled", sourceLocation: sourceLocation)
         #expect(
             negative.stderr.contains("\(fixture):\(marked + 1):"),
@@ -342,7 +348,7 @@ struct CompileFailTests {
         let control = directory.appending(path: fixture)
         try controlLines.joined(separator: "\n").write(to: control, atomically: true, encoding: .utf8)
 
-        let positive = try swiftc(typecheckArguments(for: control) + ["-warnings-as-errors"])
+        let positive = try await swiftc(typecheckArguments(for: control) + ["-warnings-as-errors"])
         #expect(
             positive.status == 0,
             "the control (\(fixture) without its \(marker) line) did not typecheck — has the .build layout moved?\n\(positive.stderr)",
@@ -352,9 +358,9 @@ struct CompileFailTests {
     /// Typechecks `fixture` in place, warnings as errors; it must succeed.
     static func expectCompiles(
         fixture: String, sourceLocation: SourceLocation = #_sourceLocation
-    ) throws {
+    ) async throws {
         let fixtureURL = packageRoot.appending(path: "Tests/CumulusDataTests/CompileFail/\(fixture)")
-        try expectCompilesWithoutWarnings(fixtureURL, sourceLocation: sourceLocation)
+        try await expectCompilesWithoutWarnings(fixtureURL, sourceLocation: sourceLocation)
     }
 
     /// Typechecks `file` with `-warnings-as-errors` and requires exit status 0
@@ -363,8 +369,8 @@ struct CompileFailTests {
     /// a warning and still exits 0 under `-warnings-as-errors`.
     static func expectCompilesWithoutWarnings(
         _ file: URL, sourceLocation: SourceLocation = #_sourceLocation
-    ) throws {
-        let result = try swiftc(typecheckArguments(for: file) + ["-warnings-as-errors"])
+    ) async throws {
+        let result = try await swiftc(typecheckArguments(for: file) + ["-warnings-as-errors"])
         let name = file.lastPathComponent
         #expect(
             result.status == 0,
@@ -430,23 +436,36 @@ struct CompileFailTests {
             + [file.path]
     }
 
-    static func swiftc(_ arguments: [String]) throws -> (status: Int32, stderr: String) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["swiftc"] + arguments
-        process.currentDirectoryURL = FileManager.default.temporaryDirectory
-        let errorPipe = Pipe()
-        process.standardError = errorPipe
-        process.standardOutput = FileHandle.nullDevice
-        let exited = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in exited.signal() }
-        try process.run()
-        // Drain while the child runs, so a chatty compiler cannot fill the
-        // pipe and block on it.
-        let data = errorPipe.fileHandleForReading.readDataToEndOfFile()
-        exited.wait()
-        process.waitUntilExit()
-        process.terminationHandler = nil
-        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+    /// Runs `swiftc` and suspends, rather than blocks, until it exits (#365):
+    /// these tests run on the cooperative pool, and a blocking wait per
+    /// compiler starved every async test in the target. The wait is a
+    /// continuation the `terminationHandler` resumes. Standard error goes to
+    /// a file, not a pipe, so there is nothing to drain: no blocking read,
+    /// and no full-pipe deadlock with a chatty compiler.
+    static func swiftc(_ arguments: [String]) async throws -> (status: Int32, stderr: String) {
+        let errorFile = FileManager.default.temporaryDirectory
+            .appending(path: "cumulus-swiftc-stderr-\(UUID().uuidString).txt")
+        guard FileManager.default.createFile(atPath: errorFile.path, contents: nil) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        defer { try? FileManager.default.removeItem(at: errorFile) }
+        let errorHandle = try FileHandle(forWritingTo: errorFile)
+        defer { try? errorHandle.close() }
+        let status: Int32 = try await withCheckedThrowingContinuation { continuation in
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+            process.arguments = ["swiftc"] + arguments
+            process.currentDirectoryURL = FileManager.default.temporaryDirectory
+            process.standardError = errorHandle
+            process.standardOutput = FileHandle.nullDevice
+            process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
+            do {
+                try process.run()
+            } catch {
+                process.terminationHandler = nil
+                continuation.resume(throwing: error)
+            }
+        }
+        return (status, String(decoding: try Data(contentsOf: errorFile), as: UTF8.self))
     }
 }

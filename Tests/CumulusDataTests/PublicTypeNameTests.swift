@@ -24,7 +24,10 @@ import Testing
 ///
 /// No MongoDB. The typecheck tests need `swiftc` and a built `.build`, like
 /// `CompileFailTests`, whose harness they reuse.
-@Suite("Public type names")
+///
+/// The suite is `.serialized` so at most one compiler per suite runs at a
+/// time and the scanner tests do not hold several pool threads together (#365).
+@Suite("Public type names", .serialized)
 struct PublicTypeNameTests {
     static let sourceDirectories = [
         "Sources/CumulusCore", "Sources/CumulusData", "Sources/CumulusView", "Sources/CumulusMail",
@@ -40,7 +43,12 @@ struct PublicTypeNameTests {
 
     /// Name captured by `declarationPattern` on one line, if any.
     static func declaredTypeName(in line: String) -> String? {
-        let regex = DriverBoundaryTests.regex(declarationPattern)
+        declaredTypeName(in: line, matching: DriverBoundaryTests.regex(declarationPattern))
+    }
+
+    /// As `declaredTypeName(in:)`, with the pattern compiled by the caller:
+    /// compiling it per line made a scan take seconds (#365).
+    static func declaredTypeName(in line: String, matching regex: Regex<AnyRegexOutput>) -> String? {
         guard let match = try? regex.firstMatch(in: line),
             let range = match.output[1].range
         else { return nil }
@@ -53,11 +61,12 @@ struct PublicTypeNameTests {
     /// top-level test, and trimming would promote nested types.
     static func publicTopLevelTypeNames(in directories: [String] = sourceDirectories) throws -> [String] {
         var names = Set<String>()
+        let regex = DriverBoundaryTests.regex(declarationPattern)
         for directory in directories {
             for path in DriverBoundaryTests.swiftFiles(under: directory) {
                 let source = try DriverBoundaryTests.strippedSource(path)
                 for line in source.split(separator: "\n", omittingEmptySubsequences: true) {
-                    if let name = declaredTypeName(in: String(line)) { names.insert(name) }
+                    if let name = declaredTypeName(in: String(line), matching: regex) { names.insert(name) }
                 }
             }
         }
@@ -74,7 +83,7 @@ struct PublicTypeNameTests {
     /// Writes the probe to a temp directory and typechecks it.
     static func typecheckProbe(
         imports: [String], names: [String], extraArguments: [String] = []
-    ) throws -> (status: Int32, stderr: String) {
+    ) async throws -> (status: Int32, stderr: String) {
         let directory = FileManager.default.temporaryDirectory
             .appending(path: "cumulus-public-type-names-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -82,7 +91,7 @@ struct PublicTypeNameTests {
         let file = directory.appending(path: "public-type-names.swift")
         try probeSource(imports: imports, names: names)
             .write(to: file, atomically: true, encoding: .utf8)
-        return try CompileFailTests.swiftc(
+        return try await CompileFailTests.swiftc(
             CompileFailTests.typecheckArguments(for: file) + extraArguments)
     }
 
@@ -155,9 +164,9 @@ struct PublicTypeNameTests {
 
     @Test(
         "every public top-level type name is spellable beside Foundation and Vapor",
-        .enabled(if: CompileFailTests.swiftcRuns, "swiftc is not available"))
-    func everyPublicTypeNameIsSpellableBesideFoundationAndVapor() throws {
-        let result = try Self.typecheckProbe(
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns })
+    func everyPublicTypeNameIsSpellableBesideFoundationAndVapor() async throws {
+        let result = try await Self.typecheckProbe(
             imports: Self.cumulusImports, names: try Self.publicTopLevelTypeNames(),
             extraArguments: ["-warnings-as-errors"])
         #expect(
@@ -171,10 +180,10 @@ struct PublicTypeNameTests {
 
     @Test(
         "no public top-level type name is declared by Foundation or Vapor",
-        .enabled(if: CompileFailTests.swiftcRuns, "swiftc is not available"))
-    func noPublicTypeNameResolvesInFoundationOrVapor() throws {
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns })
+    func noPublicTypeNameResolvesInFoundationOrVapor() async throws {
         let scanned = Set(try Self.publicTopLevelTypeNames())
-        let result = try Self.typecheckProbe(
+        let result = try await Self.typecheckProbe(
             imports: ["Foundation", "Vapor"], names: scanned.sorted() + Self.controls)
         let found = Self.names(in: result.stderr, matching: Self.cannotFindPattern)
         #expect(
@@ -190,9 +199,9 @@ struct PublicTypeNameTests {
 
     @Test(
         "beside MongoKitten only the accepted names clash",
-        .enabled(if: CompileFailTests.swiftcRuns, "swiftc is not available"))
-    func besideMongoKittenOnlyTheAcceptedNamesClash() throws {
-        let result = try Self.typecheckProbe(
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns })
+    func besideMongoKittenOnlyTheAcceptedNamesClash() async throws {
+        let result = try await Self.typecheckProbe(
             imports: Self.cumulusImports + ["MongoKitten"],
             names: try Self.publicTopLevelTypeNames())
         let ambiguous = Self.names(
@@ -208,10 +217,10 @@ struct PublicTypeNameTests {
 
     @Test(
         "beside MongoKitten only the accepted names resolve",
-        .enabled(if: CompileFailTests.swiftcRuns, "swiftc is not available"))
-    func besideMongoKittenOnlyTheAcceptedNamesResolve() throws {
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns })
+    func besideMongoKittenOnlyTheAcceptedNamesResolve() async throws {
         let scanned = Set(try Self.publicTopLevelTypeNames())
-        let result = try Self.typecheckProbe(
+        let result = try await Self.typecheckProbe(
             imports: ["Foundation", "Vapor", "MongoKitten"],
             names: scanned.sorted() + Self.controls)
         let found = Self.names(in: result.stderr, matching: Self.cannotFindPattern)
@@ -238,10 +247,10 @@ struct PublicTypeNameTests {
 
     @Test(
         "no CumulusTesting type name is declared by Foundation or Vapor",
-        .enabled(if: CompileFailTests.swiftcRuns, "swiftc is not available"))
-    func noTestingTypeNameResolvesInFoundationOrVapor() throws {
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns })
+    func noTestingTypeNameResolvesInFoundationOrVapor() async throws {
         let scanned = Set(try Self.publicTopLevelTypeNames(in: Self.testingDirectories))
-        let result = try Self.typecheckProbe(
+        let result = try await Self.typecheckProbe(
             imports: ["Foundation", "Vapor"], names: scanned.sorted() + Self.controls)
         let found = Self.names(in: result.stderr, matching: Self.cannotFindPattern)
         #expect(
@@ -257,11 +266,11 @@ struct PublicTypeNameTests {
 
     @Test(
         "every CumulusTesting type name is spellable beside the three modules, Foundation and Vapor",
-        .enabled(if: CompileFailTests.swiftcRuns, "swiftc is not available"))
-    func everyTestingTypeNameIsSpellable() throws {
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns })
+    func everyTestingTypeNameIsSpellable() async throws {
         let names =
             try Self.publicTopLevelTypeNames() + Self.publicTopLevelTypeNames(in: Self.testingDirectories)
-        let result = try Self.typecheckProbe(
+        let result = try await Self.typecheckProbe(
             imports: Self.cumulusImports + ["CumulusTesting"], names: names,
             extraArguments: ["-warnings-as-errors"])
         #expect(
@@ -277,12 +286,12 @@ struct PublicTypeNameTests {
     /// is: outside the package.
     @Test(
         "TestDatabase is out of reach outside the package",
-        .enabled(if: CompileFailTests.swiftcRuns, "swiftc is not available"))
-    func testDatabaseIsOutOfReach() throws {
-        let reachable = try Self.typecheckProbe(
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns })
+    func testDatabaseIsOutOfReach() async throws {
+        let reachable = try await Self.typecheckProbe(
             imports: ["CumulusTesting"], names: ["Outbox", "RenderedForm", "SentMail", "TestBrowser"])
         #expect(reachable.status == 0, "has the .build layout moved?\n\(reachable.stderr)")
-        let result = try Self.typecheckProbe(imports: ["CumulusTesting"], names: ["TestDatabase"])
+        let result = try await Self.typecheckProbe(imports: ["CumulusTesting"], names: ["TestDatabase"])
         #expect(result.status != 0, "TestDatabase is visible to an app (ADR 0028 decision 2)")
         #expect(result.stderr.contains("'TestDatabase'"), "\(result.stderr)")
     }

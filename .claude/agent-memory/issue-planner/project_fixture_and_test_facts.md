@@ -153,6 +153,39 @@ host's is `Connect timeout (10 s)`). The boot connect path has no 30 s
 timeout; 30 s is the driver's query timeout. Moving the `swiftc` runs off
 the pool was left as a follow-up by #358's plan; check whether it landed.
 
+**Pool stalls have more than one cause; bisect with `--skip` before
+planning a fix (measured 2026-12-13, #365 planning, macOS 6.4.2, load
+6-10).** Making the `swiftc` wait non-blocking alone left the refused
+connect at 2.6-4.0 s (master 3.9-6.9 s). The larger cause was synchronous
+CPU work: `PublicTypeNameTests.declaredTypeName` compiled a `Regex` per
+source line (about 5 s per scan in a debug build, eleven tests). Fixing
+both still left 1.1-1.4 s, from about 35 compilers starving the CPU;
+`.serialized` on both suites gave 0.21 s (target run 7.4 s), a 4-wide actor
+gate 0.55 s (run 3.2 s). Floor with both suites skipped: 0.15-0.19 s.
+Method: `swift test --skip-build --filter T --skip SuiteA --skip SuiteB`
+and read the per-test "passed after" lines; a suite that is slow when run
+alone and runs no subprocess is doing CPU work on the pool.
+- **Regex compilation is expensive in debug test builds**: never compile
+  one per line or per item in a scan; `Regex` is not `Sendable`, so hoist
+  it to a local, not a `static let`.
+- **On macOS (swiftbuild backend) `swift test` runs each test target as its
+  own test run** (one "Test run with N tests" line per target), so targets
+  do not share a cooperative pool there. On Linux there is one test bundle;
+  cross-target stalls exist only there (not measured).
+- **Probed non-blocking process wait** (6.4.2 and `swift:6.2-noble`, clean
+  under `-swift-version 6 -warnings-as-errors`): create the `Process`
+  inside `withCheckedThrowingContinuation`, resume from
+  `terminationHandler` with `$0.terminationStatus`, resume throwing in the
+  `catch` of `run()`; send stderr to a temp file (`FileHandle(forWritingTo:)`)
+  so no pipe is drained. No `waitUntilExit` at all; 5/5 runs and 40
+  concurrent children passed on Linux. A sync `static let` skip check
+  becomes `static let probe = Task { … }` plus an `async` property, and the
+  trait becomes `.enabled("…") { await … }` (`enabled(if:)` is sync only).
+- Whether #365 landed (and its follow-up for `SourceLocationTests` and the
+  CLI test helpers, which still block): check before citing.
+- Waiting for a background build without `sleep`:
+  `bash -c 'tail -n +1 -f "$0" | { grep -m1 "^exit"; pkill -P $$ tail; }' log`.
+
 **Database-name checks:** the expected name is
 `DatabaseURL.settings(from: TestDatabase.url).targetDatabase` (`package`,
 reachable from every test target). Sessions run the gate with their own
