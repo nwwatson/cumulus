@@ -128,7 +128,8 @@ struct UpdateAllTrapTests {
     func twoIncrementsOnOnePathTrap() async throws {
         let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
             let db = try await TestDatabase.connect(to: TestDatabase.url)
-            _ = try await Query<Vase>().updateAll(.increment(\.height, by: 1), .increment(\.height, by: 2), on: db)
+            _ = try await Query<Vase>().updateAll(
+                .increment(\.height, by: 1), .increment(\.height, by: 2), on: db)
         }
         try expectMessage(result, "Vase: updateAll changes `height` and `height` in one call")
     }
