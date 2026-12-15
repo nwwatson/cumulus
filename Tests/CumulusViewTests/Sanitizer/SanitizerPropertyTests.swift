@@ -346,9 +346,12 @@ struct SanitizerPropertyTests {
         }
     }
 
-    /// Review-time only: with `CUMULUS_SANITIZER_ORACLE_OUT` set, writes every
-    /// corpus and generated input with its output as JSON lines for
-    /// `tools/review/sanitizer-oracle/oracle.py`. Does nothing otherwise.
+    /// Review-time only: with `CUMULUS_SANITIZER_ORACLE_OUT` set, writes two
+    /// files of JSON lines for `tools/review/sanitizer-oracle/oracle.py`:
+    /// `sanitizer.jsonl` (the rich-text preset over every corpus and generated
+    /// input) and `sanitizer-comment.jsonl` (`HTMLSanitizer.comment` over the
+    /// comment corpus, the main corpus and both generated sequences). Does
+    /// nothing otherwise.
     @Test("writes the oracle's input when asked")
     func oracleDump() throws {
         guard let directory = ProcessInfo.processInfo.environment["CUMULUS_SANITIZER_ORACLE_OUT"] else {
@@ -356,14 +359,24 @@ struct SanitizerPropertyTests {
         }
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         let post = HTMLSanitizer(embeds: [SanitizerFixtures.youTube])
+        try Self.writeOracleLines(
+            CorpusEntry.all.map(\.input) + (0..<HostileInput.count).map(HostileInput.make),
+            sanitizer: post, to: directory + "/sanitizer.jsonl")
+        try Self.writeOracleLines(
+            CorpusEntry.comment.map(\.input) + CorpusEntry.all.map(\.input)
+                + (0..<HostileInput.count).map(HostileInput.make)
+                + (0..<HostileInput.count).map { HostileInput.make($0, from: HostileInput.commentFragments) },
+            sanitizer: HTMLSanitizer.comment, to: directory + "/sanitizer-comment.jsonl")
+    }
+
+    private static func writeOracleLines(_ inputs: [String], sanitizer: HTMLSanitizer, to path: String) throws
+    {
         var lines: [String] = []
-        let inputs = CorpusEntry.all.map(\.input) + (0..<HostileInput.count).map(HostileInput.make)
         for input in inputs {
-            let line: [String: String] = ["input": input, "output": post.sanitize(input).value]
+            let line: [String: String] = ["input": input, "output": sanitizer.sanitize(input).value]
             let data = try JSONSerialization.data(withJSONObject: line, options: [.sortedKeys])
             lines.append(String(decoding: data, as: UTF8.self))
         }
-        try (lines.joined(separator: "\n") + "\n").write(
-            toFile: directory + "/sanitizer.jsonl", atomically: true, encoding: .utf8)
+        try (lines.joined(separator: "\n") + "\n").write(toFile: path, atomically: true, encoding: .utf8)
     }
 }

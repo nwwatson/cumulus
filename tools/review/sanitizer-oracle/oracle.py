@@ -1,4 +1,4 @@
-"""Browser-side oracle for HTMLSanitizer (#16, ADR 0031).
+"""Browser-side oracle for HTMLSanitizer (#16, #409, ADRs 0031 and 0065).
 
 Parses every sanitizer output with html5lib (a spec-compliant HTML5 parser)
 as a fragment inside <div>, the way a page embeds a post body, and reports
@@ -8,12 +8,16 @@ comment, a URL whose scheme is not allowed, or an iframe src that is not the
 YouTube embed. The allowlist is written out again here on purpose, so the
 check does not share code with the Swift under test.
 
-Usage: oracle.py sanitizer.jsonl   (lines of {"input": ..., "output": ...})
-The last line printed is the result.
+With --preset comment the grammar is HTMLSanitizer.comment's (ADR 0065): 15
+elements, href on a, title on any kept element, and every a must carry
+rel="nofollow noopener" target="_blank" exactly.
+
+Usage: oracle.py [--preset rich-text|comment] sanitizer.jsonl
+(lines of {"input": ..., "output": ...}). The last line printed is the result.
 """
+import argparse
 import json
 import re
-import sys
 
 import html5lib
 
@@ -40,6 +44,17 @@ LINK_SCHEMES = {"http", "https", "mailto", "tel"}
 IMAGE_SCHEMES = {"http", "https"}
 EMBED = re.compile(r"\Ahttps://www\.youtube\.com/embed/[A-Za-z0-9_-]{1,64}\Z")
 HEADING_ID = re.compile(r"\A[a-z0-9]+(-[a-z0-9]+)*\Z")
+
+# HTMLSanitizer.comment (ADR 0065), typed out separately from the tables above.
+COMMENT_KEPT = {
+    "p", "strong", "em", "a", "code", "pre", "ul", "ol", "li", "blockquote", "br", "h1", "h2", "h3",
+    "del",
+}
+COMMENT_GLOBAL = {"title"}
+COMMENT_PER_ELEMENT = {"a": {"href", "rel", "target"}}
+COMMENT_LINK_SCHEMES = {"http", "https", "mailto", "tel"}
+COMMENT_REL = "nofollow noopener"
+COMMENT_TARGET = "_blank"
 # The URL Standard: strip leading/trailing C0 controls and space, remove
 # tab/LF/CR, then a scheme is ALPHA *( ALPHA / DIGIT / "+" / "-" / "." ) ":".
 SCHEME = re.compile(r"\A([A-Za-z][A-Za-z0-9+.\-]*):")
@@ -52,7 +67,11 @@ def scheme_of(value):
     return match.group(1).lower() if match else None
 
 
-def check(node, hits):
+def check(node, hits, comment=False, counts=None):
+    kept = COMMENT_KEPT if comment else KEPT
+    global_attrs = COMMENT_GLOBAL if comment else GLOBAL
+    per_element = COMMENT_PER_ELEMENT if comment else PER_ELEMENT
+    link_schemes = COMMENT_LINK_SCHEMES if comment else LINK_SCHEMES
     for child in node:
         tag = child.tag
         if not isinstance(tag, str):
@@ -60,31 +79,41 @@ def check(node, hits):
             continue
         if tag.startswith("{"):
             hits.append(f"foreign element {tag}")
-            check(child, hits)
+            check(child, hits, comment, counts)
             continue
-        if tag not in KEPT:
+        if tag not in kept:
             hits.append(f"element <{tag}>")
-        allowed = GLOBAL | PER_ELEMENT.get(tag, set())
+        allowed = global_attrs | per_element.get(tag, set())
         for name, value in child.attrib.items():
             if name not in allowed:
                 hits.append(f"attribute {name} on <{tag}>")
                 continue
-            if tag == "iframe" and name == "src":
+            if not comment and tag == "iframe" and name == "src":
                 if not EMBED.match(value):
                     hits.append(f"iframe src {value!r}")
             elif name in ("href", "cite") or (tag == "img" and name == "src"):
-                schemes = IMAGE_SCHEMES if tag == "img" else LINK_SCHEMES
+                schemes = IMAGE_SCHEMES if tag == "img" else link_schemes
                 scheme = scheme_of(value)
                 if scheme is not None and scheme not in schemes:
                     hits.append(f"{name} scheme {scheme!r} on <{tag}>")
-            elif name == "id" and not HEADING_ID.match(value):
+            elif not comment and name == "id" and not HEADING_ID.match(value):
                 hits.append(f"id {value!r} on <{tag}>")
-        if tag == "iframe" and "src" not in child.attrib:
+        if comment and tag == "a":
+            counts["links"] += 1
+            rel = child.attrib.get("rel")
+            if rel != COMMENT_REL:
+                hits.append(f"rel {rel!r} on <a>")
+            target = child.attrib.get("target")
+            if target != COMMENT_TARGET:
+                hits.append(f"target {target!r} on <a>")
+        if not comment and tag == "iframe" and "src" not in child.attrib:
             hits.append("iframe without src")
-        check(child, hits)
+        check(child, hits, comment, counts)
 
 
-def main(path):
+def main(path, preset):
+    comment = preset == "comment"
+    counts = {"links": 0}
     parsed = 0
     flagged = 0
     for line in open(path, encoding="utf-8"):
@@ -94,13 +123,19 @@ def main(path):
             record["output"], container="div", namespaceHTMLElements=False
         )
         hits = []
-        check(fragment, hits)
+        check(fragment, hits, comment, counts)
         if hits:
             flagged += 1
             if flagged <= 20:
                 print("HIT", json.dumps(record)[:400], "->", hits[:3])
+    if comment:
+        print(f"links-checked={counts['links']}")
     print(f"parsed={parsed} outputs-with-findings={flagged}")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    parser = argparse.ArgumentParser(description="html5lib oracle for HTMLSanitizer")
+    parser.add_argument("path", help="JSON lines of {\"input\": ..., \"output\": ...}")
+    parser.add_argument("--preset", choices=["rich-text", "comment"], default="rich-text")
+    arguments = parser.parse_args()
+    main(arguments.path, arguments.preset)
