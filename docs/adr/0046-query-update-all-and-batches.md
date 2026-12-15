@@ -2,7 +2,7 @@
 
 **Status:** accepted · 2026-12-09 · extends 0026 (writes) and 0013 §3 (queries);
 leaves 0015 unchanged (no driver type crosses the boundary); extended by
-0054 (`addToSet`/`pull` on array fields)
+0054 (`addToSet`/`pull` on array fields), 0066 (`increment`)
 
 Issue #295. Implemented by #295 itself once accepted. Unblocks #310
 (newsletter send), #312 (post notifications) and #313 (digests).

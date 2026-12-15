@@ -5,14 +5,15 @@ import Testing
 @testable import CumulusData
 
 // The update document `FieldUpdate` builds for `Query.updateAll` (#295, ADR
-// 0046 §2; #350, ADR 0054 §1), with no database: `$set`/`$unset`,
-// `$addToSet`/`$pull`, dotted embedded paths, and merging several changes
-// into one document. The `_id` and overlapping-path
-// traps are preconditions, documented rather than tested (ADR 0046).
+// 0046 §2; #350, ADR 0054 §1; #392, ADR 0066), with no database:
+// `$set`/`$unset`, `$addToSet`/`$pull`, `$inc`, dotted embedded paths, and
+// merging several changes into one document. The `_id` and overlapping-path
+// traps are preconditions, tested as exit tests in `UpdateAllTrapTests`.
 
 @Embedded private struct ShapeSEO: Equatable {
     var title = ""
     var description = ""
+    var hits = 0
 }
 
 @Model("field_update_shape")
@@ -22,6 +23,7 @@ private struct Shape: Equatable {
     var note: String?
     var seo: ShapeSEO
     var tags: [String]
+    var views: Int
 }
 
 @Suite("FieldUpdate")
@@ -69,6 +71,7 @@ struct FieldUpdateTests {
         let update = FieldUpdate<Shape>.updateDocument([.set(\.title, to: "a"), .set(\.note, to: "x")])
         #expect(update == ["$set": ["title": "a", "note": "x"] as Document])
         #expect(!update.keys.contains("$unset"))
+        #expect(!update.keys.contains("$inc"))
     }
 
     @Test("sibling embedded leaves share a prefix but do not overlap")
@@ -89,6 +92,35 @@ struct FieldUpdateTests {
     func arrayChangesMergeWithSet() {
         let update = FieldUpdate<Shape>.updateDocument([.set(\.title, to: "a"), .addToSet(\.tags, "x")])
         #expect(update == ["$set": ["title": "a"] as Document, "$addToSet": ["tags": "x"] as Document])
+    }
+
+    @Test("increment is an $inc of the Int amount, negative for a decrement (ADR 0066)")
+    func incrementIsAnInc() {
+        #expect(FieldUpdate<Shape>.increment(\.views, by: 1).document == ["$inc": ["views": 1] as Document])
+        #expect(FieldUpdate<Shape>.increment(\.views, by: -2).document == ["$inc": ["views": -2] as Document])
+        let inc = FieldUpdate<Shape>.increment(\.views, by: 1).document["$inc"] as? Document
+        // `Int` is BSON's int64 primitive.
+        #expect(inc?["views"] is Int)
+    }
+
+    @Test("an embedded increment has its dotted path")
+    func embeddedIncrementIsDotted() {
+        let change = FieldUpdate<Shape>.increment(\.seo.hits, by: 1)
+        #expect(change.path == "seo.hits")
+        #expect(change.document == ["$inc": ["seo.hits": 1] as Document])
+    }
+
+    @Test("increments merge into one $inc beside $set")
+    func incrementsMergeBesideSet() {
+        let update = FieldUpdate<Shape>.updateDocument([
+            .set(\.title, to: "a"), .increment(\.views, by: 1), .increment(\.seo.hits, by: 2),
+        ])
+        #expect(
+            update == [
+                "$set": ["title": "a"] as Document,
+                "$inc": ["views": 1, "seo.hits": 2] as Document,
+            ])
+        #expect(update.keys.filter { $0 == "$inc" }.count == 1)
     }
 
     @Test("description renders the update document")
