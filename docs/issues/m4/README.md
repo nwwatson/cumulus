@@ -190,10 +190,10 @@ remove it.
 - [x] #410 — Gap: `Model.delete(on:)` doesn't report whether it removed a document (found designing #392; blocks #400)
 - [ ] #400 (12-port-loves)
 - [ ] #401 (13-port-admin-comment-moderation)
-- [ ] #390 (02-design-cache-store-and-fragment-caching) — `/design-api`, with the measurement
-- [ ] #395 (07-cache-store) (or closed as not planned by 02's ADR)
-- [ ] #396 (08-view-fragment-cache) (or closed as not planned by 02's ADR)
-- [ ] #402 (15-port-fragment-caching) (or closed with 08)
+- [x] #390 (02-design-cache-store-and-fragment-caching) — `/design-api`, with the measurement (ADR 0068: a cache hit costs ~6× the render it skips, so neither the store nor fragment caching is built; M4's "caching layer" was not pulled)
+- [x] #395 (07-cache-store) (closed as not planned 2026-12-15 by ADR 0068: nothing in M4 reads a store)
+- [x] #396 (08-view-fragment-cache) (closed as not planned 2026-12-15 by ADR 0068: a hit costs more than the render it skips)
+- [x] #402 (15-port-fragment-caching) (closed as not planned 2026-12-15 with #396, ADR 0068: `PostCard` renders uncached)
 - [ ] #403 (16-port-autosave)
 - [ ] #404 (17-m4-demo) — run the milestone demo (`docs/demos/m4/`)
 - [ ] Tick epic #21 and close it
