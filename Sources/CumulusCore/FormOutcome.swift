@@ -8,9 +8,10 @@ import Vapor
 ///
 /// Rails analogue: `redirect_to …, status: :see_other`,
 /// `render :new, status: :unprocessable_entity`, and a `respond_to` block
-/// answering `format.turbo_stream` or `format.json`, and `format.html`. Write actions must
-/// return this type, so returning a plain page does not compile: Turbo
-/// treats a 200 page answering a form as an error (ADR 0027 decision 4).
+/// answering `format.turbo_stream` or `format.json`, and `format.html`.
+/// Write actions must return this type, so returning a plain page does not
+/// compile: Turbo treats a 200 page answering a form as an error (ADR 0027
+/// decision 4).
 ///
 /// | Outcome | Turbo Stream request | Other requests |
 /// |---|---|---|

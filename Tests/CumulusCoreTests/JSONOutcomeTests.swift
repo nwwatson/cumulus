@@ -1,6 +1,7 @@
 import CumulusTesting
 import CumulusView
 import Foundation
+import Synchronization
 import Testing
 import Vapor
 import VaporTesting
@@ -38,6 +39,17 @@ private struct NoteForm: Template {
     }
 }
 
+/// How many times ``CountedForm`` rendered; only `?kind=counted` uses it.
+private let countedFormRenders = Mutex(0)
+
+/// A form that counts its renders, to show a JSON answer renders no page.
+private struct CountedForm: Template {
+    func render(into buffer: inout HTMLBuffer, context: RenderContext) {
+        countedFormRenders.withLock { $0 += 1 }
+        buffer.raw("<form></form>")
+    }
+}
+
 /// The page a redirect lands on: `notice=<notice or -> alert=<alert or ->`.
 private struct NotePage: Template {
     func render(into buffer: inout HTMLBuffer, context: RenderContext) {
@@ -57,6 +69,8 @@ private struct NotesController: Controller {
             return .invalid(
                 render(NoteForm(errors: ["Title can't be blank"])), json: ["errors": ["Title can't be blank"]]
             )
+        case "counted":
+            return .invalid(render(CountedForm()), json: ["errors": ["Counted."]])
         case "plain-invalid":
             return .invalid(render(NoteForm(errors: ["Invalid."])))
         case "plain-redirect":
@@ -169,6 +183,47 @@ struct JSONOutcomeTests {
             try await app.testing().test(.GET, "/page", headers: browser.headers) { response in
                 #expect(response.body.string == "notice=Saved. alert=Look.")
             }
+        }
+    }
+
+    @Test("the JSON answer leaves an incoming flash for the next rendered page")
+    func jsonKeepsIncomingFlash() async throws {
+        try await withNoteApp { app, _ in
+            var browser = try await formTokenBrowser(app.testing())
+            try await app.testing().test(.POST, "/notes?kind=plain-redirect", headers: browser.headers) {
+                response in
+                #expect(response.status == .seeOther)
+                browser.absorb(response.headers, body: response.body)
+            }
+            try await app.testing().test(.POST, "/notes", headers: accepting(browser.headers, jsonAccept)) {
+                response in
+                #expect(response.status == .ok)
+                #expect(flashCookies(response).isEmpty)
+                browser.absorb(response.headers, body: response.body)
+            }
+            try await app.testing().test(.GET, "/page", headers: browser.headers) { response in
+                #expect(response.body.string == "notice=Plain. alert=-")
+            }
+        }
+    }
+
+    @Test("invalid with json: renders no page for a JSON request")
+    func jsonRendersNoPage() async throws {
+        try await withNoteApp { app, _ in
+            let browser = try await formTokenBrowser(app.testing())
+            let before = countedFormRenders.withLock { $0 }
+            try await app.testing().test(
+                .POST, "/notes?kind=counted", headers: accepting(browser.headers, jsonAccept)
+            ) { response in
+                #expect(response.status == .unprocessableEntity)
+                #expect(response.headers.contentType == .json)
+            }
+            #expect(countedFormRenders.withLock { $0 } == before)
+            try await app.testing().test(.POST, "/notes?kind=counted", headers: browser.headers) { response in
+                #expect(response.status == .unprocessableEntity)
+                #expect(response.body.string == "<form></form>")
+            }
+            #expect(countedFormRenders.withLock { $0 } == before + 1)
         }
     }
 
