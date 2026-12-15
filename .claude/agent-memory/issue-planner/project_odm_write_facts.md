@@ -132,3 +132,29 @@ Document, to: Document)` sets `multi: true`; a `to:` of `$` operators is an
 update. Same `UpdateReply` (`updatableCount` = `n`), same read-writeErrors-
 first rule. MongoKitten ignores task cancellation mid-command, so a loop
 that should stop on cancel needs its own `Task.checkCancellation()`.
+
+**`$inc` facts (#392, ADR 0066, probed 2026-12-15 on mongod 7.0.50 via
+mongosh; stub-probed swiftc 6.4.2 + 6.2-noble)**
+- All `$inc` refusals are `ok: 1` + `writeErrors`, so `updateAll`'s
+  existing check maps them to `UpdateAllFailed`: past `Int64.max` = code
+  2 (value unchanged), non-numeric stored value = code 14, `$inc` + `$set`
+  on one path = code 40. Missing field → int64 `by`; stored int32 + int64
+  amount → int64; `by: 0` → `n: 1, nModified: 0`.
+- In the BSON package `Int` IS the int64 `Primitive` on 64-bit platforms
+  and `Int64` is **not** a `Primitive` (only under a 32-bit flag). An ADR
+  or issue that says "`Int64` in the document" means a plain `Int`; pin
+  the wire type with a `{$type: "long"}` count, not a Swift cast.
+- A single-overload `KeyPath<M, Int>` factory refuses other field types
+  with `cannot convert value of type 'KeyPath<Post, String>' to expected
+  argument type 'KeyPath<Post, Int>'` (same for `Optional<Int>`, `Int32`,
+  `Double`), identical on both toolchains, with `set`/`addToSet` overloads
+  present.
+- A signature-only diagnostic can be probed on a 30-line stub (same
+  overload set) in seconds when the worktree has no `.build`; the real
+  module is then covered by the CompileFail harness's positive control.
+- `Tests/CumulusDataTests/CompileFail/` is excluded as a directory: a new
+  fixture needs no `Package.swift` edit. Status-line pointers ("extended
+  by 00NN") on an older ADR are added by the extending PR (0054 did it to
+  0046); the body stays untouched.
+- A caller-started `mongo:7` may be on `localhost:27017` in pipeline runs
+  (it was for #392), unlike earlier planner sessions; check `docker ps`.
