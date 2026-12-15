@@ -395,7 +395,7 @@ this preset's.
   `HTMLSanitizer.comment` (`--preset comment`, the ADR 0065 grammar plus the
   exact `rel="nofollow noopener" target="_blank"` pair on every `a`):
   `links-checked=10444` and `parsed=40666 outputs-with-findings=0`, run on
-  2026-12-15 on the tree on top of master `f3b723b` (`Sources/` unchanged)
+  2026-12-15 at commit `24d57e8` (`Sources/` unchanged from `f3b723b`)
   over the 42 comment corpus payloads, the 624 main corpus payloads and the
   two 20,000-input generated sequences. Recorded in
   `tools/review/sanitizer-oracle/baseline-comment.txt`.
