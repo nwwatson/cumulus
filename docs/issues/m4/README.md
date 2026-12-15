@@ -47,7 +47,7 @@ comments controller, `autosave_controller.js`, `posts/_post.html.erb`,
 | Loves | Unique per `(post, identity)`, `counter_cache`. The route is a singular nested resource (`resource :love`), which Cumulus can't declare. | 03; 04; 12 |
 | Comment-reply notification mail | Mailer, job, a 30-day signed token. It only fires for fediverse replies today (no reply UI). **The unsubscribe link is a GET to a DELETE-only route, so it is broken in Prose.** | none: moved to M5 (decision 1) |
 | Cache store `cache.fetch(key, expiresIn:)` | Prose caches in two places: the post-card fragment and `NavigationItem.for_location`. prose-swift has no `NavigationItem`. There is no HTTP caching. Compiled templates make fragment caching's value an open question, so the ADR measures first. | 02 design; 07; 08; 15 |
-| Post versioning with restore | Snapshot after update with a 5-minute cooldown, a manual "Save version", restore, a Diffy diff, and a cap of 50. **`PrunePostVersionsJob` is never enqueued**: pruning is inline, and ADR 0040 / PRD §4.5 are wrong to say it is enqueued per post. Needs nested `index`/`show` and a member under a nested resource. | 03; 09 |
+| Post versioning with restore | Snapshot after update with a 5-minute cooldown, a manual "Save version", restore, a Diffy diff, and a cap of 50. **`PrunePostVersionsJob` is never enqueued**: pruning is inline. ADR 0040 and PRD §4.5 said it was enqueued per post; #397 corrected both. Needs nested `index`/`show` and a member under a nested resource. | 03; 09 |
 | Turbo Streams over WebSocket | **No M4 need.** Every `broadcast_*_to` in Prose is admin-only and M5: AI chat (`ai_response_job.rb`), AI images, exports, membership-tier sync. No public page subscribes, and comments and loves are not broadcast. | none: moved to M5 (decision 3) |
 
 The survey turned up things the epic didn't list:
@@ -182,17 +182,18 @@ remove it.
 - [x] #393 (05-view-comment-sanitizer-preset) — `/design-api`, then build
 - [x] #409 — Review: extend the html5lib sanitizer oracle to the comment preset (follow-up from #393)
 - [x] #392 (04-odm-counter-increment) — `/design-api` (ADR 0046 amendment), then build
-- [ ] #394 (06-core-turbo-stream-responses)
-- [ ] #397 (09-port-post-versions-and-restore) (after 03; independent of 06)
+- [x] #394 (06-core-turbo-stream-responses)
+- [x] #397 (09-port-post-versions-and-restore) (after 03; independent of 06)
 - [ ] #398 (10-port-subscribe-form-turbo-stream)
+- [ ] Browser check: the vendored Turbo 8.0.23 applies a stream answer to a form submit (follow-up from #394; run with the first stream port, #398)
 - [ ] #399 (11-port-comments)
 - [ ] #410 — Gap: `Model.delete(on:)` doesn't report whether it removed a document (found designing #392; blocks #400)
 - [ ] #400 (12-port-loves)
 - [ ] #401 (13-port-admin-comment-moderation)
-- [ ] #390 (02-design-cache-store-and-fragment-caching) — `/design-api`, with the measurement
-- [ ] #395 (07-cache-store) (or closed as not planned by 02's ADR)
-- [ ] #396 (08-view-fragment-cache) (or closed as not planned by 02's ADR)
-- [ ] #402 (15-port-fragment-caching) (or closed with 08)
+- [x] #390 (02-design-cache-store-and-fragment-caching) — `/design-api`, with the measurement (ADR 0068: a cache hit costs ~6× the render it skips, so neither the store nor fragment caching is built; M4's "caching layer" was not pulled)
+- [x] #395 (07-cache-store) (closed as not planned 2026-12-15 by ADR 0068: nothing in M4 reads a store)
+- [x] #396 (08-view-fragment-cache) (closed as not planned 2026-12-15 by ADR 0068: a hit costs more than the render it skips)
+- [x] #402 (15-port-fragment-caching) (closed as not planned 2026-12-15 with #396, ADR 0068: `PostCard` renders uncached)
 - [ ] #403 (16-port-autosave)
 - [ ] #404 (17-m4-demo) — run the milestone demo (`docs/demos/m4/`)
 - [ ] Tick epic #21 and close it

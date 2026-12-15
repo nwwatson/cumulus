@@ -1,5 +1,7 @@
 import CumulusView
 import Testing
+import Vapor
+import VaporTesting
 
 @testable import CumulusCore
 
@@ -60,6 +62,49 @@ struct RoutePathTests {
         #expect(
             ProseRoutes.posts.path().query(["page": "2"]).query(["q": "x"]).description == "/posts?page=2&q=x"
         )
+    }
+
+    @Test("anchor appends a fragment, after any query")
+    func anchorAppendsAFragment() {
+        #expect(ProseRoutes.posts.path("a").anchor("comment_1").description == "/posts/a#comment_1")
+        #expect(
+            ProseRoutes.posts.path().query(["page": "2"]).anchor("c1").description == "/posts?page=2#c1")
+        #expect(ProseRoutes.posts.path("a").anchor("").description == "/posts/a")
+    }
+
+    @Test("query after anchor goes before the fragment")
+    func queryAfterAnchorGoesBeforeTheFragment() {
+        #expect(
+            ProseRoutes.posts.path("a").anchor("c1").query(["page": "2"]).description == "/posts/a?page=2#c1")
+        #expect(
+            ProseRoutes.posts.path().query(["page": "2"]).anchor("c1").query(["q": "x"]).description
+                == "/posts?page=2&q=x#c1")
+    }
+
+    @Test("a second anchor replaces the first")
+    func aSecondAnchorReplacesTheFirst() {
+        #expect(ProseRoutes.posts.path("a").anchor("one").anchor("two").description == "/posts/a#two")
+        #expect(ProseRoutes.posts.path("a").anchor("one").anchor("").description == "/posts/a#one")
+    }
+
+    @Test("an anchor is percent-encoded outside RFC 3986's fragment set")
+    func anchorIsPercentEncoded() {
+        #expect(ProseRoutes.root.path().anchor(#"a#b%c d"e"#).description == "/#a%23b%25c%20d%22e")
+        #expect(ProseRoutes.root.path().anchor("é").description == "/#%C3%A9")
+        #expect(ProseRoutes.root.path().anchor("a:b@c/d?e").description == "/#a:b@c/d?e")
+        #expect(ProseRoutes.root.path().anchor("!$&'()*+,;=").description == "/#!$&'()*+,;=")
+        #expect(ProseRoutes.root.path().anchor("A-z_0.9~").description == "/#A-z_0.9~")
+    }
+
+    @Test("an anchored redirect carries the fragment in Location")
+    func anchorInARedirect() async throws {
+        try await withApp { app in
+            try app.cumulus.secrets.configure()
+            let response = try await FormOutcome.redirect(to: ProseRoutes.posts.path("a").anchor("comment_1"))
+                .encodeResponse(for: Request(application: app, on: app.eventLoopGroup.next()))
+            #expect(response.status == .seeOther)
+            #expect(response.headers.first(name: .location) == "/posts/a#comment_1")
+        }
     }
 
     @Test("RoutePath renders through HTMLBuffer.text escaped like any value")
