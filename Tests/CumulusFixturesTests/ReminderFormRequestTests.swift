@@ -152,6 +152,58 @@ struct ReminderFormRequestTests {
         }
     }
 
+    /// The real plugin, the token cookie and the stream together (#394,
+    /// ADR 0063): Turbo's `Accept` gets the form back as a stream, and the
+    /// streamed form posts again.
+    @Test("a save with Turbo's Accept replaces the form with a stream, and that form submits again")
+    func streamedSaveReplacesTheForm() async throws {
+        try await withSeeded { app, db, reminder in
+            var browser = TestBrowser()
+            var form = try await loadForm(app, reminder, into: &browser)
+            let title = "Water the fern"
+            let index = try #require(form.entries.lastIndex { $0.name == "title" })
+            form.entries[index].value = title
+
+            // No `X-CSRF-Token`, so only the form's field can pass the check:
+            // the second submit proves the streamed form's own field.
+            var headers = browser.turboStreamHeaders
+            headers.remove(name: "X-CSRF-Token")
+            headers.replaceOrAdd(name: .contentType, value: "application/x-www-form-urlencoded")
+            var streamed: RenderedForm?
+            try await app.testing().test(
+                .POST, Routes.reminders.path(reminder.id.hexString).description,
+                headers: headers, body: ByteBuffer(string: form.urlEncodedBody)
+            ) { response in
+                #expect(response.status == .ok)
+                #expect(
+                    response.headers.first(name: .contentType) == "text/vnd.turbo-stream.html; charset=utf-8")
+                let streams = try RenderedTurboStreams(response.body.string)
+                #expect(streams.map(\.action) == ["replace"])
+                #expect(streams.map(\.target) == ["reminder_form"])
+                streamed = try RenderedForm(try #require(streams.first).html, id: "reminder_form")
+                browser.absorb(response.headers, body: response.body)
+            }
+            let again = try #require(streamed)
+            #expect(again["title"] == title)
+            #expect(again["authenticity_token"] == browser.formToken)
+            #expect(again["_method"] == "patch")
+
+            var expected = reminder
+            expected.title = title
+            #expect(try await Reminder.find(\.id, reminder.id, on: db) == expected)
+
+            try await app.testing().test(
+                .POST, Routes.reminders.path(reminder.id.hexString).description,
+                headers: headers, body: ByteBuffer(string: again.urlEncodedBody)
+            ) { response in
+                #expect(response.status == .ok)
+                let streams = try RenderedTurboStreams(response.body.string)
+                #expect(streams.map(\.target) == ["reminder_form"])
+            }
+            #expect(try await Reminder.find(\.id, reminder.id, on: db) == expected)
+        }
+    }
+
     @Test("an invalid submit re-renders the submitted values and the errors with a 422")
     func invalidSubmitRerenders() async throws {
         try await withSeeded { app, db, reminder in

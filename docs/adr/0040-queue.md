@@ -27,8 +27,11 @@ What prose-rails runs in M3's scope:
   `SendScheduledNewslettersJob` every minute; `SendDigestsJob("weekly")` at
   `0 8 * * 1` and `SendDigestsJob("monthly")` at `0 8 1 * *`, in UTC.
   `sync_stripe_subscriptions` (daily, 3am) is M5. **`PrunePostVersionsJob`
-  is not recurring** — it is enqueued per post — and is M4, with versions;
-  PRD §4.5 listed it by mistake.
+  is not recurring**, and PRD §4.5 listed it by mistake. It is not enqueued
+  either: nothing calls `perform_later` on it. Prose prunes inline, in
+  `Post::Versionable#create_version!`, keeping the newest 50, and the M4
+  port does the same with no job (corrected 2026-12-15, #397; this line
+  first said the job "is enqueued per post").
 - **No retry policy.** `ApplicationJob` declares none. The jobs are
   idempotent instead: a unique `NewsletterDelivery` row per subscriber,
   `subscribers_notified_at` claimed before enqueue, the `last_digest_at`

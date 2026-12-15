@@ -6,8 +6,9 @@ import Vapor
 /// ADR 0028). Rails analogue: `RemindersController#edit` and `#update`.
 ///
 /// The fixture's one write path: `update` decodes `Reminder.Draft` with
-/// `req.form`, saves, and answers 303, or 422 with the form re-rendered
-/// from the submitted values. `edit` returns the concrete
+/// `req.form`, saves, and answers Turbo with a stream replacing the form
+/// (#394, ADR 0063) and every other request with a 303, or answers 422 with
+/// the form re-rendered from the submitted values. `edit` returns the concrete
 /// `Rendered<RemindersEdit>`, not `some AsyncResponseEncodable`, which
 /// Swift 6.2.4 can hang on (#194).
 struct RemindersController: Controller {
@@ -26,7 +27,10 @@ struct RemindersController: Controller {
             return .invalid(
                 render(RemindersEdit(reminder: reminder, notes: notes, errors: failed.errors.fullMessages)))
         }
-        return .redirect(to: Routes.reminders.editPath(id))
+        let notes = try await Note.all(on: req.db)
+        return .stream(
+            .replace("reminder_form", ReminderForm(reminder: reminder, notes: notes, errors: [])),
+            orRedirect: Routes.reminders.editPath(id))
     }
 
     /// The stored reminder whose id is `id`; a 404 for an id that is not

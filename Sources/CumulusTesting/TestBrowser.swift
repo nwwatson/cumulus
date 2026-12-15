@@ -24,6 +24,23 @@ import Vapor
 /// }
 /// ```
 ///
+/// A write answering `FormOutcome.stream` answers its streams to
+/// ``turboStreamHeaders``, which ``RenderedTurboStreams`` reads back
+/// (ADR 0063 decision 7); the same request with ``headers`` gets the 303:
+///
+/// ```swift
+/// try await app.testing().test(
+///     .POST, "posts/hello/comments", headers: browser.turboStreamHeaders,
+///     beforeRequest: { try $0.content.encode(["body": "Nice post"], as: .urlEncodedForm) }
+/// ) { res in
+///     #expect(res.status == .ok)
+///     #expect(res.headers.contentType == .turboStream)
+///     let streams = try RenderedTurboStreams(res.body.string)
+///     #expect(streams.map(\.action) == ["append"])
+///     #expect(streams[0].target == "comments")
+/// }
+/// ```
+///
 /// It sends no requests, so it needs neither `VaporTesting` nor `Testing`.
 /// The token comes from the page's `<meta name="csrf-token">`, never from
 /// the cookie: a layout that forgets `{ context.csrfMetaTags }` fails the
@@ -73,6 +90,20 @@ public struct TestBrowser: Sendable {
         if let formToken {
             headers.add(name: "X-CSRF-Token", value: formToken)
         }
+        return headers
+    }
+
+    /// ``headers`` plus the `Accept` Turbo 8.0.23 sends with a form
+    /// submission, `text/vnd.turbo-stream.html, text/html,
+    /// application/xhtml+xml`, so a write action answering
+    /// `FormOutcome.stream` answers with its streams (ADR 0063 decision 7).
+    /// Send ``headers`` instead for the JavaScript-off answer, the 303.
+    ///
+    /// Rails analogue: `post comments_path, as: :turbo_stream` in an
+    /// integration test.
+    public var turboStreamHeaders: HTTPHeaders {
+        var headers = headers
+        headers.add(name: .accept, value: "text/vnd.turbo-stream.html, text/html, application/xhtml+xml")
         return headers
     }
 

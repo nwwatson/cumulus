@@ -6,12 +6,6 @@
     { context.csrfMetaTags }
   </head>
   <body>
-    <form id="reminder_form" action={ Routes.reminders.path(reminder.id.hexString) } method="post">
-      { context.csrfTokenField }
-      <input type="hidden" name="_method" value="patch">
-      <FormErrors messages={ errors } />
-      <ReminderFields reminder={ reminder } notes={ notes } />
-      <button>Save</button>
-    </form>
+    <ReminderForm reminder={ reminder } notes={ notes } errors={ errors } />
   </body>
 </html>

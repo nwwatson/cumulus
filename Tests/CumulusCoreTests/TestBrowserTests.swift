@@ -85,6 +85,24 @@ struct TestBrowserTests {
         #expect(browser.formToken == "second")
     }
 
+    @Test("turboStreamHeaders are headers plus Turbo's exact Accept")
+    func turboStreamHeaders() {
+        let accept = "text/vnd.turbo-stream.html, text/html, application/xhtml+xml"
+        var browser = TestBrowser()
+        #expect(browser.turboStreamHeaders[.accept] == [accept])
+        #expect(browser.turboStreamHeaders.count == 1)
+
+        browser.absorb(
+            setCookies("form_token=a.b; Path=/", "flash=f; Path=/"),
+            body: ByteBuffer(string: #"<meta name="csrf-token" content="tok">"#))
+        let headers = browser.turboStreamHeaders
+        #expect(headers[.cookie] == browser.headers[.cookie])
+        #expect(headers[.init("X-CSRF-Token")] == ["tok"])
+        #expect(headers[.accept] == [accept])
+        #expect(headers.count == browser.headers.count + 1)
+        #expect(browser.headers[.accept].isEmpty)
+    }
+
     @Test(
         "the token RenderContext writes reads back exactly",
         arguments: ["plain", #"a"b"#, "a<b", "a>b", "a&b", "a'b", #"&amp;"<>'"#])
