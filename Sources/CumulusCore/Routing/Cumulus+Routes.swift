@@ -145,8 +145,8 @@ enum RouteHandler {
         return { req, value in try await bound(req, value).encodeResponse(for: req) }
     }
 
-    /// A two-value member action on `controller` (``NestedResources``'
-    /// `destroy`), its result encoded.
+    /// A two-value member action on `controller` (a ``NestedResources``
+    /// member action, or a ``NestedMember``), its result encoded.
     static func bind<C: Controller, Q: Sendable, P: Sendable>(
         _ action: @Sendable (C) -> @Sendable (Request, Q, P) async throws -> any AsyncResponseEncodable,
         to controller: C
@@ -175,8 +175,9 @@ enum RouteHandler {
             action: action)
     }
 
-    /// A member action of a nested resource, reached at a path with two
-    /// placeholders (ADR 0057). Either value failing to parse is a 404 before
+    /// A member action of a nested resource (`show`, `update`, `destroy` or a
+    /// ``NestedMember``), reached at a path with two placeholders (ADR 0057,
+    /// ADR 0064). Either value failing to parse is a 404 before
     /// any filter.
     static func member<Q: LosslessStringConvertible & Sendable, P: LosslessStringConvertible & Sendable>(
         placeholders outer: String, _ inner: String, filters: [any BeforeFilter],

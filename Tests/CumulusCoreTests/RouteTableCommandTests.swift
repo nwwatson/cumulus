@@ -216,6 +216,48 @@ struct RouteTableCommandTests {
         }
     }
 
+    /// ADR 0064: every nested route is printed with its verb and path; the
+    /// hidden `_method` handler is not.
+    @Test("lists every nested route with its verb, path and action")
+    func listsNestedRoutes() async throws {
+        try await withApp { app in
+            try app.cumulus.secrets.configure()
+            try app.cumulus.routes(NestedRoutes.self)
+            let console = CapturingConsole()
+            var context = CommandContext(console: console, input: CommandInput(arguments: ["App"]))
+            context.application = app
+            try await app.asyncCommands.commands["routes"]!.run(using: &context)
+            #expect(console.lines == RouteTableFormat.lines(app.cumulus.routeTable))
+
+            let cells = console.lines.map { line in
+                line.split(separator: try! Regex("  +")).map(String.init)
+            }
+            let expected: [[String]] = [
+                ["POST", "/posts/:slug/love", "LovesController#create"],
+                ["DELETE", "/posts/:slug/love", "LovesController#destroy"],
+                ["POST", "/posts/:slug/comments", "CommentsController#create"],
+                ["PATCH", "/posts/:slug/comments/:id", "CommentsController#update"],
+                ["PUT", "/posts/:slug/comments/:id", "CommentsController#update"],
+                ["DELETE", "/posts/:slug/comments/:id", "CommentsController#destroy"],
+                ["GET", "/admin/drafts/:id/post_versions", "PostVersionsController#index"],
+                ["POST", "/admin/drafts/:id/post_versions", "PostVersionsController#create"],
+                ["GET", "/admin/drafts/:id/post_versions/:version_id", "PostVersionsController#show"],
+            ]
+            for row in expected {
+                #expect(cells.contains { Array($0.prefix(3)) == row }, "missing \(row)")
+            }
+            let restore = cells.first {
+                $0.count >= 3 && $0[0] == "POST"
+                    && $0[1] == "/admin/drafts/:id/post_versions/:version_id/restore"
+            }
+            #expect(
+                restore?[2].hasPrefix("PostVersionsController (CumulusCoreTests/NestedRoutesTests.swift:")
+                    == true)
+            #expect(
+                !cells.contains { $0.count >= 2 && $0[0] == "POST" && $0[1] == "/posts/:slug/comments/:id" })
+        }
+    }
+
     @Test("an empty table prints the no-routes line")
     func emptyTable() {
         #expect(RouteTableFormat.lines([]) == ["no routes registered"])

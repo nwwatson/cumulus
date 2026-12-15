@@ -17,9 +17,10 @@ public struct RouteEntry: Sendable, Hashable {
     /// `PostsController` for `Admin.PostsController`.
     public let controller: String
 
-    /// The REST role for a `Resources`, `Resource` or `NestedResources` row
-    /// (`index`, `new`, `create`, `show`, `edit`, `update`, `destroy`); `nil`
-    /// for `Root`, `Get`, `PostRoute` and `Member`.
+    /// The REST role for a `Resources`, `Resource`, `NestedResources` or
+    /// `NestedResource` row (`index`, `new`, `create`, `show`, `edit`,
+    /// `update`, `destroy`); `nil` for `Root`, `Get`, `PostRoute`, `Member`
+    /// and `NestedMember`.
     public let action: String?
 
     /// The `#fileID` of the declaration: `App/routes.swift`.
@@ -32,8 +33,9 @@ public struct RouteEntry: Sendable, Hashable {
     public let filters: [String]
 
     /// The member param's type name (`String`), or `nil` for a collection
-    /// route. A ``NestedResources`` row lists every placeholder's type, in
-    /// path order: `ObjectId, ObjectId` (ADR 0057).
+    /// route. A ``NestedResources`` or ``NestedMember`` row lists every
+    /// placeholder's type, in path order: `ObjectId, ObjectId` (ADR 0057,
+    /// ADR 0064).
     public let parameter: String?
 
     /// The param's constraint (`slug`), or `nil`.

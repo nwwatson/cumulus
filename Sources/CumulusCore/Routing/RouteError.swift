@@ -30,8 +30,9 @@ public enum RouteError: Error, Equatable, CustomStringConvertible {
     case postChecksFormToken(path: String, file: String, line: Int)
 
     /// A route whose path names one placeholder twice: a ``NestedResources``
-    /// whose `param` is its parent's. `req.parameters` would hold one value
-    /// for both (ADR 0057 decision 3).
+    /// whose `param` is its parent's, or a ``NestedMember`` under such a
+    /// `NestedResources`. `req.parameters` would hold one value for both
+    /// (ADR 0057 decision 3, ADR 0064 decision 5).
     case duplicatePlaceholder(path: String, name: String, file: String, line: Int)
 
     public var description: String {
