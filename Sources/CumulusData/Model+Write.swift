@@ -198,20 +198,38 @@ extension Model {
         return pipeline
     }
 
-    /// Removes the stored document that has this model's `_id`. Rails
-    /// analogue: `post.destroy`, except that nothing runs around the delete
-    /// and nothing cascades (ADR 0026 §1).
+    /// Removes the stored document that has this model's `_id`, and reports
+    /// whether this call removed it. Rails analogue: `post.destroy`, plus the
+    /// affected-row check `counter_cache` makes before it decrements; nothing
+    /// runs around the delete and nothing cascades (ADR 0026 §1).
     ///
-    /// Deleting a document that is already gone does nothing and does not
-    /// throw, so a resubmitted delete form is harmless.
-    public func delete(on db: Database) async throws {
-        // The reply is not read. Its count is zero for a missing document,
-        // which is not an error; its `writeErrors` is deliberately ignored
-        // because no refusal of a delete by `_id` could be provoked on mongod
-        // 8 (capped and validated collections delete normally), and a
-        // command-level failure is thrown by the driver. Surface it here if
-        // one is ever found.
-        _ = try await db.mongo[Self.collection].deleteOne(where: ["_id": id])
+    /// Returns `true` when this call removed the document, and `false` when
+    /// no document had this `_id` (never created, or already deleted by this
+    /// process or another). A missing document does not throw, so a
+    /// resubmitted delete form is harmless. Of two concurrent deletes of one
+    /// document, exactly one returns `true`, so a caller can keep a counter
+    /// right by acting only on `true`:
+    ///
+    /// ```swift
+    /// if try await love.delete(on: req.db) {
+    ///     try await Post.where(\.id == post.id)
+    ///         .updateAll(.increment(\.lovesCount, by: -1), on: req.db)
+    /// }
+    /// ```
+    ///
+    /// The result is discardable: `try await post.delete(on: db)` as a
+    /// statement is unchanged. A `try?` call needs `_ = try? await …`.
+    ///
+    /// ADR 0026 §1, ADR 0067.
+    @discardableResult
+    public func delete(on db: Database) async throws -> Bool {
+        // The count is read; `writeErrors` is deliberately ignored because no
+        // refusal of a delete by `_id` could be provoked on mongod 8 (capped
+        // and validated collections delete normally), and a command-level
+        // failure is thrown by the driver. Surface it here if one is ever
+        // found.
+        let reply = try await db.mongo[Self.collection].deleteOne(where: ["_id": id])
+        return reply.deletes > 0
     }
 
     /// The field error for a duplicate key on one of the single-field unique
