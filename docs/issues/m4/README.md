@@ -186,7 +186,7 @@ remove it.
 - [x] #397 (09-port-post-versions-and-restore) (after 03; independent of 06)
 - [ ] #398 (10-port-subscribe-form-turbo-stream)
 - [ ] Browser check: the vendored Turbo 8.0.23 applies a stream answer to a form submit (follow-up from #394; run with the first stream port, #398)
-- [ ] #399 (11-port-comments)
+- [x] #399 (11-port-comments) — prose-swift PR #32
 - [ ] #410 — Gap: `Model.delete(on:)` doesn't report whether it removed a document (found designing #392; blocks #400)
 - [ ] #400 (12-port-loves)
 - [ ] #401 (13-port-admin-comment-moderation)
