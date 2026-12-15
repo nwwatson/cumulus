@@ -92,3 +92,27 @@ autosave (JSON clients get the HTML 422), M4 Turbo Streams. Related:
   precedents ADR 0029 line 256 and ADR 0026 line 269). Check `git log -- docs/adr/X` first: the
   new ADR's own PR may already have added some. If the older ADR has no contradicted sentence
   (ADR 0032 here), say so in the plan and add forward pointers only.
+
+**Turbo Stream responses (#394, ADR 0063, planned 2026-12-15 on master d779901):**
+- Read from the vendored 8.0.23 file: `FormSubmission.prepareRequest` prepends
+  `text/vnd.turbo-stream.html` to `Accept` for every non-GET (or `data-turbo-stream`);
+  `StreamObserver.inspectFetchResponse` takes any response whose content type starts with that
+  string, at any status, and `preventDefault`s the form's own handling.
+- `HTTPMediaType ==` (Vapor) ignores parameters and treats `*` as a wildcard, so
+  `contentType == .turboStream` does not pin the charset and must not be the Accept test. Pin the
+  raw header string; match Accept on type/subtype by hand.
+- `PublicTypeNameTests` pins CumulusTesting's public names as a literal list in two places; any
+  new public type there edits both. CumulusView/Core names are scanned with no list.
+- The fixture app is a library and cannot be served: a "verify by hand in the fixture app"
+  criterion means a scratch `cumulus new --path` app or prose-swift, and a plan should say what
+  the PR writes when no browser is available.
+- An issue's `vendor/README.md` is `Sources/cumulus/AppTemplate/vendor/README.md`; editing it is a
+  generator change (extra CLI test run), so check whether the criterion is already met first.
+- Probed on 6.4.2 and 6.2.4 with stand-in types: passing a `Rendered<Page>` to a variadic
+  `TurboStream...` parameter says `cannot convert value of type 'Rendered<Page>' to expected
+  argument type 'TurboStream'`; a `RandomAccessCollection` with a labelled-tuple `Element` is
+  `Sendable` and supports `map(\.action)`.
+- `CumulusCoreTests` has module-level `CommentsController`/`LovesController`
+  (NestedRoutesTests.swift); new test files there need private or distinct names.
+- An issue labelled `complexity:high` before its design ADR can come out medium once the ADR
+  cuts scope (same pattern as #302); list each ADR-vs-criteria disagreement in a table.

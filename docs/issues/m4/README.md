@@ -182,9 +182,10 @@ remove it.
 - [x] #393 (05-view-comment-sanitizer-preset) — `/design-api`, then build
 - [ ] #409 — Review: extend the html5lib sanitizer oracle to the comment preset (follow-up from #393)
 - [x] #392 (04-odm-counter-increment) — `/design-api` (ADR 0046 amendment), then build
-- [ ] #394 (06-core-turbo-stream-responses)
+- [x] #394 (06-core-turbo-stream-responses)
 - [x] #397 (09-port-post-versions-and-restore) (after 03; independent of 06)
 - [ ] #398 (10-port-subscribe-form-turbo-stream)
+- [ ] Browser check: the vendored Turbo 8.0.23 applies a stream answer to a form submit (follow-up from #394; run with the first stream port, #398)
 - [ ] #399 (11-port-comments)
 - [ ] #410 — Gap: `Model.delete(on:)` doesn't report whether it removed a document (found designing #392; blocks #400)
 - [ ] #400 (12-port-loves)

@@ -31,8 +31,10 @@ engine ships so its own test suite has something real to boot.
   - `RemindersController`
     (`Sources/CumulusFixtures/Controllers/RemindersController.swift`), whose
     `edit(_:id:)` renders the reminder form and `update(_:id:)` decodes it
-    with `req.form`, saves, and answers a `FormOutcome` — 303, or 422 with
-    the submitted values (#211, ADR 0027). `edit` returns the concrete
+    with `req.form`, saves, and answers a `FormOutcome` — a stream
+    replacing `reminder_form` with `ReminderForm` for Turbo's `Accept` and
+    a 303 otherwise (#394, ADR 0063), or 422 with the submitted values
+    (#211, ADR 0027). `edit` returns the concrete
     `Rendered<RemindersEdit>` because of #194.
 - **One route table** — `Routes` (`Sources/CumulusFixtures/Routes.swift`),
   an `enum Routes: RouteDefinition` (ADR 0010) with `Root(PagesController.home)`
@@ -51,16 +53,19 @@ engine ships so its own test suite has something real to boot.
   its `<link rel="stylesheet" href={ context.assetPath("fixture.css") }>` is
   the integration test of `RenderContext.assetPath` (#116, ADR 0011), and
   `configure` mounts `app.assets` the way the generated app does.
-- **Three components** — `views/components/greeting.html`, compiled to
-  `Greeting`; and the reminder form's `views/components/reminder_fields.html`
+- **Four components** — `views/components/greeting.html`, compiled to
+  `Greeting`; the reminder form's `views/components/reminder_fields.html`
   and `views/components/form_errors.html` (ADR 0028's error box), compiled
-  to `ReminderFields` and `FormErrors` (#211).
+  to `ReminderFields` and `FormErrors` (#211); and
+  `views/components/reminder_form.html`, compiled to `ReminderForm`, the
+  `<form id="reminder_form">` itself, which the edit page renders and
+  `update` streams (#394).
 - **Two pages** — `views/pages/home.html`, compiled to `PagesHome`, which
   uses both the layout and the `Greeting` component; and
   `views/reminders/edit.html`, compiled to `RemindersEdit`, a whole document
   with no `@layout` whose `<head>` writes `{ context.csrfMetaTags }` and
-  whose `<form id="reminder_form">` writes `{ context.csrfTokenField }` and
-  `_method` (#211). Only the real plugin proves what the compiler emits for
+  whose `<ReminderForm>` writes `{ context.csrfTokenField }` and `_method`
+  (#211). Only the real plugin proves what the compiler emits for
   a textarea's leading newline, escaped values and `selected`/`checked`, so
   the round-trip tests need it here. `layouts/public.html` is unchanged:
   `FixtureTemplateTests` pins its bytes.
