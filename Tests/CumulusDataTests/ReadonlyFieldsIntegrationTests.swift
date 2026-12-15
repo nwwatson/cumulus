@@ -83,6 +83,31 @@ struct ReadonlyFieldsIntegrationTests {
         }
     }
 
+    @Test("a save of a copy read before an increment keeps the count (ADR 0066 §3)")
+    func saveAfterIncrementKeepsCount() async throws {
+        try await withClaimables { db async throws in
+            var post = claimable("inc")
+            try await post.create(on: db)
+            var stale = try await Claimable.find(\.id, post.id, on: db)
+            let byID = Claimable.where(\.id == post.id)
+
+            for _ in 0..<3 {
+                #expect(try await byID.updateAll(.increment(\.count, by: 1), on: db) == 1)
+            }
+
+            stale.title = "Edited"
+            try await stale.save(on: db)
+            #expect(stale.count == 0)  // the value keeps what it carried
+
+            let stored = try await Claimable.find(\.id, post.id, on: db)
+            #expect(stored.count == 3)
+            #expect(stored.title == "Edited")
+
+            #expect(try await byID.updateAll(.increment(\.count, by: 1), on: db) == 1)
+            #expect(try await Claimable.find(\.id, post.id, on: db).count == 4)
+        }
+    }
+
     @Test("create writes a readonly field; save never does, even when the value carries one")
     func createWritesSaveDoesNot() async throws {
         try await withClaimables { db async throws in
