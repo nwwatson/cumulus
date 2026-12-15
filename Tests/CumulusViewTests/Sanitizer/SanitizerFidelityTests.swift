@@ -5,6 +5,8 @@ import Testing
 
 /// What real rich text keeps and loses: Lexxy 0.9.32 output and Prose's
 /// YouTube partial, against goldens in `Fixtures/fidelity/` (see its README).
+/// The comment preset's golden, swift-markdown output, is in
+/// `Fixtures/comment-fidelity/`.
 @Suite("HTMLSanitizer fidelity goldens")
 struct SanitizerFidelityTests {
     static let cases = [
@@ -48,5 +50,23 @@ struct SanitizerFidelityTests {
         expectSanitized(input, expected)
         expectSanitized(expected, expected)
         #expect(HTMLSanitizer().removals(in: input) == [HTMLSanitizer.Removal(kind: .element("iframe"))])
+    }
+
+    @Test("swift-markdown output sanitizes to its comment golden, and the golden is a fixed point")
+    func commentMarkdownGolden() throws {
+        let input = try SanitizerFixtures.text("comment-fidelity/swift-markdown/input.html")
+        let expected = try SanitizerFixtures.text("comment-fidelity/swift-markdown/expected.html")
+        let comment = HTMLSanitizer.comment
+        expectSanitized(input, expected, with: comment)
+        expectSanitized(expected, expected, with: comment)
+        #expect(comment.removals(in: expected) == [])
+        let removals = comment.removals(in: input).map(\.kind)
+        for removal: HTMLSanitizer.Removal.Kind in [
+            .element("img"), .element("table"), .element("aside"), .element("script"),
+            .attribute(element: "code", name: "class"), .attribute(element: "a", name: "rel"),
+            .attribute(element: "a", name: "target"),
+        ] {
+            #expect(removals.contains(removal), "\(removal)")
+        }
     }
 }

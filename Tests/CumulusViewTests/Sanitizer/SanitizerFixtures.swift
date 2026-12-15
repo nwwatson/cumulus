@@ -48,3 +48,16 @@ func expectSanitized(
         Array(output.utf8) == Array(expected.utf8),
         "input: \(input)\noutput:   \(output)\nexpected: \(expected)", sourceLocation: sourceLocation)
 }
+
+/// Expects `sanitizer.sanitize(input)` to be `expected`, compared as UTF-8
+/// bytes. For a sanitizer other than the rich-text one, such as
+/// `HTMLSanitizer.comment`.
+func expectSanitized(
+    _ input: String, _ expected: String, with sanitizer: HTMLSanitizer,
+    sourceLocation: SourceLocation = #_sourceLocation
+) {
+    let output = sanitizer.sanitize(input).value
+    #expect(
+        Array(output.utf8) == Array(expected.utf8),
+        "input: \(input)\noutput:   \(output)\nexpected: \(expected)", sourceLocation: sourceLocation)
+}

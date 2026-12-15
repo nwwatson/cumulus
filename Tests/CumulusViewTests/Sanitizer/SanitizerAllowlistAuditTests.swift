@@ -6,8 +6,10 @@ import Testing
 /// (rails-html-sanitizer 1.7.1, loofah 2.25.2, actiontext 8.1.3.1, lexxy
 /// 0.9.32, and Prose's `config/initializers/action_text.rb`). Every
 /// difference must be in one of the tables below with its reason; adding or
-/// removing an allowlist entry without recording it here fails. The prose
-/// version of these tables is `docs/security/html-sanitizer-audit.md`.
+/// removing an allowlist entry without recording it here fails. The comment
+/// preset's tables (ADR 0065) are checked against Prose's
+/// `app/helpers/comments_helper.rb`. The prose version of these tables is
+/// `docs/security/html-sanitizer-audit.md`.
 @Suite("HTMLSanitizer allowlist audit")
 struct SanitizerAllowlistAuditTests {
     /// Reads `[section]` lists out of one vendored upstream file.
@@ -191,5 +193,40 @@ struct SanitizerAllowlistAuditTests {
         for attribute in Self.ourAttributes {
             #expect(!attribute.hasPrefix("data-") && !attribute.hasPrefix("on"), "\(attribute)")
         }
+    }
+
+    // MARK: - The comment preset (ADR 0065)
+
+    @Test("the comment lists are Prose's comments_helper.rb lists")
+    func commentListIsProses() throws {
+        let tags = try Self.list("prose-comments-helper", "tags")
+        #expect(tags.count == 15)
+        #expect(SanitizerAllowlist.commentKeptElementNames.count == 15)
+        #expect(Set(SanitizerAllowlist.commentKeptElementNames) == tags)
+        let attributes = SanitizerAllowlist.commentElementAttributes.values.reduce(
+            Set(SanitizerAllowlist.commentGlobalAttributeNames)
+        ) { $0.union($1.keys) }
+        #expect(attributes == ["title", "href"])
+        #expect(attributes == (try Self.list("prose-comments-helper", "attributes")))
+    }
+
+    @Test("the comment preset is narrower than the rich-text one, and writes only the fixed link pair")
+    func commentIsNarrowerThanRichText() {
+        let comment = SanitizerAllowlist.commentKeptElementNames
+        #expect(Set(comment).isSubset(of: SanitizerAllowlist.keptElementNames))
+        #expect(
+            Set(SanitizerAllowlist.commentGlobalAttributeNames).isSubset(
+                of: SanitizerAllowlist.globalAttributeNames))
+        #expect(Array(SanitizerAllowlist.commentElementAttributes.keys) == ["a"])
+        #expect(
+            SanitizerAllowlist.commentElementAttributes["a"] == [
+                "href": .url(schemes: SanitizerURL.linkSchemes)
+            ])
+        let dropped = Set(
+            SanitizerAllowlist.rawTextDroppedElementNames + SanitizerAllowlist.nestedDroppedElementNames
+                + ["plaintext", "embed", "iframe"])
+        #expect(Set(comment).isDisjoint(with: dropped))
+        #expect(SanitizerAllowlist.commentLinkAttributes.map(\.name) == ["rel", "target"])
+        #expect(SanitizerAllowlist.commentLinkAttributes.map(\.value) == ["nofollow noopener", "_blank"])
     }
 }

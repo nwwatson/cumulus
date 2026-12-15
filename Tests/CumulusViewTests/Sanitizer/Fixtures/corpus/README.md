@@ -1,7 +1,8 @@
 # HTMLSanitizer adversarial corpus
 
-`SanitizerCorpusTests` runs every line of every `.jsonl` file here. A line is
-one JSON object:
+`SanitizerCorpusTests` runs every line of every `.jsonl` file here, and
+fails if a `.jsonl` file is not listed in `CorpusEntry`. A line is one JSON
+object:
 
 | Field | Meaning |
 |---|---|
@@ -9,12 +10,20 @@ one JSON object:
 | `source` | Who published the payload or technique, with its licence where it matters. |
 | `reference` | The URL the payload was taken from, plus the section, line, vector name, advisory or CVE. Every reference here was opened when the entry was written (2026-12-04). |
 | `input` | The payload, exactly as given to `sanitize`. |
-| `expected` | What `HTMLSanitizer(embeds: [youTube])` must return, byte for byte. |
+| `expected` | What `HTMLSanitizer(embeds: [youTube])` must return, byte for byte; in `comment.jsonl`, what `HTMLSanitizer.comment` must return. |
 
-For each entry the test checks that the output is accepted by
-`CanonicalGrammarChecker` (the independent definition of "inert"), with
-and without the YouTube embed; that it equals `expected`; that sanitizing it
-again changes nothing; and that `removals(in:)` finds nothing in it.
+For each entry of every file but `comment.jsonl` the test checks that the
+output is accepted by `CanonicalGrammarChecker` (the independent definition
+of "inert"), with and without the YouTube embed; that it equals `expected`;
+that sanitizing it again changes nothing; and that `removals(in:)` finds
+nothing in it. Each of those entries is also run through
+`HTMLSanitizer.comment`, with no `expected`: its output must be accepted by
+the checker's comment grammar, be a fixed point, and have nothing to
+remove.
+
+`comment.jsonl` (ADR 0065) is checked the same way against
+`HTMLSanitizer.comment` and the comment grammar only. It is never part of
+`CorpusEntry.all`, and has its own pinned count, `CorpusEntry.commentCount`.
 
 ## Sources and licences
 
@@ -26,6 +35,7 @@ again changes nothing; and that `removals(in:)` finds nothing in it.
 | `entities.jsonl` | 33 | The HTML Standard's character reference states and the URL parser's stripping rules | Written here. Schemes hidden behind named, decimal, hex, zero-padded and semicolon-less references, leading controls, embedded tab/CR/LF, mixed case, `data:`, `//host`, U+00A0 before a scheme. |
 | `hotwire.jsonl` | 19 | Turbo handbook and attribute reference, Stimulus reference | Written here. `data-turbo-method`, `-confirm`, `-stream`, `-frame`, `-action`, Stimulus `data-controller`, `data-action`, targets, values and params, and the `turbo-frame`, `turbo-stream` and `turbo-stream-source` elements. |
 | `regressions.jsonl` | 37 | Cases found while planning, building and reviewing #16 | Written here. |
+| `comment.jsonl` | 42 | The comment preset (#393, ADR 0065): Prose's `app/helpers/comments_helper.rb` at prose-rails `c176ff7`, ADR 0065's decisions, and swift-markdown's `HTMLFormatter.swift` at `ea1d88b` (Apache-2.0; output shapes only, no code copied) | Written here, 2026-12-15. Refused schemes (`javascript:` plain and obfuscated, `data:`, `vbscript:`) and kept ones; author `rel`/`target` in every spelling; the `gsub` matching `<a ` inside a value; raw HTML that swift-markdown passes through; destinations and titles it does not escape; its block and inline shapes; rich-text-only markup. Every id starts `comment-`. |
 
 Two cases the plan listed under regressions run in `HTMLSanitizerTests`
 instead, because a JSONL line cannot express them: an `Embed` with an empty
@@ -41,7 +51,7 @@ source), so the corpus is the standing regression suite.
 2. Write `expected` by hand, or run the payload once and then read the
    output line by line before you paste it. There is no update mode, and
    there must never be one: blessing a hole should not be one command.
-3. Bump the file's count in `CorpusEntry.expectedCounts` and in the table
-   above.
+3. Bump the file's count in `CorpusEntry.expectedCounts` (for
+   `comment.jsonl`, `CorpusEntry.commentCount`) and in the table above.
 4. If the output is not inert, the sanitizer is wrong. Fix the sanitizer;
    never weaken `expected` or the checker to make the test pass.

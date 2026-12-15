@@ -1,4 +1,6 @@
-/// Turns untrusted rich text (an editor's HTML) into `SafeHTML` (ADR 0031).
+/// Turns untrusted rich text (an editor's HTML) into `SafeHTML` (ADR 0031),
+/// or, through `HTMLSanitizer.comment`, a visitor's rendered Markdown
+/// (ADR 0065).
 ///
 /// Rails analogue: `Rails::HTML5::SafeListSanitizer`, i.e. the `sanitize`
 /// view helper with Action Text's `allowed_tags` and `allowed_attributes`.
@@ -7,13 +9,14 @@
 /// - Rails sanitizes in the view on every render; here a model sanitizes
 ///   once, on save, and stores the `SafeHTML` the type says was cleaned.
 /// - Rails' lists are global and mutable (`allowed_tags=` in an
-///   initializer); here the rules are fixed and the one knob, `embeds`, is
-///   a `Sendable` value an app names (`HTMLSanitizer.post`).
+///   initializer); here the rules are fixed. The rich-text policy has one
+///   knob, `embeds`, a `Sendable` value an app names (`HTMLSanitizer.post`);
+///   the comment preset has none.
 /// - Rails parses into a Nokogiri tree and scrubs it; this tokenizes and
 ///   writes a small canonical grammar, so safety rests on what is written,
 ///   not on parsing exactly as a browser does.
 ///
-/// The policy is Rails' default safelist plus `figure` and `figcaption`,
+/// The rich-text policy is Rails' default safelist plus `figure` and `figcaption`,
 /// with attributes per element, only `http`, `https`, `mailto` and `tel`
 /// URLs (`http` and `https` for images), no `style`, no `data-*` (so no
 /// `data-turbo-method`), and no `id` outside `h2`–`h4`. Elements whose
@@ -105,6 +108,7 @@ public struct HTMLSanitizer: Sendable {
     /// exceeds it.
     static let maximumBytes = 4 * 1024 * 1024
 
+    let policy: SanitizerPolicy
     let embeds: Set<Embed>
     let depthLimit: Int
     let byteLimit: Int
@@ -117,11 +121,43 @@ public struct HTMLSanitizer: Sendable {
     /// Text's `allowed_tags` and `allowed_attributes`, fixed here rather than
     /// passed in.
     public init(embeds: Set<Embed> = []) {
-        self.init(embeds: embeds, maximumDepth: Self.maximumDepth, maximumBytes: Self.maximumBytes)
+        self.init(
+            policy: .richText, embeds: embeds, maximumDepth: Self.maximumDepth,
+            maximumBytes: Self.maximumBytes)
     }
 
-    /// Lets tests lower the limits.
-    init(embeds: Set<Embed>, maximumDepth: Int, maximumBytes: Int) {
+    /// Visitor-written Markdown, rendered to HTML: Prose's
+    /// `sanitize_markdown`. Keeps `p strong em a code pre ul ol li
+    /// blockquote br h1 h2 h3 del`, `href` on `a`, `title` on any kept
+    /// element, and gives every `a` `rel="nofollow noopener"` and
+    /// `target="_blank"` as its first two attributes, whatever the input
+    /// said and whether or not its `href` survived.
+    ///
+    /// `href` follows the rich-text link rule: `http`, `https`, `mailto`,
+    /// `tel` or no scheme, after entity decoding. Every other element
+    /// loses its tag and keeps its text, or, when its content is not text
+    /// (`script`, `svg`, `iframe`, …), goes with its content; `img` and
+    /// `hr` leave nothing. There are no embeds and no knob.
+    ///
+    /// Run it on render, from the stored Markdown, as Prose does: the
+    /// source of truth is the Markdown, not HTML (ADR 0065).
+    ///
+    /// ```swift
+    /// var bodyHTML: SafeHTML {
+    ///     HTMLSanitizer.comment.sanitize(HTMLFormatter.format(body))
+    /// }
+    /// ```
+    ///
+    /// Rails analogue: `sanitize(html, tags: ALLOWED_TAGS, attributes:
+    /// ALLOWED_ATTRIBUTES)` followed by a `gsub` adding `rel` and `target`.
+    public static let comment = HTMLSanitizer(
+        policy: .comment, embeds: [], maximumDepth: maximumDepth, maximumBytes: maximumBytes)
+
+    /// Lets tests lower the limits and choose the policy.
+    init(
+        policy: SanitizerPolicy = .richText, embeds: Set<Embed>, maximumDepth: Int, maximumBytes: Int
+    ) {
+        self.policy = policy
         self.embeds = embeds
         self.depthLimit = maximumDepth
         self.byteLimit = maximumBytes
@@ -133,10 +169,13 @@ public struct HTMLSanitizer: Sendable {
     /// attributes double-quoted in source order with the first occurrence of
     /// a name winning, entities decoded and only `&`, `<`, `>` (and U+00A0 as
     /// `&nbsp;`) re-escaped, void elements as `<br>`, unclosed elements
-    /// closed, stray end tags dropped. So
+    /// closed, stray end tags dropped. Under `HTMLSanitizer.comment` every
+    /// `a` starts with the preset's `rel` and `target`, which a second pass
+    /// writes again unchanged. So
     /// `sanitize(sanitize(x).value) == sanitize(x)`.
     ///
-    /// Rails analogue: `sanitize(html)` with Action Text's lists.
+    /// Rails analogue: `sanitize(html)` with Action Text's lists; for
+    /// `.comment`, Prose's `sanitize_markdown`.
     public func sanitize(_ html: String) -> SafeHTML {
         SafeHTML(trusted: String(decoding: run(html).output, as: UTF8.self))
     }
@@ -147,7 +186,10 @@ public struct HTMLSanitizer: Sendable {
     /// spelling), stray end tags, auto-closing and CR/LF folding are not
     /// removals. A tag cut off by the end of input swallows the rest of the
     /// input; it is reported as `.element(name)` (or, when the input was
-    /// over `maximumBytes`, as part of `.truncated`).
+    /// over `maximumBytes`, as part of `.truncated`). Under
+    /// `HTMLSanitizer.comment`, an `a`'s `rel` or `target` is reported only
+    /// when its value, ASCII-lowercased, is not the one the preset writes
+    /// (`nofollow noopener`, `_blank`).
     ///
     /// Rails analogue: none; Loofah scrubbers do not report what they drop.
     public func removals(in html: String) -> [Removal] {
@@ -160,6 +202,6 @@ public struct HTMLSanitizer: Sendable {
             .filter { SanitizerURL.isUsableEmbed(host: $0.host, pathPrefix: $0.pathPrefix) }
             .map { (host: $0.host, pathPrefix: $0.pathPrefix) }
         return SanitizerSerializer.run(
-            html, embeds: usable, maximumDepth: depthLimit, maximumBytes: byteLimit)
+            html, policy: policy, embeds: usable, maximumDepth: depthLimit, maximumBytes: byteLimit)
     }
 }
