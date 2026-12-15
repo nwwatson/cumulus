@@ -864,7 +864,7 @@ DELAY=$(((NL_SENT_MS - SCHEDULED_MS) / 1000))
 [ "$NL_SENT_MS" -ge "$SCHEDULED_MS" ] && [ "$DELAY" -le 65 ] ||
   fail "newsletters.sentAt is ${DELAY}s after the scheduled time, expected 0 to 65"
 [ "$DELIV_SENT_MS" -ge "$NL_SENT_MS" ] || fail "the delivery sentAt is before newsletters.sentAt"
-[ "$(mq1 "print(db.newsletters.findOne({_id: ObjectId('$NL1')}).recipientsCount)")" = 1 ] ||
+[ "$(mq1 "print(Number(db.newsletters.findOne({_id: ObjectId('$NL1')}).recipientsCount))")" = 1 ] ||
   fail "recipientsCount is not 1"
 [ "$(mq1 "print(db.newsletter_deliveries.countDocuments({newsletterID: ObjectId('$NL1')}))")" = 1 ] ||
   fail "expected exactly one newsletter_deliveries row"
@@ -1011,7 +1011,7 @@ grep -E 'queue: recurring|job succeeded|job failed|superseded' "$APPLOG" | sed '
 [ "$(count_success SendNewsletterJob)" = 1 ] ||
   fail "positive control: expected one SendNewsletterJob success line for the second newsletter, saw $(count_success SendNewsletterJob)"
 echo "positive control: the pipeline ran (one SendNewsletterJob success)"
-[ "$(mq1 "print(db.newsletters.findOne({_id: ObjectId('$NL2')}).recipientsCount)")" = 0 ] || fail "recipientsCount is not 0"
+[ "$(mq1 "print(Number(db.newsletters.findOne({_id: ObjectId('$NL2')}).recipientsCount))")" = 0 ] || fail "recipientsCount is not 0"
 [ "$(mq1 "print(db.newsletter_deliveries.countDocuments({newsletterID: ObjectId('$NL2')}))")" = 0 ] ||
   fail "a newsletter_deliveries row exists for the second newsletter"
 [ "$(count_success Cumulus.DeliverMail)" = 0 ] || fail "a Cumulus.DeliverMail job succeeded for the second newsletter"
