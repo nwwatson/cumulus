@@ -467,3 +467,9 @@ and most of the effort is the test matrix. This is below the issue's
 `complexity:high` label, which was set before the ADR removed `remove`, the
 422 stream, the page fallback and the JSON outcome; the hand check in a
 browser is the one part that could stall.
+
+## Amendment 1 (after review, approved 2026-12-15)
+
+- `RenderedTurboStreams` documents that a `</template>` inside an attribute value is not modelled, and its public collection members get `///` docs.
+- The M4 ledger gains an unchecked box for the browser check of Turbo 8.0.23's stream handling, run with #398.
+- Not applied: the `Q=0` / malformed `q` nit; Turbo sends neither.

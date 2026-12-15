@@ -32,7 +32,9 @@
 /// opening one, so a streamed component may hold `<template>` elements of
 /// its own. What it does not model: a `<template` written inside a comment,
 /// a `<script>` or an attribute value in that content is counted as an
-/// element anyway.
+/// element anyway. Nor is a `</template>` inside an attribute value
+/// (`<input value="</template>">`): it closes the content early, and the
+/// body then throws as if it were malformed.
 ///
 /// It sends no request, so it needs neither `VaporTesting` nor `Testing`.
 public struct RenderedTurboStreams: RandomAccessCollection, Sendable {
@@ -45,10 +47,14 @@ public struct RenderedTurboStreams: RandomAccessCollection, Sendable {
         streams = try scanner.scan()
     }
 
+    /// The position of the first stream: always 0.
     public var startIndex: Int { streams.startIndex }
 
+    /// One past the last stream; equal to ``startIndex`` for an empty body.
     public var endIndex: Int { streams.endIndex }
 
+    /// The stream at `position`, in the order the body wrote them: its
+    /// action, its decoded target, and the markup inside its `<template>`.
     public subscript(position: Int) -> (action: String, target: String, html: String) {
         streams[position]
     }
