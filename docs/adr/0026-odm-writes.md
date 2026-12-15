@@ -1,6 +1,6 @@
 # 0026 — ODM writes: `create`/`save`/`delete`, array-literal validations, protocol hooks, full replace
 
-**Status:** accepted · 2026-12-01 · extends 0013 §7 and §11 (supersedes neither)
+**Status:** accepted · 2026-12-01 · extends 0013 §7 and §11 (supersedes neither) · amended by 0067 (§1 `delete`)
 
 Issue #199. M2's acceptance is "write and publish a post through the Swift
 admin" (PRD §5), the first time the port changes a document after
@@ -122,6 +122,8 @@ try await post.delete(on: req.db)
   - It does not throw when the document is already gone. Rails'
     `destroy` on a deleted record does not raise either, and a double
     submit of a delete form should not 500.
+  - It now returns whether this call removed the document (ADR 0067);
+    nothing else here changes.
   - There are no cascades. Prose's `dependent: :destroy` associations
     are deleted by app code where M2 needs them (sessions on sign-out).
 - **`insert(on:)` and `insert(_:on:)`** are unchanged (ADR 0013 §11):

@@ -71,4 +71,5 @@ sessions append here before implementation begins.
 - [0064 — Nested routes, part two: `NestedResources` gains `index`, `show` and `update`; `NestedResource` and `NestedMember`](0064-nested-resource-and-nested-member.md)
 - [0065 — `HTMLSanitizer.comment`: a second, closed preset for visitor-written Markdown](0065-comment-sanitizer-preset.md)
 - [0066 — `FieldUpdate.increment`: an atomic `$inc` on an `Int` field, for counter caches](0066-field-update-increment.md)
+- [0067 — `Model.delete(on:)` returns `Bool`: whether this call removed the document](0067-delete-reports-removal.md)
 - [0068 — No cache store and no fragment cache in M4: a hit costs more than the render it skips](0068-no-cache-store-or-fragment-cache-in-m4.md)
