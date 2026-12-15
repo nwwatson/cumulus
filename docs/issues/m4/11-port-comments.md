@@ -93,7 +93,10 @@ commonmarker, and `Current.identity` as a `RequestLocal` set by a filter.
 prose-swift `AppTests` against a real Mongo through `TestBrowser`.
 
 ## Out of scope
-- Replies from the public UI, and the reply mail (draft 14).
+- Replies from the public UI, the `notify_on_reply` checkbox and the
+  reply-notification mail. These move to M5 with ActivityPub (the M4
+  ledger, owner's decision 1). Existing one-level threading still
+  renders.
 - Moderation (draft 13).
 - ActivityPub / fediverse replies (M5 proposal, M3 ledger).
 - Importing Rails comments (M5 import).

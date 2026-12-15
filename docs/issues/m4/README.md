@@ -1,8 +1,9 @@
 # M4 expansion — ledger
 
 Produced by `/expand-milestone 4` (draft mode) on 2026-12-15, after epic
-#20 (M3) closed on 2026-12-15 (#314's demo, PR #387). Nothing is filed
-yet. This file is not an issue draft. Files in this directory with a
+#20 (M3) closed on 2026-12-15 (#314's demo, PR #387). The owner's
+decisions were recorded the same day, and draft 14 was deleted (numbers
+are not reused). This file is not an issue draft. Files in this directory with a
 YAML `title:` header are drafts; this file is the ledger that `file`
 mode updates.
 
@@ -44,10 +45,10 @@ comments controller, `autosave_controller.js`, `posts/_post.html.erb`,
 | `TurboStream` builders and `Accept` negotiation | Nothing exists. Comments (5 actions), loves (2) and subscribe (2) answer `format.turbo_stream` with an HTML fallback. | 01 design; 06 |
 | Threaded comments with moderation | One level of nesting. Local comments start **approved**; only fediverse replies start pending. 15-minute owner edit and soft delete. Markdown via commonmarker, then a smaller sanitizer list. **There is no public reply UI**: `parent_comment_id` is permitted but no view sends it. Routes need nested `update`. | 03, 05 design; 11; 13 |
 | Loves | Unique per `(post, identity)`, `counter_cache`. The route is a singular nested resource (`resource :love`), which Cumulus can't declare. | 03; 04; 12 |
-| Comment-reply notification mail | Mailer, job, a 30-day signed token. It only fires for fediverse replies today (no reply UI). **The unsubscribe link is a GET to a DELETE-only route, so it is broken in Prose.** | 14 (owner's call (a)/(b)) |
+| Comment-reply notification mail | Mailer, job, a 30-day signed token. It only fires for fediverse replies today (no reply UI). **The unsubscribe link is a GET to a DELETE-only route, so it is broken in Prose.** | none: moved to M5 (decision 1) |
 | Cache store `cache.fetch(key, expiresIn:)` | Prose caches in two places: the post-card fragment and `NavigationItem.for_location`. prose-swift has no `NavigationItem`. There is no HTTP caching. Compiled templates make fragment caching's value an open question, so the ADR measures first. | 02 design; 07; 08; 15 |
 | Post versioning with restore | Snapshot after update with a 5-minute cooldown, a manual "Save version", restore, a Diffy diff, and a cap of 50. **`PrunePostVersionsJob` is never enqueued**: pruning is inline, and ADR 0040 / PRD §4.5 are wrong to say it is enqueued per post. Needs nested `index`/`show` and a member under a nested resource. | 03; 09 |
-| Turbo Streams over WebSocket | **No M4 need.** Every `broadcast_*_to` in Prose is admin-only and M5: AI chat (`ai_response_job.rb`), AI images, exports, membership-tier sync. No public page subscribes, and comments and loves are not broadcast. | none: proposed for M5 |
+| Turbo Streams over WebSocket | **No M4 need.** Every `broadcast_*_to` in Prose is admin-only and M5: AI chat (`ai_response_job.rb`), AI images, exports, membership-tier sync. No public page subscribes, and comments and loves are not broadcast. | none: moved to M5 (decision 3) |
 
 The survey turned up things the epic didn't list:
 - **Routing gaps.**
@@ -70,40 +71,41 @@ The survey turned up things the epic didn't list:
 - **`Current.identity`** (admin identity or subscriber identity), which
   ADR 0041 fenced to M4. App code, in draft 11.
 
-**Owner's calls (decide before `file`):**
-1. **Comment replies (draft 14).**
-   - (a) **Recommended.** Add a public Reply link, which deliberately
-     fixes a Prose gap (as #218 did for `publishedAt`), and port the
-     reply mail.
-   - (b) Move replies and the reply mail to M5 with ActivityPub, and
-     delete draft 14.
-2. **Autosave (draft 16).** The M2 and M3 ledgers both proposed M4. PRD
-   §5's M4 line does not name it, and the acceptance line doesn't need
-   it.
-   - Keep it last in M4, or
-   - delete the draft and move it to M5.
-3. **WebSocket Turbo Streams.** Proposed to move from epic #21 to epic
-   #22 (M5) beside AI chat, its first consumer. On a yes, `file` mode
-   adds the line to #22 and strikes it on #21 with a link here.
-4. **Fragment caching** may end in a "not built" verdict (draft 02
-   question 4). If it does, drafts 08 and 15 close as not planned and
-   the caching layer is the store alone (draft 07). If nothing in the
-   port reads the store either, draft 07 closes too, and the ADR records
-   that M4's "caching layer" was not pulled. The ADR makes this call
-   from a measurement. It does not need the owner's call now.
+**Owner's decisions (2026-12-15, before `file`):**
+1. **Comment replies: option (b).** Replies from the public UI, the
+   `notify_on_reply` checkbox, the reply-notification mail and its
+   unsubscribe link move to M5 with ActivityPub, their only source in
+   Prose. Building a local reply UI would be speculative. Draft 14 was
+   deleted. Two facts carry to M5's expansion:
+   - Prose's reply-mail unsubscribe link is broken (a GET link to a
+     DELETE-only route, `routes.rb:53`, `en.yml:970`);
+   - ADR 0041's signed tokens and ADR 0042's mailers already cover it.
+   `file` mode adds a line to epic #22.
+2. **Autosave (draft 16) stays in M4** as its last item. The demo
+   (draft 17) gains an autosave step.
+3. **WebSocket Turbo Streams move to epic #22 (M5)**, beside AI chat,
+   their first consumer. `file` mode adds the line to #22 and strikes it
+   on #21 with a link here.
+4. **These move to epic #22 (M5):**
+   - the tags picker and the categories admin;
+   - admin post preview;
+   - navigation items' admin and `patch :move`;
+   - the full-screen `admin_editor` layout beyond what autosave needs.
+
+   The M2 ledger had fenced them to M4, but PRD §5's M4 line doesn't
+   name them.
+
+**Left to an ADR, not the owner:** fragment caching may end in a "not
+built" verdict (draft 02, question 4). If it does, drafts 08 and 15
+close as not planned, and the caching layer is the store alone (draft
+07). If nothing in the port reads the store either, draft 07 closes too,
+and the ADR records that M4's "caching layer" was not pulled.
 
 Fenced out of M4 on purpose:
-- **M5 (proposed, owner's call):**
-  - the tags picker and the categories CRUD (the M2 ledger fenced both
-    to M4, but PRD §5's M4 line doesn't name them);
-  - admin post **preview** (fenced to M4 by the M2 ledger; same
-    reasoning);
-  - navigation items' admin CRUD and `patch :move` (ADR 0057 named it
-    M4);
-  - the full-screen `admin_editor` layout beyond what autosave needs.
-
-  On a yes, `file` mode adds them to epic #22. If the owner wants any
-  of them in M4, it gets a draft before filing.
+- **M5 (owner's decisions 1, 3 and 4):** comment replies and the reply
+  mail; WebSocket streams; the tags picker and categories admin; admin
+  post preview; navigation items' admin and `patch :move`; the
+  full-screen editor layout.
 - **M5:** ActivityPub (fediverse replies, which feed the moderation
   queue), comment webhooks (`comment.created`/`approved`), handles and
   their streams, the reading list, infinite-scroll changes, and
@@ -114,7 +116,7 @@ Fenced out of M4 on purpose:
 
 Standing risks pulled in because this is their milestone: PLAN.md's
 "WebSocket Turbo streams" (PRD §6). The survey shows no M4 consumer, so
-it is proposed for M5 (owner's call 3) rather than filed as a risk now.
+it moved to M5 (decision 3) rather than being filed as a risk now.
 The HTML sanitizer risk (#16, ADR 0031) is touched by draft 05, whose
 corpus additions are the standing regression suite.
 
@@ -144,17 +146,15 @@ issues is M4 work.
 | 11 | Port: comments | high | port | feature | | 03, 05, 06 |
 | 12 | Port: loves | medium | port | feature | | 03, 04, 06, 11 |
 | 13 | Port: admin comment moderation | medium | port | feature | | 11 |
-| 14 | Port: replies, reply mail, unsubscribe (owner's call) | high | port | feature | | 11 |
 | 15 | Port: post-card fragment cache (conditional) | medium | port | feature | | 08 |
-| 16 | Port: autosave (owner's call) | high | port | feature | | 06, 09 |
-| 17 | M4 demo | medium | port | chore | | 09–15 |
+| 16 | Port: autosave | high | port | feature | | 06, 09 |
+| 17 | M4 demo | medium | port | chore | | 09–13, 15, 16 |
 
 **Counts:**
-- 10 high, 6 medium, 1 low.
+- 16 drafts: 9 high, 6 medium, 1 low.
 - Five drafts carry `needs-adr` (01–05), so `/design-api` runs five
   times. 06–08 wait on 01 or 02.
 - Two drafts are conditional on an ADR verdict (08, 15).
-- Two are owner's calls (14, 16).
 
 **Blocked by** (from `depends_on`; filed as `## Blocked By` sections):
 - 01, 02, 03, 04, 05: nothing.
@@ -166,10 +166,9 @@ issues is M4 work.
 - 11: 03, 05, 06.
 - 12: 03, 04, 06, 11 (`Current.identity` lands with 11).
 - 13: 11.
-- 14: 11.
 - 15: 08.
 - 16: 06, 09.
-- 17: 09, 10, 11, 12, 13, 14, 15. Add 16 if it is kept.
+- 17: 09, 10, 11, 12, 13, 15, 16.
 
 ## Progress — suggested order of work
 
@@ -188,17 +187,15 @@ remove it.
 - [ ] 11-port-comments
 - [ ] 12-port-loves
 - [ ] 13-port-admin-comment-moderation
-- [ ] 14-port-comment-replies-and-reply-mail (owner's call 1)
 - [ ] 02-design-cache-store-and-fragment-caching — `/design-api`, with the measurement
 - [ ] 07-cache-store (or closed as not planned by 02's ADR)
 - [ ] 08-view-fragment-cache (or closed as not planned by 02's ADR)
 - [ ] 15-port-fragment-caching (or closed with 08)
-- [ ] 16-port-autosave (owner's call 2; deleted here if moved to M5)
+- [ ] 16-port-autosave
 - [ ] 17-m4-demo — run the milestone demo (`docs/demos/m4/`)
 - [ ] Tick epic #21 and close it
 - [ ] Expand M5 (`/expand-milestone 5`)
 
 ## Filing record
 
-Not filed yet. Filing waits for the owner's review of these drafts and
-the owner's calls above.
+Not filed yet. Filing waits for the owner's direct approval.

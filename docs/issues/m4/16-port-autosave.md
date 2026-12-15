@@ -1,15 +1,13 @@
 ---
-title: "Port: autosave in the post editor (owner's call — M4 or M5)"
+title: "Port: autosave in the post editor"
 labels: [complexity:high, area:port, kind:feature]
 depends_on: [06-core-turbo-stream-responses, 09-port-post-versions-and-restore]
 ---
 ## Milestone & why now
-**This is the owner's call.** The M2 ledger fenced autosave to "M4,
-alongside versioning, which shares the drawer". The M3 ledger proposed
-M4 again. PRD §5's M4 line does not name autosave, and the acceptance
-line does not need it. Version restore works without it (draft 09
-creates versions on every save). Drop this draft before filing to move
-it to M5. On a yes, keep it last in M4's order.
+The owner kept autosave in M4, as its last item (M4 ledger, decision 2).
+The M2 ledger fenced it to "M4, alongside versioning, which shares the
+drawer". PRD §5's M4 line does not name it. Version restore works
+without it, because draft 09 creates versions on every save.
 
 Prose's behaviour (`autosave_controller.js`, 216 lines;
 `concerns/admin/editor_resource.rb:22-34`):
@@ -48,7 +46,6 @@ func update(_ req: Request, _ id: ObjectID) async throws -> FormOutcome {
 apart from the `lib/request` import.
 
 ## Acceptance Criteria
-- [ ] Ownership is decided in the ledger (M4 or M5) before filing.
 - [ ] A JSON POST to create answers 201/200 with `slug`, `url` and
       `editURL`. A following PATCH updates. An invalid body answers 422
       `{errors}`. The form token is checked. Tests.

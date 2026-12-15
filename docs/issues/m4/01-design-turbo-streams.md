@@ -53,17 +53,17 @@ The ADR must decide:
 5. **Flash.** A stream answer leaves no flash, because no page follows
    it. Decide whether `notice:` is refused at compile time on a stream
    case or ignored with a documented reason.
-6. **JSON for autosave.** Draft 16 (autosave, owner's call) needs a
+6. **JSON for autosave.** Draft 16 (autosave, kept in M4) needs a
    write action to answer JSON `{slug, url, edit_url}` or a 422
    `{errors}` (`concerns/admin/editor_resource.rb:22-34`). Decide whether
-   that is a `FormOutcome` case too, or out of this ADR. If draft 16 is
-   dropped, say so and leave it out.
+   that is a `FormOutcome` case too, or a separate answer type.
 7. **Testing.** Decide how `TestBrowser` sends a stream request and how a
    test reads the actions back (action, target, rendered HTML).
 8. **WebSocket broadcasts are out.** Every `broadcast_*_to` in Prose is
    admin-only and M5 (AI chat, AI images, exports, membership tiers). No
    public page subscribes, and comments and loves are not broadcast. The
-   ADR records that M4 needs no channel (see the ledger).
+   ADR records that M4 needs no channel. The seed moved to epic #22
+   (the M4 ledger).
 
 ## Rails analogue / deliberate divergence
 `respond_to { |f| f.turbo_stream { render turbo_stream: turbo_stream.append(…) }; f.html { redirect_to … } }`
@@ -86,7 +86,7 @@ None. This is a design issue; draft 06 carries the tests.
 
 ## Out of scope
 - Turbo Streams over WebSocket (the Action Cable analogue). No M4 page
-  needs it, so it is proposed for M5 with AI chat.
+  needs it, so it moved to M5 with AI chat.
 - Turbo Frame helpers. A frame is plain HTML, and the frame request header
   is already read in prose-swift (`PostsController.swift:56`).
 - Morphing (`refresh` action), and `turbo_stream.action` with custom

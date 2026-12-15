@@ -1,7 +1,7 @@
 ---
 title: "M4 demo: comments and loves without full page loads, and a version restore, production-shaped"
 labels: [complexity:medium, area:port, kind:chore]
-depends_on: [09-port-post-versions-and-restore, 10-port-subscribe-form-turbo-stream, 11-port-comments, 12-port-loves, 13-port-admin-comment-moderation, 14-port-comment-replies-and-reply-mail, 15-port-fragment-caching]
+depends_on: [09-port-post-versions-and-restore, 10-port-subscribe-form-turbo-stream, 11-port-comments, 12-port-loves, 13-port-admin-comment-moderation, 15-port-fragment-caching, 16-port-autosave]
 ---
 ## Milestone & why now
 M4. PRD §5: "*Accept: comment/love flows work without full page loads;
@@ -26,14 +26,12 @@ None.
       - post a comment;
       - edit it;
       - delete it;
-      - reply to a comment (if draft 14 (a) was chosen);
       - love a post;
       - unlove it;
       - subscribe from the post page.
       Record each in the transcript.
-- [ ] A reply to the owner's comment delivers the reply notification to
-      a real inbox (the M3 SendGrid setup), and its unsubscribe link,
-      clicked from the mail client, turns notifications off.
+- [ ] Autosave: a new post autosaves after 3 s, its URL changes to the
+      edit URL, and a burst of autosaves creates at most one version.
 - [ ] In the admin, a comment is rejected and disappears from the post
       page, and another is deleted.
 - [ ] A post is edited three times, more than 5 minutes apart or with
@@ -56,6 +54,5 @@ A scripted, recorded manual run. Faults become issues with their own
 tests.
 
 ## Out of scope
-- Autosave (draft 16), unless the owner kept it in M4. Then add one
-  step: a new post autosaves and its URL changes.
+- Comment replies and the reply-notification mail (moved to M5).
 - Load or concurrency beyond the love-count check.

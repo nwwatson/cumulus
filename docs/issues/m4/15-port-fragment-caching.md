@@ -38,4 +38,4 @@ prose-swift `AppTests` against a real Mongo.
 
 ## Out of scope
 - Caching navigation. prose-swift has no `NavigationItem`. Navigation
-  items' admin CRUD and `patch :move` are proposed for M5 in the ledger.
+  items' admin CRUD and `patch :move` moved to M5 (the M4 ledger, owner's decision 4).
