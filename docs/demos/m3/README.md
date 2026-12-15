@@ -6,7 +6,8 @@ file) performs the run with `curl`, cookie jars and `mongosh`, and **pauses
 for the owner** at four checkpoints because a real inbox is read by a person.
 [`transcript.txt`](transcript.txt) is its standard output, from a real run,
 with the recipient address masked and every secret scanned for before it was
-written. This page quotes no timings from memory. Where this file and the
+written; the one exception is the owner-reported `Date:` addendum at its end,
+appended by hand after the run (step 9). This page quotes no timings from memory. Where this file and the
 transcript disagree, the transcript is right.
 
 Earlier M3 probes live beside this one and are not repeated here:
@@ -71,7 +72,7 @@ the script's expected strings.
   Never a `.env` inside a checkout, never a command-line argument. Exported
   shell variables work too. The script refuses a file inside either repository
   or one that is group- or world-readable.
-- A chrome or Firefox browser for the confirmation link (not Safari: the POST
+- A Chrome or Firefox browser for the confirmation link (not Safari: the POST
   behind the "Sign in" button needs the `Secure` form-token cookie over plain
   `http://localhost`).
 - Port 8314 free on the host (`DEMO_PORT`).
@@ -92,7 +93,7 @@ go to standard error. `docs/demos/m3/demo --help` prints the knobs
 `DEMO_REUSE_IMAGES`, `DEMO_HOLD`). The run sends **two real mails** (the
 confirmation and the first newsletter; the second newsletter must send none).
 
-The override file the script generates sets three things on `app`: the image,
+The override file the script generates sets four things on `app`: the image,
 the loopback port, `APP_URL` (a literal in `compose.yaml`, and the origin mail
 links are built from) and `LOG_LEVEL: info`. Production's default level
 (`notice`) hides the scheduler's "enqueued for its tick" lines and the job
