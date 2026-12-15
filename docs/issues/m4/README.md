@@ -164,7 +164,7 @@ issues is M4 work.
 - #397: #391.
 - #398: #394.
 - #399: #391, #393, #394.
-- #400: #391, #392, #394, #399 (`Current.identity` lands with #399).
+- #400: #391, #392, #394, #399 (`Current.identity` lands with #399), #410.
 - #401: #399.
 - #402: #396.
 - #403: #394, #397.
@@ -184,10 +184,10 @@ remove it.
 - [x] #392 (04-odm-counter-increment) — `/design-api` (ADR 0046 amendment), then build
 - [x] #394 (06-core-turbo-stream-responses)
 - [x] #397 (09-port-post-versions-and-restore) (after 03; independent of 06)
-- [ ] #398 (10-port-subscribe-form-turbo-stream)
-- [ ] Browser check: the vendored Turbo 8.0.23 applies a stream answer to a form submit (follow-up from #394; run with the first stream port, #398)
+- [x] #398 (10-port-subscribe-form-turbo-stream)
+- [x] Browser check: the vendored Turbo 8.0.23 applies a stream answer to a form submit (follow-up from #394; run with the first stream port, #398). Passed 2026-12-15 in prose-swift: on the home page and a post page, the subscribe form inside `<turbo-frame id="subscription_form">` was replaced in place by the error stream, then by the success stream, with no page load
 - [x] #399 (11-port-comments) — prose-swift PR #32
-- [ ] #410 — Gap: `Model.delete(on:)` doesn't report whether it removed a document (found designing #392; blocks #400)
+- [x] #410 — Gap: `Model.delete(on:)` doesn't report whether it removed a document (found designing #392; blocks #400)
 - [ ] #400 (12-port-loves)
 - [ ] #401 (13-port-admin-comment-moderation)
 - [x] #390 (02-design-cache-store-and-fragment-caching) — `/design-api`, with the measurement (ADR 0068: a cache hit costs ~6× the render it skips, so neither the store nor fragment caching is built; M4's "caching layer" was not pulled)
