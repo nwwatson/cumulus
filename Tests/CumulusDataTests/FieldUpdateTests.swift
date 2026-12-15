@@ -8,7 +8,7 @@ import Testing
 // 0046 §2; #350, ADR 0054 §1; #392, ADR 0066), with no database:
 // `$set`/`$unset`, `$addToSet`/`$pull`, `$inc`, dotted embedded paths, and
 // merging several changes into one document. The `_id` and overlapping-path
-// traps are preconditions, documented rather than tested (ADR 0046).
+// traps are preconditions, tested as exit tests in `UpdateAllTrapTests`.
 
 @Embedded private struct ShapeSEO: Equatable {
     var title = ""

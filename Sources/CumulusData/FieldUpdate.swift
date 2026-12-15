@@ -107,8 +107,8 @@ public struct FieldUpdate<M: Model>: Sendable, CustomStringConvertible {
     /// Like every `updateAll`, it skips validations, hooks and `updatedAt`;
     /// add `.set(\.updatedAt, to: now)` beside it to move the timestamp.
     /// `updateAll` throws ``UpdateAllFailed`` when the result would pass
-    /// `Int.max` (server code 2; the value is left unchanged) or when the
-    /// stored value is not a number (code 14).
+    /// `Int.max` or `Int.min` (server code 2; the value is left unchanged)
+    /// or when the stored value is not a number (code 14).
     public static func increment(_ keyPath: KeyPath<M, Int>, by amount: Int) -> FieldUpdate {
         FieldUpdate(path: Condition<M>.path(keyPath), kind: .increment(amount))
     }

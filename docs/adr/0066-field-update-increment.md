@@ -108,7 +108,7 @@ extension FieldUpdate {
   field sets it to `by`. That is what the model's `= 0` default already
   means when a stored document lacks the key, so a document written
   before the field existed ends up with the right count.
-- **Overflow.** `$inc` past `Int64.max` is refused by the server (code
+- **Overflow.** `$inc` past `Int64.max` or `Int64.min` is refused by the server (code
   2, probed on mongod 7) and throws `UpdateAllFailed`; the stored value is
   unchanged. A love counter does not get there; the doc comment says
   what would happen.
