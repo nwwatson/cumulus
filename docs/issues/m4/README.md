@@ -3,7 +3,7 @@
 Produced by `/expand-milestone 4` (draft mode) on 2026-12-15, after epic
 #20 (M3) closed on 2026-12-15 (#314's demo, PR #387). The owner's
 decisions were recorded the same day, and draft 14 was deleted (numbers
-are not reused). This file is not an issue draft. Files in this directory with a
+are not reused). Filed 2026-12-15 as #389–#404 (see the filing record). This file is not an issue draft. Files in this directory with a
 YAML `title:` header are drafts; this file is the ledger that `file`
 mode updates.
 
@@ -133,22 +133,22 @@ issues is M4 work.
 
 | File | Title (short) | complexity | area | kind | needs-adr | depends on |
 |---|---|---|---|---|---|---|
-| 01 | Design: Turbo Stream responses | high | core, view | api-design | **yes** | — |
-| 02 | Design: cache store and fragment caching (or the verdict against) | high | queue, view | api-design | **yes** | — |
-| 03 | Routes: nested update/index/show, nested singular resource, member under nested | high | core | gap | **yes** | — |
-| 04 | ODM: `.increment` counters | medium | odm | feature | **yes** | — |
-| 05 | View: comment sanitizer preset | high | view | feature | **yes** | — |
-| 06 | Core/View: Turbo Stream responses | high | core, view | feature | no (01) | 01 |
-| 07 | Cache store | high | queue | feature | no (02) | 02 |
-| 08 | View: fragment cache (conditional) | high | view, templates | feature | no (02) | 02, 07 |
-| 09 | Port: post versions and restore | medium | port | feature | | 03 |
-| 10 | Port: subscribe form stream answer | low | port | feature | | 06 |
-| 11 | Port: comments | high | port | feature | | 03, 05, 06 |
-| 12 | Port: loves | medium | port | feature | | 03, 04, 06, 11 |
-| 13 | Port: admin comment moderation | medium | port | feature | | 11 |
-| 15 | Port: post-card fragment cache (conditional) | medium | port | feature | | 08 |
-| 16 | Port: autosave | high | port | feature | | 06, 09 |
-| 17 | M4 demo | medium | port | chore | | 09–13, 15, 16 |
+| #389 (01) | Design: Turbo Stream responses | high | core, view | api-design | **yes** | — |
+| #390 (02) | Design: cache store and fragment caching (or the verdict against) | high | queue, view | api-design | **yes** | — |
+| #391 (03) | Routes: nested update/index/show, nested singular resource, member under nested | high | core | gap | **yes** | — |
+| #392 (04) | ODM: `.increment` counters | medium | odm | feature | **yes** | — |
+| #393 (05) | View: comment sanitizer preset | high | view | feature | **yes** | — |
+| #394 (06) | Core/View: Turbo Stream responses | high | core, view | feature | no (01) | 01 |
+| #395 (07) | Cache store | high | queue | feature | no (02) | 02 |
+| #396 (08) | View: fragment cache (conditional) | high | view, templates | feature | no (02) | 02, 07 |
+| #397 (09) | Port: post versions and restore | medium | port | feature | | 03 |
+| #398 (10) | Port: subscribe form stream answer | low | port | feature | | 06 |
+| #399 (11) | Port: comments | high | port | feature | | 03, 05, 06 |
+| #400 (12) | Port: loves | medium | port | feature | | 03, 04, 06, 11 |
+| #401 (13) | Port: admin comment moderation | medium | port | feature | | 11 |
+| #402 (15) | Port: post-card fragment cache (conditional) | medium | port | feature | | 08 |
+| #403 (16) | Port: autosave | high | port | feature | | 06, 09 |
+| #404 (17) | M4 demo | medium | port | chore | | 09–13, 15, 16 |
 
 **Counts:**
 - 16 drafts: 9 high, 6 medium, 1 low.
@@ -157,18 +157,18 @@ issues is M4 work.
 - Two drafts are conditional on an ADR verdict (08, 15).
 
 **Blocked by** (from `depends_on`; filed as `## Blocked By` sections):
-- 01, 02, 03, 04, 05: nothing.
-- 06: 01.
-- 07: 02.
-- 08: 02, 07.
-- 09: 03.
-- 10: 06.
-- 11: 03, 05, 06.
-- 12: 03, 04, 06, 11 (`Current.identity` lands with 11).
-- 13: 11.
-- 15: 08.
-- 16: 06, 09.
-- 17: 09, 10, 11, 12, 13, 15, 16.
+- #389, #390, #391, #392, #393: nothing.
+- #394: #389.
+- #395: #390.
+- #396: #390, #395.
+- #397: #391.
+- #398: #394.
+- #399: #391, #393, #394.
+- #400: #391, #392, #394, #399 (`Current.identity` lands with #399).
+- #401: #399.
+- #402: #396.
+- #403: #394, #397.
+- #404: #397, #398, #399, #400, #401, #402, #403.
 
 ## Progress — suggested order of work
 
@@ -177,25 +177,66 @@ the sanitizer. Versions (09) need only the routes and can then run in
 parallel with the stream work. Caching goes last, because its ADR may
 remove it.
 
-- [ ] 01-design-turbo-streams — `/design-api`
-- [ ] 03-routes-nested-singular-and-member-under-nested — `/design-api`, then build
-- [ ] 05-view-comment-sanitizer-preset — `/design-api`, then build
-- [ ] 04-odm-counter-increment — `/design-api` (ADR 0046 amendment), then build
-- [ ] 06-core-turbo-stream-responses
-- [ ] 09-port-post-versions-and-restore (after 03; independent of 06)
-- [ ] 10-port-subscribe-form-turbo-stream
-- [ ] 11-port-comments
-- [ ] 12-port-loves
-- [ ] 13-port-admin-comment-moderation
-- [ ] 02-design-cache-store-and-fragment-caching — `/design-api`, with the measurement
-- [ ] 07-cache-store (or closed as not planned by 02's ADR)
-- [ ] 08-view-fragment-cache (or closed as not planned by 02's ADR)
-- [ ] 15-port-fragment-caching (or closed with 08)
-- [ ] 16-port-autosave
-- [ ] 17-m4-demo — run the milestone demo (`docs/demos/m4/`)
+- [ ] #389 (01-design-turbo-streams) — `/design-api`
+- [ ] #391 (03-routes-nested-singular-and-member-under-nested) — `/design-api`, then build
+- [ ] #393 (05-view-comment-sanitizer-preset) — `/design-api`, then build
+- [ ] #392 (04-odm-counter-increment) — `/design-api` (ADR 0046 amendment), then build
+- [ ] #394 (06-core-turbo-stream-responses)
+- [ ] #397 (09-port-post-versions-and-restore) (after 03; independent of 06)
+- [ ] #398 (10-port-subscribe-form-turbo-stream)
+- [ ] #399 (11-port-comments)
+- [ ] #400 (12-port-loves)
+- [ ] #401 (13-port-admin-comment-moderation)
+- [ ] #390 (02-design-cache-store-and-fragment-caching) — `/design-api`, with the measurement
+- [ ] #395 (07-cache-store) (or closed as not planned by 02's ADR)
+- [ ] #396 (08-view-fragment-cache) (or closed as not planned by 02's ADR)
+- [ ] #402 (15-port-fragment-caching) (or closed with 08)
+- [ ] #403 (16-port-autosave)
+- [ ] #404 (17-m4-demo) — run the milestone demo (`docs/demos/m4/`)
 - [ ] Tick epic #21 and close it
 - [ ] Expand M5 (`/expand-milestone 5`)
 
 ## Filing record
 
-Not filed yet. Filing waits for the owner's direct approval.
+Filed 2026-12-15. The orchestrator session (`local_8a2a08cc…`) filed
+them from the drafts at `3dd4cd1` on the owner's direct approval ("Make
+the GitHub edits from here"). Each body is the draft's body unchanged,
+with the frontmatter labels applied and a `## Blocked By` section
+appended from `depends_on`.
+
+| Draft | Issue |
+|---|---|
+| 01 | #389 |
+| 02 | #390 |
+| 03 | #391 |
+| 04 | #392 |
+| 05 | #393 |
+| 06 | #394 |
+| 07 | #395 |
+| 08 | #396 |
+| 09 | #397 |
+| 10 | #398 |
+| 11 | #399 |
+| 12 | #400 |
+| 13 | #401 |
+| 15 | #402 |
+| 16 | #403 |
+| 17 | #404 |
+
+Draft 14 (comment replies and reply mail) was deleted before filing
+(decision 1), so it has no issue.
+
+The two epics were edited:
+- **Epic #21's Tasks section** links all 16 issues. "Comment-reply
+  notification mail" and "Turbo Streams over WebSocket" are struck
+  through as moved to M5 (#22).
+- **Epic #22** gained six lines:
+  1. WebSocket Turbo Streams;
+  2. comment replies and the reply mail, with the broken-unsubscribe
+     note;
+  3. the tags picker and the categories admin;
+  4. post preview;
+  5. navigation items' CRUD and `patch :move`;
+  6. the full-screen editor layout.
+
+Re-running `file` must not re-create these.
