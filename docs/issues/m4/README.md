@@ -177,7 +177,7 @@ the sanitizer. Versions (09) need only the routes and can then run in
 parallel with the stream work. Caching goes last, because its ADR may
 remove it.
 
-- [ ] #389 (01-design-turbo-streams) — `/design-api`
+- [x] #389 (01-design-turbo-streams) — `/design-api`
 - [ ] #391 (03-routes-nested-singular-and-member-under-nested) — `/design-api`, then build
 - [ ] #393 (05-view-comment-sanitizer-preset) — `/design-api`, then build
 - [ ] #392 (04-odm-counter-increment) — `/design-api` (ADR 0046 amendment), then build

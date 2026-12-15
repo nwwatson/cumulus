@@ -246,6 +246,9 @@ enum and a missing title. Vapor alone rejects a blank date and the
 - The outcome carries the notice and alert. #202 decides how they are stored
   and #209 wires them. Until then they have no effect.
 - M4's Turbo Stream replies will need another outcome, added then.
+  *Amended by ADR 0063 decision 3:* `.stream(_:orRedirect:notice:alert:)`
+  answers a Turbo Stream request with a 200 stream and any other request
+  with the redirect.
 
 *Rejected:*
 - Any return type on write actions. The 200 mistake would compile.
