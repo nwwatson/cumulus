@@ -69,3 +69,4 @@ sessions append here before implementation begins.
 - [0062 — `readonlyFields` is checked by `@Model` at compile time and resolved at boot](0062-readonly-fields-checked-at-compile-and-boot.md)
 - [0063 — Turbo Stream responses: `TurboStream` values, `FormOutcome.stream`, negotiation by `Accept`](0063-turbo-stream-responses.md)
 - [0064 — Nested routes, part two: `NestedResources` gains `index`, `show` and `update`; `NestedResource` and `NestedMember`](0064-nested-resource-and-nested-member.md)
+- [0065 — `HTMLSanitizer.comment`: a second, closed preset for visitor-written Markdown](0065-comment-sanitizer-preset.md)

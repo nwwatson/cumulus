@@ -1,6 +1,7 @@
 /// One pass of the sanitizer: tokens in, canonical markup and removals out
-/// (ADR 0031 decisions 2–4). `HTMLSanitizer.sanitize` and `removals(in:)`
-/// are two views of this one pass.
+/// (ADR 0031 decisions 2–4, and ADR 0065 for the comment policy).
+/// `HTMLSanitizer.sanitize` and `removals(in:)` are two views of this one
+/// pass.
 ///
 /// The output grammar, which is where safety lives:
 ///
@@ -8,12 +9,14 @@
 /// - only allowlisted elements, each closed or void, balanced, at most
 ///   `maximumDepth` deep;
 /// - only allowlisted attributes, double-quoted, with `&`, `<`, `>`, `"`
-///   escaped;
+///   escaped; under the comment policy every `a` starts with the fixed
+///   `rel` and `target`;
 /// - nothing else: no comments, doctypes, raw-text or foreign elements.
 ///
 /// It is canonical, so a second pass over the output writes the same bytes
 /// and removes nothing.
 struct SanitizerSerializer {
+    let policy: SanitizerPolicy
     let embeds: [(host: [UInt8], pathPrefix: [UInt8])]
     let maximumDepth: Int
     let maximumBytes: Int
@@ -26,7 +29,11 @@ struct SanitizerSerializer {
     private var removals: [HTMLSanitizer.Removal] = []
     private var truncated = false
 
-    init(embeds: [(host: [UInt8], pathPrefix: [UInt8])], maximumDepth: Int, maximumBytes: Int) {
+    init(
+        policy: SanitizerPolicy, embeds: [(host: [UInt8], pathPrefix: [UInt8])], maximumDepth: Int,
+        maximumBytes: Int
+    ) {
+        self.policy = policy
         self.embeds = embeds
         self.maximumDepth = maximumDepth
         self.maximumBytes = maximumBytes
@@ -34,11 +41,11 @@ struct SanitizerSerializer {
 
     /// Runs the pass over `html`.
     static func run(
-        _ html: String, embeds: [(host: [UInt8], pathPrefix: [UInt8])], maximumDepth: Int,
-        maximumBytes: Int
+        _ html: String, policy: SanitizerPolicy, embeds: [(host: [UInt8], pathPrefix: [UInt8])],
+        maximumDepth: Int, maximumBytes: Int
     ) -> (output: [UInt8], removals: [HTMLSanitizer.Removal]) {
         var pass = SanitizerSerializer(
-            embeds: embeds, maximumDepth: maximumDepth, maximumBytes: maximumBytes)
+            policy: policy, embeds: embeds, maximumDepth: maximumDepth, maximumBytes: maximumBytes)
         pass.process(html)
         return (pass.output, pass.removals)
     }
@@ -107,7 +114,7 @@ struct SanitizerSerializer {
         _ name: [UInt8], attributes: [HTMLAttribute], selfClosing: Bool,
         tokenizer: inout HTMLTokenizer
     ) -> Bool {
-        switch SanitizerAllowlist.rule(forElement: name) {
+        switch SanitizerAllowlist.rule(forElement: name, policy: policy) {
         case .keep(let isVoid):
             if !isVoid, openElements.count >= maximumDepth {
                 // Flattened: the start tag is dropped and its content kept.
@@ -211,15 +218,20 @@ struct SanitizerSerializer {
     }
 
     /// The kept attributes, each as ` name="value"`. The first occurrence of
-    /// a name wins before it is validated (the HTML tokenizer's rule).
+    /// a name wins before it is validated (the HTML tokenizer's rule). Under
+    /// the comment policy an `a` starts with the fixed `rel` and `target`
+    /// (ADR 0065 decision 3), whatever the input held.
     private mutating func serializedAttributes(_ attributes: [HTMLAttribute], on element: [UInt8])
         -> [UInt8]
     {
         var written: [UInt8] = []
+        if policy == .comment, element == Self.aName {
+            written = Self.commentLinkAttributes
+        }
         var seen = Set<[UInt8]>()
         for attribute in attributes {
             guard seen.insert(attribute.name).inserted,
-                let rule = SanitizerAllowlist.rule(forAttribute: attribute.name, on: element)
+                let rule = SanitizerAllowlist.rule(forAttribute: attribute.name, on: element, policy: policy)
             else {
                 reportAttribute(attribute.name, on: element)
                 continue
@@ -245,6 +257,14 @@ struct SanitizerSerializer {
                 (kept, narrowed) = Self.narrowedAllowList(value)
             case .embedSource:
                 kept = value  // matched exactly by `matchesEmbed` before we got here
+            case .fixed(let fixedValue):
+                // Already written above. An equal value is what the preset
+                // writes, so it is not a removal; any other is replaced. The
+                // raw value is compared, so a NUL or CR makes it "other".
+                if attribute.value.map(HTMLTokenizer.lowercased) != fixedValue {
+                    reportAttribute(attribute.name, on: element)
+                }
+                continue
             }
             guard let kept else {
                 reportAttribute(attribute.name, on: element)
@@ -372,6 +392,19 @@ struct SanitizerSerializer {
     }
 
     private static let srcName = Array("src".utf8)
+    private static let aName = Array("a".utf8)
+
+    /// ` rel="nofollow noopener" target="_blank"`, from
+    /// `SanitizerAllowlist.commentLinkAttributes` in its order.
+    private static let commentLinkAttributes: [UInt8] = SanitizerAllowlist.commentLinkAttributes
+        .flatMap { attribute -> [UInt8] in
+            var written: [UInt8] = [space]
+            written += Array(attribute.name.utf8)
+            written += [equals, doubleQuote]
+            appendEscapedAttributeValue(Array(attribute.value.utf8), to: &written)
+            written.append(doubleQuote)
+            return written
+        }
     private static let lazyValue = Array("lazy".utf8)
     private static let eagerValue = Array("eager".utf8)
     private static let ampEscape = Array("&amp;".utf8)

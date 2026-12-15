@@ -54,8 +54,23 @@ enum HostileInput {
         "javascript&colon;", "java&#x09;script&colon;",
     ]
 
+    /// `fragments` plus the comment preset's own (ADR 0065): `rel` and
+    /// `target` with the fixed values and others, the fixed link prefix, and
+    /// a heading it keeps. `fragments` is not edited, so the sequences the
+    /// rich-text floors were measured on do not move.
+    static let commentFragments: [String] =
+        fragments + [
+            " rel=", " target=", "\"nofollow noopener\"", "\"NoFollow NoOpener\"", "_blank", "\"_self\"",
+            "<a rel=\"nofollow noopener\" target=\"_blank\">", "</a>", "<h1>", "</h1>", "<a href=\"/x\">",
+        ]
+
     /// The input at `index` of the fixed sequence: 1 to 60 fragments.
     static func make(_ index: Int) -> String {
+        make(index, from: fragments)
+    }
+
+    /// The input at `index` of the fixed sequence drawn from `fragments`.
+    static func make(_ index: Int, from fragments: [String]) -> String {
         var generator = SplitMix64(state: seed ^ UInt64(index) &* 0x9E37_79B9_7F4A_7C15)
         let length = Int.random(in: 1...60, using: &generator)
         var input = ""
@@ -66,20 +81,32 @@ enum HostileInput {
     }
 }
 
-/// The properties of ADR 0031 decision 4, over the corpus and generated input.
+/// The properties of ADR 0031 decision 4, over the corpus and generated input,
+/// for the rich-text sanitizers and the comment preset (ADR 0065).
 @Suite("HTMLSanitizer properties")
 struct SanitizerPropertyTests {
-    /// Each sanitizer with the embeds `CanonicalGrammarChecker` is told it had.
-    static let sanitizers:
-        [(name: String, sanitizer: HTMLSanitizer, checked: [CanonicalGrammarChecker.Embed])] = [
-            ("plain", HTMLSanitizer(), []),
-            (
-                "youTube", HTMLSanitizer(embeds: [SanitizerFixtures.youTube]),
-                [SanitizerFixtures.youTubeChecked]
-            ),
-            ("depth1", depthLimited(1), [SanitizerFixtures.youTubeChecked]),
-            ("depth2", depthLimited(2), [SanitizerFixtures.youTubeChecked]),
-        ]
+    typealias Checked = (name: String, sanitizer: HTMLSanitizer, grammar: CanonicalGrammarChecker.Grammar)
+
+    /// Each rich-text sanitizer with the grammar (and embeds)
+    /// `CanonicalGrammarChecker` is told it had.
+    static let richTextSanitizers: [Checked] = [
+        ("plain", HTMLSanitizer(), .richText(embeds: [])),
+        (
+            "youTube", HTMLSanitizer(embeds: [SanitizerFixtures.youTube]),
+            .richText(embeds: [SanitizerFixtures.youTubeChecked])
+        ),
+        ("depth1", depthLimited(1), .richText(embeds: [SanitizerFixtures.youTubeChecked])),
+        ("depth2", depthLimited(2), .richText(embeds: [SanitizerFixtures.youTubeChecked])),
+    ]
+
+    /// The comment preset (ADR 0065), unlimited and with nesting capped.
+    static let commentSanitizers: [Checked] = [
+        ("comment", HTMLSanitizer.comment, .comment),
+        ("commentDepth1", commentDepthLimited(1), .comment),
+        ("commentDepth2", commentDepthLimited(2), .comment),
+    ]
+
+    static let sanitizers: [Checked] = richTextSanitizers + commentSanitizers
 
     /// The YouTube sanitizer with nesting capped at `depth`, so flattening
     /// is common in short generated inputs.
@@ -87,6 +114,12 @@ struct SanitizerPropertyTests {
         HTMLSanitizer(
             embeds: [SanitizerFixtures.youTube], maximumDepth: depth, maximumBytes: HTMLSanitizer.maximumBytes
         )
+    }
+
+    /// The comment preset with nesting capped at `depth`.
+    static func commentDepthLimited(_ depth: Int) -> HTMLSanitizer {
+        HTMLSanitizer(
+            policy: .comment, embeds: [], maximumDepth: depth, maximumBytes: HTMLSanitizer.maximumBytes)
     }
 
     /// Coverage floors for `generated`, so a generator that stops reaching
@@ -98,6 +131,12 @@ struct SanitizerPropertyTests {
     /// trip them but losing a branch does.
     static let minimumDepthLimitHits = 4_000
     static let minimumKeptHeadingIDs = 2_000
+
+    /// Coverage floor for `generatedComment`: outputs of `.comment` holding
+    /// the fixed link pair, over both sequences (40,000 inputs). Measured on
+    /// 2026-12-15 with the seed, `fragments` and `commentFragments` above:
+    /// 7,953 of 40,000. The floor is about half of that.
+    static let minimumCommentLinks = 4_000
 
     /// The number of `.element` removals: flattening at the depth limit is
     /// the only thing that makes a depth-limited sanitizer report more of
@@ -119,7 +158,7 @@ struct SanitizerPropertyTests {
 
     /// Every property for one input. Returns a description of each failure.
     static func failures(
-        _ input: String, sanitizer: HTMLSanitizer, checked: [CanonicalGrammarChecker.Embed]
+        _ input: String, sanitizer: HTMLSanitizer, grammar: CanonicalGrammarChecker.Grammar
     ) -> [String] {
         var failures: [String] = []
         let output = sanitizer.sanitize(input).value
@@ -127,11 +166,11 @@ struct SanitizerPropertyTests {
         if Array(again.utf8) != Array(output.utf8) {
             failures.append("not a fixed point: \(output.debugDescription) -> \(again.debugDescription)")
         }
-        let violations = CanonicalGrammarChecker.violations(in: output, embeds: checked)
+        let violations = CanonicalGrammarChecker.violations(in: output, grammar: grammar)
         if !violations.isEmpty {
             failures.append("grammar: \(violations) in \(output.debugDescription)")
         }
-        if let name = firstNameOutsideAllowlist(output) {
+        if let name = firstNameOutsideAllowlist(output, policy: sanitizer.policy) {
             failures.append("tokenizer found \(name) in \(output.debugDescription)")
         }
         let removals = sanitizer.removals(in: output)
@@ -146,12 +185,12 @@ struct SanitizerPropertyTests {
 
     /// Runs the sanitizer's own tokenizer over `output` (ADR 0031: "the
     /// tokenizer, run over any output, finds only allowlisted names").
-    static func firstNameOutsideAllowlist(_ output: String) -> String? {
+    static func firstNameOutsideAllowlist(_ output: String, policy: SanitizerPolicy) -> String? {
         var tokenizer = HTMLTokenizer(preprocessed: Array(output.utf8))
         while let token = tokenizer.next() {
             switch token {
             case .startTag(let name, let attributes, _):
-                let rule = SanitizerAllowlist.rule(forElement: name)
+                let rule = SanitizerAllowlist.rule(forElement: name, policy: policy)
                 let isKept: Bool
                 switch rule {
                 case .keep, .iframe: isKept = true
@@ -159,11 +198,11 @@ struct SanitizerPropertyTests {
                 }
                 guard isKept else { return "element " + String(decoding: name, as: UTF8.self) }
                 for attribute in attributes
-                where SanitizerAllowlist.rule(forAttribute: attribute.name, on: name) == nil {
+                where SanitizerAllowlist.rule(forAttribute: attribute.name, on: name, policy: policy) == nil {
                     return "attribute " + String(decoding: attribute.name, as: UTF8.self)
                 }
             case .endTag(let name):
-                switch SanitizerAllowlist.rule(forElement: name) {
+                switch SanitizerAllowlist.rule(forElement: name, policy: policy) {
                 case .keep(isVoid: false), .iframe: continue
                 default: return "end tag " + String(decoding: name, as: UTF8.self)
                 }
@@ -198,8 +237,8 @@ struct SanitizerPropertyTests {
                 depthLimitHits += 1
             }
             if Self.keepsHeadingID(unlimited.sanitize(input).value) { keptHeadingIDs += 1 }
-            for (name, sanitizer, checked) in Self.sanitizers {
-                let failures = Self.failures(input, sanitizer: sanitizer, checked: checked)
+            for (name, sanitizer, grammar) in Self.richTextSanitizers {
+                let failures = Self.failures(input, sanitizer: sanitizer, grammar: grammar)
                 guard !failures.isEmpty else { continue }
                 failed += 1
                 Issue.record(
@@ -218,12 +257,42 @@ struct SanitizerPropertyTests {
             keptHeadingIDs >= Self.minimumKeptHeadingIDs, "a heading id was kept \(keptHeadingIDs) times")
     }
 
+    @Test("the comment preset's properties hold over 40,000 generated inputs, reaching its link pair")
+    func generatedComment() {
+        var failed = 0
+        var commentLinks = 0
+        let pair = Array(" rel=\"nofollow noopener\" target=\"_blank\"".utf8)
+        outer: for fragments in [HostileInput.fragments, HostileInput.commentFragments] {
+            for index in 0..<HostileInput.count {
+                let input = HostileInput.make(index, from: fragments)
+                let output = Array(HTMLSanitizer.comment.sanitize(input).value.utf8)
+                if output.indices.contains(where: { output[$0...].starts(with: pair) }) { commentLinks += 1 }
+                for (name, sanitizer, grammar) in Self.commentSanitizers {
+                    let failures = Self.failures(input, sanitizer: sanitizer, grammar: grammar)
+                    guard !failures.isEmpty else { continue }
+                    failed += 1
+                    Issue.record(
+                        """
+                        seed \(HostileInput.seed) index \(index) sanitizer \(name)
+                        input: \(input.debugDescription)
+                        \(failures.joined(separator: "\n"))
+                        """)
+                }
+                if failed >= 10 { break outer }
+            }
+        }
+        #expect(
+            commentLinks >= Self.minimumCommentLinks,
+            "the comment link pair was written \(commentLinks) times")
+    }
+
     @Test("properties hold over the corpus")
     func corpus() {
         #expect(!CorpusEntry.all.isEmpty)
-        for entry in CorpusEntry.all {
-            for (name, sanitizer, checked) in Self.sanitizers {
-                let failures = Self.failures(entry.input, sanitizer: sanitizer, checked: checked)
+        #expect(!CorpusEntry.comment.isEmpty)
+        for entry in CorpusEntry.all + CorpusEntry.comment {
+            for (name, sanitizer, grammar) in Self.sanitizers {
+                let failures = Self.failures(entry.input, sanitizer: sanitizer, grammar: grammar)
                 if !failures.isEmpty {
                     Issue.record("\(entry.id) (\(name)): \(failures.joined(separator: "\n"))")
                 }
@@ -233,28 +302,47 @@ struct SanitizerPropertyTests {
 
     @Test("properties hold at a small byte limit, where truncation is common")
     func smallLimit() {
-        let small = HTMLSanitizer(embeds: [SanitizerFixtures.youTube], maximumDepth: 8, maximumBytes: 64)
-        var failed = 0
-        for index in 0..<2_000 {
-            let input = HostileInput.make(index)
-            let output = small.sanitize(input).value
-            var failures: [String] = []
-            if output.utf8.count > 64 { failures.append("output of \(output.utf8.count) bytes") }
-            if Array(small.sanitize(output).value.utf8) != Array(output.utf8) {
-                failures.append("not a fixed point")
+        // Each sanitizer with its grammar and the fragments it is fed.
+        let small: [(Checked, fragments: [String])] = [
+            (
+                (
+                    "youTube",
+                    HTMLSanitizer(embeds: [SanitizerFixtures.youTube], maximumDepth: 8, maximumBytes: 64),
+                    .richText(embeds: [SanitizerFixtures.youTubeChecked])
+                ),
+                HostileInput.fragments
+            ),
+            (
+                (
+                    "comment", HTMLSanitizer(policy: .comment, embeds: [], maximumDepth: 8, maximumBytes: 64),
+                    .comment
+                ),
+                HostileInput.commentFragments
+            ),
+        ]
+        for ((name, sanitizer, grammar), fragments) in small {
+            var failed = 0
+            for index in 0..<2_000 {
+                let input = HostileInput.make(index, from: fragments)
+                let output = sanitizer.sanitize(input).value
+                var failures: [String] = []
+                if output.utf8.count > 64 { failures.append("output of \(output.utf8.count) bytes") }
+                if Array(sanitizer.sanitize(output).value.utf8) != Array(output.utf8) {
+                    failures.append("not a fixed point")
+                }
+                if !sanitizer.removals(in: output).isEmpty { failures.append("removals in output") }
+                if !CanonicalGrammarChecker.violations(in: output, grammar: grammar).isEmpty {
+                    failures.append("grammar")
+                }
+                guard !failures.isEmpty else { continue }
+                failed += 1
+                Issue.record(
+                    """
+                    \(name) index \(index) input \(input.debugDescription)
+                    output \(output.debugDescription): \(failures)
+                    """)
+                if failed >= 10 { break }
             }
-            if !small.removals(in: output).isEmpty { failures.append("removals in output") }
-            if !CanonicalGrammarChecker.violations(in: output, embeds: [SanitizerFixtures.youTubeChecked])
-                .isEmpty
-            {
-                failures.append("grammar")
-            }
-            guard !failures.isEmpty else { continue }
-            failed += 1
-            Issue.record(
-                "index \(index) input \(input.debugDescription) output \(output.debugDescription): \(failures)"
-            )
-            if failed >= 10 { break }
         }
     }
 

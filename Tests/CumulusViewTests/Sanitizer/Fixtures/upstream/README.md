@@ -18,6 +18,7 @@ four gems are MIT-licensed (each ships an `MIT-LICENSE` file).
 | `actiontext-8.1.3.1.txt` | actiontext 8.1.3.1 | `5da729d833d1a29cddb1eee938878e55e503d2613e00e735f5daf58c2ba98af2` | `app/helpers/action_text/content_helper.rb` 68–74 (`sanitizer_allowed_tags`, `sanitizer_allowed_attributes`); `lib/action_text/attachment.rb` 22 (`tag_name`), 24 (`ATTRIBUTES`) |
 | `lexxy-0.9.32.txt` | lexxy 0.9.32 | `f4139804085bd87749fed1eab5f4c3b490105f480d5de8c2712ca3b8cd34c47c` | `lib/lexxy/engine.rb` 52–62 (initializer `lexxy.sanitization`); `app/assets/javascript/lexxy.js` 7843 (`ALLOWED_HTML_ATTRIBUTES`), 7850 (`DEFAULT_TAG_ATTRIBUTES`), 7909 (`FORBID_ATTR`) |
 | `prose-action-text.txt` | prose-rails `config/initializers/action_text.rb` | n/a: prose-rails is not a git repository; the file's sha256 is `533f28f382f3e163436d9322b6a8784a9e042a0bfb4174b211bdb10118dcdee1` | whole file (7 lines); `ActionText::Attachment.tag_name` and `ATTRIBUTES` are resolved from actiontext 8.1.3.1 as above |
+| `prose-comments-helper.txt` | prose-rails `app/helpers/comments_helper.rb` at commit `c176ff7` (#393, ADR 0065) | n/a: the file's sha256 is `41ddd063a435f9de92f784b0c85e504fe365198e0bdd34f3f422881f5993aac4` | lines 2 (`ALLOWED_TAGS`, 15 names) and 3 (`ALLOWED_ATTRIBUTES`); extracted on 2026-12-15 by a throwaway script reading the two `%w[…]` literals |
 
 What the audit derives from these files, and every difference from our
 allowlist, is written up in `docs/security/html-sanitizer-audit.md`.

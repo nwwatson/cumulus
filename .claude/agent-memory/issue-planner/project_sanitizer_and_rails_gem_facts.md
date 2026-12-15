@@ -50,3 +50,28 @@ preset), M5 attachments/import cutover, and any plan that adds
 byte-sensitive parsing to a runtime target. Related:
 [[prose-rails-render-facts]], [[reprobe-issue-claims]],
 [[spec-anchored-grammar]].
+
+## Second policy (planned 2026-12-15, #393 / ADR 0065)
+
+- **Recount lists an ADR counts.** ADR 0065 says "14 names" for a list of
+  15 (`p strong em a code pre ul ol li blockquote br h1 h2 h3 del`); `wc -w`
+  the list before a test pins the number.
+- **Fixture layout pins.** `SanitizerFidelityTests.caseCount` asserts every
+  directory under `Fixtures/fidelity/` is a post-preset case, and
+  `CorpusEntry.expectedCounts` drives `CorpusEntry.all` (624, post-preset
+  `expected`). Fixtures for another policy go in a sibling directory or a
+  separately loaded file. `Sanitizer/Fixtures` is excluded whole in
+  `Package.swift`.
+- `HTMLAttribute.value` is already entity-decoded by the tokenizer;
+  `.strip` on a void element writes nothing; a repeated attribute is always
+  reported (first occurrence wins before validation).
+- **swift-markdown `HTMLFormatter` shapes** (read at
+  `swiftlang/swift-markdown@ea1d88b`, raw.githubusercontent, not run): raw
+  HTML blocks/inline verbatim; `href="\(destination)"`, `src`, `title`
+  unescaped; text escapes only `& < >`; `<br />\n`, soft break `\n`;
+  `<hr />\n`; `<img src title />` with no alt; list items always wrap a
+  `<p>`; `<ol start="n">`; task item `<input type="checkbox" disabled="" /> `;
+  `<pre><code class="language-x">`; table with `thead`/`tbody`,
+  `align`/`rowspan`/`colspan`; `<aside data-kind>` with `.parseAsides`;
+  `<span data-attributes>` for inline attributes; headings carry no `id`.
+- prose-rails is a git checkout now (cite its commit, not only a sha256).

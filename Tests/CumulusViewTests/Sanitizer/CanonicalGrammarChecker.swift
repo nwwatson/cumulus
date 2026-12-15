@@ -27,6 +27,12 @@ import Testing
 /// - balanced tags, `<iframe …>` followed at once by `</iframe>`, depth at
 ///   most 256.
 ///
+/// The comment grammar (ADR 0065) is narrower, with its own lists typed
+/// again from that ADR: the 15 elements of Prose's `ALLOWED_TAGS` (`br` the
+/// only void one), `title` everywhere and `href` on `a`, no `iframe`, and
+/// every `<a` starting with exactly ` rel="nofollow noopener"` then
+/// ` target="_blank"`. `rel` and `target` anywhere else are violations.
+///
 /// It works on UTF-8 bytes, like the sanitizer, because `Character`
 /// scanning would miss a `<` followed by a combining mark.
 enum CanonicalGrammarChecker {
@@ -37,6 +43,15 @@ enum CanonicalGrammarChecker {
     struct Embed {
         let host: String
         let pathPrefix: String
+    }
+
+    /// Which output grammar to check against.
+    enum Grammar {
+        /// ADR 0031: the rich-text grammar, with the embeds the sanitizer
+        /// was given.
+        case richText(embeds: [Embed])
+        /// ADR 0065: the comment preset's grammar.
+        case comment
     }
 
     /// Written out again here, on purpose, rather than read from
@@ -68,10 +83,29 @@ enum CanonicalGrammarChecker {
     ]
     static let entities = ["&amp;", "&lt;", "&gt;", "&quot;", "&nbsp;"].map { Array($0.utf8) }
 
-    /// Every way `output` breaks the grammar; empty when it is inert.
-    /// `embeds` are the ones the sanitizer that wrote `output` was given:
-    /// with none, any `<iframe>` is a violation.
+    /// ADR 0065 decision 2, written out again here rather than read from
+    /// `SanitizerAllowlist`.
+    static let commentElements: Set<String> = [
+        "p", "strong", "em", "a", "code", "pre", "ul", "ol", "li", "blockquote", "br", "h1", "h2", "h3",
+        "del",
+    ]
+    static let commentVoidElements: Set<String> = ["br"]
+    static let commentEverywhere: Set<String> = ["title"]
+    static let commentPerElement: [String: Set<String>] = ["a": ["href"]]
+    /// ADR 0065 decision 3: the first two attributes of every `a`, in order.
+    static let commentLinkPrefix: [(name: String, value: String)] = [
+        ("rel", "nofollow noopener"), ("target", "_blank"),
+    ]
+
+    /// Every way `output` breaks the rich-text grammar; empty when it is
+    /// inert. `embeds` are the ones the sanitizer that wrote `output` was
+    /// given: with none, any `<iframe>` is a violation.
     static func violations(in output: String, embeds: [Embed]) -> [String] {
+        violations(in: output, grammar: .richText(embeds: embeds))
+    }
+
+    /// Every way `output` breaks `grammar`; empty when it is inert.
+    static func violations(in output: String, grammar: Grammar) -> [String] {
         let bytes = Array(output.utf8)
         var problems: [String] = []
         // NUL only. The sanitizer writes other C0 controls through as text
@@ -122,7 +156,7 @@ enum CanonicalGrammarChecker {
                 }
                 continue
             }
-            problems += checkStartTag(tag, embeds: embeds, stack: &stack)
+            problems += checkStartTag(tag, grammar: grammar, stack: &stack)
             if stack.last == "iframe" { previousWasIframeStart = true }
             if stack.count > maximumDepth { problems.append("depth \(stack.count)") }
         }
@@ -130,20 +164,40 @@ enum CanonicalGrammarChecker {
         return problems
     }
 
-    private static func checkStartTag(_ tag: [UInt8], embeds: [Embed], stack: inout [String]) -> [String] {
+    private static func checkStartTag(_ tag: [UInt8], grammar: Grammar, stack: inout [String]) -> [String] {
         var problems: [String] = []
         var cursor = 0
         while cursor < tag.count, tag[cursor] != UInt8(ascii: " ") { cursor += 1 }
         let nameBytes = Array(tag[..<cursor])
         let name = String(decoding: nameBytes, as: UTF8.self)
-        guard isName(nameBytes), elements.contains(name) else {
-            return ["element <\(name)> not allowed"]
+        let embeds: [Embed]
+        let allowed: Set<String>
+        let isVoid: Bool
+        let isComment: Bool
+        switch grammar {
+        case .richText(let richTextEmbeds):
+            guard isName(nameBytes), elements.contains(name) else {
+                return ["element <\(name)> not allowed"]
+            }
+            embeds = richTextEmbeds
+            allowed = everywhere.union(perElement[name] ?? [])
+            isVoid = voidElements.contains(name)
+            isComment = false
+        case .comment:
+            guard isName(nameBytes), commentElements.contains(name) else {
+                return ["element <\(name)> not allowed"]
+            }
+            embeds = []
+            allowed = commentEverywhere.union(commentPerElement[name] ?? [])
+            isVoid = commentVoidElements.contains(name)
+            isComment = true
         }
         if name == "iframe", embeds.isEmpty {
             problems.append("<iframe> with no embeds")
         }
-        let allowed = everywhere.union(perElement[name] ?? [])
         var seen: Set<String> = []
+        var order: [String] = []
+        var position = 0
         // ( attr="value")*
         while cursor < tag.count {
             guard tag[cursor] == UInt8(ascii: " ") else {
@@ -165,8 +219,20 @@ enum CanonicalGrammarChecker {
             }
             let value = Array(tag[valueStart..<valueEnd])
             cursor = valueEnd + 1
-            if !allowed.contains(attribute) || attribute.hasPrefix("on") || attribute.hasPrefix("data-")
-                || forbiddenNames.contains(attribute)
+            defer { position += 1 }
+            order.append(attribute)
+            // The comment grammar's fixed `rel` and `target`: only as the
+            // first two attributes of an `a`, with exactly these values.
+            let isFixedLinkAttribute =
+                isComment && name == "a" && position < commentLinkPrefix.count
+                && commentLinkPrefix[position].name == attribute
+            if isFixedLinkAttribute {
+                if value != Array(commentLinkPrefix[position].value.utf8) {
+                    problems.append("<a>: \(attribute)=\"\(String(decoding: value, as: UTF8.self))\"")
+                }
+            } else if !allowed.contains(attribute) || attribute.hasPrefix("on")
+                || attribute.hasPrefix("data-") || forbiddenNames.contains(attribute)
+                || (isComment && (attribute == "rel" || attribute == "target"))
             {
                 problems.append("<\(name)>: attribute \(attribute) not allowed")
             }
@@ -194,7 +260,12 @@ enum CanonicalGrammarChecker {
             }
         }
         if name == "iframe", !seen.contains("src") { problems.append("<iframe> without src") }
-        if !voidElements.contains(name) { stack.append(name) }
+        if isComment, name == "a" {
+            if Array(order.prefix(commentLinkPrefix.count)) != commentLinkPrefix.map(\.name) {
+                problems.append("<a> does not start with rel then target")
+            }
+        }
+        if !isVoid { stack.append(name) }
         return problems
     }
 
@@ -442,6 +513,62 @@ struct CanonicalGrammarCheckerTests {
         ])
     func accepts(output: String) {
         #expect(CanonicalGrammarChecker.violations(in: output, embeds: Self.youTube) == [], "\(output)")
+    }
+
+    /// `<a rel="nofollow noopener" target="_blank"`: how every comment `a`
+    /// must start.
+    static let link = "<a rel=\"nofollow noopener\" target=\"_blank\""
+
+    @Test(
+        "the comment grammar rejects outputs the comment preset must never write",
+        arguments: [
+            "<a href=\"/x\">x</a>",
+            "<a target=\"_blank\" rel=\"nofollow noopener\">x</a>",
+            "<a rel=\"nofollow\" target=\"_blank\">x</a>",
+            "<a rel=\"nofollow noopener\" target=\"_self\">x</a>",
+            "<a rel=\"nofollow noopener\">x</a>",
+            CanonicalGrammarCheckerTests.link + " rel=\"nofollow noopener\">x</a>",
+            CanonicalGrammarCheckerTests.link + " href=\"javascript:x\">x</a>",
+            "<p rel=\"nofollow noopener\">x</p>",
+            "<div>x</div>",
+            "<img src=\"/a.png\">",
+            "<hr>",
+            "<h4>x</h4>",
+            "<p class=\"x\">x</p>",
+            "<p lang=\"en\">x</p>",
+            "<h2 id=\"a\">x</h2>",
+            "<blockquote cite=\"/\">x</blockquote>",
+            "<del datetime=\"x\">x</del>",
+            "<code class=\"language-swift\">x</code>",
+            "<iframe src=\"https://www.youtube.com/embed/abc\"></iframe>",
+            "<br/>",
+            "<script>alert(1)</script>",
+        ])
+    func rejectsComment(output: String) {
+        #expect(!CanonicalGrammarChecker.violations(in: output, grammar: .comment).isEmpty, "\(output)")
+    }
+
+    @Test(
+        "the comment grammar accepts the comment preset's canonical outputs",
+        arguments: [
+            "",
+            "plain &amp; &lt;b&gt; &nbsp; &quot; \"quoted\"",
+            "<p>x</p>", "<strong>x</strong>", "<em>x</em>", "<code>x</code>", "<pre>x</pre>",
+            "<ul>x</ul>", "<ol>x</ol>", "<li>x</li>", "<blockquote>x</blockquote>", "<br>", "<h1>x</h1>",
+            "<h2>x</h2>", "<h3>x</h3>", "<del>x</del>", CanonicalGrammarCheckerTests.link + ">x</a>",
+            "<p title=\"a &quot;b&quot;\">x<br>y</p>",
+            CanonicalGrammarCheckerTests.link
+                + " href=\"https://example.com/?a=1&amp;b=2\" title=\"t\">x</a>",
+        ])
+    func acceptsComment(output: String) {
+        #expect(CanonicalGrammarChecker.violations(in: output, grammar: .comment) == [], "\(output)")
+    }
+
+    @Test("the rich-text grammar still rejects a comment link")
+    func richTextRejectsCommentLink() {
+        let output = Self.link + " href=\"/x\">x</a>"
+        #expect(!CanonicalGrammarChecker.violations(in: output, embeds: Self.youTube).isEmpty)
+        #expect(!CanonicalGrammarChecker.violations(in: output, embeds: []).isEmpty)
     }
 
     @Test("depth is at most 256")
