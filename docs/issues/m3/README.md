@@ -176,7 +176,7 @@ wait on one of the first three.
 - [x] #313 — Port: weekly and monthly digests (prose-swift#27; app-only, no framework gap)
 - [x] #314 — M3 demo: a scheduled newsletter reaches a real inbox — run the milestone demo (`docs/demos/m3/`, run 31059-1797347466, 2026-12-15)
 - [x] Tick epic #20 and close it
-- [ ] Expand M4 (`/expand-milestone 4`)
+- [x] Expand M4 (`/expand-milestone 4`) — filed as #389–#404 (2026-12-15), ledger `docs/issues/m4/README.md`
 
 ## Filing record
 
