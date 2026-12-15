@@ -218,24 +218,41 @@ struct WriteIntegrationTests {
         }
     }
 
-    @Test("of many concurrent deletes of one document, exactly one reports a removal")
+    @Test("of concurrent deletes of one document on separate connections, exactly one reports a removal")
     func concurrentDeletesReportOneRemoval() async throws {
         try await withProbes { db async throws in
-            for index in 0..<8 {
-                var doc = probe("race-\(index)")
-                try await doc.create(on: db.withClock { t1 })
-                let stored = doc
-
-                let removals = try await withThrowingTaskGroup(of: Bool.self) { group in
-                    for _ in 0..<16 {
-                        group.addTask { try await stored.delete(on: db) }
-                    }
-                    var removals = 0
-                    for try await removed in group where removed { removals += 1 }
-                    return removals
-                }
-                #expect(removals == 1)
+            // Each `Database` is its own connection. Deletes sent down one
+            // shared connection are served in order, which would not race on
+            // the server (ADR 0067 §1).
+            var racers: [Database] = []
+            do {
+                for _ in 0..<8 { racers.append(try await TestDatabase.connect(to: TestDatabase.url)) }
+            } catch {
+                for racer in racers { await racer.close() }
+                throw error
             }
+            let connections = racers
+            do {
+                for index in 0..<32 {
+                    var doc = probe("race-\(index)")
+                    try await doc.create(on: db.withClock { t1 })
+                    let stored = doc
+
+                    let removals = try await withThrowingTaskGroup(of: Bool.self) { group in
+                        for connection in connections {
+                            group.addTask { try await stored.delete(on: connection) }
+                        }
+                        var removals = 0
+                        for try await removed in group where removed { removals += 1 }
+                        return removals
+                    }
+                    #expect(removals == 1, "document \(index)")
+                }
+            } catch {
+                for connection in connections { await connection.close() }
+                throw error
+            }
+            for connection in connections { await connection.close() }
             #expect(try await Probe.count(on: db) == 0)
         }
     }
