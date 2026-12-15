@@ -269,12 +269,120 @@ The visible cost in M2: a table an admin types is flattened, and its
 cells' text is run together with nothing between (`<td>a</td><td>b</td>`
 becomes `ab`). prose-swift's README says so.
 
+## The comment preset (#393, ADR 0065)
+
+`HTMLSanitizer.comment` is the second closed policy: Prose's
+`sanitize_markdown`, for the HTML a Markdown renderer makes from a
+visitor's comment. Written 2026-12-15 for issue #393. Its tables sit beside
+the rich-text ones in `SanitizerAllowlist.swift`;
+`SanitizerAllowlistAuditTests.commentListIsProses` and
+`commentIsNarrowerThanRichText` check them against
+`Fixtures/upstream/prose-comments-helper.txt`.
+
+### Prose's lists
+
+Read from prose-rails at commit `c176ff7`, not run:
+
+- `app/helpers/comments_helper.rb` (sha256 `41ddd063a435f9de…`), line 2:
+  `ALLOWED_TAGS = %w[p strong em a code pre ul ol li blockquote br h1 h2
+  h3 del]` (15 names); line 3: `ALLOWED_ATTRIBUTES = %w[href title]`;
+  line 9: `sanitized.gsub(%r{<a\s}, '<a rel="nofollow noopener"
+  target="_blank" ')`.
+- `app/services/markdown_renderer.rb` (sha256 `7fdc0dab566bd91b…`):
+  Commonmarker with `render: { unsafe: trusted, hardbreaks: true }` and
+  `extension: { autolink: true, strikethrough: true }`.
+  `app/models/comment.rb` line 27 calls it with the default
+  `trusted: false`.
+- `comments/_comment.html.erb` line 19 and `admin/comments/index.html.erb`
+  line 30 call `sanitize_markdown(comment.rendered_body)` on every render.
+- `Gemfile.lock`: commonmarker 2.10.0, rails-html-sanitizer 1.7.1,
+  loofah 2.25.2. The sanitizer is the HTML5 one, as for rich text; see
+  [Which parser Prose uses](#which-parser-prose-uses), which applies to
+  the `sanitize` helper unchanged.
+
+Ours keeps exactly the 15 elements, `title` on each and `href` on `a`.
+
+### Differences from Prose
+
+| What | Prose | Ours | Why |
+|---|---|---|---|
+| `href`, `title` | on any of the 15 elements (`attributes:` is global) | `title` on any; `href` on `a` only | ADR 0031 decision 2, kept by 0065. `<p href>` loses its `href`; nothing Commonmarker or swift-markdown emits puts `href` anywhere but `a`. |
+| URL schemes | Loofah's 27 (`lib/loofah/html5/safelist.rb` lines 988–1016) | `http https mailto tel`, or none | 0065 decision 4: 0031's link rule, unchanged. |
+| `rel`, `target` | added by a `gsub` on the sanitized string | written by the serializer on every kept `a`, first, as ` rel="nofollow noopener" target="_blank"` | 0065 decision 3. The `gsub` has two faults, both read from the regex, not run: it misses a bare `<a>` (the pattern needs whitespace after `a`), and it rewrites `<a ` inside an attribute value, which the ADR records Nokogiri's serializer leaving unescaped. Ours writes the pair whether or not `href` survived, and only on a tag (`comment-gsub-inside-attribute-value`, `comment-rel-target-bare-a`). |
+| `script`, `style`, `noscript`, `iframe`, `textarea`, `template`, … | text kept: `PermitScrubber#scrub_node` keeps a disallowed node's children (see [Elements](#elements)) | dropped with content; `iframe` always, as the preset has no embeds | 0031 decision 2, reused. |
+| `img`, `hr` | stripped; void, so nothing is left | the same | A Markdown image vanishes in both. |
+| `h1`–`h3` | kept | kept | 0065 decision 5: parity. Demoting headings is rejected for now. |
+
+### What `removals(in:)` reports for `rel` and `target`
+
+An author `rel` or `target` on an `a` is never copied. If its value,
+entity-decoded and ASCII-lowercased with nothing else changed, is exactly
+`nofollow noopener` (for `rel`) or `_blank` (for `target`), it is what the
+preset writes and is not reported. Any other value (`noopener nofollow`,
+two spaces, an empty value, a NUL) is reported as
+`.attribute(element: "a", name:)`. A repeated `rel` or `target` is reported
+by 0031's first-occurrence rule. On any element other than `a`, both are
+outside the list and reported. So `removals(in: sanitize(x).value)` stays
+`[]`, which the property run checks.
+
+### Why Commonmarker's `unsafe: false` cannot be counted on in the port
+
+In Prose, Commonmarker with `unsafe: false` already replaces raw HTML with
+a comment before `sanitize` sees it, so the sanitizer is a second filter.
+The port renders Markdown with `swiftlang/swift-markdown`, whose
+`Sources/Markdown/Walker/Walkers/HTMLFormatter.swift` was read at commit
+`ea1d88b` (2026-12-15, sha256 `853c0a0d9954d386…`):
+
+- line 103, `visitHTMLBlock`: `result += html.rawHTML`;
+- line 255, `visitInlineHTML`: `result += inlineHTML.rawHTML`;
+- line 269, `visitLink`: `result += " href=\"\(destination)\""`, with no
+  escaping (`visitImage`, lines 241–251, does the same for `src` and
+  `title`).
+
+So a visitor's `<script>`, `<img onerror>` or `[x](a" onclick="…)` reaches
+the sanitizer intact, and the preset is the only filter. The comment
+corpus has one entry for each (`comment-html-block-script`,
+`comment-inline-html-img-onerror`, `comment-destination-quote-onclick`,
+`comment-image-title-onerror`, …). This was read, not run: Cumulus does not
+depend on swift-markdown.
+
+### What swift-markdown output loses
+
+Pinned by `Fixtures/comment-fidelity/swift-markdown/` (hand-written in
+`HTMLFormatter`'s shapes; its README lists each with its visitor):
+
+- images (`img` is void and outside the list);
+- tables: the tags go, cell text and newlines stay;
+- `h4`–`h6`: text kept, tag gone;
+- a code block's language (`class="language-…"` on `code`);
+- task-list checkboxes (`input`), leaving the space after them;
+- `ol start` numbering;
+- `.parseAsides` asides (`aside data-kind`): text kept;
+- a thematic break (`<hr />`).
+
+swift-markdown's soft break is `\n` where Prose's `hardbreaks` writes
+`<br />`. Matching Prose's line breaks is #399's job (M4 draft 11), not
+this preset's.
+
+### Not run
+
+The html5lib oracle (`tools/review/sanitizer-oracle/`) was **not** run
+for the comment preset: it checks the rich-text grammar only, and
+extending it is a separate, review-time change. The comment preset's
+independent check is `CanonicalGrammarChecker`'s comment grammar, typed
+again from ADR 0065 and sharing nothing with `SanitizerAllowlist`.
+
 ## Independent checks
 
 - **Corpus:** 624 cited payloads (OWASP 248, PortSwigger 189, mXSS 98,
   entity-obfuscated schemes 33, Hotwire 19, regressions 37), each checked
   inert by `CanonicalGrammarChecker`, a fixed point, and equal to its
   recorded output. Sources and licences are in the corpus README.
+- **Comment corpus:** 42 payloads in `comment.jsonl`, each checked inert
+  under the comment grammar, a fixed point, and equal to its recorded
+  `HTMLSanitizer.comment` output. The 624 payloads above also run through
+  `HTMLSanitizer.comment` (inert under the comment grammar, a fixed point,
+  no removals in the output; no per-entry expectation).
 - **Properties:** 20,000 generated inputs plus the corpus, with and
   without the YouTube embed and with nesting capped at 1 and 2:
   idempotent, canonical grammar, only allowlisted names under the
@@ -282,6 +390,14 @@ becomes `ab`). prose-swift's README says so.
   The generated run also asserts its own coverage: the depth limit is
   reached at least 4,000 times (8,915 measured) and a heading `id`
   survives at least 2,000 times (4,558 measured).
+- **Comment properties:** the same properties for `HTMLSanitizer.comment`
+  and comment sanitizers with nesting capped at 1 and 2, checked with the
+  comment grammar, over 40,000 generated inputs (the 20,000 above and
+  20,000 more from a fragment list extended with `rel`, `target` and the
+  fixed pair) and over all 666 corpus payloads; every rich-text sanitizer
+  also runs over the 42 comment payloads. The fixed pair is written in at
+  least 4,000 outputs (7,953 measured, 2026-12-15). A comment sanitizer at
+  a 64-byte limit is checked over 2,000 inputs.
 - **html5lib oracle** (`tools/review/sanitizer-oracle/`, review time only):
   `parsed=20622 outputs-with-findings=0` at commit `bf3b94b`.
 

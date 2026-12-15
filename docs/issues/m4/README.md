@@ -179,7 +179,7 @@ remove it.
 
 - [ ] #389 (01-design-turbo-streams) — `/design-api`
 - [ ] #391 (03-routes-nested-singular-and-member-under-nested) — `/design-api`, then build
-- [ ] #393 (05-view-comment-sanitizer-preset) — `/design-api`, then build
+- [x] #393 (05-view-comment-sanitizer-preset) — `/design-api`, then build
 - [ ] #392 (04-odm-counter-increment) — `/design-api` (ADR 0046 amendment), then build
 - [ ] #394 (06-core-turbo-stream-responses)
 - [ ] #397 (09-port-post-versions-and-restore) (after 03; independent of 06)
