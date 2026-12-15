@@ -588,6 +588,23 @@ helper struct. A target that applies the plugin must link CumulusData (the
   `.invalid(render(PostsNew(…)))` is a 422. A plain page does not compile.
   Never hand-build a `Response` for this. `notice:`/`alert:` on
   `.redirect` become the flash for the next rendered page.
+- Turbo Streams (ADR 0063; Rails: `respond_to` with `format.turbo_stream`
+  and a `format.html` redirect): return
+  `.stream(.append("comments", CommentRow(…)), orRedirect: Routes.posts.path(post.slug))`.
+  The action does not branch: a request whose `Accept` names
+  `text/vnd.turbo-stream.html` (Turbo sends it with every non-GET form) gets
+  200 with the streams, success or failure (`.replace("comment_form",
+  CommentForm(…errors…))`); every other request gets exactly the
+  `.redirect` 303. Only `TurboStream.append(_:_:)` and `.replace(_:_:)`;
+  the target is the `id` the page's template wrote. Stream components, not
+  pages: a template with `@layout` renders its layout inside `<template>`.
+  Streamed templates get the request's form token and asset paths and an
+  empty `context.flash`; `notice:`/`alert:` are for the redirect only (the
+  stream ignores them and leaves an incoming flash for the next page), so put
+  a message in the streamed markup. `.redirect` and `.invalid` answer a Turbo
+  request as before. `Routes.posts.path(slug).anchor("comment_1")` →
+  `/posts/slug#comment_1` (Rails `anchor:`), and `query(_:)` after it still
+  goes before the `#`.
 - A form that updates or deletes POSTs to the member path with a hidden
   `_method` field: `patch`, `put` or `delete`, in a URL-encoded body only.
   The router reads it before any filter runs. Unknown value: 400. Action
@@ -661,7 +678,12 @@ helper struct. A target that applies the plugin must link CumulusData (the
     prefix);
   - checks stay on in tests: load the form page into a `TestBrowser`
     (CumulusTesting), then send `browser.headers` with the write and
-    `browser.absorb(res.headers, body: res.body)` each response.
+    `browser.absorb(res.headers, body: res.body)` each response. For a
+    `.stream` action send `browser.turboStreamHeaders` (Turbo's exact
+    `Accept`) and read the body with `RenderedTurboStreams(res.body.string)`
+    — `streams.map(\.action)`, `streams[0].target`, `streams[0].html` — and
+    check `res.headers.contentType == .turboStream`; `browser.headers` on
+    the same request covers the JavaScript-off 303.
 - Passwords: Vapor's `req.password.async` directly — there is no Cumulus
   password wrapper. In `configure.swift`:
   `if app.environment == .testing { app.passwords.use(.bcrypt(cost: 4)) }`.
@@ -968,8 +990,8 @@ try await mailer.digest(subscriber, posts: posts)?.deliverLater(on: req.queue) /
 ## Testing rules
 
 - Swift Testing only (`@Test`, `#expect`, `@Suite`).
-- Apps link the `CumulusTesting` product (`RenderedForm`, `TestBrowser`) in
-  `AppTests` only, never in `App`. `TestDatabase` is `package`: it is
+- Apps link the `CumulusTesting` product (`RenderedForm`, `TestBrowser`,
+  `RenderedTurboStreams`) in `AppTests` only, never in `App`. `TestDatabase` is `package`: it is
   Cumulus's own `cumulus_test` database, not an app's.
 - Template compiler changes = golden files (see /golden), reviewed by hand.
 - ODM/queue = real MongoDB (env CUMULUS_TEST_MONGO_URL), skip cleanly when
