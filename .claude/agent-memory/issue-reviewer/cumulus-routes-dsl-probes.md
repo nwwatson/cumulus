@@ -76,3 +76,25 @@ memory is the only thing left to nit (planner file says 176; checkout has
 
 Related: [[cumulus-controller-bridge-review]], [[cumulus-review-workflow]],
 [[cumulus-gate-and-golden-mode-probes]].
+
+## PR #407 (issue #391, ADR 0064 nested index/show/update, NestedResource, NestedMember) — no Blocking, 2026-12-15
+
+All six AC met. No validation change was needed: `duplicatePlaceholder` is
+per-route from segments. Tests were written after the code but are
+discriminating (422 + empty log per verb, each param's 404 as its own
+request, `restore 4 7` catches a swap).
+
+**How to apply on the next nested-route PR:**
+
+- Look for the one-action shape. Every `NestedResource` table declared both
+  `create` and `destroy`, so the destroy-only hidden `_method` POST branch
+  never ran. Also check the parent's `Q`: a `String` parent cannot fail to
+  parse, so the "404 on parent" row is vacuous unless the parent is `Int`.
+- ZZScratchProbe can reuse `NestedRoutes`, `withAdminRoutes`,
+  `formTokenBrowser`; `FormOutcome.redirect(to:)` takes a `RoutePath`, not
+  a `String` (use a route's `path()`), and `Resources.segment` snake-cases
+  the controller name (`ZZNewController` -> `z_z_new`).
+- Unfiltered `swift test` build errors print the full swiftc command line:
+  pipe through `cut -c1-600`.
+- An empty `NestedMember` segment under a parent with update/destroy is
+  refused by `RouteError.duplicate` (the hidden POST), probed.

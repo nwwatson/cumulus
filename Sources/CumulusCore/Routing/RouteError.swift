@@ -30,8 +30,9 @@ public enum RouteError: Error, Equatable, CustomStringConvertible {
     case postChecksFormToken(path: String, file: String, line: Int)
 
     /// A route whose path names one placeholder twice: a ``NestedResources``
-    /// whose `param` is its parent's. `req.parameters` would hold one value
-    /// for both (ADR 0057 decision 3).
+    /// whose `param` is its parent's, or a ``NestedMember`` under such a
+    /// `NestedResources`. `req.parameters` would hold one value for both
+    /// (ADR 0057 decision 3, ADR 0064 decision 5).
     case duplicatePlaceholder(path: String, name: String, file: String, line: Int)
 
     public var description: String {
@@ -49,7 +50,7 @@ public enum RouteError: Error, Equatable, CustomStringConvertible {
         case .postChecksFormToken(let path, let file, let line):
             "\(file):\(line): PostRoute(\"\(path)\") is outside Group(formToken: .skip); a browser form posts to a Resource and answers with FormOutcome"
         case .duplicatePlaceholder(let path, let name, let file, let line):
-            "\(file):\(line): \(path) names :\(name) twice; give the nested resource a param: unlike its parent's"
+            "\(file):\(line): \(path) names :\(name) twice; give the NestedResources on this path a param: unlike its parent's"
         }
     }
 }

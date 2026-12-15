@@ -520,7 +520,16 @@ helper struct. A target that applies the plugin must link CumulusData (the
   `path(parent)` / `path(parent, value)`. The parent's placeholder keeps its
   own name, so `param:` must differ (`RouteError.duplicatePlaceholder`). Both
   check the form token; list each beside its parent (filters come from the
-  group it is listed in). A member GET stays a `Get`.
+  group it is listed in). A member GET stays a `Get`. ADR 0064 adds:
+  `NestedResources(under:param:index:create:show:update:destroy:)` (labels
+  in that order; `update` takes `PATCH`/`PUT` and `_method=patch`; an
+  `index`/`create`-only table annotates its type, since nothing names `P`);
+  Rails' nested `resource :love, only: [:create, :destroy]` is
+  `NestedResource("love", under: posts, create:, destroy:)` —
+  `(Request, Q) -> FormOutcome`, `path(parent)`; a `member { post :restore }`
+  inside a nested `resources` is `NestedMember(of: postVersions, post:
+  "restore", PostVersionsController.restore)` — `(Request, Q, P) ->
+  FormOutcome`, `path(parent, value)`. One level of nesting only.
 - `cumulus routes` (#114) prints `app.cumulus.routeTable`, one aligned line
   per route in registration order. A `Resources` row shows its role
   (`PostsController#show`); a `Root`/`Get` row shows the controller and its

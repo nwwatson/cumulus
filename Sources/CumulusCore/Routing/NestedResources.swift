@@ -18,23 +18,34 @@ import Vapor
 /// Routes.subscriberLabelings.path(subscriber.id, label.id)  // "/admin/subscribers/<id>/subscriber_labelings/<label id>"
 /// ```
 ///
+/// Five actions, in Rails' order (ADR 0057, ADR 0064 decision 1):
+/// - `index` at `GET <collection>`, `(Request, Q) -> any AsyncResponseEncodable`;
+/// - `create` at `POST <collection>`, `(Request, Q) -> FormOutcome`;
+/// - `show` at `GET <collection>/:<param>`, `(Request, Q, P) -> any AsyncResponseEncodable`;
+/// - `update` at `PATCH` and `PUT <collection>/:<param>`, `(Request, Q, P) -> FormOutcome`;
+/// - `destroy` at `DELETE <collection>/:<param>`, `(Request, Q, P) -> FormOutcome`.
+///
+/// `new` and `edit` do not exist; they are added when a port needs them
+/// (ADR 0064 decision 1).
+///
 /// The path segment comes from the controller's name, as for `Resources`.
 /// The parent's placeholder keeps the parent's name (Vapor's router keeps
 /// one name per position), so this resource's own placeholder, `param`,
 /// must differ from it; boot refuses a repeat with
 /// ``RouteError/duplicatePlaceholder(path:name:file:line:)`` (ADR 0057).
-/// `create` takes the parent's value, `(Request, Q)`; `destroy` takes both,
-/// `(Request, Q, P)`. A value that does not parse is a 404 before any
-/// filter runs.
+/// A value that does not parse is a 404 before any filter runs.
 ///
-/// Both actions return ``FormOutcome`` and check the form token unless the
+/// The writes return ``FormOutcome`` and check the form token unless the
 /// route is listed under `Group(formToken: .skip)`. A browser form reaches
-/// `destroy` with a POST to the member path whose URL-encoded body has
-/// `_method=delete` (ADR 0027 decision 2). Filters are those of the group
-/// the route is listed in, not the parent's: list it beside the parent.
+/// `update` with a POST to the member path whose URL-encoded body has
+/// `_method=patch` (or `put`), and `destroy` with `_method=delete` (ADR 0027
+/// decision 2). Filters are those of the group the route is listed in, not
+/// the parent's: list it beside the parent.
 ///
-/// Only `create` and `destroy` exist; the other actions are added when a
-/// port needs them (ADR 0057 decision 2).
+/// When only `index` and `create` are declared, no action names `P`, so
+/// the declaration annotates the type:
+/// `static let versions: NestedResources<VersionsController, String, ObjectId> = NestedResources(…)`
+/// (ADR 0064 decision 9).
 public struct NestedResources<
     C: Controller, Q: LosslessStringConvertible & Sendable, P: LosslessStringConvertible & Sendable
 >: RouteContent {
@@ -43,20 +54,27 @@ public struct NestedResources<
     let parentParam: String
     let segment: String
     let param: String
+    let index: (@Sendable (Request, Q) async throws -> Response)?
     let create: (@Sendable (Request, Q) async throws -> Response)?
+    let show: (@Sendable (Request, Q, P) async throws -> Response)?
+    let update: (@Sendable (Request, Q, P) async throws -> Response)?
     let destroy: (@Sendable (Request, Q, P) async throws -> Response)?
     let file: String
     let line: Int
 
-    /// Serves, under `<parent>/:<parent param>/<segment>`: `create` at
-    /// `POST`, `destroy` at `DELETE /:<param>`. Leave an action out and its
+    /// Serves, under `<parent>/:<parent param>/<segment>`: `index` at `GET`,
+    /// `create` at `POST`, `show` at `GET /:<param>`, `update` at `PATCH` and
+    /// `PUT /:<param>`, `destroy` at `DELETE /:<param>`. Leave an action out and its
     /// route does not exist. `param` names this resource's placeholder and
     /// must not be the parent's. `file` and `line` locate the declaration in
     /// `app.cumulus.routeTable`.
     public init<Parent: Controller>(
         under parent: Resources<Parent, Q>,
         param: String,
+        index: (@Sendable (C) -> @Sendable (Request, Q) async throws -> any AsyncResponseEncodable)? = nil,
         create: (@Sendable (C) -> @Sendable (Request, Q) async throws -> FormOutcome)? = nil,
+        show: (@Sendable (C) -> @Sendable (Request, Q, P) async throws -> any AsyncResponseEncodable)? = nil,
+        update: (@Sendable (C) -> @Sendable (Request, Q, P) async throws -> FormOutcome)? = nil,
         destroy: (@Sendable (C) -> @Sendable (Request, Q, P) async throws -> FormOutcome)? = nil,
         file: String = #fileID, line: Int = #line
     ) {
@@ -65,7 +83,10 @@ public struct NestedResources<
         self.parentParam = parent.param
         self.segment = Resources<C, String>.segment
         self.param = param
+        self.index = index.map { RouteHandler.bind($0, to: controller) }
         self.create = create.map { RouteHandler.bind($0, to: controller) }
+        self.show = show.map { RouteHandler.bind($0, to: controller) }
+        self.update = update.map { RouteHandler.bind($0, to: controller) }
         self.destroy = destroy.map { RouteHandler.bind($0, to: controller) }
         self.file = file
         self.line = line
@@ -73,9 +94,10 @@ public struct NestedResources<
 
     /// The collection path under one parent: `/admin/subscribers/42/subscriber_labelings`.
     /// Rails analogue: `admin_subscriber_subscriber_labelings_path(subscriber)`.
-    /// In debug builds, asserts that `create` is declared.
+    /// In debug builds, asserts that `index` or `create` is declared.
     public func path(_ parent: Q) -> RoutePath {
-        assert(create != nil, "\(C.self) has no create action in this NestedResources")
+        assert(
+            index != nil || create != nil, "\(C.self) has no index or create action in this NestedResources")
         return RoutePath.joining(base + [RoutePath.encodeSegment(parent.description), segment])
     }
 
@@ -111,6 +133,12 @@ public struct NestedResources<
                     constraint: nil, listed: role != nil, handler: handler))
         }
 
+        if let index {
+            add(
+                .GET, collection, "index",
+                RouteHandler.member(
+                    placeholder: parentParam, constraint: nil, filters: filters, action: index))
+        }
         if let create {
             add(
                 .POST, collection, "create",
@@ -118,11 +146,26 @@ public struct NestedResources<
                     create: RouteHandler.member(
                         placeholder: parentParam, constraint: nil, filters: filters, action: create)))
         }
-        if let destroy {
-            let handler = RouteHandler.member(
-                placeholders: parentParam, param, filters: filters, action: destroy)
-            add(.DELETE, member, "destroy", handler)
-            add(.POST, member, nil, MethodOverride.handler(destroy: handler))
+        if let show {
+            add(
+                .GET, member, "show",
+                RouteHandler.member(placeholders: parentParam, param, filters: filters, action: show))
+        }
+        let updateHandler = update.map {
+            RouteHandler.member(placeholders: parentParam, param, filters: filters, action: $0)
+        }
+        let destroyHandler = destroy.map {
+            RouteHandler.member(placeholders: parentParam, param, filters: filters, action: $0)
+        }
+        if let updateHandler {
+            add(.PATCH, member, "update", updateHandler)
+            add(.PUT, member, "update", updateHandler)
+        }
+        if let destroyHandler {
+            add(.DELETE, member, "destroy", destroyHandler)
+        }
+        if updateHandler != nil || destroyHandler != nil {
+            add(.POST, member, nil, MethodOverride.handler(update: updateHandler, destroy: destroyHandler))
         }
     }
 }

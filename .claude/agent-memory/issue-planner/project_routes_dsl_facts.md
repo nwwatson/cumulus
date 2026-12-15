@@ -96,3 +96,25 @@ sharpened the ADR/issue text; re-deriving them costs a container run.
 - **An ADR number can change after the plan starts** (0036 -> 0037 here,
   taken by another branch): re-`ls docs/adr` before writing references, and
   expect the issue body to keep the old number.
+
+## Nested routes (#391 / ADR 0064, 2026-12-15)
+
+- **CumulusCoreTests does not link CumulusData or CumulusFixtures**: route
+  suites declare stubs and tables in the test file and use `Int` ids, never
+  `ObjectId`. An issue's "against the fixture app" means that idiom.
+- **Exact `routeTable` pins per table** (`MemberRoutesTests.routeTableRows`):
+  new route shapes get a new table in a new file, not more rows in an
+  existing table.
+- **The form-token guard wraps the whole handler**, so on a write a bad
+  param with no token is 422, not 404: 404 cases need `formTokenBrowser`
+  headers.
+- **`duplicatePlaceholder` is computed per `PendingRoute` from its
+  segments**, so any new two-placeholder route type is covered with no
+  change; validation throws for the first offender in `body` order (a
+  child-only table is needed to prove the child's own route is refused).
+- Shared test helpers: `withAdminRoutes`, `Note`, `adminLog` live in
+  `CRUDRoutesTests.swift`; `formTokenBrowser`/`formTokenHeaders` in
+  `FormTokenTestSupport.swift`; top-level stub controller names are
+  module-wide (grep before naming; `PostsController` is taken).
+- Issue labels can price in the ADR: `complexity:high` + `needs-adr` with
+  the ADR already accepted planned out as medium.
