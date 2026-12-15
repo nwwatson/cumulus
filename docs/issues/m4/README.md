@@ -194,7 +194,7 @@ remove it.
 - [x] #395 (07-cache-store) (closed as not planned 2026-12-15 by ADR 0068: nothing in M4 reads a store)
 - [x] #396 (08-view-fragment-cache) (closed as not planned 2026-12-15 by ADR 0068: a hit costs more than the render it skips)
 - [x] #402 (15-port-fragment-caching) (closed as not planned 2026-12-15 with #396, ADR 0068: `PostCard` renders uncached)
-- [ ] #403 (16-port-autosave)
+- [x] #403 (16-port-autosave)
 - [ ] #404 (17-m4-demo) — run the milestone demo (`docs/demos/m4/`)
 - [ ] Tick epic #21 and close it
 - [ ] Expand M5 (`/expand-milestone 5`)
