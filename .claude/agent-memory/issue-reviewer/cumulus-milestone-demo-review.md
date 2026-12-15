@@ -52,3 +52,37 @@ README says it asserts".
 The request asked for a report file under `docs/reviews/`; the reviewer's
 constraints still forbid it ([[cumulus-review-workflow]]), so findings went
 back inline. Uncommitted planner memory in the working tree recurred here.
+
+## PR #387 (issue #314, the M3 demo — real inbox, owner checkpoints), 2026-12-15
+
+No Blocking. Same forensic method, nothing run. What was new:
+
+- **Owner-typed answers are evidence the script cannot check, so check that
+  it at least refuses nonsense.** Checkpoint C took `yes` for the mail's
+  `Date:` header; the value was hand-appended to `transcript.txt` after
+  `demo: ok`. Accepted (owner-reported either way, labelled, 2 s after the
+  delivery row) but a hand-edited transcript is outside the script's secret
+  scan: grep every changed file for e-mail addresses yourself and list the
+  unique ones (allowed: `MAIL_FROM`, `example.com`, `git@github.com`).
+- **Authenticity:** the run id is `<pid>-<epoch>`; the epoch must equal the
+  header date, and ObjectId hex prefixes (subscriber, label, newsletter, job
+  ids) must equal the step stamps. Transcript mtime after the last stamp by
+  the length of the hand edit.
+- **"built in 3s" after a cumulus commit is not suspicious**: cumulus's
+  `.dockerignore` drops `docs/`, so a script-only commit leaves the
+  `COPY --from=cumulus` layer cached.
+- **Secret checks without printing:** count-only greps of `git log -p --all`
+  in both repos for `SG\.x\.y` and 128-hex shapes. A per-run generated
+  `SECRET_KEY_BASE` makes the script's own git scan for it true by
+  construction; the image scan is the one that means something, and the
+  image is gone (`rmi` in the trap) by review time.
+- **Restart "during the wait"** ran 96 s before the scheduled time, crossed
+  no tick and had no job in flight; it proves schedule state survives, not
+  an interrupted send (that is `docs/demos/m3/queue-claiming`, #305).
+- **Path-pattern "outside both repositories" checks** miss the main checkout
+  when the script runs from a worktree under `.claude/worktrees/`.
+- **Parity before filing a fault:** "Delivered to 1 subscribers" is
+  prose-rails' wording too.
+- Epic close-out is owner-gated: grade the last AC "pending owner" and list
+  the remainder (epic body boxes, a still-open issue whose work merged in
+  prose-swift, the ledger's "Tick epic" line, `Refs` → `Closes`).
