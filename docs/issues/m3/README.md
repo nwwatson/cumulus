@@ -169,11 +169,12 @@ wait on one of the first three.
 - [x] #364 — Gap: the ODM has no substring condition, Rails' `LIKE '%q%'` — `.contains(\.title, q, caseSensitive: false)` (ADR 0059; found porting #310)
 - [x] #310 — Port: newsletters — compose, preview, send, schedule, target a segment or a mailing list (prose-swift#24; needs #364)
 - [ ] #370 — Gap: Mail has no custom metadata (SendGrid `custom_args`) for event webhooks (M5; found porting #310; not blocking) — carried to M5 (2026-12-15)
+- [ ] #388 — Gap: prose-swift's public pages answer 500 on a fresh production database until the first admin exists (found by #314's demo; not blocking; milestone for the owner to place)
 - [x] #312 — Port: mailing lists, email preferences, new-post mail (prose-swift#23; a newsletter campaign targeting a list lands with #310)
 - [x] #366 — Gap: a full-document `save` undoes a field another writer just claimed (reopens ADR 0026 decision 7; found reviewing #312; ADR 0061 `readonlyFields`, #374; prose-swift#26)
 - [x] #376 — Gap: readonlyFields is silently ignored when its type is inferred, and a bad KeyPath traps at first save (ADR 0062; found reviewing #374)
 - [x] #313 — Port: weekly and monthly digests (prose-swift#27; app-only, no framework gap)
-- [ ] #314 — M3 demo: a scheduled newsletter reaches a real inbox — run the milestone demo
+- [x] #314 — M3 demo: a scheduled newsletter reaches a real inbox — run the milestone demo (`docs/demos/m3/`, run 31059-1797347466, 2026-12-15)
 - [ ] Tick epic #20 and close it
 - [ ] Expand M4 (`/expand-milestone 4`)
 

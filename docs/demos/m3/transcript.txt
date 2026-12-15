@@ -1,0 +1,451 @@
+== cumulus #314 M3 demo ==
+
+== step 1: header and build ==
+date (UTC): 2026-12-15T15:11:06Z
+host: Darwin arm64
+docker server: 29.8.2 (linux/arm64)
+docker compose: 5.6.0
+curl: curl 8.7.1 (x86_64-apple-darwin26.0) libcurl/8.7.1 (SecureTransport) LibreSSL/3.3.6 zlib/1.2.12 nghttp2/1.69.0
+prose-swift 1ec2550 2026-12-14 Merge pull request #28 from nwwatson/issue-25-stop-grace
+cumulus     b4e8400 2026-12-15 Read the M3 demo's recipientsCount as a number, not a printed Long
+prose-swift cloned from: /Users/nwwatson/Projects/full-stack-vapor/prose-swift-314
+MAIL_FROM: FreedomsInk <no-reply@freedomsink.com>
+recipient: <recipient> (masked: the transcript is committed)
+compose project: cumulus-314-demo-31059; database: prose_swift_production; app port: 127.0.0.1:8314; APP_URL: http://localhost:8314
+reuse images: 0; hold: 0; log level: info (override); run id: 31059-1797347466
+cumulus-314-m3: built in 3s from prose-m3 + cumulus-m3
+cumulus-314-m3 image size: 418978434 bytes
+
+== step 2: deploy from a clean volume ==
+-- volumes of project cumulus-314-demo-31059 before up
+   (0 volumes)
+$ docker compose up -d --no-build --wait --wait-timeout 300
+ Volume cumulus-314-demo-31059_uploads Creating 
+ Network cumulus-314-demo-31059_default Creating 
+ Volume cumulus-314-demo-31059_mongo-data Creating 
+ Volume cumulus-314-demo-31059_uploads Creating 
+ Network cumulus-314-demo-31059_default Creating 
+ Volume cumulus-314-demo-31059_mongo-data Creating 
+ Volume cumulus-314-demo-31059_mongo-data Created 
+ Volume cumulus-314-demo-31059_mongo-data Created 
+ Volume cumulus-314-demo-31059_uploads Created 
+ Volume cumulus-314-demo-31059_uploads Created 
+ Network cumulus-314-demo-31059_default Created 
+ Network cumulus-314-demo-31059_default Created 
+ Container cumulus-314-demo-31059-mongo-1 Creating 
+ Container cumulus-314-demo-31059-mongo-1 Created 
+ Container cumulus-314-demo-31059-app-1 Creating 
+ Container cumulus-314-demo-31059-app-1 Created 
+ Container cumulus-314-demo-31059-mongo-1 Starting 
+ Container cumulus-314-demo-31059-mongo-1 Started 
+ Container cumulus-314-demo-31059-mongo-1 Waiting 
+ Container cumulus-314-demo-31059-mongo-1 Healthy 
+ Container cumulus-314-demo-31059-app-1 Starting 
+ Container cumulus-314-demo-31059-app-1 Started 
+ Container cumulus-314-demo-31059-app-1 Waiting 
+ Container cumulus-314-demo-31059-mongo-1 Waiting 
+ Container cumulus-314-demo-31059-mongo-1 Healthy 
+ Container cumulus-314-demo-31059-app-1 Healthy 
+[exit status 0]
+-- docker compose ps
+app  running  healthy
+mongo  running  healthy
+-- app log since the deploy
+   [ INFO ] Connecting to MongoDB at mongodb://mongo:27017/prose_swift_production
+   create     posts.slug_1  { slug: 1 } unique
+   create     posts.status_1_publishedAt_1  { status: 1, publishedAt: 1 }
+   create     posts.categoryID_1  { categoryID: 1 }
+   create     posts.authorID_1  { authorID: 1 }
+   create     posts.mailingListIDs_1  { mailingListIDs: 1 }
+   create     posts.title_text_subtitle_text_bodyPlain_text  text { bodyPlain: 1, subtitle: 5, title: 10 } in english
+   create     categories.slug_1  { slug: 1 } unique
+   create     tags.slug_1  { slug: 1 } unique
+   create     identities.handle_1  { handle: 1 } unique sparse
+   create     pages.slug_1  { slug: 1 } unique
+   create     pages.status_1_publishedAt_1  { status: 1, publishedAt: 1 }
+   create     users.email_1  { email: 1 } unique
+   create     sessions.token_1  { token: 1 } unique
+   create     subscribers.email_1  { email: 1 } unique
+   create     subscribers.authTokenDigest_1  { authTokenDigest: 1 } unique sparse
+   create     subscribers.labelIDs_1  { labelIDs: 1 }
+   create     subscribers.mailingListIDs_1  { mailingListIDs: 1 }
+   create     subscribers.emailFrequency_1  { emailFrequency: 1 }
+   create     subscriber_labels.name_1  { name: 1 } unique case-insensitive
+   create     mailing_lists.slug_1  { slug: 1 } unique
+   create     mailing_lists.name_1  { name: 1 } unique case-insensitive
+   create     newsletters.status_1_scheduledFor_1  { status: 1, scheduledFor: 1 }
+   create     newsletters.segmentID_1  { segmentID: 1 }
+   create     newsletters.mailingListID_1  { mailingListID: 1 }
+   create     newsletter_deliveries.newsletterID_1_subscriberID_1  { newsletterID: 1, subscriberID: 1 } unique
+   create     cumulus_jobs.availableAt_1  { availableAt: 1 } sparse
+   created 26 indexes
+   [ INFO ] Connecting to MongoDB at mongodb://mongo:27017/prose_swift_production
+   [ NOTICE ] Server started on http://0.0.0.0:8080
+   [ INFO ] queue: running jobs in this process, concurrency 3, polling every 1.0 seconds
+   [ INFO ] queue: running 4 recurring schedules in this process
+   [ INFO ] queue: recurring PublishScheduledPostsJob everyMinute seen for the first time; recorded 2026-12-15 15:11:00 +0000, runs from the next tick
+   [ INFO ] queue: recurring SendScheduledNewslettersJob everyMinute seen for the first time; recorded 2026-12-15 15:11:00 +0000, runs from the next tick
+   [ INFO ] queue: recurring SendDigestsJob weekly mon 08:00 seen for the first time; recorded 2026-12-14 08:00:00 +0000, runs from the next tick
+   [ INFO ] queue: recurring SendDigestsJob monthly 1 08:00 seen for the first time; recorded 2026-12-01 08:00:00 +0000, runs from the next tick
+   [ INFO ] GET /up [request-id: 60C645C1-EC2E-4068-8156-AFD2D89BFE4A]
+app and mongo healthy; the app container runs the workers and the scheduler
+
+== step 3: admin setup and sign-in ==
+-- GET / on an empty database, before any admin or settings document exists
+GET / (anonymous)
+-> 500
+   answered 500 (recorded, not asserted: see the README)
+GET /admin (admin)
+-> 303
+   Location: /admin/setup/new
+   Set-Cookie: __Host-form_token=<token><signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+GET /admin/setup/new (admin)
+-> 200
+POST /admin/setup authenticity_token=<token><token> displayName=Demo Admin email=demo-admin@example.com password=<password> passwordConfirmation=<password> (admin)
+-> 303
+   Location: /admin
+   Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+   Set-Cookie: __Host-form_token=<token><signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+   Set-Cookie: __Host-session_token=<token><signed>; Expires=Tue, 29 Dec 2026 15:11:22 GMT; Path=/; Secure; HttpOnly; SameSite=Lax
+GET /admin (admin)
+-> 200
+   Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
+   | <p class="text-sm text-green-800">Welcome to Prose! Your admin account has been created.</p>
+POST /admin/session authenticity_token=<token><token> _method=delete (admin)
+-> 303
+   Location: /admin/session/new
+   Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+   Set-Cookie: __Host-form_token=<token><signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+   Set-Cookie: __Host-session_token=<token><signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
+GET /admin/session/new (admin)
+-> 200
+   Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
+POST /admin/session authenticity_token=<token><token> email=demo-admin@example.com password=<password> (admin)
+-> 303
+   Location: /admin
+   Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+   Set-Cookie: __Host-form_token=<token><signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+   Set-Cookie: __Host-session_token=<token><signed>; Expires=Tue, 29 Dec 2026 15:11:22 GMT; Path=/; Secure; HttpOnly; SameSite=Lax
+GET /admin (admin)
+-> 200
+   Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
+   | <p class="text-sm text-green-800">Signed in successfully.</p>
+-- GET / anonymous, after the admin exists
+GET / (anonymous)
+-> 200
+   Set-Cookie: __Host-form_token=<token><signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+   | <form class="subscribe-form" action="/subscriptions" accept-charset="UTF-8" method="post">
+
+== step 4: subscribe from the public page ==
+POST /subscriptions authenticity_token=<token><token> email=<recipient> (anonymous)
+-> 303
+   Location: /
+   Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+GET / (anonymous)
+-> 200
+   Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
+   | <div class="flash__inner"><p class="flash__text">Check your email for a sign-in link.</p></div>
+-- subscribers document (confirmedAt must be null)
+{
+  email: '<recipient>',
+  confirmedAt: undefined,
+  authTokenDigest: '<set>',
+  unsubscribedAt: undefined,
+  createdAt: ISODate('2026-12-15T15:11:23.775Z')
+}
+-- the mail job's log line
+   [ INFO ] job succeeded in 664.4 ms [job.attempt: 1, job.id: 6b21589b99b230fcadea82c1, job.name: Cumulus.DeliverMail]
+
+== step 5: owner checkpoint B: confirm ==
+owner-reported: the confirmation mail was in: inbox
+path taken: the script followed the pasted link
+GET /subscriber_session?token=<token> (fresh browser)
+-> 200
+   Set-Cookie: __Host-form_token=<token><signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+   | <h3 class="subscribe-cta__heading">Sign in to Prose</h3>
+   headers: Referrer-Policy: no-referrer; Cache-Control: no-store
+   form action: /subscriber_session
+POST /subscriber_session authenticity_token=<token><token> token=<token> (fresh browser)
+-> 303
+   Location: /
+   Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+   Set-Cookie: __Host-form_token=<token><signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+   Set-Cookie: __Host-subscriber_id=<signed>; Expires=Mon, 10 Dec 2046 15:11:41 GMT; Path=/; Secure; HttpOnly; SameSite=Lax
+GET / (fresh browser)
+-> 200
+   Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
+   | <div class="flash__inner"><p class="flash__text">You&#39;re now signed in.</p></div>
+-- subscribers document after the confirmation
+{
+  email: '<recipient>',
+  confirmedAt: ISODate('2026-12-15T15:11:41.115Z'),
+  authTokenDigest: null,
+  unsubscribedAt: undefined
+}
+confirmedAt set, authTokenDigest null
+
+== step 6: a segment containing that subscriber ==
+GET /admin/subscriber_labels/new (admin)
+-> 200
+POST /admin/subscriber_labels authenticity_token=<token><token> name=M3 demo 31059-1797347466 color=#2d6cdf (admin)
+-> 303
+   Location: /admin/subscriber_labels
+   Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+GET /admin/subscriber_labels (admin)
+-> 200
+   Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
+   | <p class="text-sm text-green-800">Label created.</p>
+label id: 6b2158ad26cbd7b15a628052
+POST /admin/subscribers/6b21589bb6f3509a6804fe16/subscriber_labelings authenticity_token=<token><token> subscriber_label_id=6b2158ad26cbd7b15a628052 (admin)
+-> 303
+   Location: /admin/subscribers/6b21589bb6f3509a6804fe16
+GET /admin/segments/new (admin)
+-> 200
+POST /admin/segments authenticity_token=<token><token> name=M3 demo segment 31059-1797347466 labelMode=any_of labelIDs[]=6b2158ad26cbd7b15a628052 (admin)
+-> 303
+   Location: /admin/segments
+   Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+GET /admin/segments (admin)
+-> 200
+   Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
+   | <p class="text-sm text-green-800">Segment created.</p>
+segment id: 6b2158ae90271d5ef1b83bdd
+GET /admin/segments/6b2158ae90271d5ef1b83bdd (admin)
+-> 200
+   the segment page lists the subscriber's address (shown as <recipient>)
+   | <a class="hover:text-gray-600" href="/admin/subscribers/6b21589bb6f3509a6804fe16"><recipient></a>
+GET /admin/segments/6b2158ae90271d5ef1b83bdd/count (admin)
+-> 200
+   | <p class="mt-1 text-2xl font-bold text-gray-900" data-testid="segment-count">1</p>
+
+== step 7: compose the first newsletter for the segment ==
+GET /admin/newsletters/new (admin)
+-> 200
+POST /admin/newsletters authenticity_token=<token><token> title=M3 demo 31059-1797347466: first bodyHTML=<p>The M3 demo (31059-1797347466) reached a real inbox.</p> template= accentColor= preheaderText=M3 demo 31059-1797347466 mailingListID= segmentID=6b2158ae90271d5ef1b83bdd (admin)
+-> 303
+   Location: /admin/newsletters/6b2158aef884a54fbedb717a/edit
+   Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+GET /admin/newsletters/6b2158aef884a54fbedb717a/edit (admin)
+-> 200
+   Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
+   | <p class="text-sm text-green-800">Newsletter created.</p>
+   | <option selected value="6b2158ae90271d5ef1b83bdd">M3 demo segment 31059-1797347466 (1)</option>
+   | <p class="text-xs text-gray-500">M3 demo segment 31059-1797347466</p>
+   | <p class="mt-1 text-2xl font-bold text-gray-900" data-testid="audience-count">1</p>
+newsletter id: 6b2158aef884a54fbedb717a
+
+== step 8: schedule the post and the newsletter, two minutes ahead ==
+GET /admin/newsletters/6b2158aef884a54fbedb717a/edit (admin)
+-> 200
+POST /admin/posts authenticity_token=<token><token> title=M3 demo 31059-1797347466: scheduled post bodyHTML=<p>Published by the scheduler, untouched.</p> status=scheduled publishedAt=2026-12-15T15:13:42 slug= categoryID= metaDescription= subtitle= (admin)
+-> 303
+   Location: /admin/posts/m3-demo-31059-1797347466-scheduled-post/edit
+   Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+   (flash 'Post created.' is set; the edit page is not fetched: nothing touches the app from here)
+-- the post's document
+{
+  status: 'scheduled',
+  publishedAt: ISODate('2026-12-15T15:13:42.000Z')
+}
+POST /admin/newsletters/6b2158aef884a54fbedb717a/schedule authenticity_token=<token><token> mailingListID= segmentID=6b2158ae90271d5ef1b83bdd scheduledFor=2026-12-15T15:13:42 (admin)
+-> 303
+   Location: /admin/newsletters
+   Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+-- the newsletter's document
+{
+  status: 'scheduled',
+  scheduledFor: ISODate('2026-12-15T15:13:42.000Z'),
+  sentAt: undefined,
+  recipientsCount: Long('0')
+}
+SCHEDULED FOR: 2026-12-15T15:13:42Z (scheduled at 2026-12-15T15:11:44Z; nothing touches the app from here)
+
+== step 9: restart during the wait, then watch ==
+15:11:45Z  newsletter/post: scheduled/scheduled
+
+-- docker compose restart app, during the wait (15:12:06Z)
+$ docker compose restart app
+ Container cumulus-314-demo-31059-app-1 Restarting 
+ Container cumulus-314-demo-31059-app-1 Started 
+[exit status 0]
+restart took 6s; the app is healthy again (15:12:12Z, 90s before the scheduled time)
+-- the restarted app's log
+   
+   [ INFO ] Connecting to MongoDB at mongodb://mongo:27017/prose_swift_production
+   nothing to do
+   [ INFO ] Connecting to MongoDB at mongodb://mongo:27017/prose_swift_production
+   [ NOTICE ] Server started on http://0.0.0.0:8080
+   [ INFO ] queue: running jobs in this process, concurrency 3, polling every 1.0 seconds
+   [ INFO ] queue: running 4 recurring schedules in this process
+   [ INFO ] GET /up [request-id: 4C64BDE9-82CE-4963-96D5-AC9234590B5D]
+15:14:04Z  newsletter/post: sent/published
+
+-- the times
+{
+  status: 'sent',
+  scheduledFor: undefined,
+  sentAt: ISODate('2026-12-15T15:14:00.852Z'),
+  recipientsCount: Long('1'),
+  deliveries: [
+    {
+      subscriberID: ObjectId('6b21589bb6f3509a6804fe16'),
+      sentAt: ISODate('2026-12-15T15:14:01.855Z')
+    }
+  ]
+}
+scheduled time:                 2026-12-15T15:13:42Z
+newsletters.sentAt - scheduled: 18s
+delivery sentAt - newsletters.sentAt: 1s
+-- the post
+{
+  status: 'published',
+  publishedAt: ISODate('2026-12-15T15:13:42.000Z')
+}
+post first observed published 22s after its scheduled time (publishedAt is its scheduled time, 0s from T)
+-- queue lines in the app log since the schedule POST
+   [ INFO ] queue: recurring PublishScheduledPostsJob everyMinute enqueued for its tick at 2026-12-15 15:12:00 +0000
+   [ INFO ] queue: recurring SendScheduledNewslettersJob everyMinute enqueued for its tick at 2026-12-15 15:12:00 +0000
+   [ INFO ] job succeeded in 1.0 ms [job.attempt: 1, job.id: 6b2158c06596676d9cedaf78, job.name: PublishScheduledPostsJob]
+   [ INFO ] job succeeded in 1.2 ms [job.attempt: 1, job.id: 6b2158c0256bae2e332c8cb3, job.name: SendScheduledNewslettersJob]
+   [ INFO ] queue: recurring PublishScheduledPostsJob everyMinute enqueued for its tick at 2026-12-15 15:13:00 +0000
+   [ INFO ] queue: recurring SendScheduledNewslettersJob everyMinute enqueued for its tick at 2026-12-15 15:13:00 +0000
+   [ INFO ] job succeeded in 0.4 ms [job.attempt: 1, job.id: 6b2158fcbfeb9176aabd8b10, job.name: SendScheduledNewslettersJob]
+   [ INFO ] job succeeded in 0.7 ms [job.attempt: 1, job.id: 6b2158fc5471fa007a9afee2, job.name: PublishScheduledPostsJob]
+   [ INFO ] queue: recurring PublishScheduledPostsJob everyMinute enqueued for its tick at 2026-12-15 15:14:00 +0000
+   [ INFO ] queue: recurring SendScheduledNewslettersJob everyMinute enqueued for its tick at 2026-12-15 15:14:00 +0000
+   [ INFO ] job succeeded in 2.5 ms [job.attempt: 1, job.id: 6b21593810d521ea02bb0b27, job.name: SendScheduledNewslettersJob]
+   [ INFO ] job succeeded in 5.7 ms [job.attempt: 1, job.id: 6b21593885bf6da763ebad0c, job.name: PublishScheduledPostsJob]
+   [ INFO ] job succeeded in 1.0 ms [job.attempt: 1, job.id: 6b21593847f6fb4d77c98349, job.name: SendPostNotificationsJob]
+   [ INFO ] job succeeded in 14.6 ms [job.attempt: 1, job.id: 6b215938721962a90fe52858, job.name: SendNewsletterJob]
+   [ INFO ] job succeeded in 592.5 ms [job.attempt: 1, job.id: 6b2159391f57b1a962a0a69e, job.name: Cumulus.DeliverMail]
+exactly one SendNewsletterJob and one Cumulus.DeliverMail success since the schedule POST; no failure; cumulus_jobs empty
+
+-- owner checkpoint C: the mail
+owner-reported: folder: inbox
+owner-reported: copies: 1
+owner-reported: Date header: yes
+owner-reported: SPF: pass; DKIM: pass; DMARC: pass
+
+the three times side by side:
+  scheduled time:      2026-12-15T15:13:42Z
+  delivery row sentAt: 2026-12-15T15:14:01.855Z
+  mail Date header:    yes (owner-reported)
+
+== step 10: the admin shows it sent ==
+GET /admin/newsletters?status=sent (admin)
+-> 200
+   Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
+   | <a class="text-sm font-medium text-gray-900 hover:text-gray-600" href="/admin/newsletters/6b2158aef884a54fbedb717a/edit">M3 demo 31059-1797347466: first</a>
+   | <a class="whitespace-nowrap border-b-2 border-gray-900 text-gray-900 px-1 pb-4 text-sm font-medium" href="/admin/newsletters?status=sent">Sent</a>
+   | <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-green-100 text-green-800">Sent</span>
+   Recipients column (rows from the title on):
+   | <td class="whitespace-nowrap px-6 py-4">
+   | <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-500">
+   | 1
+   | <td class="whitespace-nowrap px-6 py-4 text-sm text-gray-500">Dec 15, 2026</td>
+   | <td class="whitespace-nowrap px-6 py-4 text-right text-sm font-medium">
+GET /admin/newsletters/6b2158aef884a54fbedb717a (admin)
+-> 200
+   | <dd class="mt-1 text-3xl font-semibold tracking-tight text-gray-900" data-testid="recipients">1</dd>
+GET /admin/newsletters/6b2158aef884a54fbedb717a/edit (admin)
+-> 200
+   | <p class="mt-1 text-sm text-green-700">Delivered to <strong>1</strong> subscribers on December 15, 2026</p>
+GET /admin/posts (admin)
+-> 200
+   the post's row carries the Published badge
+
+== step 11: unsubscribe, then a second newsletter ==
+GET /unsubscribe?token=<token> (no cookie)
+-> 200
+   Set-Cookie: __Host-form_token=<token><signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+   | Are you sure you want to unsubscribe <strong><recipient></strong> from our newsletter?
+   form action: /unsubscribe
+POST /unsubscribe (hidden fields only, values withheld)
+-> 200
+   | <h1 class="unsubscribe-page__heading">You've been unsubscribed</h1>
+path taken: the script followed the pasted link (GET then POST)
+-- subscribers document after the unsubscribe
+{
+  email: '<recipient>',
+  confirmedAt: ISODate('2026-12-15T15:11:41.115Z'),
+  unsubscribedAt: ISODate('2026-12-15T15:29:47.962Z')
+}
+unsubscribedAt set
+
+-- the second newsletter, for the same segment
+GET /admin/newsletters/new (admin)
+-> 200
+POST /admin/newsletters authenticity_token=<token><token> title=M3 demo 31059-1797347466: second bodyHTML=<p>The M3 demo (31059-1797347466) reached a real inbox.</p> template= accentColor= preheaderText=M3 demo 31059-1797347466 mailingListID= segmentID=6b2158ae90271d5ef1b83bdd (admin)
+-> 303
+   Location: /admin/newsletters/6b215cec0ab40ac274f0623c/edit
+   Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+GET /admin/newsletters/6b215cec0ab40ac274f0623c/edit (admin)
+-> 200
+   Set-Cookie: __Host-flash=<signed>; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax
+   | <p class="text-sm text-green-800">Newsletter created.</p>
+   | <option selected value="6b2158ae90271d5ef1b83bdd">M3 demo segment 31059-1797347466 (0)</option>
+   | <p class="text-xs text-gray-500">M3 demo segment 31059-1797347466</p>
+   | <p class="mt-1 text-2xl font-bold text-gray-900" data-testid="audience-count">0</p>
+newsletter id: 6b215cec0ab40ac274f0623c
+GET /admin/newsletters/6b215cec0ab40ac274f0623c/edit (admin)
+-> 200
+POST /admin/newsletters/6b215cec0ab40ac274f0623c/schedule authenticity_token=<token><token> mailingListID= segmentID=6b2158ae90271d5ef1b83bdd scheduledFor=2026-12-15T15:31:48 (admin)
+-> 303
+   Location: /admin/newsletters
+   Set-Cookie: __Host-flash=<signed>; Path=/; Secure; HttpOnly; SameSite=Lax
+-- the newsletter's document
+{
+  status: 'scheduled',
+  scheduledFor: ISODate('2026-12-15T15:31:48.000Z'),
+  sentAt: undefined,
+  recipientsCount: Long('0')
+}
+SCHEDULED FOR: 2026-12-15T15:31:48Z (scheduled at 2026-12-15T15:29:49Z; nothing touches the app from here)
+15:29:50Z  newsletter/post: scheduled/-
+15:32:03Z  newsletter/post: sent/-
+-- the times
+{
+  status: 'sent',
+  scheduledFor: undefined,
+  sentAt: ISODate('2026-12-15T15:32:00.021Z'),
+  recipientsCount: Long('0'),
+  deliveries: 0
+}
+   [ INFO ] queue: recurring PublishScheduledPostsJob everyMinute enqueued for its tick at 2026-12-15 15:30:00 +0000
+   [ INFO ] queue: recurring SendScheduledNewslettersJob everyMinute enqueued for its tick at 2026-12-15 15:30:00 +0000
+   [ INFO ] job succeeded in 1.0 ms [job.attempt: 1, job.id: 6b215cf869abac5cc0fa2e84, job.name: PublishScheduledPostsJob]
+   [ INFO ] job succeeded in 0.7 ms [job.attempt: 1, job.id: 6b215cf84c831ca5b14b545f, job.name: SendScheduledNewslettersJob]
+   [ INFO ] queue: recurring PublishScheduledPostsJob everyMinute enqueued for its tick at 2026-12-15 15:31:00 +0000
+   [ INFO ] queue: recurring SendScheduledNewslettersJob everyMinute enqueued for its tick at 2026-12-15 15:31:00 +0000
+   [ INFO ] job succeeded in 1.3 ms [job.attempt: 1, job.id: 6b215d3493a6aa925c035c6d, job.name: PublishScheduledPostsJob]
+   [ INFO ] job succeeded in 0.9 ms [job.attempt: 1, job.id: 6b215d34e0656f8bbf5297d2, job.name: SendScheduledNewslettersJob]
+   [ INFO ] queue: recurring PublishScheduledPostsJob everyMinute enqueued for its tick at 2026-12-15 15:32:00 +0000
+   [ INFO ] queue: recurring SendScheduledNewslettersJob everyMinute enqueued for its tick at 2026-12-15 15:32:00 +0000
+   [ INFO ] job succeeded in 0.9 ms [job.attempt: 1, job.id: 6b215d70d15b793ca3d4eb10, job.name: PublishScheduledPostsJob]
+   [ INFO ] job succeeded in 2.0 ms [job.attempt: 1, job.id: 6b215d70206ceb69e5b63f72, job.name: SendScheduledNewslettersJob]
+   [ INFO ] job succeeded in 1.7 ms [job.attempt: 1, job.id: 6b215d701712af56b9ee51b7, job.name: SendNewsletterJob]
+positive control: the pipeline ran (one SendNewsletterJob success)
+recipientsCount 0; no delivery row; no Cumulus.DeliverMail success; cumulus_jobs empty
+owner-reported: second newsletter arrived: none (none = nothing arrived)
+owner-reported: transcript content approved
+
+== step 12: secrets scan ==
+(counts only; a matching line is never printed)
+0 matches in docker history --no-trunc cumulus-314-m3
+0 matches in image env and labels of cumulus-314-m3
+0 matches in git log -p --all of cumulus
+0 matches in git log -p --all of the prose-swift clone
+0 matches in git grep of the cumulus working tree
+0 matching files in the prose-swift tree the image was built from
+(the transcript itself is scanned last, after this line is written)
+
+demo: ok
+
+== addendum: owner-reported after the run ==
+The run recorded checkpoint C's Date answer as "yes"; the owner read the
+header from "Show original" afterwards (2026-12-15):
+  mail Date header:    Tue, 15 Dec 2026 15:14:03 +0000 (UTC) (owner-reported)
+the three times side by side:
+  scheduled time:      2026-12-15T15:13:42Z
+  delivery row sentAt: 2026-12-15T15:14:01.855Z
+  mail Date header:    2026-12-15T15:14:03Z

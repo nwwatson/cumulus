@@ -1,9 +1,5 @@
 # M3 demo: a scheduled newsletter reaches a real inbox, production-shaped
 
-<!-- SKELETON. Written by the build stage of #314 before the live run. Every
-     "TODO(live run)" marker below is filled in from the recorded run and
-     removed; none may survive into the PR. -->
-
 The walkthrough of epic [#20](https://github.com/nwwatson/cumulus/issues/20)'s
 acceptance line, from a fresh clone to `demo: ok`. [`demo`](demo) (beside this
 file) performs the run with `curl`, cookie jars and `mongosh`, and **pauses
@@ -41,8 +37,21 @@ in the app container, and the compose file keeps two services. The run shows
 
 ## Versions
 
-TODO(live run): the table from the transcript header: prose-swift commit
-(default `1ec2550`), cumulus commit, Docker server, compose, curl, image size.
+From the transcript's step 1 header (run id `31059-1797347466`, 2026-12-15).
+The pins belong to these commits; a later prose-swift changes the admin and
+the script's expected strings.
+
+| What | Value |
+| --- | --- |
+| prose-swift | `1ec2550` (2026-12-14, Merge pull request #28, issue-25-stop-grace) |
+| cumulus | `b4e8400` (2026-12-15) |
+| Docker server | 29.8.2 (linux/arm64) |
+| docker compose | 5.6.0 |
+| curl | 8.7.1 (x86_64-apple-darwin26.0), SecureTransport |
+| Host | Darwin arm64 |
+| Image | `cumulus-314-m3`, 418978434 bytes, built in 3s from the build cache |
+| Compose project / database | `cumulus-314-demo-31059` / `prose_swift_production` |
+| App | `127.0.0.1:8314`, `APP_URL` `http://localhost:8314`, log level `info` (override) |
 
 ## Prerequisites
 
@@ -96,14 +105,147 @@ healthcheck keeps asking `GET /up` throughout; that is the only traffic.
 
 ## Expected output, step by step
 
-TODO(live run): one short block per step quoting the transcript, as the M2
-README does: deploy (`app` and `mongo` healthy, `created N indexes`, the two
-`queue: running` lines); admin setup and sign-in (and the answer of `GET /`
-on an empty database before the first admin: recorded, not asserted); the
-subscribe and the confirmation mail's job; the segment and its count of 1; the
-two schedule POSTs and the scheduled time; the restart; the state changes;
-the queue log lines; the three times side by side; the admin's sent row; the
-unsubscribe; the second newsletter's positive control; the secrets counts.
+One block per step, quoting [`transcript.txt`](transcript.txt) (the run's
+ids and times are that run's; yours differ). Cookie values, tokens, the
+password and the recipient address print as `<signed>`, `<token>`,
+`<password>` and `<recipient>`.
+
+**Step 1, header and build.** The versions table above, `MAIL_FROM:
+FreedomsInk <no-reply@freedomsink.com>`, `recipient: <recipient> (masked: the
+transcript is committed)`, and `cumulus-314-m3: built in 3s from prose-m3 +
+cumulus-m3`.
+
+**Step 2, deploy from a clean volume.** `(0 volumes)` before `docker compose
+up -d --no-build --wait --wait-timeout 300`, which exits 0 with both
+containers `Healthy`. Then `app  running  healthy` and `mongo  running
+healthy`, and the app's log:
+
+```
+   created 26 indexes
+   [ NOTICE ] Server started on http://0.0.0.0:8080
+   [ INFO ] queue: running jobs in this process, concurrency 3, polling every 1.0 seconds
+   [ INFO ] queue: running 4 recurring schedules in this process
+```
+
+followed by four `recurring ... seen for the first time` lines
+(`PublishScheduledPostsJob` and `SendScheduledNewslettersJob` every minute,
+`SendDigestsJob` weekly and monthly). Closing line: `app and mongo healthy;
+the app container runs the workers and the scheduler`.
+
+**Step 3, admin setup and sign-in.** `GET /` on the empty database, before
+any admin or settings document exists, answered **500**: `answered 500
+(recorded, not asserted: see the README)`. It is recorded as a finding (see
+Gaps found), not asserted. Then `GET /admin` is 303 to `/admin/setup/new`;
+`POST /admin/setup` is 303 to `/admin` and `/admin` shows `Welcome to Prose!
+Your admin account has been created.`; sign out is 303 to
+`/admin/session/new`; sign in is 303 to `/admin` and shows `Signed in
+successfully.`; anonymous `GET /` is now 200 and carries the
+`subscribe-form`.
+
+**Step 4, subscribe from the public page.** `POST /subscriptions` is 303 to
+`/`, which shows `Check your email for a sign-in link.` The subscribers
+document has `confirmedAt: undefined`, `authTokenDigest: '<set>'` and
+`unsubscribedAt: undefined`. The confirmation mail's job:
+
+```
+   [ INFO ] job succeeded in 664.4 ms [job.attempt: 1, job.id: 6b21589b99b230fcadea82c1, job.name: Cumulus.DeliverMail]
+```
+
+**Step 5, owner checkpoint B.** `owner-reported: the confirmation mail was in:
+inbox`; `path taken: the script followed the pasted link`. `GET
+/subscriber_session?token=<token>` is 200 with `Referrer-Policy: no-referrer;
+Cache-Control: no-store` and the form action `/subscriber_session`; the POST
+is 303 to `/`, which shows `You&#39;re now signed in.` (the page HTML-escapes
+the apostrophe). Afterwards `confirmedAt` is set and `authTokenDigest` is
+`null`: `confirmedAt set, authTokenDigest null`.
+
+**Step 6, a segment containing that subscriber.** A label, the labeling of
+the subscriber, then a segment (`labelMode=any_of`). The segment page lists
+the subscriber, and `GET /admin/segments/<id>/count` shows
+`data-testid="segment-count">1`.
+
+**Step 7, compose the first newsletter.** `POST /admin/newsletters` with
+`segmentID=<the segment>` is 303 to its edit page, which shows `Newsletter
+created.`, the segment selected as `... (1)`, and `data-testid="audience-count">1`.
+
+**Step 8, schedule the post and the newsletter.** Both scheduled for
+`2026-12-15T15:13:42` (two minutes ahead). The post's document is `status:
+'scheduled'`, `publishedAt: ISODate('2026-12-15T15:13:42.000Z')`; the
+newsletter's is `status: 'scheduled'`, `scheduledFor:
+ISODate('2026-12-15T15:13:42.000Z')`, `sentAt: undefined`,
+`recipientsCount: Long('0')`. Then:
+
+```
+SCHEDULED FOR: 2026-12-15T15:13:42Z (scheduled at 2026-12-15T15:11:44Z; nothing touches the app from here)
+```
+
+**Step 9, restart during the wait, then watch.** State polls start at
+`15:11:45Z  newsletter/post: scheduled/scheduled`. `docker compose restart
+app` ran at 15:12:06Z, took 6 s, and the app was healthy again at 15:12:12Z,
+90 s before the scheduled time; the restarted log shows the two `queue:
+running` lines again. At `15:14:04Z` the state is `newsletter/post:
+sent/published`.
+
+The newsletter after the send: `status: 'sent'`, `sentAt:
+ISODate('2026-12-15T15:14:00.852Z')`, `recipientsCount: Long('1')`, one
+delivery row with `sentAt: ISODate('2026-12-15T15:14:01.855Z')`. The script's
+arithmetic: `newsletters.sentAt - scheduled: 18s`; `delivery sentAt -
+newsletters.sentAt: 1s`. The post is `status: 'published'` with `publishedAt`
+equal to its scheduled time, `post first observed published 22s after its
+scheduled time`.
+
+The queue lines since the schedule POST show a tick enqueued for each of the
+two recurring jobs at 15:12:00, 15:13:00 and 15:14:00, each followed by `job
+succeeded`; the send itself:
+
+```
+   [ INFO ] job succeeded in 2.5 ms [job.attempt: 1, job.id: 6b21593810d521ea02bb0b27, job.name: SendScheduledNewslettersJob]
+   [ INFO ] job succeeded in 5.7 ms [job.attempt: 1, job.id: 6b21593885bf6da763ebad0c, job.name: PublishScheduledPostsJob]
+   [ INFO ] job succeeded in 1.0 ms [job.attempt: 1, job.id: 6b21593847f6fb4d77c98349, job.name: SendPostNotificationsJob]
+   [ INFO ] job succeeded in 14.6 ms [job.attempt: 1, job.id: 6b215938721962a90fe52858, job.name: SendNewsletterJob]
+   [ INFO ] job succeeded in 592.5 ms [job.attempt: 1, job.id: 6b2159391f57b1a962a0a69e, job.name: Cumulus.DeliverMail]
+```
+
+`exactly one SendNewsletterJob and one Cumulus.DeliverMail success since the
+schedule POST; no failure; cumulus_jobs empty`.
+
+Owner checkpoint C, as recorded: `folder: inbox`, `copies: 1`, `SPF: pass;
+DKIM: pass; DMARC: pass`. The run recorded the `Date:` answer only as `yes`;
+the owner read the header afterwards and the value is in the transcript's
+addendum. The three times side by side:
+
+| What | Value |
+| --- | --- |
+| Scheduled time | `2026-12-15T15:13:42Z` |
+| Delivery row `sentAt` | `2026-12-15T15:14:01.855Z` |
+| Mail `Date` header | `Tue, 15 Dec 2026 15:14:03 +0000 (UTC)` (owner-reported) |
+
+The header is 1.1 s after the delivery row's `sentAt` and 21 s after the
+scheduled time.
+
+**Step 10, the admin shows it sent.** `GET /admin/newsletters?status=sent`
+is 200 with the newsletter's row, the `Sent` badge and `1` in the Recipients
+column; its show page has `data-testid="recipients">1`; its edit page says
+`Delivered to <strong>1</strong> subscribers on December 15, 2026`; the post's
+row in `/admin/posts` carries the Published badge.
+
+**Step 11, unsubscribe, then a second newsletter.** `GET /unsubscribe?token=<token>`
+(no cookie) is 200 and asks `Are you sure you want to unsubscribe
+<strong><recipient></strong> from our newsletter?`; the POST is 200 with
+`You've been unsubscribed`. The subscriber now has `unsubscribedAt:
+ISODate('2026-12-15T15:29:47.962Z')`. The second newsletter for the same
+segment shows the segment as `(0)` and `audience-count">0`, is scheduled for
+15:31:48Z, and is `sent` at 15:32:00.021Z with `recipientsCount: Long('0')`
+and `deliveries: 0`. Positive control: `the pipeline ran (one
+SendNewsletterJob success)`; and `recipientsCount 0; no delivery row; no
+Cumulus.DeliverMail success; cumulus_jobs empty`. Checkpoint E: `second
+newsletter arrived: none`, then `transcript content approved`.
+
+**Step 12, secrets scan.** Counts only: `0 matches` in `docker history
+--no-trunc`, in the image env and labels, in `git log -p --all` of cumulus
+and of the prose-swift clone, and in `git grep` of the cumulus tree; `0
+matching files` in the prose-swift tree the image was built from. Last line:
+`demo: ok`.
 
 ## Owner checkpoints
 
@@ -129,25 +271,32 @@ wait until the owner is present. The prompts, in order:
 
 ## Failure modes
 
-TODO(live run): what a rejected key or an unverified sender looks like (the
-confirmation job fails and `cumulus_jobs.lastError` is printed redacted), the
-expired link, the restart overrunning the scheduled time (re-run), a mail in
-spam.
+**Not observed in the recorded run.** A rejected key or an unverified sender
+did not occur, so there is no output to quote. What the script does in that
+case: the step that needed the mail fails (`FAIL [<step>]: <what>` on standard
+error) and the redacted app log is dumped after it, so the provider's refusal
+is visible in `cumulus_jobs.lastError` and the job's failure line, with the
+key, secret, password, tokens and recipient replaced.
+
+Other failures the script handles by design: an expired confirmation link
+(posts the subscribe form once more and asks again), the restart overrunning
+the scheduled time (the run is not meaningful; re-run), and a mail in spam
+(recorded as the folder at checkpoint C; the owner says where it was).
 
 ## The SendGrid record (#306)
 
 #306 was closed at the owner's request with its record not written; this is
-that record. TODO(live run), none of it a secret:
+that record, none of it a secret:
 
 | What | Value |
 | --- | --- |
-| SendGrid account (name only) | TODO(live run) |
-| Sending domain or single sender | TODO(live run) |
-| `MAIL_FROM` | TODO(live run) |
+| SendGrid account (name only) | the owner's SendGrid account (#306); name not recorded |
+| Sending domain or single sender | `freedomsink.com`, domain-authenticated (#306) |
+| `MAIL_FROM` | `FreedomsInk <no-reply@freedomsink.com>` |
 | Where the key is set | the owner's mode-600 env file, outside both repositories, named by `DEMO_ENV_FILE`; read by the script, passed to compose through the environment |
-| SPF / DKIM / DMARC | TODO(live run) (owner-reported, step 9) |
-| Click tracking | sent **off** by `SendGridDelivery` (ADR 0042); TODO(live run): confirmed by the link's origin at checkpoint B |
-| Pre-flight sandbox send (`SendGrid live` suite) | TODO(live run) |
+| SPF / DKIM / DMARC | pass / pass / pass (owner-reported, checkpoint C, step 9); folder: inbox; copies: 1; the confirmation mail also landed in the inbox |
+| Click tracking | sent **off** by `SendGridDelivery` (ADR 0042); confirmed off: the confirmation link the owner pasted began with the app's own origin (`http://localhost:8314/subscriber_session?token=...`), not a SendGrid-rewritten URL, and the unsubscribe link likewise |
+| Pre-flight sandbox send (`SendGrid live` suite) | not run for this demo; the live run's real delivery covers it |
 
 ## Secrets
 
@@ -160,23 +309,41 @@ labels, `git log -p --all` of cumulus and of the prose-swift clone, and a grep
 of both source trees. The redaction replaces the key, the secret, the admin
 password, every `token=` value, cookie values and the recipient address.
 By hand, after the run: `grep -c` of the committed transcript for the
-recipient address (TODO(live run): 0) and a read-through of the diff before
+recipient address (0 for the committed transcript) and a read-through of the diff before
 staging.
 
 ## Tests
 
-TODO(live run): `bin/check` in cumulus (result), `swift test` in prose-swift at
-the demo'd commit (result), both also in the PR body. Mongo-dependent suites
-that skipped, if any.
+- `bin/check` in cumulus: **passed** (run on this branch before the live runs;
+  re-run before the PR is marked ready).
+- `swift test` in prose-swift at `1ec2550`: **passed**, 448 tests in 41 suites.
+
+Both results are also in the PR body.
 
 ## Gaps found
 
-TODO(live run): each fault the run found, with its `kind:gap` issue number and
-the re-run that followed; faults deliberately left open and the criterion each
-touches (stated as not met rather than worked around). Candidates the plan
-named: the public pages' answer on an empty production database, job lines
-invisible at production's default log level, the mail landing in spam, a
-browser refusing the `Secure` cookie on `http://localhost`.
+**No fault in Cumulus; one in prose-swift, filed as #388 (below).** No fault
+blocked a criterion.
+Two bugs in the demo script stopped earlier runs; each was fixed in the
+script and the demo re-run from a clean volume:
+
+1. Run 1 stopped at step 5. The script expected `You're now signed in.`
+   verbatim, but the page HTML-escapes the apostrophe (`&#39;`). Checkpoint
+   B's folder prompt also took the link; it now asks for the folder alone
+   (commit `afa3512`).
+2. Run 2 stopped at step 9 although the send was correct (sentAt minus
+   scheduled 46 s, one delivery, the restart survived): `mongosh` prints an
+   Int64 as `Long('1')`, so the script's comparison failed. Fixed by reading
+   it with `Number(...)` (commit `b4e8400`).
+
+Run 3 (run id `31059-1797347466`, cumulus `b4e8400`) passed, and is the
+recorded transcript.
+
+One fault in prose-swift, recorded and not asserted: on an empty production
+database, before the first admin exists, `GET /` answers 500
+(`SiteSettingMissing`, step 3), where Rails' `first_or_create!` serves defaults.
+No criterion depends on it (the script sets up the admin first); it is filed
+as #388 (`kind:gap`, not blocking M3) and added to the M3 ledger.
 
 ## What is not in M3
 
