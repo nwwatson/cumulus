@@ -197,23 +197,45 @@ struct WriteIntegrationTests {
             var kept = probe("kept")
             try await kept.create(on: db.withClock { t1 })
 
-            try await gone.delete(on: db)
+            #expect(try await gone.delete(on: db) == true)
             #expect(try await Probe.count(on: db) == 1)
             #expect(try await Probe.find(\.id, kept.id, on: db) == kept)
         }
     }
 
-    @Test("deleting a missing document is silent, twice in a row")
+    @Test("deleting a missing document is silent and reports false, twice in a row")
     func deleteOfMissingIsSilent() async throws {
         try await withProbes { db async throws in
             let never = probe("never")
-            try await never.delete(on: db)
-            try await never.delete(on: db)
+            #expect(try await never.delete(on: db) == false)
+            #expect(try await never.delete(on: db) == false)
 
             var once = probe("once")
             try await once.create(on: db.withClock { t1 })
-            try await once.delete(on: db)
-            try await once.delete(on: db)
+            #expect(try await once.delete(on: db) == true)
+            #expect(try await once.delete(on: db) == false)
+            #expect(try await Probe.count(on: db) == 0)
+        }
+    }
+
+    @Test("of many concurrent deletes of one document, exactly one reports a removal")
+    func concurrentDeletesReportOneRemoval() async throws {
+        try await withProbes { db async throws in
+            for index in 0..<8 {
+                var doc = probe("race-\(index)")
+                try await doc.create(on: db.withClock { t1 })
+                let stored = doc
+
+                let removals = try await withThrowingTaskGroup(of: Bool.self) { group in
+                    for _ in 0..<16 {
+                        group.addTask { try await stored.delete(on: db) }
+                    }
+                    var removals = 0
+                    for try await removed in group where removed { removals += 1 }
+                    return removals
+                }
+                #expect(removals == 1)
+            }
             #expect(try await Probe.count(on: db) == 0)
         }
     }

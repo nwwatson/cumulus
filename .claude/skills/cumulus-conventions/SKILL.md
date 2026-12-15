@@ -410,7 +410,8 @@ helper struct. A target that applies the plugin must link CumulusData (the
   `post.save(on: db)` replaces the whole document by `_id` and stamps
   `updatedAt` (throws `UpdateFailed` on a refused write, `ModelNotFound` when
   the `_id` is not stored — it never upserts); `post.delete(on: db)` is
-  silent when the document is gone. `insert(on:)` writes verbatim, no
+  silent when the document is gone, and returns a discardable `Bool`, `true`
+  only when this call removed the document (ADR 0067; `try?` needs `_ =`). `insert(on:)` writes verbatim, no
   stamping and no validations (imports, seeds).
 - Bulk writes and walks (ADR 0046): `Query.updateAll(.set(\.x, to: v), …,
   on: db)` sends one `updateMany` and returns the **matched** count, so a

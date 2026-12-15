@@ -37,8 +37,8 @@ struct ReminderFormRequestTests {
             do {
                 try await test(app, db, reminder)
             } catch {
-                try? await reminder.delete(on: db)
-                try? await note.delete(on: db)
+                _ = try? await reminder.delete(on: db)
+                _ = try? await note.delete(on: db)
                 throw error
             }
             try await reminder.delete(on: db)

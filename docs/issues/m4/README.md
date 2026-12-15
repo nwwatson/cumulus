@@ -186,7 +186,7 @@ remove it.
 - [ ] #397 (09-port-post-versions-and-restore) (after 03; independent of 06)
 - [ ] #398 (10-port-subscribe-form-turbo-stream)
 - [ ] #399 (11-port-comments)
-- [ ] #410 — Gap: `Model.delete(on:)` doesn't report whether it removed a document (found designing #392; blocks #400)
+- [x] #410 — Gap: `Model.delete(on:)` doesn't report whether it removed a document (found designing #392; blocks #400)
 - [ ] #400 (12-port-loves)
 - [ ] #401 (13-port-admin-comment-moderation)
 - [ ] #390 (02-design-cache-store-and-fragment-caching) — `/design-api`, with the measurement
