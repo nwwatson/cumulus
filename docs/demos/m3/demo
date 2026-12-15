@@ -1,0 +1,1079 @@
+#!/usr/bin/env bash
+# The M3 demo (cumulus #314, epic #20): a scheduled newsletter reaches a real
+# inbox, from prose-swift's production image under its own compose.yaml, with
+# nobody touching the app while it waits. Twelve steps, driven with curl and
+# cookie jars, MongoDB read through mongosh. Unlike M1 and M2 it cannot run
+# unattended: a real inbox is read by a person, so the script PAUSES at owner
+# checkpoints (B confirm link, C arrival report, D unsubscribe click, E the
+# second newsletter never arrived). Its redacted standard output, scanned for
+# every secret before it is emitted, is transcript.txt beside this file;
+# README.md reads it. NOT part of bin/check: it needs a Docker daemon, a
+# SendGrid account and a person (about ten minutes cold, plus the waits).
+#
+# Portable to macOS's bash 3.2 (no timeout(1), no sed -i, no ${var,,}).
+# Helpers are copied from ../m2/demo, which this does not source or edit.
+#
+# It never builds or writes inside a checkout. Source trees are scratch copies
+# under one mktemp directory: prose-swift is cloned from PROSE_REPO, cumulus
+# is `git archive`d from the repository this script lives in, and every
+# compile happens inside `docker build`.
+#
+# Required inputs (refused when missing or empty). Put them in a mode-600
+# file OUTSIDE both repositories and name it with DEMO_ENV_FILE (suggested
+# ~/.config/cumulus-m3-demo.env, plain KEY=value lines), or export them:
+#   SENDGRID_API_KEY  a SendGrid key with Mail Send access
+#   MAIL_FROM         a sender SendGrid has verified, e.g. Prose <hi@example.com>
+#   DEMO_TO           the real address of the person at the keyboard
+# Never a .env inside a checkout, never a command-line argument. The script
+# generates SECRET_KEY_BASE and the admin password itself, per run.
+#
+# Knobs (env vars, all optional; every value except the secrets is printed):
+#   DEMO_ENV_FILE  the file above
+#   PROSE_REPO     where to clone prose-swift from
+#                  (default git@github.com:nwwatson/prose-swift.git; a local
+#                  clone path works)
+#   PROSE_M3       the prose-swift commit to run (default 1ec2550)
+#   CUMULUS_M3     the cumulus commit to build against (default: HEAD of this
+#                  repository)
+#   DEMO_PORT      host port, bound to 127.0.0.1 (default 8314)
+#   DEMO_APP_URL   the origin mail links are built from (default
+#                  http://localhost:$DEMO_PORT; only a run behind a public
+#                  hostname needs it, and that is out of scope)
+#   DEMO_TIMEOUT   seconds to wait for the stack to be healthy (default 300)
+#   DEMO_REUSE_IMAGES=1  reuse a cumulus-314-m3 image that exists and keep it
+#                  on exit (re-runs after a script fault; the recorded run is
+#                  made without it)
+#   DEMO_HOLD=1    after `demo: ok`, keep the stack up until the file named in
+#                  the notice on stderr exists. The notice carries the
+#                  throwaway admin password; it goes to stderr only.
+#
+# Output rules (the secrets criterion depends on them):
+#   - Standard output is the transcript. It is buffered in scratch, passed
+#     through the redaction, scanned with the live values, and only then
+#     written to the real stdout. A transcript holding a secret is never
+#     written; the script fails instead.
+#   - Prompts, progress notes and the failure log dump go to standard error,
+#     through the same redaction. Owner input is read from /dev/tty.
+#   - Never `docker compose config`, never `docker inspect` of Config.Env,
+#     never `env`, never `set -x`: each prints the key.
+#   - Secret values reach grep only through a mode-600 pattern file in
+#     scratch, never as command-line arguments.
+#
+# Names: compose project cumulus-314-demo-<pid>, image cumulus-314-m3,
+# database prose_swift_production on the project's own mongo:8 (no published
+# port). Cleanup is `docker compose -p <project> down -v` and `docker rmi` of
+# the tag this run built, by the EXIT trap; nothing is removed by pattern.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+REPO="$(git rev-parse --show-toplevel)"
+
+for tool in docker curl git openssl awk tar sed grep tr cut ls; do
+  command -v "$tool" >/dev/null 2>&1 || {
+    echo "error: $tool not found on PATH" >&2
+    exit 1
+  }
+done
+docker compose version >/dev/null 2>&1 || {
+  echo "error: 'docker compose' is not available" >&2
+  exit 1
+}
+if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
+  sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+  exit 0
+fi
+# The owner's answers come from the terminal, so stdout can be a file.
+if ! (: </dev/tty) 2>/dev/null; then
+  echo "error: this demo pauses for the owner and needs a terminal (/dev/tty)" >&2
+  exit 1
+fi
+
+# ------------------------------------------------------ required inputs ----
+
+if [ -n "${DEMO_ENV_FILE:-}" ]; then
+  [ -f "$DEMO_ENV_FILE" ] || {
+    echo "error: DEMO_ENV_FILE does not name a file" >&2
+    exit 1
+  }
+  case "$(cd "$(dirname "$DEMO_ENV_FILE")" && pwd)/" in
+    "$REPO"/* | *"/prose-swift"*/)
+      echo "error: DEMO_ENV_FILE must live outside both repositories" >&2
+      exit 1
+      ;;
+  esac
+  case "$(ls -ld "$DEMO_ENV_FILE" | cut -c5-10)" in
+    ------) ;;
+    *)
+      echo "error: DEMO_ENV_FILE must be mode 600 (chmod 600 on it)" >&2
+      exit 1
+      ;;
+  esac
+  set -a
+  # shellcheck disable=SC1090
+  . "$DEMO_ENV_FILE"
+  set +a
+fi
+for name in SENDGRID_API_KEY MAIL_FROM DEMO_TO; do
+  eval "value=\${$name:-}"
+  [ -n "$value" ] || {
+    echo "error: $name is missing or empty (put it in DEMO_ENV_FILE or export it)" >&2
+    exit 1
+  }
+done
+case "$DEMO_TO" in
+  *[!A-Za-z0-9._+@-]* | '' | *@*@* | @* | *@)
+    echo "error: DEMO_TO is not a plain email address" >&2
+    exit 1
+    ;;
+esac
+DEMO_TO_LC="$(printf '%s' "$DEMO_TO" | tr '[:upper:]' '[:lower:]')"
+export SENDGRID_API_KEY MAIL_FROM
+
+PROSE_REPO="${PROSE_REPO:-git@github.com:nwwatson/prose-swift.git}"
+PROSE_M3="${PROSE_M3:-1ec2550}"
+CUMULUS_M3="${CUMULUS_M3:-$(git -C "$REPO" rev-parse --short HEAD)}"
+PORT="${DEMO_PORT:-8314}"
+TIMEOUT="${DEMO_TIMEOUT:-300}"
+REUSE="${DEMO_REUSE_IMAGES:-0}"
+HOLD="${DEMO_HOLD:-0}"
+APP_URL="${DEMO_APP_URL:-http://localhost:$PORT}"
+for value in "$PORT" "$TIMEOUT"; do
+  case "$value" in
+    '' | *[!0-9]*)
+      echo "error: DEMO_PORT and DEMO_TIMEOUT must be positive integers; got '$value'" >&2
+      exit 1
+      ;;
+  esac
+done
+if curl -s -o /dev/null "http://localhost:$PORT/" 2>/dev/null; then
+  echo "error: something is already listening on port $PORT (set DEMO_PORT)" >&2
+  exit 1
+fi
+
+PROJECT="cumulus-314-demo-$$"
+IMAGE="cumulus-314-m3"
+DB="prose_swift_production"
+BUILT_IMAGES=""
+SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/cumulus-314-demo.XXXXXX")"
+COMPOSE_STARTED=0
+COMPOSE_FILE_PATH=""
+BASE="http://localhost:$PORT"
+RUN_ID="$$-$(date +%s)"
+
+SECRET_KEY_BASE="$(openssl rand -hex 64)"
+PASSWORD="Aa1-$(openssl rand -hex 12)"
+export SECRET_KEY_BASE
+
+# ----------------------------------------------------------- redaction ----
+# SEDSCRIPT rewrites, PATTERNS lists, every live secret. add_secret appends a
+# value learned mid-run (a pasted link's token) to both.
+
+SEDSCRIPT="$SCRATCH/redact.sed"
+PATTERNS="$SCRATCH/patterns"
+: >"$SEDSCRIPT"
+: >"$PATTERNS"
+
+sed_escape() { printf '%s' "$1" | sed 's/[][\/.*^$]/\\&/g'; }
+
+# add_secret <value> <replacement>
+add_secret() {
+  [ -n "$1" ] || return 0
+  printf 's/%s/%s/g\n' "$(sed_escape "$1")" "$2" >>"$SEDSCRIPT"
+  printf '%s\n' "$1" >>"$PATTERNS"
+}
+
+add_secret "$SENDGRID_API_KEY" '<sendgrid-key>'
+add_secret "$SECRET_KEY_BASE" '<secret-key-base>'
+add_secret "$PASSWORD" '<password>'
+add_secret "$DEMO_TO" '<recipient>'
+if [ "$DEMO_TO_LC" != "$DEMO_TO" ]; then add_secret "$DEMO_TO_LC" '<recipient>'; fi
+# The address as a form value or query value.
+ENC_TO="$(printf '%s' "$DEMO_TO_LC" | sed 's/@/%40/g; s/+/%2B/g')"
+if [ "$ENC_TO" != "$DEMO_TO_LC" ]; then add_secret "$ENC_TO" '<recipient>'; fi
+# Any token in a query or form value.
+printf '%s\n' "s/token=[^&\"'<> ]*/token=<token>/g" >>"$SEDSCRIPT"
+
+# add_token <value>: a token learned mid-run; ignored when too short to be
+# one (a short pattern would match everywhere).
+add_token() {
+  if [ "${#1}" -ge 20 ]; then add_secret "$1" '<token>'; fi
+  return 0
+}
+
+redact() { sed -f "$SEDSCRIPT"; }
+
+# KEYS: the two long-lived secrets only, for the git and image scans (the
+# recipient and the throwaway password are not in git by design).
+KEYS="$SCRATCH/keys"
+printf '%s\n%s\n' "$SENDGRID_API_KEY" "$SECRET_KEY_BASE" >"$KEYS"
+
+# Stdout goes to RAW; fd 3 is the real stdout, written once at the end.
+RAW="$SCRATCH/transcript.raw"
+exec 3>&1 1>"$RAW"
+
+note() { printf '%s\n' "$*" | redact >&2; }
+
+# ask <prompt>: print the prompt on stderr (never stdout), read one line from
+# the terminal into ANSWER. No timeout: a person is at the other end.
+ANSWER=""
+ask() {
+  printf '\n%s\n> ' "$1" | redact >&2
+  IFS= read -r ANSWER </dev/tty || fail "no answer from the terminal"
+}
+
+compose() {
+  docker compose -p "$PROJECT" -f "$COMPOSE_FILE_PATH" -f "$SCRATCH/override.yaml" "$@"
+}
+
+cleanup() {
+  status=$?
+  set +e
+  if [ "$status" != 0 ]; then
+    echo "-- transcript so far (redacted, last 60 lines)" >&2
+    tail -60 "$RAW" 2>/dev/null | redact >&2
+    if [ "$COMPOSE_STARTED" = 1 ]; then
+      echo "-- docker compose logs app (redacted, last 120 lines)" >&2
+      compose logs --no-log-prefix --tail 120 app 2>&1 | redact >&2
+    fi
+  fi
+  if [ "$COMPOSE_STARTED" = 1 ]; then
+    compose down -v >/dev/null 2>&1
+  fi
+  if [ -n "$BUILT_IMAGES" ]; then
+    # shellcheck disable=SC2086
+    docker rmi $BUILT_IMAGES >/dev/null 2>&1
+  fi
+  rm -rf "$SCRATCH"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+STEPNAME="setup"
+fail() {
+  printf 'FAIL [%s]: %s\n' "$STEPNAME" "$*" | redact >&2
+  exit 1
+}
+
+# step [compose] <args…>: prints the command, runs it with stderr folded into
+# stdout, prints its exit status, never stops the script. Status in LAST.
+LAST=0
+step() {
+  if [ "$1" = compose ]; then
+    shift
+    printf '$ docker compose %s\n' "$*"
+    set +e
+    compose "$@" 2>&1
+    LAST=$?
+    set -e
+  else
+    printf '$ %s\n' "$*"
+    set +e
+    "$@" 2>&1
+    LAST=$?
+    set -e
+  fi
+  echo "[exit status $LAST]"
+}
+
+# ------------------------------------------------------------- MongoDB ----
+
+# mq <js>: run JS in the app's database; raw output, CRs stripped.
+mq() {
+  compose exec -T mongo mongosh --quiet "$DB" --eval "$1" | tr -d '\r'
+}
+# mq1 <js>: the same, whitespace trimmed (a single value).
+mq1() { mq "$1" | tr -d '[:space:]'; }
+
+# Epoch seconds, now.
+now() { date +%s; }
+# fmt_epoch <seconds>: UTC yyyy-MM-ddTHH:mm:ss, macOS or GNU date.
+fmt_epoch() {
+  if [ "$(uname -s)" = Darwin ]; then
+    date -u -r "$1" +%Y-%m-%dT%H:%M:%S
+  else
+    date -u -d "@$1" +%Y-%m-%dT%H:%M:%S
+  fi
+}
+stamp() { date -u +%H:%M:%S; }
+
+app_container() { compose ps -aq app; }
+health() { docker inspect -f '{{.State.Health.Status}}' "$(app_container)" 2>/dev/null || echo none; }
+
+# since: a timestamp for `logs --since`, one second clear of earlier lines.
+since() {
+  sleep 1
+  date -u +%Y-%m-%dT%H:%M:%SZ
+}
+
+# jobs_empty_within <seconds>: waits for cumulus_jobs to be empty.
+jobs_empty_within() {
+  waited=0
+  while :; do
+    n="$(mq1 'print(db.cumulus_jobs.countDocuments({}))')"
+    [ "$n" = 0 ] && return 0
+    waited=$((waited + 3))
+    [ "$waited" -le "$1" ] || return 1
+    sleep 3
+  done
+}
+
+# describe <clone> <sha>
+describe() {
+  git -C "$1" log -1 --date=short --format='%h %ad %s' "$2"
+}
+
+# ---------------------------------------------------------------- HTTP ----
+
+JAR="$SCRATCH/jar-admin"
+BODY="$SCRATCH/body"
+HEAD="$SCRATCH/headers"
+STATUS=""
+TOKEN=""
+WHO="admin"
+
+# show_response <status>: the response block: status, Location, and each
+# Set-Cookie as name and attributes with the value replaced.
+show_response() {
+  echo "-> $1${2:+ ($2)}"
+  tr -d '\r' <"$HEAD" | grep -i '^location:' | sed 's/^[Ll]ocation:/   Location:/' || true
+  tr -d '\r' <"$HEAD" | grep -i '^set-cookie:' |
+    sed 's/^[Ss]et-[Cc]ookie: \([^=]*\)=[^;]*/   Set-Cookie: \1=<signed>/' || true
+}
+
+location() { tr -d '\r' <"$HEAD" | sed -n 's/^[Ll]ocation: *//p' | head -1; }
+header() { tr -d '\r' <"$HEAD" | grep -i "^$1:" | head -1 | sed 's/^[^:]*: *//'; }
+
+# get <path>: GET with the current JAR. Never follows redirects.
+get() {
+  echo "GET $1 ($WHO)"
+  STATUS="$(curl -s -b "$JAR" -c "$JAR" -D "$HEAD" -o "$BODY" -w '%{http_code}' --max-time 60 "$BASE$1")"
+  show_response "$STATUS"
+}
+admin_get() { get "$@"; }
+
+# post <path> <name=value>…: a form post with the current TOKEN. The printed
+# line shows names and values, except the token and passwords.
+post() {
+  path="$1"
+  shift
+  ARGS=(--data-urlencode "authenticity_token=$TOKEN")
+  shown=" authenticity_token=<token>"
+  for pair in "$@"; do
+    ARGS+=(--data-urlencode "$pair")
+    case "${pair%%=*}" in
+      password | passwordConfirmation) shown="$shown ${pair%%=*}=<password>" ;;
+      *) shown="$shown $pair" ;;
+    esac
+  done
+  echo "POST $path$shown ($WHO)"
+  STATUS="$(curl -s -b "$JAR" -c "$JAR" -D "$HEAD" -o "$BODY" -w '%{http_code}' --max-time 60 \
+    "${ARGS[@]}" "$BASE$path")"
+  show_response "$STATUS"
+}
+admin_post() { post "$@"; }
+
+# token: the form token in the page just fetched.
+token() {
+  TOKEN="$(sed -n 's/.*name="authenticity_token" value="\([^"]*\)".*/\1/p' "$BODY" | head -1)"
+  [ -n "$TOKEN" ] || fail "no authenticity_token field on the page"
+  case "$TOKEN" in *'&'*) fail "the form token contains an HTML entity" ;; esac
+}
+
+# hidden_value <name>: the value of the hidden input called <name>, entities
+# of & undone; empty when the input has no value.
+hidden_value() {
+  tr '\n' ' ' <"$BODY" | grep -o "<input[^>]*name=\"$1\"[^>]*>" | head -1 |
+    sed -n 's/.*value="\([^"]*\)".*/\1/p' | sed 's/&amp;/\&/g'
+}
+# form_action: the first form's action attribute.
+form_action() {
+  tr '\n' ' ' <"$BODY" | sed -n 's/.*<form[^>]*action="\([^"]*\)".*/\1/p' | sed 's/&amp;/\&/g'
+}
+
+expect_status() { [ "$STATUS" = "$1" ] || fail "answered $STATUS, expected $1"; }
+expect_location() {
+  [ "$(location)" = "$1" ] || fail "Location is '$(location)', expected '$1'"
+}
+expect_body() { grep -qF -- "$1" "$BODY" || fail "the body has no '$1'"; }
+expect_no_body() { ! grep -qF -- "$1" "$BODY" || fail "the body has '$1'"; }
+expect_cookie() {
+  tr -d '\r' <"$HEAD" | grep -qi "^set-cookie: $1=" || fail "no Set-Cookie for $1"
+}
+# show <fixed string>: the matching body line(s), trimmed.
+show() {
+  grep -F -- "$1" "$BODY" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | sed 's/^/   | /'
+}
+show_must() {
+  expect_body "$1"
+  show "$1"
+}
+
+# ---------------------------------------------------------- the sources ----
+
+PROSE_SRC="$SCRATCH/prose-src"
+git clone --quiet --no-hardlinks "$PROSE_REPO" "$PROSE_SRC"
+git -C "$PROSE_SRC" rev-parse --verify --quiet "$PROSE_M3^{commit}" >/dev/null ||
+  fail "prose-swift has no commit $PROSE_M3 in $PROSE_REPO"
+git -C "$REPO" rev-parse --verify --quiet "$CUMULUS_M3^{commit}" >/dev/null ||
+  fail "cumulus has no commit $CUMULUS_M3"
+
+PROSE_TREE="$SCRATCH/prose-m3"
+CUMULUS_TREE="$SCRATCH/cumulus-m3"
+mkdir -p "$PROSE_TREE" "$CUMULUS_TREE"
+git -C "$PROSE_SRC" archive "$PROSE_M3" | tar -x -C "$PROSE_TREE"
+git -C "$REPO" archive "$CUMULUS_M3" | tar -x -C "$CUMULUS_TREE"
+COMPOSE_FILE_PATH="$PROSE_TREE/compose.yaml"
+
+# The override: image, loopback port, the origin mail links are built from
+# (compose.yaml carries a literal APP_URL, so exporting it would do nothing),
+# and LOG_LEVEL=info, because production's default (notice) hides the
+# scheduler's and the job runner's info lines, which are the evidence.
+{
+  echo "services:"
+  echo "  app:"
+  echo "    image: $IMAGE"
+  echo "    ports: !override"
+  echo "      - \"127.0.0.1:$PORT:8080\""
+  echo "    environment:"
+  echo "      APP_URL: $APP_URL"
+  echo "      LOG_LEVEL: info"
+} >"$SCRATCH/override.yaml"
+
+# =========================================================== 1. header ====
+
+echo "== cumulus #314 M3 demo =="
+STEPNAME="step 1"
+echo
+echo "== step 1: header and build =="
+echo "date (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+echo "host: $(uname -sm)"
+echo "docker server: $(docker version --format '{{.Server.Version}} ({{.Server.Os}}/{{.Server.Arch}})')"
+echo "docker compose: $(docker compose version --short)"
+echo "curl: $(curl --version | head -1)"
+echo "prose-swift $(describe "$PROSE_SRC" "$PROSE_M3")"
+echo "cumulus     $(describe "$REPO" "$CUMULUS_M3")"
+echo "prose-swift cloned from: $PROSE_REPO"
+echo "MAIL_FROM: $MAIL_FROM"
+echo "recipient: <recipient> (masked: the transcript is committed)"
+echo "compose project: $PROJECT; database: $DB; app port: 127.0.0.1:$PORT; APP_URL: $APP_URL"
+echo "reuse images: $REUSE; hold: $HOLD; log level: info (override); run id: $RUN_ID"
+
+note "building $IMAGE (several minutes cold)"
+if [ "$REUSE" = 1 ] && docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  echo "$IMAGE: reused (DEMO_REUSE_IMAGES=1)"
+else
+  SECONDS=0
+  if ! docker build --progress=plain --build-context "cumulus=$CUMULUS_TREE" -t "$IMAGE" "$PROSE_TREE" \
+    >"$SCRATCH/build.log" 2>&1; then
+    tail -40 "$SCRATCH/build.log" | redact >&2
+    fail "docker build $IMAGE failed"
+  fi
+  BUILT_IMAGES="$IMAGE"
+  echo "$IMAGE: built in ${SECONDS}s from prose-m3 + cumulus-m3"
+fi
+echo "$IMAGE image size: $(docker image inspect "$IMAGE" --format '{{.Size}}') bytes"
+
+# ================================================ 2. deploy, clean volume ====
+
+echo
+echo "== step 2: deploy from a clean volume =="
+STEPNAME="step 2"
+echo "-- volumes of project $PROJECT before up"
+docker volume ls --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Name}}' | sed 's/^/   /'
+echo "   ($(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT" | wc -l | tr -d ' ') volumes)"
+[ "$(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT" | wc -l | tr -d ' ')" = 0 ] ||
+  fail "the project already has volumes"
+COMPOSE_STARTED=1
+DEPLOY_SINCE="$(since)"
+note "docker compose up -d --no-build --wait (up to ${TIMEOUT}s)"
+step compose up -d --no-build --wait --wait-timeout "$TIMEOUT"
+[ "$LAST" = 0 ] || fail "docker compose up -d --wait exited $LAST"
+echo "-- docker compose ps"
+compose ps --format '{{.Service}}  {{.State}}  {{.Health}}'
+services="$(compose ps --format '{{.Service}}' | sort | tr '\n' ' ')"
+[ "$services" = "app mongo " ] || fail "services are '$services', expected 'app mongo '"
+for svc in app mongo; do
+  [ "$(compose ps --format '{{.Service}} {{.Health}}' | grep "^$svc " | cut -d' ' -f2)" = healthy ] ||
+    fail "$svc is not healthy"
+done
+echo "-- app log since the deploy"
+APPLOG="$SCRATCH/applog"
+compose logs --no-log-prefix --since "$DEPLOY_SINCE" app >"$APPLOG" 2>&1 || true
+sed 's/^/   /' "$APPLOG"
+grep -qE 'created [0-9]+ indexes' "$APPLOG" || fail "no 'created N indexes' line from db prepare"
+grep -qF 'queue: running jobs in this process, concurrency 3' "$APPLOG" ||
+  fail "no 'queue: running jobs in this process, concurrency 3' line"
+grep -qF 'queue: running 4 recurring schedules in this process' "$APPLOG" ||
+  fail "no 'queue: running 4 recurring schedules in this process' line"
+echo "app and mongo healthy; the app container runs the workers and the scheduler"
+
+# ======================================================= 3. admin sign-in ====
+
+echo
+echo "== step 3: admin setup and sign-in =="
+STEPNAME="step 3"
+NAME="Demo Admin"
+EMAIL="demo-admin@example.com"
+WHO="anonymous"
+JAR="$SCRATCH/jar-anon-before"
+echo "-- GET / on an empty database, before any admin or settings document exists"
+get /
+echo "   answered $STATUS (recorded, not asserted: see the README)"
+JAR="$SCRATCH/jar-admin"
+WHO="admin"
+admin_get /admin
+expect_status 303
+expect_location /admin/setup/new
+admin_get /admin/setup/new
+expect_status 200
+token
+admin_post /admin/setup "displayName=$NAME" "email=$EMAIL" "password=$PASSWORD" "passwordConfirmation=$PASSWORD"
+expect_status 303
+expect_location /admin
+admin_get /admin
+expect_status 200
+show_must 'Welcome to Prose! Your admin account has been created.'
+token
+admin_post /admin/session _method=delete
+expect_status 303
+admin_get /admin/session/new
+expect_status 200
+token
+admin_post /admin/session "email=$EMAIL" "password=$PASSWORD"
+expect_status 303
+expect_location /admin
+admin_get /admin
+expect_status 200
+show_must 'Signed in successfully.'
+WHO="anonymous"
+JAR="$SCRATCH/jar-anon-after"
+echo "-- GET / anonymous, after the admin exists"
+get /
+expect_status 200
+case "$(header content-type)" in text/html*) ;; *) fail "GET / content type is '$(header content-type)'" ;; esac
+show_must 'action="/subscriptions"'
+
+# ===================================================== 4. subscribe ====
+
+echo
+echo "== step 4: subscribe from the public page =="
+STEPNAME="step 4"
+token
+JOBS_SINCE="$(since)"
+post /subscriptions "email=$DEMO_TO"
+expect_status 303
+expect_location /
+get /
+expect_status 200
+show_must 'Check your email for a sign-in link.'
+echo "-- subscribers document (confirmedAt must be null)"
+mq "const s = db.subscribers.findOne({email: '$DEMO_TO_LC'}); printjson(s && {email: s.email, confirmedAt: s.confirmedAt, authTokenDigest: s.authTokenDigest ? '<set>' : null, unsubscribedAt: s.unsubscribedAt, createdAt: s.createdAt})"
+[ "$(mq1 "print(db.subscribers.countDocuments({email: '$DEMO_TO_LC'}))")" = 1 ] ||
+  fail "expected exactly one subscribers document for the address"
+[ "$(mq1 "const s = db.subscribers.findOne({email: '$DEMO_TO_LC'}); print(s.confirmedAt == null)")" = true ] ||
+  fail "confirmedAt is already set"
+note "waiting for the confirmation mail's job to finish"
+if ! jobs_empty_within 30; then
+  echo "-- cumulus_jobs still holds a job after 30s"
+  mq "db.cumulus_jobs.find().forEach(j => printjson({name: j.name, state: j.state, attempts: j.attempts, lastError: j.lastError}))"
+  [ "$(mq1 'print(db.cumulus_jobs.countDocuments({state: "failed"}))')" = 0 ] ||
+    fail "the confirmation mail's job failed (a rejected key or an unverified sender shows here)"
+  jobs_empty_within 60 || fail "cumulus_jobs is not empty after 90s"
+fi
+echo "-- the mail job's log line"
+compose logs --no-log-prefix --since "$JOBS_SINCE" app 2>&1 | grep -F 'job succeeded' | sed 's/^/   /' ||
+  fail "no 'job succeeded' line for the confirmation mail"
+
+# ================================================== 5. owner checkpoint B ====
+
+echo
+echo "== step 5: owner checkpoint B: confirm =="
+STEPNAME="step 5"
+SUBSCRIBER_ID="$(mq1 "print(db.subscribers.findOne({email: '$DEMO_TO_LC'})._id.toHexString())")"
+CONFIRM_PATH=""
+FOLDER=""
+confirm_attempt() {
+  ask "CHECKPOINT B (confirm). In the real inbox for the recipient, open the mail
+\"Confirm your subscription to Prose\" (check spam too). Then EITHER open its link in
+Chrome or Firefox (not Safari: the POST needs the Secure form-token cookie over
+plain http) and press Enter, OR paste the link here and press Enter.
+First, which folder was the mail in (inbox, spam, promotions, ...)?"
+  FOLDER="$ANSWER"
+  ask "Paste the link, or press Enter if you followed it in the browser:"
+  CONFIRM_PATH=""
+  case "$ANSWER" in
+    '') ;;
+    "$APP_URL"/*) CONFIRM_PATH="${ANSWER#"$APP_URL"}" ;;
+    *)
+      echo "owner pasted a link whose origin is not $APP_URL (a rewritten link means click tracking is on: record it, #306's last criterion)"
+      fail "the pasted link does not start with $APP_URL"
+      ;;
+  esac
+}
+confirmed() { [ "$(mq1 "const s = db.subscribers.findOne({email: '$DEMO_TO_LC'}); print(s.confirmedAt != null && s.authTokenDigest == null)")" = true ]; }
+
+confirm_attempt
+echo "owner-reported: the confirmation mail was in: $FOLDER"
+if [ -n "$CONFIRM_PATH" ]; then
+  # Learn the link's token so no later line can print it.
+  add_token "$(printf '%s' "$CONFIRM_PATH" | sed -n 's/.*token=\([^&]*\).*/\1/p')"
+  echo "path taken: the script followed the pasted link"
+  WHO="fresh browser"
+  JAR="$SCRATCH/jar-confirm"
+  get "$CONFIRM_PATH"
+  if [ "$STATUS" != 200 ]; then
+    echo "the link was refused ($STATUS); it works for 15 minutes. Posting the subscribe form once more."
+    WHO="anonymous"
+    JAR="$SCRATCH/jar-anon-after"
+    get /
+    token
+    post /subscriptions "email=$DEMO_TO"
+    expect_status 303
+    confirm_attempt
+    [ -n "$CONFIRM_PATH" ] || fail "the second attempt needs a pasted link"
+    add_token "$(printf '%s' "$CONFIRM_PATH" | sed -n 's/.*token=\([^&]*\).*/\1/p')"
+    WHO="fresh browser"
+    JAR="$SCRATCH/jar-confirm2"
+    get "$CONFIRM_PATH"
+  fi
+  expect_status 200
+  show_must 'Sign in to Prose'
+  [ "$(header referrer-policy)" = no-referrer ] || fail "Referrer-Policy is '$(header referrer-policy)'"
+  [ "$(header cache-control)" = no-store ] || fail "Cache-Control is '$(header cache-control)'"
+  echo "   headers: Referrer-Policy: no-referrer; Cache-Control: no-store"
+  token
+  LINK_TOKEN="$(hidden_value token)"
+  add_token "$LINK_TOKEN"
+  [ -n "$LINK_TOKEN" ] || fail "no hidden token field on the sign-in page"
+  ACTION="$(form_action)"
+  echo "   form action: $ACTION"
+  [ "$ACTION" = /subscriber_session ] || fail "the sign-in form posts to '$ACTION', expected /subscriber_session"
+  post /subscriber_session "token=$LINK_TOKEN"
+  expect_status 303
+  expect_location /
+  get /
+  expect_status 200
+  show_must "You're now signed in."
+else
+  echo "path taken: the owner followed the link in a browser"
+fi
+echo "-- subscribers document after the confirmation"
+mq "const s = db.subscribers.findOne({email: '$DEMO_TO_LC'}); printjson({email: s.email, confirmedAt: s.confirmedAt, authTokenDigest: s.authTokenDigest ? '<set>' : null, unsubscribedAt: s.unsubscribedAt})"
+tries=0
+until confirmed; do
+  tries=$((tries + 1))
+  [ "$tries" -le 10 ] || fail "confirmedAt is not set (or authTokenDigest is not null) after following the link"
+  sleep 1
+done
+echo "confirmedAt set, authTokenDigest null"
+
+# ====================================================== 6. the segment ====
+
+echo
+echo "== step 6: a segment containing that subscriber =="
+STEPNAME="step 6"
+WHO="admin"
+JAR="$SCRATCH/jar-admin"
+LABEL="M3 demo $RUN_ID"
+SEGMENT="M3 demo segment $RUN_ID"
+admin_get /admin/subscriber_labels/new
+expect_status 200
+token
+admin_post /admin/subscriber_labels "name=$LABEL" "color=#2d6cdf"
+expect_status 303
+admin_get /admin/subscriber_labels
+expect_status 200
+show_must 'Label created.'
+LABEL_ID="$(mq1 "print(db.subscriber_labels.findOne({name: '$LABEL'})._id.toHexString())")"
+echo "label id: $LABEL_ID"
+token
+admin_post "/admin/subscribers/$SUBSCRIBER_ID/subscriber_labelings" "subscriber_label_id=$LABEL_ID"
+expect_status 303
+admin_get /admin/segments/new
+expect_status 200
+token
+admin_post /admin/segments "name=$SEGMENT" labelMode=any_of "labelIDs[]=$LABEL_ID"
+expect_status 303
+expect_location /admin/segments
+admin_get /admin/segments
+expect_status 200
+show_must 'Segment created.'
+SEGMENT_ID="$(mq1 "print(db.segments.findOne({name: '$SEGMENT'})._id.toHexString())")"
+echo "segment id: $SEGMENT_ID"
+admin_get "/admin/segments/$SEGMENT_ID"
+expect_status 200
+expect_body "$DEMO_TO_LC"
+echo "   the segment page lists the subscriber's address (shown as <recipient>)"
+show "$DEMO_TO_LC"
+admin_get "/admin/segments/$SEGMENT_ID/count"
+expect_status 200
+show_must '1'
+
+# ========================================== 7. compose first newsletter ====
+
+echo
+echo "== step 7: compose the first newsletter for the segment =="
+STEPNAME="step 7"
+
+# compose_newsletter <title>: creates it, leaves the edit page in BODY.
+NEWSLETTER_ID=""
+compose_newsletter() {
+  admin_get /admin/newsletters/new
+  expect_status 200
+  token
+  admin_post /admin/newsletters "title=$1" "bodyHTML=<p>The M3 demo ($RUN_ID) reached a real inbox.</p>" \
+    template= accentColor= "preheaderText=M3 demo $RUN_ID" mailingListID= "segmentID=$SEGMENT_ID"
+  expect_status 303
+  NEWSLETTER_ID="$(mq1 "print(db.newsletters.findOne({title: '$1'})._id.toHexString())")"
+  expect_location "/admin/newsletters/$NEWSLETTER_ID/edit"
+  admin_get "/admin/newsletters/$NEWSLETTER_ID/edit"
+  expect_status 200
+  show_must 'Newsletter created.'
+  show_must "$SEGMENT"
+  token
+}
+TITLE1="M3 demo $RUN_ID: first"
+compose_newsletter "$TITLE1"
+NL1="$NEWSLETTER_ID"
+show_must 'data-testid="audience-count">1<'
+echo "newsletter id: $NL1"
+
+# ================================================ 8. schedule both ====
+
+# schedule_window <newsletter id> <title> [with-post]: schedules two minutes
+# ahead, with the edit page already in BODY, then does the wait of steps 9-10
+# in wait_for_send. After the schedule POST the script sends the app nothing.
+
+SCHED_LOG_SINCE=""
+T_ISO=""
+T_EPOCH=0
+SCHED_AT=0
+
+# schedule <newsletter id> <post title or empty>
+schedule() {
+  nid="$1"
+  ptitle="$2"
+  admin_get "/admin/newsletters/$nid/edit"
+  expect_status 200
+  token
+  ML="$(hidden_value mailingListID)"
+  SG="$(hidden_value segmentID)"
+  T_EPOCH=$(($(now) + 120))
+  T_ISO="$(fmt_epoch "$T_EPOCH")"
+  if [ -n "$ptitle" ]; then
+    admin_post /admin/posts "title=$ptitle" "bodyHTML=<p>Published by the scheduler, untouched.</p>" \
+      status=scheduled "publishedAt=$T_ISO" slug= categoryID= metaDescription= subtitle=
+    expect_status 303
+    expect_cookie __Host-flash
+    echo "   (flash 'Post created.' is set; the edit page is not fetched: nothing touches the app from here)"
+    echo "-- the post's document"
+    mq "const p = db.posts.findOne({title: '$ptitle'}); printjson({status: p.status, publishedAt: p.publishedAt})"
+    [ "$(mq1 "print(db.posts.findOne({title: '$ptitle'}).status)")" = scheduled ] || fail "the post is not scheduled"
+  fi
+  SCHED_LOG_SINCE="$(since)"
+  admin_post "/admin/newsletters/$nid/schedule" "mailingListID=$ML" "segmentID=$SG" "scheduledFor=$T_ISO"
+  SCHED_AT="$(now)"
+  expect_status 303
+  expect_location /admin/newsletters
+  expect_cookie __Host-flash
+  echo "-- the newsletter's document"
+  mq "const n = db.newsletters.findOne({_id: ObjectId('$nid')}); printjson({status: n.status, scheduledFor: n.scheduledFor, sentAt: n.sentAt, recipientsCount: n.recipientsCount})"
+  [ "$(mq1 "print(db.newsletters.findOne({_id: ObjectId('$nid')}).status)")" = scheduled ] ||
+    fail "the newsletter is not scheduled"
+  echo "SCHEDULED FOR: ${T_ISO}Z (scheduled at $(fmt_epoch "$SCHED_AT")Z; nothing touches the app from here)"
+}
+
+# ms <js expression yielding a date> -> epoch milliseconds
+newsletter_ms() { mq1 "const n = db.newsletters.findOne({_id: ObjectId('$1')}); print(n.$2 ? new Date(n.$2).getTime() : 0)"; }
+
+# wait_for_send <newsletter id> <post title or empty> <do restart 0|1>
+wait_for_send() {
+  nid="$1"
+  ptitle="$2"
+  restart="$3"
+  deadline=$((T_EPOCH + 90))
+  last=""
+  restarted=0
+  POST_SEEN=0
+  NL_SEEN=0
+  note "waiting; the script now only reads MongoDB and the app log"
+  while :; do
+    t="$(now)"
+    if [ "$restart" = 1 ] && [ "$restarted" = 0 ] && [ "$t" -ge $((SCHED_AT + 20)) ]; then
+      restarted=1
+      echo
+      echo "-- docker compose restart app, during the wait ($(stamp)Z)"
+      RESTART_START="$(now)"
+      step compose restart app
+      [ "$LAST" = 0 ] || fail "docker compose restart app exited $LAST"
+      waited=0
+      until [ "$(health)" = healthy ]; do
+        waited=$((waited + 1))
+        [ "$waited" -le 120 ] || fail "the app is not healthy again after restart"
+        [ "$(now)" -le $((T_EPOCH - 15)) ] || fail "the restart overran the scheduled time; re-run"
+        sleep 1
+      done
+      echo "restart took $(($(now) - RESTART_START))s; the app is $(health) again ($(stamp)Z, $((T_EPOCH - $(now)))s before the scheduled time)"
+      [ "$(now)" -le $((T_EPOCH - 15)) ] || fail "the restart overran the scheduled time; re-run"
+      echo "-- the restarted app's log"
+      compose logs --no-log-prefix --since "$(fmt_epoch "$RESTART_START")Z" app 2>&1 | head -20 | sed 's/^/   /'
+    fi
+    state="$(mq1 "const n = db.newsletters.findOne({_id: ObjectId('$nid')}); const p = '$ptitle' ? db.posts.findOne({title: '$ptitle'}) : null; print(n.status + '/' + (p ? p.status : '-'))")"
+    if [ "$state" != "$last" ]; then
+      echo "$(stamp)Z  newsletter/post: $state"
+      last="$state"
+    fi
+    nl="${state%%/*}"
+    ps="${state#*/}"
+    if [ "$ps" = published ] && [ "$POST_SEEN" = 0 ]; then POST_SEEN="$t"; fi
+    if [ "$nl" = sent ] && [ "$NL_SEEN" = 0 ]; then NL_SEEN="$t"; fi
+    if [ "$nl" = sent ] && { [ -z "$ptitle" ] || [ "$ps" = published ]; }; then break; fi
+    [ "$t" -le "$deadline" ] || fail "not sent/published by the deadline (scheduled time + 60s tick + 30s); state $state"
+    sleep 5
+  done
+}
+
+echo
+echo "== step 8: schedule the post and the newsletter, two minutes ahead =="
+STEPNAME="step 8"
+POST_TITLE="M3 demo $RUN_ID: scheduled post"
+schedule "$NL1" "$POST_TITLE"
+
+# =========================================== 9. restart, watch, report ====
+
+echo
+echo "== step 9: restart during the wait, then watch =="
+STEPNAME="step 9"
+wait_for_send "$NL1" "$POST_TITLE" 1
+echo
+echo "-- the times"
+mq "const n = db.newsletters.findOne({_id: ObjectId('$NL1')}); const d = db.newsletter_deliveries.find({newsletterID: n._id}).toArray(); printjson({status: n.status, scheduledFor: n.scheduledFor, sentAt: n.sentAt, recipientsCount: n.recipientsCount, deliveries: d.map(x => ({subscriberID: x.subscriberID, sentAt: x.sentAt}))})"
+SCHEDULED_MS=$((T_EPOCH * 1000))
+NL_SENT_MS="$(newsletter_ms "$NL1" sentAt)"
+echo "scheduled time:                 ${T_ISO}Z"
+echo "newsletters.sentAt - scheduled: $(((NL_SENT_MS - SCHEDULED_MS) / 1000))s"
+DELIV_SENT_MS="$(mq1 "print(new Date(db.newsletter_deliveries.findOne({newsletterID: ObjectId('$NL1')}).sentAt).getTime())")"
+echo "delivery sentAt - newsletters.sentAt: $(((DELIV_SENT_MS - NL_SENT_MS) / 1000))s"
+DELAY=$(((NL_SENT_MS - SCHEDULED_MS) / 1000))
+[ "$NL_SENT_MS" -ge "$SCHEDULED_MS" ] && [ "$DELAY" -le 65 ] ||
+  fail "newsletters.sentAt is ${DELAY}s after the scheduled time, expected 0 to 65"
+[ "$DELIV_SENT_MS" -ge "$NL_SENT_MS" ] || fail "the delivery sentAt is before newsletters.sentAt"
+[ "$(mq1 "print(db.newsletters.findOne({_id: ObjectId('$NL1')}).recipientsCount)")" = 1 ] ||
+  fail "recipientsCount is not 1"
+[ "$(mq1 "print(db.newsletter_deliveries.countDocuments({newsletterID: ObjectId('$NL1')}))")" = 1 ] ||
+  fail "expected exactly one newsletter_deliveries row"
+[ "$(mq1 "print(String(db.newsletter_deliveries.findOne({newsletterID: ObjectId('$NL1')}).subscriberID).indexOf('$SUBSCRIBER_ID') >= 0)")" = true ] ||
+  fail "the delivery row's subscriberID is not the subscriber's"
+echo "-- the post"
+mq "const p = db.posts.findOne({title: '$POST_TITLE'}); printjson({status: p.status, publishedAt: p.publishedAt})"
+POST_MS="$(mq1 "print(new Date(db.posts.findOne({title: '$POST_TITLE'}).publishedAt).getTime())")"
+[ "$(mq1 "print(db.posts.findOne({title: '$POST_TITLE'}).status)")" = published ] || fail "the post is not published"
+POST_LAG=$((POST_SEEN - T_EPOCH))
+echo "post first observed published $((POST_LAG))s after its scheduled time (publishedAt is its scheduled time, $(((POST_MS - SCHEDULED_MS) / 1000))s from T)"
+[ "$POST_LAG" -le 70 ] || fail "the post was first seen published ${POST_LAG}s after its scheduled time, expected 70 at most (65 plus the 5s poll)"
+jobs_empty_within 60 || fail "cumulus_jobs is not empty 60s after the send"
+echo "-- queue lines in the app log since the schedule POST"
+compose logs --no-log-prefix --since "$SCHED_LOG_SINCE" app >"$APPLOG" 2>&1 || true
+grep -E 'queue: recurring|job succeeded|job failed|superseded' "$APPLOG" | sed 's/^/   /'
+! grep -qE 'job failed|superseded' "$APPLOG" || fail "the log has a 'job failed' or 'superseded' line"
+count_success() { grep -F 'job succeeded' "$APPLOG" | grep -cF "$1" || true; }
+[ "$(count_success SendNewsletterJob)" = 1 ] || fail "expected exactly one SendNewsletterJob success line, saw $(count_success SendNewsletterJob)"
+[ "$(count_success Cumulus.DeliverMail)" = 1 ] || fail "expected exactly one Cumulus.DeliverMail success line, saw $(count_success Cumulus.DeliverMail)"
+grep -qF 'SendScheduledNewslettersJob' "$APPLOG" || fail "no recurring-schedule line for SendScheduledNewslettersJob"
+grep -qF 'PublishScheduledPostsJob' "$APPLOG" || fail "no recurring-schedule line for PublishScheduledPostsJob"
+echo "exactly one SendNewsletterJob and one Cumulus.DeliverMail success since the schedule POST; no failure; cumulus_jobs empty"
+
+echo
+echo "-- owner checkpoint C: the mail"
+ask "CHECKPOINT C (the mail). The newsletter should be in the real inbox now. Find the mail
+whose subject is:
+    $TITLE1
+Which folder is it in (inbox, spam, promotions, ...)?"
+C_FOLDER="$ANSWER"
+ask "How many copies of that mail arrived? (must be 1)"
+C_COPIES="$ANSWER"
+ask "The mail's Date: header, exactly as shown in 'Show original':"
+C_DATE="$ANSWER"
+ask "SPF result (pass/fail/...):"
+C_SPF="$ANSWER"
+ask "DKIM result:"
+C_DKIM="$ANSWER"
+ask "DMARC result:"
+C_DMARC="$ANSWER"
+echo "owner-reported: folder: $C_FOLDER"
+echo "owner-reported: copies: $C_COPIES"
+echo "owner-reported: Date header: $C_DATE"
+echo "owner-reported: SPF: $C_SPF; DKIM: $C_DKIM; DMARC: $C_DMARC"
+echo
+echo "the three times side by side:"
+echo "  scheduled time:      ${T_ISO}Z"
+echo "  delivery row sentAt: $(mq1 "print(new Date(db.newsletter_deliveries.findOne({newsletterID: ObjectId('$NL1')}).sentAt).toISOString())")"
+echo "  mail Date header:    $C_DATE (owner-reported)"
+[ "$C_COPIES" = 1 ] || fail "the owner saw '$C_COPIES' copies of the mail; exactly 1 is required"
+
+# ============================================= 10. the admin shows sent ====
+
+echo
+echo "== step 10: the admin shows it sent =="
+STEPNAME="step 10"
+WHO="admin"
+JAR="$SCRATCH/jar-admin"
+admin_get '/admin/newsletters?status=sent'
+expect_status 200
+show_must "$TITLE1"
+show_must '>Sent<'
+grep -F -A12 -- "$TITLE1" "$BODY" | grep -F 'Sent' >/dev/null || fail "no Sent badge near the newsletter's row"
+echo "   Recipients column (rows from the title on):"
+grep -F -A25 -- "$TITLE1" "$BODY" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -E '^(<td|[0-9]+$)' | head -8 | sed 's/^/   | /'
+admin_get "/admin/newsletters/$NL1"
+expect_status 200
+show_must 'data-testid="recipients">1<'
+admin_get "/admin/newsletters/$NL1/edit"
+expect_status 200
+show_must 'Delivered to <strong>1</strong> subscribers'
+admin_get /admin/posts
+expect_status 200
+expect_body "$POST_TITLE"
+grep -F -B3 -A25 -- "$POST_TITLE" "$BODY" | grep -F '>Published</span>' >/dev/null || fail "the post's row has no Published badge"
+echo "   the post's row carries the Published badge"
+
+# ============================================ 11. unsubscribe, second ====
+
+echo
+echo "== step 11: unsubscribe, then a second newsletter =="
+STEPNAME="step 11"
+ask "CHECKPOINT D (unsubscribe). In the received mail, click 'Unsubscribe' in the footer, then
+'Yes, unsubscribe me' (any browser; no cookie needed), then press Enter. Or paste the
+Unsubscribe link here and the script does both requests. (Do not send anything else.)"
+UNSUB_ANSWER="$ANSWER"
+if [ -n "$UNSUB_ANSWER" ]; then
+  case "$UNSUB_ANSWER" in
+    "$APP_URL"/*) UNSUB_PATH="${UNSUB_ANSWER#"$APP_URL"}" ;;
+    *) fail "the pasted unsubscribe link does not start with $APP_URL (click tracking? record it)" ;;
+  esac
+  add_token "$(printf '%s' "$UNSUB_PATH" | sed -n 's/.*token=\([^&]*\).*/\1/p')"
+  add_token "${UNSUB_PATH##*/}"
+  WHO="no cookie"
+  JAR="$SCRATCH/jar-unsub"
+  get "$UNSUB_PATH"
+  expect_status 200
+  show_must 'Are you sure you want to unsubscribe'
+  UACTION="$(form_action)"
+  echo "   form action: $UACTION"
+  UARGS=()
+  for field in $(tr '\n' ' ' <"$BODY" | grep -o '<input[^>]*type="hidden"[^>]*>' | sed -n 's/.*name="\([^"]*\)".*/\1/p'); do
+    v="$(hidden_value "$field")"
+    add_token "$v"
+    UARGS+=(--data-urlencode "$field=$v")
+  done
+  echo "POST $UACTION (hidden fields only, values withheld)"
+  STATUS="$(curl -s -b "$JAR" -c "$JAR" -D "$HEAD" -o "$BODY" -w '%{http_code}' --max-time 60 \
+    ${UARGS[@]+"${UARGS[@]}"} "$BASE$UACTION")"
+  show_response "$STATUS"
+  expect_status 200
+  show_must "You've been unsubscribed"
+  echo "path taken: the script followed the pasted link (GET then POST)"
+else
+  echo "path taken: the owner clicked through in a browser"
+fi
+echo "-- subscribers document after the unsubscribe"
+mq "const s = db.subscribers.findOne({email: '$DEMO_TO_LC'}); printjson({email: s.email, confirmedAt: s.confirmedAt, unsubscribedAt: s.unsubscribedAt})"
+tries=0
+until [ "$(mq1 "print(db.subscribers.findOne({email: '$DEMO_TO_LC'}).unsubscribedAt != null)")" = true ]; do
+  tries=$((tries + 1))
+  [ "$tries" -le 10 ] || fail "unsubscribedAt is not set"
+  sleep 1
+done
+echo "unsubscribedAt set"
+
+echo
+echo "-- the second newsletter, for the same segment"
+WHO="admin"
+JAR="$SCRATCH/jar-admin"
+TITLE2="M3 demo $RUN_ID: second"
+compose_newsletter "$TITLE2"
+NL2="$NEWSLETTER_ID"
+show_must 'data-testid="audience-count">0<'
+echo "newsletter id: $NL2"
+schedule "$NL2" ""
+wait_for_send "$NL2" "" 0
+jobs_empty_within 60 || fail "cumulus_jobs is not empty 60s after the second send"
+echo "-- the times"
+mq "const n = db.newsletters.findOne({_id: ObjectId('$NL2')}); printjson({status: n.status, scheduledFor: n.scheduledFor, sentAt: n.sentAt, recipientsCount: n.recipientsCount, deliveries: db.newsletter_deliveries.countDocuments({newsletterID: n._id})})"
+compose logs --no-log-prefix --since "$SCHED_LOG_SINCE" app >"$APPLOG" 2>&1 || true
+grep -E 'queue: recurring|job succeeded|job failed|superseded' "$APPLOG" | sed 's/^/   /'
+[ "$(count_success SendNewsletterJob)" = 1 ] ||
+  fail "positive control: expected one SendNewsletterJob success line for the second newsletter, saw $(count_success SendNewsletterJob)"
+echo "positive control: the pipeline ran (one SendNewsletterJob success)"
+[ "$(mq1 "print(db.newsletters.findOne({_id: ObjectId('$NL2')}).recipientsCount)")" = 0 ] || fail "recipientsCount is not 0"
+[ "$(mq1 "print(db.newsletter_deliveries.countDocuments({newsletterID: ObjectId('$NL2')}))")" = 0 ] ||
+  fail "a newsletter_deliveries row exists for the second newsletter"
+[ "$(count_success Cumulus.DeliverMail)" = 0 ] || fail "a Cumulus.DeliverMail job succeeded for the second newsletter"
+echo "recipientsCount 0; no delivery row; no Cumulus.DeliverMail success; cumulus_jobs empty"
+NL2_SENT_EPOCH="$(($(newsletter_ms "$NL2" sentAt) / 1000))"
+note "waiting until two minutes after the second newsletter was sent"
+while [ "$(now)" -lt $((NL2_SENT_EPOCH + 120)) ]; do sleep 2; done
+ask "CHECKPOINT E (the second newsletter never arrived). It is two minutes after the second
+newsletter was marked sent. In the inbox AND spam, is there NO mail with the subject:
+    $TITLE2
+Answer 'none' if nothing arrived; anything else fails the run."
+E_ANSWER="$ANSWER"
+echo "owner-reported: second newsletter arrived: $E_ANSWER (none = nothing arrived)"
+[ "$E_ANSWER" = none ] || fail "the owner reports the second newsletter arrived or did not answer 'none'"
+ask "CHECKPOINT E (transcript). The committed transcript will show MAIL_FROM as printed in
+step 1 and the recipient masked as <recipient>. Approve? (yes/no)"
+[ "$ANSWER" = yes ] || fail "the owner did not approve what the transcript shows"
+echo "owner-reported: transcript content approved"
+
+# ================================================== 12. secrets scan ====
+
+echo
+echo "== step 12: secrets scan =="
+STEPNAME="step 12"
+echo "(counts only; a matching line is never printed)"
+count_in() { # <label> <file> <pattern file>
+  n="$(grep -cFf "$3" "$2" || true)"
+  echo "$n matches in $1"
+  [ "$n" = 0 ] || fail "secrets found in $1"
+}
+docker history --no-trunc "$IMAGE" >"$SCRATCH/history.txt" 2>&1
+count_in "docker history --no-trunc $IMAGE" "$SCRATCH/history.txt" "$KEYS"
+docker image inspect -f '{{json .Config.Env}}{{json .Config.Labels}}' "$IMAGE" >"$SCRATCH/inspect.txt" 2>&1
+count_in "image env and labels of $IMAGE" "$SCRATCH/inspect.txt" "$KEYS"
+git -C "$REPO" log -p --all >"$SCRATCH/git-cumulus.txt" 2>&1
+count_in "git log -p --all of cumulus" "$SCRATCH/git-cumulus.txt" "$KEYS"
+git -C "$PROSE_SRC" log -p --all >"$SCRATCH/git-prose.txt" 2>&1
+count_in "git log -p --all of the prose-swift clone" "$SCRATCH/git-prose.txt" "$KEYS"
+git -C "$REPO" grep -I -F -f "$KEYS" >"$SCRATCH/grep-cumulus.txt" 2>&1 || true
+n="$(wc -l <"$SCRATCH/grep-cumulus.txt" | tr -d ' ')"
+echo "$n matches in git grep of the cumulus working tree"
+[ "$n" = 0 ] || fail "secrets found in the cumulus working tree"
+(cd "$PROSE_TREE" && grep -rIlF -f "$KEYS" . >"$SCRATCH/grep-prose.txt" 2>&1) || true
+n="$(wc -l <"$SCRATCH/grep-prose.txt" | tr -d ' ')"
+echo "$n matching files in the prose-swift tree the image was built from"
+[ "$n" = 0 ] || fail "secrets found in the prose-swift build tree"
+echo "(the transcript itself is scanned last, after this line is written)"
+
+echo
+echo "demo: ok"
+
+# ------------------------------------------- emit, after the final scan ----
+redact <"$RAW" >"$SCRATCH/transcript.clean"
+if grep -qFf "$PATTERNS" "$SCRATCH/transcript.clean"; then
+  echo "FAIL [transcript]: the redacted transcript still holds a secret; not writing it" >&2
+  exit 1
+fi
+cat "$SCRATCH/transcript.clean" >&3
+note "transcript scanned: 0 secret matches"
+
+if [ "$HOLD" = 1 ]; then
+  {
+    echo "demo: holding the stack up for a browser (DEMO_HOLD=1)"
+    echo "  URL:      $BASE/admin/session/new"
+    echo "  email:    $EMAIL"
+    echo "  password: $PASSWORD"
+    echo "  finish:   touch $SCRATCH/done"
+  } >&2
+  while [ ! -e "$SCRATCH/done" ]; do sleep 1; done
+fi

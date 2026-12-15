@@ -50,3 +50,40 @@ the Linux test run was an unexamined acceptance criterion with two known hazards
 **How to apply:** cite for the M3–M5 demos, any gap filed from #219, and any plan that drives
 the admin over HTTP. Related: [[cumulus-index-deploy-facts]], [[cumulus-port-auth-facts]],
 [[cumulus-port-admin-posts-facts]], [[cumulus-swift62-existential-hang]].
+
+## M3 demo planning (#314, 2026-12-14; cumulus 48db242, prose-swift 1ec2550 — all read, not run)
+
+- **Production hides the queue's evidence.** Vapor's production default level is `notice`;
+  the scheduler's "enqueued for its tick" line and the "job succeeded in … ms" line are
+  `info`. A production-shaped run that wants them sets `LOG_LEVEL=info` (Vapor reads it in
+  `LoggingSystem.bootstrap(from:)`). ConsoleKit's default fragment prints metadata
+  (`job.name`, `job.id`) at every level. The mail job's stored name is `Cumulus.DeliverMail`.
+- **A unique index makes a row count useless as a no-duplicate proof**
+  (`newsletter_deliveries` is unique per newsletter+subscriber). Prove "sent once" with the
+  delivery job's success-line count, an empty `cumulus_jobs` (succeeded jobs are deleted,
+  ADR 0040 §3) and the inbox.
+- **prose-swift's compose sets `APP_URL` as a literal**, not `${APP_URL}`: exporting it does
+  nothing; override the key in an override file. Mail links are built from it.
+- **An empty production database cannot serve public pages**: `LoadSiteContext` uses
+  `SiteSetting.single`, which throws until admin setup has run and an admin page created the
+  settings document. A demo without a seed does setup before any public request. The dev
+  seed writes `example.com` subscribers only in development/testing, but never seed a run
+  that sends real mail.
+- **Link shapes:** the magic link is GET page + POST button, the POST needs the `Secure`
+  form-token cookie (Chromium/Firefox on http://localhost, or curl), and it expires in 15
+  minutes; the unsubscribe link is GET + POST with no cookie and answers 200. `SendGridDelivery`
+  always sends click/open tracking off. The `SendGrid live` suite is sandbox-only (delivers
+  nothing).
+- **Observation without touching the app:** mongosh through `compose exec mongo` and
+  `compose logs`; health from `docker inspect` (compose's own healthcheck still hits `/up`).
+- **Secrets in a demo with an agent driving:** never `docker compose config`, container
+  `Config.Env`, `env` or `set -x`; match values with `grep -F -f <file>`, not argv; scan the
+  buffered transcript before emitting it; mask the recipient address in page bodies too.
+- **Process:** #306 was closed with its README record unwritten, so the demo README carries
+  it. The issue's "app, worker and Mongo" lost to ADR 0040 §7 (two services). For M3 the
+  owner approved `Closes #<epic>` in the demo PR, with the epic's checklist ticked only after
+  an owner checkpoint (earlier demos ticked only their ledger line).
+- **Checkout drift:** prose-swift's main checkout sat on a merged feature branch and the main
+  cumulus checkout was 22 behind; read prose-swift with `git archive origin/master` into
+  scratch, and make "pull the main cumulus checkout" step 0 of any plan that runs
+  `swift test` in the port.

@@ -133,7 +133,7 @@ wait on one of the first three.
 - [x] #294 — Queue: recurring jobs
 - [x] #329 — Queue: a dropped Mongo connection mid-claim hangs shutdown and a #293 test forever (follow-up found building #294; `stop()` is bounded, ADR 0040 §7; the upstream report is #346)
 - [x] #345 — Gap: the generated app's stop budget misses Vapor's HTTP server stop and the queue's 12 s worst case; covers the CLI pins, `compose.yaml:44` and the ADR's "grace plus a margin" (follow-up found reviewing #344)
-- [ ] prose-swift#25 — prose-swift's `compose.yaml` takes up #345's 30 s `stop_grace_period` (follow-up from #345)
+- [x] prose-swift#25 — prose-swift's `compose.yaml` takes up #345's 30 s `stop_grace_period` (follow-up from #345)
 - [ ] #346 — Report the MongoKitten defects upstream: a cancelled task loses its query timeout and `MongoCluster.disconnect()` leaves in-flight queries pending (follow-up found reviewing #344)
 - [x] #331 — Gap: CumulusCore's `Post` route value is ambiguous with an app's `Post` model (ADR 0048: renamed `PostRoute`; found porting #311)
 - [x] #305 — Risk: claiming and recurring enqueue under concurrent workers and crashes
