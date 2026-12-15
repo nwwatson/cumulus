@@ -188,7 +188,7 @@ remove it.
 - [x] Browser check: the vendored Turbo 8.0.23 applies a stream answer to a form submit (follow-up from #394; run with the first stream port, #398). Passed 2026-12-15 in prose-swift: on the home page and a post page, the subscribe form inside `<turbo-frame id="subscription_form">` was replaced in place by the error stream, then by the success stream, with no page load
 - [x] #399 (11-port-comments) — prose-swift PR #32
 - [x] #410 — Gap: `Model.delete(on:)` doesn't report whether it removed a document (found designing #392; blocks #400)
-- [ ] #400 (12-port-loves)
+- [x] #400 (12-port-loves) — prose-swift PR #34
 - [ ] #401 (13-port-admin-comment-moderation)
 - [x] #390 (02-design-cache-store-and-fragment-caching) — `/design-api`, with the measurement (ADR 0068: a cache hit costs ~6× the render it skips, so neither the store nor fragment caching is built; M4's "caching layer" was not pulled)
 - [x] #395 (07-cache-store) (closed as not planned 2026-12-15 by ADR 0068: nothing in M4 reads a store)
