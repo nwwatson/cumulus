@@ -67,3 +67,4 @@ sessions append here before implementation begins.
 - [0060 — CumulusData re-exports `ObjectId`, so its conformances reach app files](0060-objectid-conformances-reach-app-files.md)
 - [0061 — `readonlyFields`: fields `save` never writes, so a conditional `updateAll` owns them](0061-readonly-fields.md)
 - [0062 — `readonlyFields` is checked by `@Model` at compile time and resolved at boot](0062-readonly-fields-checked-at-compile-and-boot.md)
+- [0065 — `HTMLSanitizer.comment`: a second, closed preset for visitor-written Markdown](0065-comment-sanitizer-preset.md)
