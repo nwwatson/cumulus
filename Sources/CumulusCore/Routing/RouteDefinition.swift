@@ -35,7 +35,8 @@ public protocol RouteDefinition {
 }
 
 /// Something a ``RouteBuilder`` body can list: `Root`, `Get`, `PostRoute`,
-/// `Resources`, `Resource`, `Member`, `NestedResources` and `Group`. (`Namespace` is not one: it is passed as `in:`.)
+/// `Resources`, `Resource`, `Member`, `NestedResources`, `NestedResource`,
+/// `NestedMember` and `Group`. (`Namespace` is not one: it is passed as `in:`.)
 ///
 /// `collect(into:)` is implemented by those values; app code never
 /// calls it, and never conforms a type of its own.

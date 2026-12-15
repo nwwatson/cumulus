@@ -269,7 +269,7 @@ struct MemberRoutesTests {
             path: "/s/:id/l/:id", name: "id", file: "App/routes.swift", line: 9)
         #expect(
             error.description
-                == "App/routes.swift:9: /s/:id/l/:id names :id twice; give the nested resource a param: unlike its parent's"
+                == "App/routes.swift:9: /s/:id/l/:id names :id twice; give the NestedResources on this path a param: unlike its parent's"
         )
     }
 }
