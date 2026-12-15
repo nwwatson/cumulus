@@ -6,8 +6,9 @@
 /// view helper with Action Text's `allowed_tags` and `allowed_attributes`.
 /// The divergences are deliberate:
 ///
-/// - Rails sanitizes in the view on every render; here a model sanitizes
-///   once, on save, and stores the `SafeHTML` the type says was cleaned.
+/// - Rails sanitizes in the view on every render; for rich text, here a
+///   model sanitizes once, on save, and stores the `SafeHTML` the type says
+///   was cleaned. `.comment` runs on render from stored Markdown (ADR 0065).
 /// - Rails' lists are global and mutable (`allowed_tags=` in an
 ///   initializer); here the rules are fixed. The rich-text policy has one
 ///   knob, `embeds`, a `Sendable` value an app names (`HTMLSanitizer.post`);

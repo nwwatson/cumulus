@@ -1,7 +1,7 @@
 # 0031 — The HTML sanitizer: our own allowlist, canonical output, in CumulusView
 
 **Status:** accepted · 2026-12-04 · extends 0002 and 0013 (SafeHTML); serves
-#218
+#218; extended by 0065 (the comment preset)
 
 Issue #16. #215 decided that M2 lets an admin type a post's HTML, that public
 pages show it as `SafeHTML`, and that the body is cleaned on every save. This
@@ -364,7 +364,8 @@ milestone first needs it.
     publish any text or link.
   - Revisit before M5 adds non-admin writers.
 - Prose's look-again points still apply:
-  - before M4 comments, which needs a second, smaller preset;
+  - before M4 comments, which needs a second, smaller preset (done:
+    ADR 0065, `HTMLSanitizer.comment`);
   - before M5 adds API tokens, MCP and AI writers, or attachments.
 - No dependency is added and none is ruled out for later. A future ADR
   could swap the tokenizer for lexbor without changing the surface.

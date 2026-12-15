@@ -106,7 +106,7 @@ HTML is #399's decision; if it does, it stores this preset's output.
 | `sanitize(html, tags:, attributes:)` with arrays | a named, closed preset `HTMLSanitizer.comment` | 0031's rule: no free-form allowlist, so no list is widened where a reviewer can't see it. A third preset is another `extends 0031` record. |
 | `attributes:` applies to every listed tag | per element: `href` on `a` only, `title` anywhere | 0031 decision 2. Same output for anything Commonmarker or swift-markdown emits. |
 | `gsub(/<a\s/, …)` on the sanitized string | `rel` and `target` written by the serializer as it emits each `a` | Nothing string-replaces after the gate. The `gsub` also misses a bare `<a>` and hits `<a ` inside an attribute value, which Nokogiri's serializer leaves unescaped. |
-| ~25 Loofah protocols | `http`, `https`, `mailto`, `tel`, relative | 0031's link rule, reused unchanged. |
+| Loofah's 27 protocols | `http`, `https`, `mailto`, `tel`, relative | 0031's link rule, reused unchanged. |
 
 ## Decisions
 
