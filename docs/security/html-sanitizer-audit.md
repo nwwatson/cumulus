@@ -391,7 +391,9 @@ this preset's.
   least 4,000 outputs (7,953 measured, 2026-12-15). A comment sanitizer at
   a 64-byte limit is checked over 2,000 inputs.
 - **html5lib oracle** (`tools/review/sanitizer-oracle/`, review time only):
-  `parsed=20622 outputs-with-findings=0` at commit `bf3b94b`. For
+  `parsed=20624 outputs-with-findings=0` on 2026-12-15 at commit `24d57e8`
+  (the corpus has grown to 624 entries since the tool was added at
+  `bf3b94b`, which recorded 20,622 in `baseline.txt`). For
   `HTMLSanitizer.comment` (`--preset comment`, the ADR 0065 grammar plus the
   exact `rel="nofollow noopener" target="_blank"` pair on every `a`):
   `links-checked=10444` and `parsed=40666 outputs-with-findings=0`, run on

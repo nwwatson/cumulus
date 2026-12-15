@@ -6,10 +6,11 @@ target and not part of `bin/check`; nothing under `Sources/`, `Tests/` or
 
 ADR 0031 claims that the sanitizer's canonical output grammar is read the
 same way by every HTML5 parser, so a browser builds only what the allowlist
-permits. ADR 0065 extends the claim to `HTMLSanitizer.comment`. The Swift tests check that claim with the sanitizer's own
-tokenizer and with `CanonicalGrammarChecker`. This tool checks it with a
-parser that shares no code with either: html5lib, which follows the HTML
-Standard's tree construction.
+permits. ADR 0065 extends the claim to `HTMLSanitizer.comment`. The Swift
+tests check that claim with the sanitizer's own tokenizer and with
+`CanonicalGrammarChecker`. This tool checks it with a parser that shares no
+code with either: html5lib, which follows the HTML Standard's tree
+construction.
 
 `oracle.py` parses each output as a fragment inside `<div>` (how a page
 embeds a post body) and reports any element outside the allowlist, any
