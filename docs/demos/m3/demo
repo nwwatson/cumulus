@@ -594,12 +594,16 @@ SUBSCRIBER_ID="$(mq1 "print(db.subscribers.findOne({email: '$DEMO_TO_LC'})._id.t
 CONFIRM_PATH=""
 FOLDER=""
 confirm_attempt() {
-  ask "CHECKPOINT B (confirm). In the real inbox for the recipient, open the mail
-\"Confirm your subscription to Prose\" (check spam too). Then EITHER open its link in
-Chrome or Firefox (not Safari: the POST needs the Secure form-token cookie over
-plain http) and press Enter, OR paste the link here and press Enter.
-First, which folder was the mail in (inbox, spam, promotions, ...)?"
+  ask "CHECKPOINT B (confirm). In the real inbox for the recipient, find the mail
+\"Confirm your subscription to Prose\" (check spam too).
+Which folder was it in? Type one word (inbox, spam, promotions, ...), not the link:"
+  while case "$ANSWER" in *://* | '') true ;; *) false ;; esac; do
+    ask "That looks like a link (or is empty). Which folder was the mail in? One word:"
+  done
   FOLDER="$ANSWER"
+  note "Now EITHER open the mail's link in Chrome or Firefox (not Safari: the POST
+needs the Secure form-token cookie over plain http) and press Enter, OR paste the
+link at the next prompt."
   ask "Paste the link, or press Enter if you followed it in the browser:"
   CONFIRM_PATH=""
   case "$ANSWER" in
@@ -654,7 +658,8 @@ if [ -n "$CONFIRM_PATH" ]; then
   expect_location /
   get /
   expect_status 200
-  show_must "You're now signed in."
+  # The page HTML-escapes the apostrophe (CumulusView's HTMLBuffer: &#39;).
+  show_must "You&#39;re now signed in."
 else
   echo "path taken: the owner followed the link in a browser"
 fi
