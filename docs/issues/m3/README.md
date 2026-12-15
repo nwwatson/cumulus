@@ -133,8 +133,8 @@ wait on one of the first three.
 - [x] #294 — Queue: recurring jobs
 - [x] #329 — Queue: a dropped Mongo connection mid-claim hangs shutdown and a #293 test forever (follow-up found building #294; `stop()` is bounded, ADR 0040 §7; the upstream report is #346)
 - [x] #345 — Gap: the generated app's stop budget misses Vapor's HTTP server stop and the queue's 12 s worst case; covers the CLI pins, `compose.yaml:44` and the ADR's "grace plus a margin" (follow-up found reviewing #344)
-- [ ] prose-swift#25 — prose-swift's `compose.yaml` takes up #345's 30 s `stop_grace_period` (follow-up from #345)
-- [ ] #346 — Report the MongoKitten defects upstream: a cancelled task loses its query timeout and `MongoCluster.disconnect()` leaves in-flight queries pending (follow-up found reviewing #344)
+- [x] prose-swift#25 — prose-swift's `compose.yaml` takes up #345's 30 s `stop_grace_period` (follow-up from #345) — prose-swift#28
+- [ ] #346 — Report the MongoKitten defects upstream: a cancelled task loses its query timeout and `MongoCluster.disconnect()` leaves in-flight queries pending (follow-up found reviewing #344) — carried to M5 (2026-12-15)
 - [x] #331 — Gap: CumulusCore's `Post` route value is ambiguous with an app's `Post` model (ADR 0048: renamed `PostRoute`; found porting #311)
 - [x] #305 — Risk: claiming and recurring enqueue under concurrent workers and crashes
 - [x] #296 — ODM: after-write hooks, or the verdict against them (verdict: explicit call, ADR 0040 §8; closes with ADR 0040's PR)
@@ -168,7 +168,7 @@ wait on one of the first three.
 - [x] #311 — Port: scheduled post publishing (prose-swift#18)
 - [x] #364 — Gap: the ODM has no substring condition, Rails' `LIKE '%q%'` — `.contains(\.title, q, caseSensitive: false)` (ADR 0059; found porting #310)
 - [x] #310 — Port: newsletters — compose, preview, send, schedule, target a segment or a mailing list (prose-swift#24; needs #364)
-- [ ] #370 — Gap: Mail has no custom metadata (SendGrid `custom_args`) for event webhooks (M5; found porting #310; not blocking)
+- [ ] #370 — Gap: Mail has no custom metadata (SendGrid `custom_args`) for event webhooks (M5; found porting #310; not blocking) — carried to M5 (2026-12-15)
 - [x] #312 — Port: mailing lists, email preferences, new-post mail (prose-swift#23; a newsletter campaign targeting a list lands with #310)
 - [x] #366 — Gap: a full-document `save` undoes a field another writer just claimed (reopens ADR 0026 decision 7; found reviewing #312; ADR 0061 `readonlyFields`, #374; prose-swift#26)
 - [x] #376 — Gap: readonlyFields is silently ignored when its type is inferred, and a bad KeyPath traps at first save (ADR 0062; found reviewing #374)
