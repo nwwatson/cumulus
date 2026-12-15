@@ -50,7 +50,7 @@ public enum RouteError: Error, Equatable, CustomStringConvertible {
         case .postChecksFormToken(let path, let file, let line):
             "\(file):\(line): PostRoute(\"\(path)\") is outside Group(formToken: .skip); a browser form posts to a Resource and answers with FormOutcome"
         case .duplicatePlaceholder(let path, let name, let file, let line):
-            "\(file):\(line): \(path) names :\(name) twice; give the nested resource a param: unlike its parent's"
+            "\(file):\(line): \(path) names :\(name) twice; give the NestedResources on this path a param: unlike its parent's"
         }
     }
 }

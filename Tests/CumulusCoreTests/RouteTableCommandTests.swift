@@ -229,9 +229,8 @@ struct RouteTableCommandTests {
             try await app.asyncCommands.commands["routes"]!.run(using: &context)
             #expect(console.lines == RouteTableFormat.lines(app.cumulus.routeTable))
 
-            let cells = console.lines.map { line in
-                line.split(separator: try! Regex("  +")).map(String.init)
-            }
+            let gap = try Regex("  +")
+            let cells = console.lines.map { line in line.split(separator: gap).map(String.init) }
             let expected: [[String]] = [
                 ["POST", "/posts/:slug/love", "LovesController#create"],
                 ["DELETE", "/posts/:slug/love", "LovesController#destroy"],

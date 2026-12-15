@@ -33,6 +33,11 @@ import Vapor
 /// `static let`, listed in `body`, and its filters are the ones of the group
 /// it is listed in, not its parent's: list it beside the parent. Under
 /// `Group(formToken: .skip)` the check is off, as for every route there.
+///
+/// When the outermost `Resources` declares `new`, its value `"new"` is
+/// unreachable here: the literal `new` wins (ADR 0037, ADR 0057 decision 7).
+/// A boot refusal for a repeated placeholder names this declaration, but the
+/// fix is the parent `NestedResources`' `param:`.
 public struct NestedMember<
     C: Controller, Q: LosslessStringConvertible & Sendable, P: LosslessStringConvertible & Sendable
 >: RouteContent {

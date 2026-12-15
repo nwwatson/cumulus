@@ -71,6 +71,20 @@ struct CommentsController: Controller {
     }
 }
 
+/// A singular resource under an `Int`-keyed parent, so its parent value can
+/// fail to parse.
+struct StarsController: Controller {
+    func create(_ req: Request, draftID: Int) async throws -> FormOutcome {
+        req.adminLog("star \(draftID)")
+        return .redirect(to: NestedRoutes.drafts.path(draftID))
+    }
+
+    func destroy(_ req: Request, draftID: Int) async throws -> FormOutcome {
+        req.adminLog("unstar \(draftID)")
+        return .redirect(to: NestedRoutes.drafts.path(draftID))
+    }
+}
+
 // MARK: Tables
 
 /// The shape of Prose's loves, comments and post versions (ADR 0064).
@@ -107,6 +121,25 @@ private enum SkippedNestedRoutes: RouteDefinition {
             NestedRoutes.love
             NestedRoutes.restoreVersion
         }
+    }
+}
+
+/// The review's edge cases: one-action singular resources, an `Int` parent,
+/// and a `/` in a singular name and in a member segment.
+private enum EdgeNestedRoutes: RouteDefinition {
+    static let unlove = NestedResource("love", under: NestedRoutes.posts, destroy: LovesController.destroy)
+    static let like = NestedResource("like", under: NestedRoutes.posts, create: LovesController.create)
+    static let star = NestedResource(
+        "my/star", under: NestedRoutes.drafts, create: StarsController.create,
+        destroy: StarsController.destroy)
+    static let restoreNow = NestedMember(
+        of: NestedRoutes.versions, post: "restore/now", PostVersionsController.restore)
+
+    static var body: some RouteContent {
+        unlove
+        like
+        star
+        restoreNow
     }
 }
 
@@ -315,6 +348,84 @@ struct NestedRoutesTests {
                 method, path, headers: browser.headers,
                 afterResponse: { response in #expect(response.status == .notFound) })
             #expect(log.all.isEmpty)
+        }
+    }
+
+    @Test("a destroy-only singular resource still takes _method=delete; a create-only one has no destroy")
+    func oneActionNestedResource() async throws {
+        try await withAdminRoutes(EdgeNestedRoutes.self) { app, log in
+            let rows = app.cumulus.routeTable.map { "\($0.method.rawValue) \($0.path) \($0.action ?? "-")" }
+            #expect(
+                rows.filter { $0.contains("/love") || $0.contains("/like") } == [
+                    "DELETE /posts/:slug/love destroy",
+                    "POST /posts/:slug/like create",
+                ])
+
+            try await app.testing().test(
+                .POST, "/posts/first/love",
+                headers: ["Content-Type": "application/x-www-form-urlencoded"],
+                body: ByteBuffer(string: "_method=delete"),
+                afterResponse: { response in #expect(response.status == .unprocessableEntity) })
+            #expect(log.all.isEmpty)
+
+            let browser = try await formTokenBrowser(app.testing())
+            let form = formTokenHeaders(browser, contentType: "application/x-www-form-urlencoded")
+            // Destroy-only: a plain POST has no create to reach.
+            try await app.testing().test(
+                .POST, "/posts/first/love", headers: browser.headers,
+                afterResponse: { response in #expect(response.status == .notFound) })
+            try await app.testing().test(
+                .POST, "/posts/first/love", headers: form, body: ByteBuffer(string: "_method=delete"),
+                afterResponse: { response in #expect(response.status == .seeOther) })
+            #expect(log.all == ["destroy first"])
+
+            // Create-only: neither DELETE nor _method=delete reaches anything.
+            try await app.testing().test(
+                .DELETE, "/posts/first/like", headers: browser.headers,
+                afterResponse: { response in #expect(response.status == .notFound) })
+            try await app.testing().test(
+                .POST, "/posts/first/like", headers: form, body: ByteBuffer(string: "_method=delete"),
+                afterResponse: { response in #expect(response.status == .notFound) })
+            #expect(log.all == ["destroy first"])
+            try await app.testing().test(
+                .POST, "/posts/first/like", headers: browser.headers,
+                afterResponse: { response in #expect(response.status == .seeOther) })
+            #expect(log.all == ["destroy first", "create first"])
+        }
+    }
+
+    @Test(
+        "a singular resource's parent value that does not parse is a 404 before any filter",
+        arguments: [HTTPMethod.POST, .DELETE])
+    func nestedSingularParentValueIs404(method: HTTPMethod) async throws {
+        try await withAdminRoutes(EdgeNestedRoutes.self) { app, log in
+            let browser = try await formTokenBrowser(app.testing())
+            try await app.testing().test(
+                method, "/admin/drafts/x/my/star", headers: browser.headers,
+                afterResponse: { response in #expect(response.status == .notFound) })
+            #expect(log.all.isEmpty)
+            try await app.testing().test(
+                method, "/admin/drafts/4/my/star", headers: browser.headers,
+                afterResponse: { response in #expect(response.status == .seeOther) })
+            #expect(log.all == [method == .POST ? "star 4" : "unstar 4"])
+        }
+    }
+
+    @Test("a / in a singular name or a member segment makes more than one literal segment")
+    func slashInNameAndSegment() async throws {
+        #expect(EdgeNestedRoutes.star.path(4).description == "/admin/drafts/4/my/star")
+        #expect(
+            EdgeNestedRoutes.restoreNow.path(4, 7).description
+                == "/admin/drafts/4/post_versions/7/restore/now")
+        try await withAdminRoutes(EdgeNestedRoutes.self) { app, log in
+            let paths = app.cumulus.routeTable.map { "\($0.method.rawValue) \($0.path)" }
+            #expect(paths.contains("POST /admin/drafts/:id/my/star"))
+            #expect(paths.contains("POST /admin/drafts/:id/post_versions/:version_id/restore/now"))
+            let browser = try await formTokenBrowser(app.testing())
+            try await app.testing().test(
+                .POST, "/admin/drafts/4/post_versions/7/restore/now", headers: browser.headers,
+                afterResponse: { response in #expect(response.status == .seeOther) })
+            #expect(log.all == ["restore 4 7"])
         }
     }
 
