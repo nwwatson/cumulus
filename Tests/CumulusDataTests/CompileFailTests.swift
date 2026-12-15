@@ -9,7 +9,9 @@ import Testing
 /// inside `<style>` (#165, ADR 0021, the `view-css-` fixtures),
 /// `HTMLBuffer.escaped` in text-only positions (#274, ADR 0038, the
 /// `view-escaped-` fixtures), the validation rules (#204, ADR 0030, the `validation-` fixture), and
-/// `Query.updateAll` with no change (#295, ADR 0046, `update-all-without-changes.swift`), and
+/// `Query.updateAll` with no change (#295, ADR 0046, `update-all-without-changes.swift`),
+/// `FieldUpdate.increment` on a non-numeric field (#392, ADR 0066,
+/// `increment-non-numeric-field.swift`), and
 /// `readonlyFields` declared where it would miss the requirement (#376, ADR 0062, the
 /// `readonly-fields-` fixtures, which expand the real `@Model` plugin) that no
 /// runtime test can pin: each fixture under `CompileFail/` is handed to
@@ -261,6 +263,17 @@ struct CompileFailTests {
         try await Self.expectCompileFailure(
             fixture: "update-all-without-changes.swift",
             naming: ["missing argument for parameter #1"]
+        )
+    }
+
+    @Test(
+        "an increment of a non-numeric field does not compile",
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
+    )
+    func incrementOfANonNumericFieldDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
+            fixture: "increment-non-numeric-field.swift",
+            naming: ["KeyPath<Post, String>", "KeyPath<Post, Int>"]
         )
     }
 

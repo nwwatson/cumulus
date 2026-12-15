@@ -2,9 +2,11 @@ import MongoKitten
 
 /// One change `Query.updateAll(_:_:on:)` applies to every matching document:
 /// a stored field set to a value, or unset, or an element added to or removed
-/// from an array field. Build it with `set(_:to:)` on a KeyPath
-/// (`.set(\.lastDigestAt, to: now)`), or with `addToSet(_:_:)` and
-/// `pull(_:_:)` (`.addToSet(\.labelIDs, label.id)`, ADR 0054).
+/// from an array field, or an `Int` field incremented. Build it with
+/// `set(_:to:)` on a KeyPath (`.set(\.lastDigestAt, to: now)`), with
+/// `addToSet(_:_:)` and `pull(_:_:)` (`.addToSet(\.labelIDs, label.id)`, ADR
+/// 0054), or with `increment(_:by:)` (`.increment(\.lovesCount, by: 1)`, ADR
+/// 0066).
 ///
 /// Rails analogue: one `attr: value` pair of `update_all(attr: value)`. The
 /// divergence (ADR 0046 §2): the field is a KeyPath and the value is typed,
@@ -22,7 +24,7 @@ import MongoKitten
 /// `null`: `@Model` stores a `nil` optional as an absent key, so a document
 /// written by `updateAll` stays identical to one written by `save`.
 public struct FieldUpdate<M: Model>: Sendable, CustomStringConvertible {
-    /// What the change does to its path (ADR 0046 §2, ADR 0054 §1).
+    /// What the change does to its path (ADR 0046 §2, ADR 0054 §1, ADR 0066).
     package enum Kind: Sendable {
         /// `$set` the path to an already-encoded value.
         case set(Primitive)
@@ -32,6 +34,8 @@ public struct FieldUpdate<M: Model>: Sendable, CustomStringConvertible {
         case addToSet(Primitive)
         /// `$pull` every element equal to an already-encoded value.
         case pull(Primitive)
+        /// `$inc` the path by an amount (ADR 0066).
+        case increment(Int)
     }
 
     /// The dotted BSON path of the field the change applies to.
@@ -86,6 +90,29 @@ public struct FieldUpdate<M: Model>: Sendable, CustomStringConvertible {
         return FieldUpdate(path: path, kind: .pull(Condition<M>.bson(element, at: path)))
     }
 
+    /// Adds `amount` to the `Int` field atomically (`$inc`), so concurrent
+    /// increments never lose one. A negative `amount` decrements; there is
+    /// no `decrement`. Rails analogue: `Post.update_counters(id, loves_count:
+    /// 1)`, and `increment_counter` / `decrement_counter`, which is what
+    /// `counter_cache: true` calls (ADR 0066).
+    ///
+    /// There is no floor: the counter can go below zero, as Rails' does. A
+    /// document without the field counts from 0, so it ends up holding
+    /// `amount`.
+    ///
+    /// Declare the field in `readonlyFields`, or a `save` of a copy loaded
+    /// before the increment writes the old count back (ADR 0061). This is
+    /// not enforced.
+    ///
+    /// Like every `updateAll`, it skips validations, hooks and `updatedAt`;
+    /// add `.set(\.updatedAt, to: now)` beside it to move the timestamp.
+    /// `updateAll` throws ``UpdateAllFailed`` when the result would pass
+    /// `Int.max` (server code 2; the value is left unchanged) or when the
+    /// stored value is not a number (code 14).
+    public static func increment(_ keyPath: KeyPath<M, Int>, by amount: Int) -> FieldUpdate {
+        FieldUpdate(path: Condition<M>.path(keyPath), kind: .increment(amount))
+    }
+
     /// Encodes `value` at `path`; a value that encodes as `null` (a `nil`
     /// reaching the non-optional overload through a generic `V == T?`)
     /// unsets rather than writing `null`.
@@ -96,8 +123,8 @@ public struct FieldUpdate<M: Model>: Sendable, CustomStringConvertible {
     }
 
     /// The update document this change alone sends: `["$set": [path: value]]`,
-    /// `["$unset": [path: ""]]`, `["$addToSet": [path: element]]` or
-    /// `["$pull": [path: element]]`.
+    /// `["$unset": [path: ""]]`, `["$addToSet": [path: element]]`,
+    /// `["$pull": [path: element]]` or `["$inc": [path: amount]]`.
     package var document: Document { Self.updateDocument([self]) }
 
     /// The update document, rendered for logs and test failures.
@@ -105,7 +132,8 @@ public struct FieldUpdate<M: Model>: Sendable, CustomStringConvertible {
 
     /// One update document for `changes`, in order: every set under one
     /// `$set`, every unset under one `$unset`, every add under one
-    /// `$addToSet`, every pull under one `$pull`, an empty operator omitted.
+    /// `$addToSet`, every pull under one `$pull`, every increment under one
+    /// `$inc`, an empty operator omitted.
     ///
     /// Traps — a programmer error, caught before anything is sent — when a
     /// change targets `_id` (Mongo refuses it, code 66) or when two changes
@@ -117,6 +145,7 @@ public struct FieldUpdate<M: Model>: Sendable, CustomStringConvertible {
         var unsets: Document = [:]
         var adds: Document = [:]
         var pulls: Document = [:]
+        var incs: Document = [:]
         var seen: [String] = []
         for change in changes {
             let path = change.path
@@ -139,6 +168,7 @@ public struct FieldUpdate<M: Model>: Sendable, CustomStringConvertible {
             case .unset: unsets[path] = ""
             case .addToSet(let element): adds[path] = element
             case .pull(let element): pulls[path] = element
+            case .increment(let amount): incs[path] = amount
             }
         }
         var update: Document = [:]
@@ -146,6 +176,7 @@ public struct FieldUpdate<M: Model>: Sendable, CustomStringConvertible {
         if !unsets.isEmpty { update["$unset"] = unsets }
         if !adds.isEmpty { update["$addToSet"] = adds }
         if !pulls.isEmpty { update["$pull"] = pulls }
+        if !incs.isEmpty { update["$inc"] = incs }
         precondition(!update.isEmpty, "\(M.self): updateAll needs at least one change (ADR 0046)")
         return update
     }

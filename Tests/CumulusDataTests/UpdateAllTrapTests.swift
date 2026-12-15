@@ -112,4 +112,13 @@ struct UpdateAllTrapTests {
         }
         try expectMessage(result, "Vase: updateAll changes `marks` and `marks` in one call")
     }
+
+    @Test("incrementing and setting one path in one call traps (ADR 0066 §2)")
+    func incrementAndSetOnOnePathTrap() async throws {
+        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
+            let db = try await TestDatabase.connect(to: TestDatabase.url)
+            _ = try await Query<Vase>().updateAll(.increment(\.height, by: 1), .set(\.height, to: 0), on: db)
+        }
+        try expectMessage(result, "Vase: updateAll changes `height` and `height` in one call")
+    }
 }

@@ -416,7 +416,10 @@ helper struct. A target that applies the plugin must link CumulusData (the
   on: db)` sends one `updateMany` and returns the **matched** count, so a
   conditional update is the claim idiom (`if claimed == 1`). It skips
   validations, hooks and timestamps (set `\.updatedAt` yourself); `nil`
-  unsets the field; `skip`/`limit` on the query trap. `batches(of:on:)`
+  unsets the field; `skip`/`limit` on the query trap.
+  `.increment(\.lovesCount, by: 1)` is an atomic `$inc` on an `Int` field
+  (ADR 0066); a negative `by:` decrements, and the counter belongs in
+  `readonlyFields`. `batches(of:on:)`
   (`[M]` per batch) and `each(batchSize:on:)` (one `M` at a time) walk by
   `_id` ascending, replacing the query's sort, one fresh query per batch —
   use them in jobs instead of `all(on:)` over an audience.
