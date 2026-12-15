@@ -161,7 +161,7 @@ Strong params: `cumulus g scaffold` generates a `Post.Draft` struct (subset of f
 
 ### 4.4 Hotwire + CumulusAssets
 
-Adopted wholesale (locked): vendored Turbo + Stimulus served through importmap-style pinning; no Node anywhere. Server side provides `TurboStream` response builders (`turboStream { $0.append("comments", CommentRow(...)) }`), automatic `Accept: text/vnd.turbo-stream.html` negotiation, and (M4+) a Turbo-Streams-over-WebSocket channel on Vapor's WebSocket support. Assets: Propshaft-equivalent digesting/fingerprinting with a `path(asset:)` helper; Tailwind standalone CLI wired into `cumulus dev` (watch) and release builds.
+Adopted wholesale (locked): vendored Turbo + Stimulus served through importmap-style pinning; no Node anywhere. Server side provides `TurboStream` response builders (`.stream(.append("comments", CommentRow(...)), orRedirect: …)`, ADR 0063), automatic `Accept: text/vnd.turbo-stream.html` negotiation, and (M4+) a Turbo-Streams-over-WebSocket channel on Vapor's WebSocket support. Assets: Propshaft-equivalent digesting/fingerprinting with a `path(asset:)` helper; Tailwind standalone CLI wired into `cumulus dev` (watch) and release builds.
 
 ### 4.5 CumulusQueue, cache, CumulusMail
 
