@@ -4,7 +4,8 @@ import Testing
 
 /// Compile-time guarantees of the query builder (#104, ADR 0013 §3), the
 /// routes DSL (#112, ADR 0010 §1 and §7, and #207, ADR 0027 decision 4: the
-/// `routes-` fixtures, the two `…write-action-returns-page.swift` the latest), the
+/// `routes-` fixtures, the two `…write-action-returns-page.swift`, and #394, ADR 0063
+/// decision 3: `routes-stream-outcome-takes-no-page.swift`, the latest), the
 /// non-HTML buffers (#173, ADR 0012, the `view-` fixtures) and `HTMLBuffer.css`
 /// inside `<style>` (#165, ADR 0021, the `view-css-` fixtures),
 /// `HTMLBuffer.escaped` in text-only positions (#274, ADR 0038, the
@@ -173,6 +174,17 @@ struct CompileFailTests {
         try await Self.expectCompileFailure(
             fixture: "routes-singular-write-action-returns-page.swift",
             naming: ["to expected argument type", "async throws -> FormOutcome'"]
+        )
+    }
+
+    @Test(
+        "a stream outcome does not take a rendered page",
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
+    )
+    func streamOutcomeTakesNoPage() async throws {
+        try await Self.expectCompileFailure(
+            fixture: "routes-stream-outcome-takes-no-page.swift",
+            naming: ["to expected argument type 'TurboStream'"]
         )
     }
 

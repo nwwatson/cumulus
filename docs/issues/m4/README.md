@@ -182,7 +182,7 @@ remove it.
 - [x] #393 (05-view-comment-sanitizer-preset) — `/design-api`, then build
 - [ ] #409 — Review: extend the html5lib sanitizer oracle to the comment preset (follow-up from #393)
 - [ ] #392 (04-odm-counter-increment) — `/design-api` (ADR 0046 amendment), then build
-- [ ] #394 (06-core-turbo-stream-responses)
+- [x] #394 (06-core-turbo-stream-responses)
 - [ ] #397 (09-port-post-versions-and-restore) (after 03; independent of 06)
 - [ ] #398 (10-port-subscribe-form-turbo-stream)
 - [ ] #399 (11-port-comments)
