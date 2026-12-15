@@ -1,0 +1,9 @@
+# tools/review/sanitizer-oracle baseline, comment preset (--preset comment)
+# commit: f3b723b + the #409 change (branch automated/issue-409-oracle-5d21a5), 2026-12-15
+#         Sources/CumulusView/Sanitizer/ is unchanged from master f3b723b
+# html5lib 1.1, Python 3.14.0 venv at .build/oracle-venv
+# input: 42 comment corpus entries + 624 corpus entries + 20,000 generated inputs
+#        + 20,000 generated inputs from the comment fragment list (seed 0x165A417153),
+#        sanitized with HTMLSanitizer.comment
+links-checked=10444
+parsed=40666 outputs-with-findings=0

@@ -364,14 +364,6 @@ swift-markdown's soft break is `\n` where Prose's `hardbreaks` writes
 `<br />`. Matching Prose's line breaks is #399's job (M4 draft 11), not
 this preset's.
 
-### Not run
-
-The html5lib oracle (`tools/review/sanitizer-oracle/`) was **not** run
-for the comment preset: it checks the rich-text grammar only, and
-extending it is a separate, review-time change. The comment preset's
-independent check is `CanonicalGrammarChecker`'s comment grammar, typed
-again from ADR 0065 and sharing nothing with `SanitizerAllowlist`.
-
 ## Independent checks
 
 - **Corpus:** 624 cited payloads (OWASP 248, PortSwigger 189, mXSS 98,
@@ -399,7 +391,14 @@ again from ADR 0065 and sharing nothing with `SanitizerAllowlist`.
   least 4,000 outputs (7,953 measured, 2026-12-15). A comment sanitizer at
   a 64-byte limit is checked over 2,000 inputs.
 - **html5lib oracle** (`tools/review/sanitizer-oracle/`, review time only):
-  `parsed=20622 outputs-with-findings=0` at commit `bf3b94b`.
+  `parsed=20622 outputs-with-findings=0` at commit `bf3b94b`. For
+  `HTMLSanitizer.comment` (`--preset comment`, the ADR 0065 grammar plus the
+  exact `rel="nofollow noopener" target="_blank"` pair on every `a`):
+  `links-checked=10444` and `parsed=40666 outputs-with-findings=0`, run on
+  2026-12-15 on the tree on top of master `f3b723b` (`Sources/` unchanged)
+  over the 42 comment corpus payloads, the 624 main corpus payloads and the
+  two 20,000-input generated sequences. Recorded in
+  `tools/review/sanitizer-oracle/baseline-comment.txt`.
 
 ## Export round-trip
 
