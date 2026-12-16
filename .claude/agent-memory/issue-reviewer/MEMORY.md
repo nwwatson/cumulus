@@ -79,3 +79,4 @@
 - [API token port probes](cumulus-api-token-port-probes.md) — #462 (prose-swift #38) two Blocking: `data-turbo-temporary` on a stream target dies after Back; static Turbo + headless Chrome probe recipe.
 - [Sanitizer attachment probes](cumulus-sanitizer-attachment-probes.md) — #494 (#443, ADR 0075) no Blocking; two-commit standalone swiftc differential for "preset unchanged", RichText invariants, unreported swallowed content.
 - [Fresh-db default probes](cumulus-fresh-db-default-probes.md) — #388 (prose-swift #37 + ledger #491) no Blocking; caller grep, master's 500 pin as counterfactual, two-PR `Closes` merge-order trap, M5 gate throttle + per-issue Mongo port.
+- [Delayed enqueue probes](cumulus-delayed-enqueue-probes.md) — #505 (#481, ADR 0080 `enqueue(_:at:)`) one Blocking: "ahead of waiting jobs" vs the claim sort; in-job delay unpinned; parallel ADR numbers.

@@ -461,8 +461,8 @@ helper struct. A target that applies the plugin must link CumulusData (the
   shutdown `perform` is cancelled after 8 s and the job put back without
   using an attempt: let `CancellationError` propagate.
 - Schedules (ADR 0040 §6): `app.cumulus.queue.recurring = [.everyMinute(…),
-  .daily(hour: 3, …), .weekly(on: .monday, hour: 8, …), .monthly(on: 1, hour: 8, …)]`, all in
-  UTC; no cron strings. `monthly` takes days 1–28 only, and an hour or
+  .daily(hour: 3, …), .weekly(on: .monday, hour: 8, …), .monthly(on: 1,
+  hour: 8, …)]`, all in UTC; no cron strings. `monthly` takes days 1–28 only, and an hour or
   minute out of range traps, naming the job. Every `serve` process runs the
   scheduler; each tick enqueues once across processes. Missed ticks run
   once, late; a schedule seen for the first time records its past tick and

@@ -280,3 +280,41 @@ low-to-medium; I would label it **low** for code (a one-line wrapper over an
 existing, tested insert path, plus five tests in existing suites) and accept
 the issue's `complexity:medium` only because the PR also carries an ADR
 addendum, an ADR number that can collide, and four doc/ledger edits.
+
+## Amendment 1 — review fixes (PR #505 review, owner-approved 2026-12-16)
+
+The owner approved fixing the Blocking finding and the non-blockers from the
+PR #505 review. Scope:
+
+1. **Blocking: "ahead of jobs already waiting" is false.** Claims sort by
+   `availableAt` ascending (`JobStore.claim`), so a past-dated job runs ahead
+   of waiting jobs with a *later* `availableAt` and behind those with an
+   earlier one. Reword in all three places:
+   - `docs/adr/0080-public-delayed-enqueue.md` decision 3 (0080 is not yet
+     accepted on master, so it is edited in place).
+   - The `///` on `JobQueue.enqueue(_:at:)`.
+   - The title of the `delayedJobInThePastIsClaimableAtOnce` test. Strengthen
+     that test so it covers both sides: with one job waiting at an earlier
+     `availableAt` and one at a later one, the past-dated job is claimed after
+     the earlier and before the later.
+2. **Pin ADR 0080 decision 4** with one case in
+   `Tests/CumulusQueueTests/QueueTestHelperTests.swift`. A job, run by
+   `performEnqueued(at: x)`, calls `job.queue.enqueue(_:at: job.now + d)`.
+   Assert that the stored `availableAt` is `x + d`: a drain at `x` doesn't run
+   the follow-up, and a drain at `x + d` does. Reuse existing test job types
+   and helpers where they fit. Name the test in 0080 decision 4's "Pinned by".
+3. **`JobQueue.clock` doc**: say it stamps both public enqueues, ``enqueue(_:)``
+   and ``enqueue(_:at:)``.
+4. **ADR index order**: already resolved in merge fd9a1c4 (0078 then 0080).
+   No work.
+5. **Draft 47 staleness**: not this PR's (it belongs to #474's plan). No
+   work.
+
+Nits, folded in because they are one-line wording fixes:
+- Rewrap the sentence added to `Sources/CumulusTesting/JobQueue+PerformEnqueued.swift`
+  to its paragraph's width.
+- Rewrap the `.daily` cadence line in `.claude/skills/cumulus-conventions/SKILL.md`
+  so it fits its neighbours.
+- In ADR 0080, write "0047 decision 4" for "0047 §4".
+
+No API change and no new public type. Gate: `bin/check` on `cumulus_test_481`.

@@ -114,10 +114,15 @@ struct QueueIntegrationTests {
         }
     }
 
-    @Test("a delayed job at a past instant is stored as given and claimed ahead of waiting jobs")
+    @Test(
+        "a delayed job at a past instant is stored as given and claimed after earlier waiting jobs and before later ones"
+    )
     func delayedJobInThePastIsClaimableAtOnce() async throws {
-        try await withQueue(jobs: [RecordingJob.self, FailingJob.self]) { app, db async throws in
+        try await withQueue(jobs: [RecordingJob.self, FailingJob.self, SharedNameJob.self]) {
+            app, db async throws in
             app.cumulus.queue.clock = TestClock().now
+            // One waiting job with an earlier availableAt, one with a later.
+            try await app.cumulus.queue.enqueue(SharedNameJob(), availableAt: seconds(-7200), on: db)
             try await app.cumulus.queue.enqueue(FailingJob(token: newToken()))
             try await app.cumulus.queue.enqueue(RecordingJob(token: newToken()), at: seconds(-3600))
 
@@ -125,6 +130,7 @@ struct QueueIntegrationTests {
             #expect(stored.availableAt == seconds(-3600))
 
             let store = JobStore(db: db)
+            #expect(try await store.claim(at: t0)?.name == "Shared")
             #expect(try await store.claim(at: t0)?.name == "RecordingJob")
             #expect(try await store.claim(at: t0)?.name == "FailingJob")
         }

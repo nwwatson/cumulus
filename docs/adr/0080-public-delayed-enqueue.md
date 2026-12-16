@@ -46,12 +46,14 @@ the single insert path.
    scheduled-job table. Pinned by `delayedJobIsNotClaimedBeforeItsInstant` and
    `unregisteredJobIsRefusedAtDelayedEnqueue`.
 3. **A past instant is stored as given**: not clamped, not refused. It is
-   claimable at once and, because claims go oldest `availableAt` first, ahead
-   of jobs already waiting. Pinned by `delayedJobInThePastIsClaimableAtOnce`.
+   claimable at once and, because claims go oldest `availableAt` first, it runs
+   ahead of waiting jobs with a later `availableAt` and behind those with an
+   earlier one. Pinned by `delayedJobInThePastIsClaimableAtOnce`.
 4. **Which "now".** In a request, `Date()`; in a job, `job.now`, so a job run
    by `performEnqueued(at: x)` delays from `x`. `Database.clock`,
-   `withClock(_:)` and `JobQueue.clock` stay `package`.
-5. **Tests.** `enqueued(_:)` lists the job (0047 §4, unchanged; it returns
+   `withClock(_:)` and `JobQueue.clock` stay `package`. Pinned by
+   `delayedEnqueueFromAJobDelaysFromItsNow`.
+5. **Tests.** `enqueued(_:)` lists the job (0047 decision 4, unchanged; it returns
    `[J]` and does not show `availableAt`). `performEnqueued()` leaves it;
    `performEnqueued(at: t)` with `t >= instant` runs it. Pinned by
    `enqueuedListsADelayedJob` and

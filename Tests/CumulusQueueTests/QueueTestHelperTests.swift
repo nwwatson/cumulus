@@ -76,6 +76,19 @@ private struct ImpatientJob: Job {
     }
 }
 
+/// Records its run, then enqueues a recording job `delay` seconds from its
+/// own `now`.
+private struct DelayingJob: Job {
+    var token: String
+    var followUp: String
+    var delay: Double
+
+    func perform(_ job: JobContext) async throws {
+        try await job.queue.enqueue(
+            RecordingJob(token: followUp), at: job.now.addingTimeInterval(delay))
+    }
+}
+
 @Suite(
     "Queue test helpers",
     .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() },
@@ -111,6 +124,25 @@ struct QueueTestHelperTests {
 
             try await app.cumulus.queue.performEnqueued(at: due)
             #expect(runs(job.token).map(\.now) == [due])
+            #expect(try await JobRecord.count(on: db) == 0)
+        }
+    }
+
+    @Test("a job that delays an enqueue from job.now stores that instant plus the delay")
+    func delayedEnqueueFromAJobDelaysFromItsNow() async throws {
+        try await withQueue(jobs: [DelayingJob.self, RecordingJob.self]) { app, db async throws in
+            let followUp = newToken()
+            let x = seconds(10)
+            try await place(
+                DelayingJob(token: newToken(), followUp: followUp, delay: 120), at: past, on: app, db)
+
+            try await app.cumulus.queue.performEnqueued(at: x)
+            let stored = try await storedJob(named: "RecordingJob", db)
+            #expect(stored.availableAt == x.addingTimeInterval(120))
+            #expect(runs(followUp).isEmpty)
+
+            try await app.cumulus.queue.performEnqueued(at: x.addingTimeInterval(120))
+            #expect(runs(followUp).map(\.now) == [x.addingTimeInterval(120)])
             #expect(try await JobRecord.count(on: db) == 0)
         }
     }

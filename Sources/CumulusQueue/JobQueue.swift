@@ -194,8 +194,8 @@ public struct JobQueue: Sendable {
         nonmutating set { application.storage[TimingsKey.self] = newValue }
     }
 
-    /// The clock the worker claims with and public ``enqueue(_:)`` stamps
-    /// with; `nil`, the default, means the database's own clock (the wall
+    /// The clock the worker claims with and both public enqueues,
+    /// ``enqueue(_:)`` and ``enqueue(_:at:)``, stamp with; `nil`, the default, means the database's own clock (the wall
     /// clock). Package-scoped: tests set it so a job enqueued from inside a
     /// running job is stamped on the same clock the worker claims with.
     /// `performEnqueued(at:)` sets it for the length of a drain.
@@ -269,7 +269,8 @@ public struct JobQueue: Sendable {
     /// worker load add to it. Throws ``QueueError/unregistered(name:)``,
     /// writing nothing, when `J` is not registered, as ``enqueue(_:)`` does.
     /// An `instant` in the past is stored as given: the job is claimable at
-    /// once, ahead of jobs already waiting. Inside a job, build `instant`
+    /// once, after waiting jobs with an earlier `availableAt` and before those
+    /// with a later one (claims go oldest `availableAt` first). Inside a job, build `instant`
     /// from `job.now`, not `Date()`. Calling it before
     /// `app.cumulus.database.connect()` is a programmer error and traps.
     ///
