@@ -1,0 +1,6 @@
+{
+  "id": "evt_cumulus_441",
+  "object": "event",
+  "type": "customer.subscription.updated",
+  "data": {"object": {"description": "Café résumé — ✓"}}
+}

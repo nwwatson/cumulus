@@ -561,3 +561,18 @@ Deliberately different:
 - Encrypted embedded documents, binary payloads, a key management service.
 - Encrypting cookies or the flash (#469 must not copy Prose's
   `flash[:raw_secret]`).
+
+## Amendment (2026-12-16)
+
+Decision 3 says "A field holding a non-string fails to decode, as any type
+mismatch does." The build found that this holds only in part. MongoKitten's
+default decoder uses `.adaptive` decoding, which reads an Int, a Double or a
+Bool into a `String` as its text. An `EncryptedString` field holding one of
+these therefore loads, as it would into a `String` field, and `decrypt` then
+fails with `DecryptionFailed` reason `.malformed`. A field holding a
+subdocument still fails to load.
+
+The security property is unchanged: a value that is not a string is never
+accepted as plaintext. Either the document fails to load, or `decrypt`
+refuses the value. The test `nonStringFieldFailsToDecode`
+(`EncryptedStringIntegrationTests`) pins both cases.

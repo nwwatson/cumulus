@@ -487,6 +487,47 @@ helper struct. A target that applies the plugin must link CumulusData (the
   migrations. Schema changes Mongo doesn't need (a new optional or
   defaulted field) get no migration at all.
 
+### Encrypted fields (ADR 0073)
+
+Rails: `encrypts :signing_secret, deterministic: false`. For a secret the
+app itself generates per record (a webhook's signing secret, a generated
+private key).
+
+- Configure both keys in `configure.swift`; they are independent:
+  `try app.cumulus.secrets.configure()` (`SECRET_KEY_BASE`) and
+  `try app.cumulus.secrets.configureEncryption()` (`ENCRYPTION_KEY`).
+  Development and testing use a fixed public key; every other environment
+  refuses to boot when `ENCRYPTION_KEY` is unset, under 32 bytes, or equal
+  to `SECRET_KEY_BASE`. `cumulus new` apps do not call it — add it with the
+  first encrypted field. Without it, encrypting or decrypting throws
+  `SecretsError.notConfigured(feature: "EncryptedString")`.
+- Declare `var signingSecret: EncryptedString` (or `EncryptedString?`; a
+  missing key reads `nil`). Mint the id first — the ciphertext is bound to
+  collection, field and id — then
+  `try EncryptedString(secret, for: \Webhook.signingSecret, of: id, with: req.application.cumulus.secrets)`.
+  To replace it, assign a new `EncryptedString` and `save`.
+- Decrypt only at the point of use, never in a controller that renders:
+  `try webhook.decrypt(\.signingSecret, with: job.application.cumulus.secrets)`.
+  Jobs and commands pass `application.cumulus.secrets`; no `Request`.
+- A query, `== nil`, sort, `.set`, `Index`, `presence`/`unique` or any
+  validation rule on the field **traps** naming the model and field.
+  Rendering it (`{ webhook.signingSecret }`) does **not compile**; printing,
+  `dump` and logs show `EncryptedString([redacted])`. `Equatable` compares
+  ciphertext, so two encryptions of one secret are unequal.
+- A value that will not decrypt throws `DecryptionFailed` (`.malformed`,
+  `.notAuthentic`; a 500 whose answer says only "Internal Server Error").
+  The document still loads, so the edit page can regenerate the secret. A
+  plain string written into the field by hand is `.malformed`, never
+  plaintext.
+- **No rotation.** Changing or losing `ENCRYPTION_KEY` makes every stored
+  value `.notAuthentic`; back it up with the database. Recovery is
+  regenerating each secret (and telling whoever held the old one).
+- **When not to use one:** a secret an operator types in (Stripe, AI,
+  SendGrid keys) is an environment variable, not a field. Never put an
+  `EncryptedString` in a form struct (a client could post an old ciphertext
+  back), and never put the plaintext in the flash (signed, not encrypted) —
+  show a just-generated secret from the value in hand.
+
 ## Controllers and routing (CumulusCore)
 
 - A controller is a `Sendable` struct conforming to `Controller` (ADR
