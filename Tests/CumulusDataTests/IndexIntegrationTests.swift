@@ -13,6 +13,15 @@ import VaporTesting
 // the start and the end, and asserts through `listIndexes` — the oracle the
 // issue names — so cases run in parallel without sharing state.
 
+/// A framework-style TTL declaration (`Index.expiring`, ADR 0070 decision 6).
+@Model("index_ttl_declared")
+private struct ExpiringDeclared {
+    var id: ObjectID
+    var expiresAt: Date
+
+    static var indexes: [Index<ExpiringDeclared>] { [.expiring(\.expiresAt, afterSeconds: 0)] }
+}
+
 @Model("index_create")
 private struct Created {
     var id: ObjectID
@@ -579,6 +588,35 @@ struct IndexIntegrationTests {
                 ), "\(lines)")
             #expect(!lines.contains("nothing to do"))
             #expect(try await listed(Expiring.collection, on: db) == before)
+        }
+    }
+
+    @Test("an expiring declaration is created with its TTL; a second run does nothing (ADR 0070)")
+    func anExpiringDeclarationIsCreatedWithItsTTL() async throws {
+        try await withCollection(ExpiringDeclared.collection) { db in
+            #expect(try await listed(ExpiringDeclared.collection, on: db) == nil)
+            let first = try await IndexPreparer.prepare(
+                models: [ExpiringDeclared.self], on: db, options: .init())
+            #expect(
+                first.lines(check: false).contains(
+                    "create     index_ttl_declared.expiresAt_1  { expiresAt: 1 } expires after 0s"),
+                "\(first.lines(check: false))")
+            let raw = try #require(try await rawIndexes(of: ExpiringDeclared.collection, on: db))
+            let ttl = try #require(raw.first { $0["name"] as? String == "expiresAt_1" })
+            #expect(ttl["expireAfterSeconds"].flatMap(LiveIndex.seconds) == 0)
+
+            let second = try await IndexPreparer.prepare(
+                models: [ExpiringDeclared.self], on: db, options: .init())
+            #expect(second.lines(check: false) == ["nothing to do"])
+
+            // Another TTL under the declared name is a conflict.
+            try await db.mongo[ExpiringDeclared.collection].drop()
+            var other = CreateIndexes.Index(named: "expiresAt_1", keys: ["expiresAt": 1])
+            other.expireAfterSeconds = 60
+            try await db.mongo[ExpiringDeclared.collection].createIndexes([other])
+            let checked = try await IndexPreparer.prepare(
+                models: [ExpiringDeclared.self], on: db, options: .init(check: true))
+            #expect(checked.exitStatus(check: true) == 1)
         }
     }
 

@@ -99,6 +99,19 @@ struct IndexTests {
                 != Index<Article>(\.slug, unique: true))
     }
 
+    @Test("a TTL declaration keeps Mongo's default name and shows its expiry (ADR 0070 decision 6)")
+    func expiringOption() {
+        let ttl = Index<Article>.expiring(\.publishedAt, afterSeconds: 0)
+        #expect(ttl.name == "publishedAt_1")
+        #expect(ttl.specification.expireAfterSeconds == 0)
+        #expect(ttl.description == "{ publishedAt: 1 } expires after 0s")
+        #expect(
+            Index<Article>.expiring(\.publishedAt, afterSeconds: 3600).description
+                == "{ publishedAt: 1 } expires after 3600s")
+        #expect(ttl != Index<Article>(\.publishedAt))
+        #expect(Index<Article>(\.publishedAt).specification.expireAfterSeconds == nil)
+    }
+
     @Test("a declaration infers its model from the array literal")
     func inferredDeclaration() {
         #expect(Article.indexes.map(\.name) == ["slug_1", "status_1_publishedAt_1"])

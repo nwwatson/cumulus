@@ -79,10 +79,13 @@ package struct IndexSpecification: Hashable, Sendable {
     package var caseInsensitive: Bool
     /// The text settings of a text index; `nil` for an ascending one.
     package var text: TextIndexSettings?
+    /// The TTL in seconds of an `Index.expiring` declaration, sent on
+    /// create; `nil` for every other index (ADR 0070 decision 6).
+    package var expireAfterSeconds: Int?
 
     package init(
         collection: String, name: String, keys: [IndexKey], unique: Bool, sparse: Bool,
-        caseInsensitive: Bool = false, text: TextIndexSettings? = nil
+        caseInsensitive: Bool = false, text: TextIndexSettings? = nil, expireAfterSeconds: Int? = nil
     ) {
         self.collection = collection
         self.name = name
@@ -91,14 +94,16 @@ package struct IndexSpecification: Hashable, Sendable {
         self.sparse = sparse
         self.caseInsensitive = caseInsensitive
         self.text = text
+        self.expireAfterSeconds = expireAfterSeconds
     }
 
-    /// `{ status: 1, publishedAt: 1 } unique sparse`, or
-    /// `text { body: 1, title: 10 } in english`.
+    /// `{ status: 1, publishedAt: 1 } unique sparse`,
+    /// `text { body: 1, title: 10 } in english`, or
+    /// `{ expiresAt: 1 } expires after 0s`.
     package var definition: String {
         indexDefinition(
             keys: keys, unique: unique, sparse: sparse, caseInsensitive: caseInsensitive, options: [],
-            text: text)
+            text: text, expireAfterSeconds: expireAfterSeconds)
     }
 
     /// Whether `--force` can prove this index against the data before
@@ -135,6 +140,11 @@ package struct LiveIndex: Hashable, Sendable {
     /// The decoded settings of a text index (one whose key holds `_fts`);
     /// `nil` otherwise.
     package var text: TextIndexSettings?
+    /// The listed `expireAfterSeconds`, or `nil`. The name also stays in
+    /// ``options``, so an undeclared TTL index is reported and printed as
+    /// before; ``matches(_:)`` excuses it only when a declaration names the
+    /// same value (ADR 0070 decision 6).
+    package var expireAfterSeconds: Int?
 
     /// The listed keys that never make a live index differ from a
     /// declaration. `background` is among them because the server persists
@@ -149,7 +159,7 @@ package struct LiveIndex: Hashable, Sendable {
     package init(
         collection: String, name: String, keys: [IndexKey], unique: Bool, sparse: Bool,
         caseInsensitive: Bool = false, options: [String] = [],
-        text: TextIndexSettings? = nil
+        text: TextIndexSettings? = nil, expireAfterSeconds: Int? = nil
     ) {
         self.collection = collection
         self.name = name
@@ -159,6 +169,7 @@ package struct LiveIndex: Hashable, Sendable {
         self.caseInsensitive = caseInsensitive
         self.options = options
         self.text = text
+        self.expireAfterSeconds = expireAfterSeconds
     }
 
     /// `{ legacy: 1 }`, as `IndexSpecification.definition`, then
@@ -171,7 +182,9 @@ package struct LiveIndex: Hashable, Sendable {
 
     /// Whether this live index is exactly `declared`: same keys in the same
     /// order, same options, nothing a declaration cannot express, and —
-    /// for a text index — the same weights, language and override.
+    /// for a text index — the same weights, language and override. A TTL
+    /// counts as expressed only when `declared` names the same number of
+    /// seconds.
     package func matches(_ declared: IndexSpecification) -> Bool {
         let sameText: Bool
         switch (text, declared.text) {
@@ -179,19 +192,25 @@ package struct LiveIndex: Hashable, Sendable {
         case (let live?, let declared?): sameText = live.matches(declared)
         default: sameText = false
         }
+        let declaredTTL =
+            declared.expireAfterSeconds != nil && declared.expireAfterSeconds == expireAfterSeconds
+        let unexpressed = options.filter { !(declaredTTL && $0 == "expireAfterSeconds") }
         return keys == declared.keys && unique == declared.unique && sparse == declared.sparse
-            && caseInsensitive == declared.caseInsensitive && options.isEmpty && sameText
+            && caseInsensitive == declared.caseInsensitive
+            && expireAfterSeconds == declared.expireAfterSeconds
+            && unexpressed.isEmpty && sameText
     }
 }
 
 /// The key braces — or, for a text index, its text form in their place
 /// (the `_fts`/`_ftsx` keys are not printed for a plain or wildcard one) —
-/// then the flags and options. A compound text index, whose keys are more
-/// than `TextIndexSettings.keys`, prints its listed key braces before the
-/// text form, so its other keys are not hidden.
+/// then the flags, a declared TTL and options. A compound text index, whose
+/// keys are more than `TextIndexSettings.keys`, prints its listed key
+/// braces before the text form, so its other keys are not hidden. A live
+/// index passes no TTL: its `expireAfterSeconds` is printed as an option.
 private func indexDefinition(
     keys: [IndexKey], unique: Bool, sparse: Bool, caseInsensitive: Bool, options: [String],
-    text settings: TextIndexSettings?
+    text settings: TextIndexSettings?, expireAfterSeconds: Int? = nil
 ) -> String {
     var text: String
     if let settings {
@@ -208,6 +227,7 @@ private func indexDefinition(
     if unique { text += " unique" }
     if sparse { text += " sparse" }
     if caseInsensitive { text += " case-insensitive" }
+    if let expireAfterSeconds { text += " expires after \(expireAfterSeconds)s" }
     if !options.isEmpty { text += " with " + options.joined(separator: ", ") }
     return text
 }
