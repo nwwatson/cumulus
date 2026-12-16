@@ -50,6 +50,15 @@ extension Application.Cumulus {
         if secrets.state == nil, let write = registrar.routes.first(where: { $0.method != .GET }) {
             throw RouteError.secretsNotConfigured(method: write.method.rawValue, path: write.path)
         }
+        // Once per filter type, so a framework filter can register what it
+        // needs (`RateLimit`'s collection) before anything is served.
+        var hooked: Set<ObjectIdentifier> = []
+        for filter in registrar.routes.flatMap(\.filters) {
+            guard let hook = filter as? any RouteBootHook,
+                hooked.insert(ObjectIdentifier(type(of: filter))).inserted
+            else { continue }
+            hook.registered(on: application)
+        }
         let collectLimit = max(formBodyLimit, application.routes.defaultMaxBodySize.value)
         let formBody = HTTPBodyStreamStrategy.collect(maxSize: ByteCount(value: collectLimit))
         for route in registrar.routes {
