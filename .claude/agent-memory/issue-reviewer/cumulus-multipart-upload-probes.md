@@ -1,6 +1,6 @@
 ---
 name: cumulus-multipart-upload-probes
-description: How PR #490 (issue #436/#230, ADR 0069 d4/d5, ADR 0079 — MultipartBody reader, UploadedFile, acceptingUploads, spool files) was reviewed; r1 Blocking (part headers uncounted), r2 Blocking (per-part header cap still retains file-part names up to the route limit), the probe shapes, and Vapor/MultipartKit facts to reuse on #437 storage and #439 acceptingBody
+description: How PR #490 (issue #436/#230, ADR 0069 d4/d5, ADR 0079 — MultipartBody reader, UploadedFile, acceptingUploads, spool files) was reviewed; r1 Blocking (part headers uncounted), r2 Blocking (per-part header cap still retains file-part names up to the route limit), r3 (event log holds 3 MB per CR-filled chunk, doc bound low by a constant), the probe shapes, and Vapor/MultipartKit facts to reuse on #437 storage and #439 acceptingBody
 metadata:
   type: project
 ---
@@ -53,6 +53,23 @@ same questions come back.
   part, 4,400 chunkings incl. empty chunks and non-zero `readerIndex`;
   24,000 random-token chunkings vs the one-chunk outcome; cleanup matrix at
   three chunk sizes. Debug-build read is ~1.3 s/MB, the cut scan ~6% of it.
+
+- **r3 (c62904b, file-part metadata counted via `addText`): the route-limit
+  channel is closed, the documented number is still low by a constant.**
+  Budget is exact (128 parts x 8,192 counted bytes read; one byte more is
+  413, either order, spool empty). What the counted bytes miss, all constant:
+  the event log (MultipartKit emits one freshly allocated 1-byte `ByteBuffer`
+  per CR, so a 64 KiB chunk of 0x0D is 65,536 events: 11.5 MB during apply,
+  3.1 MB kept by `removeAll(keepingCapacity:)` while the client stalls;
+  scales with chunk size, 184 MB for a 1 MiB in-memory chunk); 16 KiB of
+  `a:` header lines holds 400 KB; `urlEncodedText` is 3x the text. Measure
+  with `malloc_zone_statistics(nil, &stats).size_in_use` around a read fed
+  from `AsyncStream.makeStream()` and stalled between yields (serialized
+  suite, `--filter`, 17 s). A doc that says "at most N" needs the held
+  memory measured, not the counted bytes added up.
+- r3 test gap: line 365's `name` term is unpinned (row 1 is the empty-input
+  path, row 2 pins only the content type). NIO caps request headers
+  (`headerOverflow`), so the boundary is bounded.
 
 **How to apply:** scratch suite in `Tests/CumulusCoreTests` using the shared
 `readMultipart`/`MultipartFixture`/`withSpoolDirectory` helpers, own

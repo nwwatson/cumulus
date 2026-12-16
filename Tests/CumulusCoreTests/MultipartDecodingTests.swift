@@ -358,6 +358,7 @@ struct MultipartDecodingTests {
         "file parts' names and content types count against the 1 MiB text cap: a 413 that leaves no file",
         arguments: [
             "644 empty file inputs with 16,200-byte names", "645 files with 16,150-byte content types",
+            "644 files with 16,200-byte names",
         ])
     func filePartMetadataOverOneMiBIs413(row: String) async throws {
         let parts: [MultipartFixture.Part]
@@ -365,6 +366,13 @@ struct MultipartDecodingTests {
             parts = (0..<644).map { index in
                 let name = String(format: "%05d", index) + String(repeating: "n", count: 16_195)
                 return MultipartFixture.Part(name: name, filename: "", contentType: nil, body: [])
+            }
+        } else if row == "644 files with 16,200-byte names" {
+            // A named file, so only the `name` term of a file part's count
+            // can refuse it (review 3 of PR #490).
+            parts = (0..<644).map { index in
+                let name = String(format: "%05d", index) + String(repeating: "n", count: 16_195)
+                return MultipartFixture.Part(name: name, filename: "a.png", contentType: nil, body: [])
             }
         } else {
             parts = (0..<645).map { index in
@@ -381,6 +389,30 @@ struct MultipartDecodingTests {
                 try await readMultipart(
                     bytes, limit: limit, spool: spool,
                     splitAt: Array(stride(from: 65_536, to: bytes.count, by: 65_536)))
+            }
+            #expect(error?.status == .payloadTooLarge)
+            #expect(spoolContents(spool).isEmpty)
+        }
+    }
+
+    @Test("file parts counting exactly 1 MiB are read; one more byte of name is a 413 that leaves no file")
+    func filePartMetadataLimitIsExact() async throws {
+        // Each part counts its name and its display filename "a.png": 8,192
+        // bytes, 128 parts, 1,048,576 in all.
+        func parts(extra: Int) -> [MultipartFixture.Part] {
+            (0..<128).map { index in
+                let pad = 8_182 + (index == 127 ? extra : 0)
+                let name = String(format: "%05d", index) + String(repeating: "n", count: pad)
+                return MultipartFixture.Part(name: name, filename: "a.png", contentType: nil, body: [1])
+            }
+        }
+        try await withSpoolDirectory { spool in
+            let exact = try await readMultipart(MultipartFixture.body(parts(extra: 0)), spool: spool)
+            #expect(exact.files.count == 128)
+            #expect(exact.textParts.isEmpty)
+            exact.removeSpoolFiles()
+            let error = await #expect(throws: Abort.self) {
+                try await readMultipart(MultipartFixture.body(parts(extra: 1)), spool: spool)
             }
             #expect(error?.status == .payloadTooLarge)
             #expect(spoolContents(spool).isEmpty)
@@ -583,6 +615,69 @@ struct MultipartDecodingTests {
                 await #expect(throws: FormError.unreadable, "split at \(offsets)") {
                     try await readMultipart(over, spool: spool, splitAt: offsets)
                 }
+            }
+            #expect(spoolContents(spool).isEmpty)
+        }
+    }
+
+    // MARK: Body events
+
+    /// Review 3 of PR #490: MultipartKit reports each CR that is not part of
+    /// a delimiter as a body event of its own, a new one-byte buffer.
+    @Test("64 KiB of CR in one chunk is spooled byte-exact, and the parser logs a few events for it")
+    func carriageReturnsAreCoalesced() async throws {
+        let data = [UInt8](repeating: 0x0D, count: 65_536)
+        let parser = MultipartParser(boundary: "x")
+        let log = EventLog()
+        log.listen(to: parser)
+        try parser.execute(
+            Array("--x\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.bin\"\r\n\r\n".utf8))
+        _ = log.drain()
+        try parser.execute(data)
+        let events = log.drain()
+        #expect(events.count <= 2, "\(events.count) events")
+        // The last CR may begin a delimiter, so the parser holds it back.
+        let logged = events.reduce(0) { total, event in
+            guard case .body(let buffer) = event else { return total }
+            return total + buffer.readableBytes
+        }
+        #expect(logged == data.count - 1)
+        try await withSpoolDirectory { spool in
+            let body = try await readMultipart(
+                MultipartFixture.body([MultipartFixture.file("f", bytes: data)]), spool: spool)
+            defer { body.removeSpoolFiles() }
+            guard case .file(let file) = body.files["f"] else {
+                Issue.record("no file part")
+                return
+            }
+            #expect(try Array(Data(contentsOf: URL(fileURLWithPath: file.spoolPath))) == data)
+        }
+    }
+
+    @Test("a file of CRs, CRLFs and near-miss delimiters is spooled byte-exact however it is chunked")
+    func nearMissDelimitersAreSpooledExactly() async throws {
+        // Boundary "xyz", so `\r\n--x` and `\r\n--xy` are near-misses too.
+        let data = Array(
+            ("\r" + "A\r\n" + "B\r\r\n" + "\r\n-C" + "\r\n--D" + "\r\n--xq" + "\r\n--xy\r"
+                + "\r\n--x\r\n--xyw" + "\r\r\r\n" + "\r\n-\r\n--\r\n--x" + "-\r\n--xy-" + "E\r").utf8)
+        let bytes = MultipartFixture.body(
+            [MultipartFixture.text("name", "Ada"), MultipartFixture.file("f", bytes: data)], boundary: "xyz")
+        var chunkings: [[Int]] = [[], Array(1..<bytes.count)]
+        for stride in [2, 3, 7, 64] {
+            chunkings.append(Array(Swift.stride(from: stride, to: bytes.count, by: stride)))
+        }
+        for offset in 1..<bytes.count { chunkings.append([offset]) }
+        try await withSpoolDirectory { spool in
+            for offsets in chunkings {
+                let body = try await readMultipart(bytes, boundary: "xyz", spool: spool, splitAt: offsets)
+                guard case .file(let file) = body.files["f"] else {
+                    Issue.record("no file part, split at \(offsets)")
+                    continue
+                }
+                let spooled = try Array(Data(contentsOf: URL(fileURLWithPath: file.spoolPath)))
+                #expect(spooled == data, "split at \(offsets)")
+                #expect(body.lastText(named: "name") == "Ada")
+                body.removeSpoolFiles()
             }
             #expect(spoolContents(spool).isEmpty)
         }

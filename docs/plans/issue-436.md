@@ -601,3 +601,17 @@ Changes:
    - the 645-part body (short names, 16,150-byte `Content-Type`) is refused, with the spool empty;
    - an exact-cap row for a part that follows a file part, with the delimiter split across two chunks (inside the delimiter, and just after it). Review 2's should-fix 1.
 4. Fix the Amendment 1 nit in this file: the header count stops at a body or completion event, not at "the first header … event".
+
+## Amendment 3 (2026-12-16): coalesce body events, from review 3 of PR #490
+
+Review 3 (https://github.com/nwwatson/cumulus/pull/490#issuecomment-7782696345) found that MultipartKit emits one `onBody` event, with a newly allocated one-byte `ByteBuffer`, for each `\r` in file data that isn't part of a delimiter. The reader logs every event of a slice before applying any, and `removeAll(keepingCapacity: true)` keeps the log's grown capacity. So a stalled request whose file starts with 64 KiB of 0x0D held about 3.1 MB, peaking at about 11.5 MB, outside the documented "at most" bound. The owner chose the code fix ("Coalesce and rebuild").
+
+Changes, in Sources/CumulusCore/Forms/MultipartBody.swift and its tests:
+1. **Coalesce consecutive body events.** In the `onBody` callback, when the log's last event is a body event, append the new bytes to that event's buffer instead of adding a new event. The log then holds at most about one slice's bytes plus a few events. Consecutive body bytes of one part reach the spool in one write per slice; this is #502's "coalesced writes" item, so tick that item on #502.
+2. **Don't keep the log's capacity.** After a slice whose log grew past a small bound, release it, for example with `removeAll()` without keeping capacity, or by replacing the array. Choose whichever is simplest once step 1 holds the log to a few events.
+3. **Make the bound exact in the six doc sites:** `formBodyLimit` in Cumulus+Routes.swift; `acceptingUploads` on PostRoute, Member, Resource and Resources; and `MultipartBody.read`. Change "16 KiB for the headers" to "16 KiB of header bytes for the part being read" (review 3 should-fix 3). Keep the sentence identical in all six places. Add nothing else to it unless the measured bound requires it, and if it does, say so in the report.
+4. **Tests:**
+   - Reader-level: a file part whose body is 64 KiB of 0x0D, fed as one chunk, is spooled byte-exact. The parser's event log holds a small number of events for that slice: assert a count bound, through an internal test seam if needed.
+   - A file of mixed `\r`, `\r\n` and near-miss delimiters (`\r\n-`, `\r\n--`, `\r\n--x` with a wrong next byte) is spooled byte-exact across several chunkings. This guards the coalescing against corrupting data.
+   - Review 3 should-fix 1: a third row in `filePartMetadataOverOneMiBIs413`, with 644 parts, `filename="a.png"` and 16,200-byte unique names, refused with 413 and an empty spool.
+   - Review 3 should-fix 2: an exact-edge row. File parts whose counted bytes total exactly 1,048,576 are read; one more byte of name gives 413.

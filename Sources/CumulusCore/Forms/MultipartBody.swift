@@ -127,7 +127,7 @@ extension MultipartBody {
     /// a slice also ends at the first byte past the limit.
     ///
     /// In memory it costs at most 1 MiB of text parts and file-part names
-    /// and types, plus 16 KiB for the headers of the part being read, plus
+    /// and types, plus 16 KiB of header bytes for the part being read, plus
     /// Vapor's buffered chunks (high-water mark 20).
     package static func read<Chunks: AsyncSequence>(
         _ chunks: Chunks, boundary: String, limit: Int, spoolDirectory: String
@@ -139,12 +139,11 @@ extension MultipartBody {
             // The parser is a non-`Sendable` class with synchronous
             // callbacks: it and the log live in this one function, and the
             // callbacks only record. The events are applied after each
-            // slice is fed, so at most one slice's events are held.
+            // slice is fed, so at most one slice's events are held, and
+            // consecutive body bytes are one event.
             let parser = MultipartParser(boundary: boundary)
             let log = EventLog()
-            parser.onHeader = { log.events.append(.header($0, $1)) }
-            parser.onBody = { log.events.append(.body($0)) }
-            parser.onPartComplete = { log.events.append(.complete) }
+            log.listen(to: parser)
             for try await chunk in chunks {
                 let cuts = reader.completionCuts(in: chunk)
                 var nextCut = 0
@@ -163,9 +162,7 @@ extension MultipartBody {
                     } catch {
                         throw FormError.unreadable
                     }
-                    let events = log.events
-                    log.events.removeAll(keepingCapacity: true)
-                    for event in events { try reader.apply(event) }
+                    for event in log.drain() { try reader.apply(event) }
                     try reader.checkHeaders()
                     offset = end
                 }
@@ -180,15 +177,45 @@ extension MultipartBody {
 }
 
 /// What the parser reported while it ran over one slice of a chunk.
-private enum ParseEvent {
+enum ParseEvent {
     case header(String, String)
     case body(ByteBuffer)
     case complete
 }
 
-/// The parser's callbacks write here. Never leaves ``MultipartBody/read``.
-private final class EventLog {
-    var events: [ParseEvent] = []
+/// The parser's callbacks write here. Never leaves ``MultipartBody/read``;
+/// internal, not private, so the tests can count what one slice logs.
+final class EventLog {
+    private var events: [ParseEvent] = []
+
+    /// Records what `parser` reports from now on.
+    func listen(to parser: MultipartParser) {
+        parser.onHeader = { self.events.append(.header($0, $1)) }
+        parser.onBody = { self.body($0) }
+        parser.onPartComplete = { self.events.append(.complete) }
+    }
+
+    /// Appends `bytes` to the last event when it is body bytes too.
+    /// MultipartKit reports each CR that is not part of a delimiter as an
+    /// event of its own, a new one-byte buffer, so a file of CRs would
+    /// otherwise log one event per byte.
+    private func body(_ bytes: ByteBuffer) {
+        guard case .body(var buffer)? = events.last else {
+            events.append(.body(bytes))
+            return
+        }
+        // Removed first, so `buffer` is the only reference and grows in place.
+        events.removeLast()
+        buffer.writeImmutableBuffer(bytes)
+        events.append(.body(buffer))
+    }
+
+    /// The events logged since the last call. The log starts again empty,
+    /// keeping none of the capacity it grew.
+    func drain() -> [ParseEvent] {
+        defer { events = [] }
+        return events
+    }
 }
 
 /// The reader's state between chunks.
