@@ -439,6 +439,55 @@ struct MultipartRequestTests {
         }
     }
 
+    /// The long part follows a spooled file and is followed by 2 MB, so the
+    /// server refuses it mid-stream and must remove that file.
+    @Test(
+        "a part whose headers pass 16 KiB is req.form's 400 on a running server; one under is read",
+        arguments: [
+            "file part, long header value", "file part, long name", "text part, long header value",
+            "a header name that never ends", "a header just under 16 KiB",
+        ])
+    func longPartHeaderIs400(row: String) async throws {
+        let pad = String(repeating: "a", count: 100_000)
+        let fileBytes: [UInt8] = Array(repeating: 67, count: 2_000_000)
+        var padded = MultipartFixture.file("other", bytes: fileBytes)
+        padded.extraHeaders = ["X-Pad: " + pad]
+        var paddedText = MultipartFixture.text("note", "hello")
+        paddedText.extraHeaders = ["X-Pad: " + pad]
+        var underText = MultipartFixture.text("note", "hello")
+        underText.extraHeaders = ["X-Pad: " + String(repeating: "a", count: 16_000)]
+        let bytes: [UInt8] =
+            switch row {
+            case "file part, long header value": avatarForm(after: [padded])
+            case "file part, long name":
+                avatarForm(after: [MultipartFixture.file(pad, bytes: fileBytes)])
+            case "text part, long header value": avatarForm(after: [paddedText])
+            case "a header just under 16 KiB": avatarForm(after: [underText])
+            default:
+                Array(avatarForm().dropLast(Array("--x--\r\n".utf8).count)) + Array("--x\r\n".utf8)
+                    + Array(pad.utf8) + fileBytes
+            }
+        try await withUploadRoutes(UploadRoutes.self) { app, log, spool in
+            let tester = try app.testing(method: .running(port: 0))
+            let browser = try await formTokenBrowser(tester)
+            try await tester.test(
+                .POST, "/avatars", headers: headerTokenHeaders(browser), body: ByteBuffer(bytes: bytes)
+            ) { response in
+                if row == "a header just under 16 KiB" {
+                    #expect(response.status == .ok)
+                } else {
+                    #expect(response.status == .badRequest)
+                    let found = try reason(of: response)
+                    #expect(found == FormError.unreadable.reason)
+                }
+            }
+            #expect(log.all.count == (row == "a header just under 16 KiB" ? 3 : 0))
+            #expect(spoolContents(spool).isEmpty)
+            // The server still answers.
+            try await tester.test(.GET, "/avatars") { response in #expect(response.status == .ok) }
+        }
+    }
+
     /// Only a running server enforces Vapor's collect limit: the in-memory
     /// tester hands over a collected body (see `FormRequestTests.aLongPost`).
     @Test("a route without acceptingUploads keeps the 1 MiB limit; its upload sibling takes the same body")

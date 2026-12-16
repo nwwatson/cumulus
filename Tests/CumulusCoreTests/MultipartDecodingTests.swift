@@ -419,6 +419,98 @@ struct MultipartDecodingTests {
         }
     }
 
+    /// A body whose third part has headers past 16 KiB, and where in the
+    /// body the long header starts. A spooled file comes first, so the
+    /// refusal must remove it.
+    private static func longHeaderBody(_ row: String) -> (bytes: [UInt8], headerStart: Int) {
+        let pad = String(repeating: "a", count: 40_000)
+        let before = MultipartFixture.body([
+            MultipartFixture.text("name", "Ada"),
+            MultipartFixture.file("avatar", bytes: Array(repeating: 66, count: 1_000)),
+        ])
+        // The first two parts, without the closing delimiter.
+        let head = Array(before.prefix(before.count - Array("--x--\r\n".utf8).count))
+        let fileBytes: [UInt8] = Array(repeating: 67, count: 100_000)
+        let long: [UInt8]
+        switch row {
+        case "file part, long header value":
+            var part = MultipartFixture.file("other", bytes: fileBytes)
+            part.extraHeaders = ["X-Pad: " + pad]
+            long = MultipartFixture.body([part])
+        case "file part, long name":
+            long = MultipartFixture.body([MultipartFixture.file(pad, bytes: fileBytes)])
+        case "text part, long header value":
+            var part = MultipartFixture.text("note", "hello")
+            part.extraHeaders = ["X-Pad: " + pad]
+            long = MultipartFixture.body([part])
+        default:
+            // A header name that never ends: no colon, no CRLF.
+            long = Array("--x\r\n".utf8) + Array(pad.utf8) + Array(repeating: 65, count: 100_000)
+        }
+        return (head + long, head.count)
+    }
+
+    @Test(
+        "a part whose headers pass 16 KiB is unreadable before the rest of the body is read",
+        arguments: [
+            "file part, long header value", "file part, long name", "text part, long header value",
+            "a header name that never ends",
+        ])
+    func longPartHeaderIsUnreadable(row: String) async throws {
+        struct ReadTooFar: Error {}
+        let (bytes, headerStart) = Self.longHeaderBody(row)
+        try await withSpoolDirectory { spool in
+            // In one chunk: the reader slices it, so nothing is accepted.
+            await #expect(throws: FormError.unreadable) {
+                try await readMultipart(bytes, spool: spool)
+            }
+            #expect(spoolContents(spool).isEmpty)
+            // In chunks that stop 17 KiB into the long header: had the
+            // reader asked for more, it would see `ReadTooFar`.
+            let cut = headerStart + 17_408
+            for offsets in [[headerStart], [headerStart + 8_000], [headerStart + 16_000]] {
+                let stream = AsyncThrowingStream<ByteBuffer, any Error> { continuation in
+                    for chunk in MultipartFixture.chunks(Array(bytes.prefix(cut)), splitAt: offsets) {
+                        continuation.yield(chunk)
+                    }
+                    continuation.finish(throwing: ReadTooFar())
+                }
+                await #expect(throws: FormError.unreadable, "split at \(offsets)") {
+                    try await MultipartBody.read(
+                        stream, boundary: "x", limit: 10_485_760, spoolDirectory: spool)
+                }
+                #expect(spoolContents(spool).isEmpty)
+            }
+        }
+    }
+
+    @Test("a part's headers of exactly 16 KiB are read; one byte more is unreadable")
+    func partHeaderLimitIsExact() async throws {
+        // A first part's headers run from the body's start to the end of
+        // the blank line, its delimiter line included.
+        func body(headerBytes: Int) -> [UInt8] {
+            var part = MultipartFixture.file("avatar", bytes: Array(repeating: 65, count: 50))
+            part.extraHeaders = ["X-Pad: "]
+            let overhead = MultipartFixture.body([part]).count - 50 - Array("\r\n--x--\r\n".utf8).count
+            part.extraHeaders = ["X-Pad: " + String(repeating: "a", count: headerBytes - overhead)]
+            return MultipartFixture.body([part, MultipartFixture.text("name", "Ada")])
+        }
+        let exact = body(headerBytes: MultipartBody.headerLimit)
+        let over = body(headerBytes: MultipartBody.headerLimit + 1)
+        #expect(over.count == exact.count + 1)
+        try await withSpoolDirectory { spool in
+            for offsets in [[], [8_000], [16_383], [16_384], [16_385]] {
+                let read = try await readMultipart(exact, spool: spool, splitAt: offsets)
+                #expect(read.textParts.count == 1, "split at \(offsets)")
+                read.removeSpoolFiles()
+                await #expect(throws: FormError.unreadable, "split at \(offsets)") {
+                    try await readMultipart(over, spool: spool, splitAt: offsets)
+                }
+            }
+            #expect(spoolContents(spool).isEmpty)
+        }
+    }
+
     @Test("an empty boundary is refused before any parser exists")
     func emptyBoundaryIsUnreadable() async throws {
         try await withSpoolDirectory { spool in

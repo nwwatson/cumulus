@@ -81,10 +81,12 @@ public struct Member<C: Controller, P: LosslessStringConvertible & Sendable>: Ro
     /// The body is read whole before the form token, the param, the filters
     /// and the action. File parts are spooled to `storage/tmp/uploads/` and
     /// removed when the request ends; text parts are kept in memory, 1 MiB
-    /// together at most. So an unauthenticated
-    /// request costs at most `limit` in disk writes and 1 MiB plus one chunk
-    /// of memory. A body over `limit` is a 413 before any filter runs. A
-    /// URL-encoded or JSON body is still collected up to 1 MiB.
+    /// together at most. So an unauthenticated request costs at most
+    /// `limit` in disk writes. In memory it costs 1 MiB of text parts, plus
+    /// at most 16 KiB of headers per part and at most 1,000 parts, plus
+    /// Vapor's buffered chunks (high-water mark 20). A body over `limit` is
+    /// a 413 before any filter runs. A URL-encoded or JSON body is still
+    /// collected up to 1 MiB.
     ///
     /// Rails analogue: none in Rails itself, which parses multipart on every
     /// route; the limit is nginx's `client_max_body_size` for one location.

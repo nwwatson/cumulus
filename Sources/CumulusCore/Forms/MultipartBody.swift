@@ -41,6 +41,15 @@ package struct MultipartBody: Sendable {
     /// each. Not in ADR 0069; an internal bound (#436).
     static let partLimit = 1_000
 
+    /// The most header bytes one part may have, counted from where the part
+    /// begins (the body's start, or just after the previous part's
+    /// delimiter) until the parser reports its first body byte or its end.
+    /// The report can lag the blank line by up to a delimiter's length (an
+    /// empty part, or a body that starts with CR). MultipartKit's parser
+    /// holds a header line in memory, unbounded, until it ends; a browser's
+    /// part header is under 300 bytes. Not in ADR 0069; an internal bound (#436).
+    static let headerLimit = 16_384
+
     /// The value of the last text part named `name`, or `nil` when there is
     /// none, as a URL-encoded form's last repeated value wins.
     package func lastText(named name: String) -> String? {
@@ -94,11 +103,12 @@ extension MultipartBody {
     /// (`formBodyLimit`). Throws ``FormError/unreadable`` for an empty
     /// boundary (before MultipartKit's parser, whose `init` traps on one, is
     /// made), a parser syntax error, a part with no `Content-Disposition` or
-    /// no `name`, a text part that is not UTF-8, more than ``partLimit``
-    /// parts, or a body that does not end with its closing delimiter (an
-    /// optional CRLF after it, nothing else). An error from `chunks` itself
-    /// (a client that went away) is rethrown. Whatever it throws, the spool
-    /// files it made are removed first.
+    /// no `name`, a part whose headers pass ``headerLimit`` (a file part's
+    /// `name` included), a text part that is not UTF-8, more than
+    /// ``partLimit`` parts, or a body that does not end with its closing
+    /// delimiter (an optional CRLF after it, nothing else). An error from
+    /// `chunks` itself (a client that went away) is rethrown. Whatever it
+    /// throws, the spool files it made are removed first.
     ///
     /// MultipartKit's parser reports no truncation and keeps its state
     /// private, and it ignores everything after the first closing
@@ -106,6 +116,14 @@ extension MultipartBody {
     /// parser reported must be a completed part, the first
     /// `\r\n--<boundary>--` in the body must be its end (an optional CRLF
     /// after it, nothing else), and the bytes fed must end with it.
+    ///
+    /// Each chunk is fed to the parser in slices, so a part's header bytes
+    /// are counted and refused at the first byte past
+    /// ``headerLimit``, before the rest of the body is read. A slice ends
+    /// just after the byte that follows each `\r\n--<boundary>`, where the
+    /// parser can complete a part, so the next part's count starts at the
+    /// right byte; while a part's headers are not yet known to be complete,
+    /// a slice also ends at the first byte past the limit.
     package static func read<Chunks: AsyncSequence>(
         _ chunks: Chunks, boundary: String, limit: Int, spoolDirectory: String
     ) async throws -> MultipartBody where Chunks.Element == ByteBuffer {
@@ -115,23 +133,37 @@ extension MultipartBody {
         do {
             // The parser is a non-`Sendable` class with synchronous
             // callbacks: it and the log live in this one function, and the
-            // callbacks only record. The events are applied after `execute`
-            // returns, so at most one chunk is held.
+            // callbacks only record. The events are applied after each
+            // slice is fed, so at most one slice's events are held.
             let parser = MultipartParser(boundary: boundary)
             let log = EventLog()
             parser.onHeader = { log.events.append(.header($0, $1)) }
             parser.onBody = { log.events.append(.body($0)) }
             parser.onPartComplete = { log.events.append(.complete) }
             for try await chunk in chunks {
-                try reader.count(chunk)
-                do {
-                    try parser.execute(chunk)
-                } catch {
-                    throw FormError.unreadable
+                let cuts = reader.completionCuts(in: chunk)
+                var nextCut = 0
+                var offset = 0
+                while offset < chunk.readableBytes {
+                    while nextCut < cuts.count, cuts[nextCut] <= offset { nextCut += 1 }
+                    var end = nextCut < cuts.count ? cuts[nextCut] : chunk.readableBytes
+                    if reader.inHeaders {
+                        end = min(end, offset + MultipartBody.headerLimit + 1 - reader.headerBytes)
+                    }
+                    guard let slice = chunk.getSlice(at: chunk.readerIndex + offset, length: end - offset)
+                    else { throw FormError.unreadable }
+                    try reader.count(slice)
+                    do {
+                        try parser.execute(slice)
+                    } catch {
+                        throw FormError.unreadable
+                    }
+                    let events = log.events
+                    log.events.removeAll(keepingCapacity: true)
+                    for event in events { try reader.apply(event) }
+                    try reader.checkHeaders()
+                    offset = end
                 }
-                let events = log.events
-                log.events.removeAll(keepingCapacity: true)
-                for event in events { try reader.apply(event) }
             }
             try reader.finish()
             return reader.body
@@ -142,7 +174,7 @@ extension MultipartBody {
     }
 }
 
-/// What the parser reported while it ran over one chunk.
+/// What the parser reported while it ran over one slice of a chunk.
 private enum ParseEvent {
     case header(String, String)
     case body(ByteBuffer)
@@ -162,6 +194,9 @@ private struct Reader {
     let closing: [UInt8]
     /// `\r\n--<boundary>-`: where the parser stops reading parts.
     let close: [UInt8]
+    /// `\r\n--<boundary>`: the byte after it is where the parser can
+    /// complete a part.
+    let delimiter: [UInt8]
 
     var body = MultipartBody()
     /// Bytes fed so far.
@@ -177,7 +212,16 @@ private struct Reader {
     /// The last bytes of the previous chunk, so ``close`` is found across
     /// a chunk boundary.
     var carry: [UInt8] = []
+    /// The last bytes of the previous chunk, so ``delimiter`` is found
+    /// across a chunk boundary.
+    var delimiterCarry: [UInt8] = []
+    /// Whether the previous chunk ended with ``delimiter``, so the next
+    /// chunk is cut after its first byte.
+    var cutAfterFirstByte = false
     var partCount = 0
+    /// Bytes fed since the current part began while its headers were not
+    /// yet known to be complete.
+    var headerBytes = 0
 
     // The part being read. `name` is nil until its first body byte or its
     // completion, when its headers are known to be complete.
@@ -194,14 +238,41 @@ private struct Reader {
         self.spoolDirectory = spoolDirectory
         self.closing = closing
         self.close = Array("\r\n".utf8) + closing.dropLast()
+        self.delimiter = Array("\r\n".utf8) + closing.dropLast(2)
     }
 
-    /// Counts `chunk` against the limit, before the parser sees it, and
-    /// keeps the tail.
+    /// Whether the current part's headers may still be arriving: no body
+    /// byte and no completion has been reported for it.
+    var inHeaders: Bool { name == nil }
+
+    /// Where `chunk` is cut into slices: just past the byte after each
+    /// ``delimiter``, as offsets into `chunk`, in order. A completion is then
+    /// always the last byte of a slice, so ``headerBytes`` starts again at
+    /// the right byte. A match in a header line or the preamble only adds a
+    /// harmless cut.
+    mutating func completionCuts(in chunk: ByteBuffer) -> [Int] {
+        guard chunk.readableBytes > 0 else { return [] }
+        var cuts: [Int] = cutAfterFirstByte ? [1] : []
+        cutAfterFirstByte = false
+        let bytes: [UInt8] = delimiterCarry + chunk.readableBytesView
+        var from = 0
+        while let found = bytes[from...].firstRange(of: delimiter) {
+            let cut = found.upperBound - delimiterCarry.count + 1
+            if cut > chunk.readableBytes { cutAfterFirstByte = true } else { cuts.append(cut) }
+            from = found.upperBound
+        }
+        delimiterCarry = Array(bytes.suffix(delimiter.count - 1))
+        return cuts
+    }
+
+    /// Counts `chunk` against the limit, and against the current part's
+    /// headers while they may still be arriving, before the parser sees
+    /// it, and keeps the tail.
     mutating func count(_ chunk: ByteBuffer) throws {
         let start = total
         total += chunk.readableBytes
         guard total <= limit else { throw Abort(.payloadTooLarge) }
+        if inHeaders { headerBytes += chunk.readableBytes }
         if closedAt == nil {
             let bytes = carry + chunk.readableBytesView
             if let found = bytes.firstRange(of: close) {
@@ -213,6 +284,12 @@ private struct Reader {
         let keep = closing.count + 2
         tail += chunk.readableBytesView.suffix(keep)
         if tail.count > keep { tail.removeFirst(tail.count - keep) }
+    }
+
+    /// Refuses a part whose headers have passed ``MultipartBody/headerLimit``
+    /// and are still not known to be complete.
+    func checkHeaders() throws {
+        guard !inHeaders || headerBytes <= MultipartBody.headerLimit else { throw FormError.unreadable }
     }
 
     mutating func apply(_ event: ParseEvent) throws {
@@ -293,6 +370,7 @@ private struct Reader {
         handle = nil
         spoolPath = nil
         fileBytes = 0
+        headerBytes = 0
     }
 
     /// A new spool file: a random 32-hex-digit name, created exclusively

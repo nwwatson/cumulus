@@ -16,6 +16,8 @@ enum MultipartFixture {
         var body: [UInt8]
         /// False for a part with no `Content-Disposition` at all.
         var hasDisposition = true
+        /// Header lines written after `Content-Type`, each without its CRLF.
+        var extraHeaders: [String] = []
     }
 
     static func text(_ name: String, _ value: String) -> Part {
@@ -45,6 +47,7 @@ enum MultipartFixture {
                 bytes += Array("\(disposition)\r\n".utf8)
             }
             if let contentType = part.contentType { bytes += Array("Content-Type: \(contentType)\r\n".utf8) }
+            for line in part.extraHeaders { bytes += Array("\(line)\r\n".utf8) }
             bytes += Array("\r\n".utf8) + part.body + Array("\r\n".utf8)
         }
         return bytes + Array("--\(boundary)--\r\n".utf8)

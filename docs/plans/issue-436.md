@@ -568,3 +568,23 @@ truncation nor chunk boundaries, a new body path in route registration that
 three readers (form, token, `_method`) must agree on, security bounds that
 only a running server and a Linux container can prove, and pins in five
 existing suites.
+
+## Amendment 1 (2026-12-16): part-header cap, from the review of PR #490
+
+The review found one Blocking defect: part headers are an uncounted in-memory channel. MultipartKit's `MultipartParser` collects a header name and value in an unbounded `[UInt8]` until the line ends. The reader counted those bytes only against the route limit. A file part's `name` was also not counted against the text cap. So on a 10 MB upload route, an unauthenticated request could hold about 10 MB of header in memory, several times over, which ADR 0069 decision 4 rejects. The owner approved this fix ("Apply all", relayed from the M5 session).
+
+Changes, all in `Sources/CumulusCore/Forms/MultipartBody.swift` plus its tests and doc comments:
+1. **Cap the header bytes of each part at 16 KiB.** This is a fixed internal constant, not configurable; a browser's part header is under 300 bytes.
+   - The parser's state is private, so the reader counts the bytes it has fed in since the current part began (the start of the body, or the previous part's completion) until the first header or body event shows the headers are done.
+   - Feed the chunk in slices if needed, so the refusal comes as soon as the cap is passed, before the rest of the body is read.
+   - Past the cap, throw `FormError.unreadable` (400) and remove any spool files, as on other malformed bodies.
+2. **Count a file part's field name against the same 16 KiB header bound.** A long `name="…"` is refused even when the part has a `filename`.
+3. **Make the documented memory bound true.** Update the "1 MiB plus one chunk" sentences: MultipartBody.swift:119, PostRoute.swift:104, Member.swift:85, Resource.swift:104, Resources.swift:147, Cumulus+Routes.swift:125-126. They should state the bound the code now enforces: 1 MiB of text parts, plus 16 KiB of headers for each part, at most 1,000 parts, plus what Vapor buffers. Vapor's async body sequence buffers up to its high-water mark of 20 chunks, not one. Keep the sentences short and identical in each place.
+4. **Tests,** one row each for the reviewer's three probes on an upload route, each refused with 400 before the body ends, with the spool left empty:
+   - a file part with a header value longer than 16 KiB (`X-Pad:`);
+   - a file part whose `name="…"` is longer than 16 KiB;
+   - a text part with a header longer than 16 KiB.
+
+   Add a fourth row for a header name that never ends. Add a row proving a header just under 16 KiB is accepted. These go into `MultipartDecodingTests`, at the reader level, and `MultipartRequestTests`, with at least one row on a running server.
+
+Out of this amendment: the review's "should fix" items and nits are filed as #502 (ledger box added in this PR).

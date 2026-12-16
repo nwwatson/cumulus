@@ -446,6 +446,7 @@ Already folded into the facts above and into the drafts:
 **Wave 2: framework builds, as each ADR lands.**
 - [x] #436 (09-core-multipart-forms)
 - [x] #230 — `_method` from multipart bodies (closed by 09)
+- [ ] #502 — multipart reader follow-ups from the #490 review (after 09)
 - [ ] #437 (10-core-attachments-and-storage)
 - [ ] #438 (11-risk-image-variants-with-vips)
 - [ ] #439 (12-core-json-and-bearer-auth)
