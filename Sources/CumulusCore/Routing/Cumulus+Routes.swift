@@ -106,7 +106,8 @@ extension Application.Cumulus {
                     file: route.file, line: route.line,
                     filters: route.filters.map { String(describing: type(of: $0)) },
                     parameter: route.parameter, constraint: route.constraint?.description,
-                    checksFormToken: checksFormToken, uploadLimit: route.uploadLimit))
+                    checksFormToken: checksFormToken, uploadLimit: route.uploadLimit,
+                    errorFormat: route.errorFormat, bodyLimit: route.bodyLimit))
         }
         application.storage[RouteTableKey.self] = entries
         application.storage[HiddenRoutesKey.self] = hidden
