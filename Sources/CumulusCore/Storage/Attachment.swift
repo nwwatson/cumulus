@@ -52,9 +52,8 @@ public struct Attachment: Sendable, Hashable, Codable {
     /// `rails_representation_path(image.variant(…))`.
     public func url<V: AttachmentVariant>(_ variant: V) -> RoutePath {
         let transform = variant.transform
-        return RoutePath(
-            DiskLayout.urlPrefix + key.description + "/" + transform.spec + "."
-                + transform.outputType(for: contentType).fileExtension)
+        let fileExtension = transform.outputType(for: contentType).fileExtension
+        return RoutePath("\(DiskLayout.urlPrefix)\(key)/\(transform.spec).\(fileExtension)")
     }
 
     /// An `<img srcset>` value: `"<url> <width>w"` for each variant, joined

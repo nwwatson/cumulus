@@ -86,8 +86,10 @@ struct ImageSnifferTests {
         #expect(refusal(Array(svg.utf8)) == .notAnImage)
         #expect(refusal(Array((#"<?xml version="1.0" encoding="UTF-8"?>"# + "\n" + svg).utf8)) == .notAnImage)
         #expect(refusal(Array("%PDF-1.7\n%âãÏÓ\n1 0 obj".utf8)) == .notAnImage)
-        let heic: [UInt8] =
-            [0x00, 0x00, 0x00, 0x18] + Array("ftypheic".utf8) + [0, 0, 0, 0] + Array("mif1heic".utf8)
+        var heic: [UInt8] = [0x00, 0x00, 0x00, 0x18]
+        heic += Array("ftypheic".utf8)
+        heic += [0, 0, 0, 0]
+        heic += Array("mif1heic".utf8)
         #expect(refusal(heic) == .notAnImage)
         #expect(refusal([]) == .empty)
     }

@@ -49,7 +49,7 @@ struct DiskLayout: Sendable, Equatable {
 
     private static func sharded(_ base: String, _ key: AttachmentKey) -> String {
         let (first, second) = key.shards
-        return base + first + "/" + second + "/" + key.description + "/"
+        return "\(base)\(first)/\(second)/\(key)/"
     }
 
     /// What a `/uploads/` URL names.

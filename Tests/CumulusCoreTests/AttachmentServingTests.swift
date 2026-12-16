@@ -129,9 +129,8 @@ struct AttachmentServingTests {
         try await withStorage { app, root in
             let image = try await app.cumulus.attachments.store(
                 Data(TestImages.png), filename: "a.png", accepting: .images)
-            let directory =
-                (root + "public/" + String(image.key.description.prefix(2)) + "/"
-                    + String(image.key.description.dropFirst(2).prefix(2)) + "/\(image.key)/")
+            let key = image.key.description
+            let directory = "\(root)public/\(key.prefix(2))/\(key.dropFirst(2).prefix(2))/\(key)/"
             let before = try FileManager.default.contentsOfDirectory(atPath: directory)
             try await app.testing().test(.GET, "/uploads/\(image.key)/limit-w9999-webp80.webp") { response in
                 #expect(response.status == .notFound)

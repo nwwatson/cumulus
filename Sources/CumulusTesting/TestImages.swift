@@ -63,35 +63,52 @@ package enum TestImages {
     /// more: under 100 bytes however large it claims to be. The CRC is not
     /// computed; the sniffer does not read it.
     package static func pngHeader(width: UInt32, height: UInt32) -> [UInt8] {
-        [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D] + Array("IHDR".utf8)
-            + bigEndian(width) + bigEndian(height) + [0x08, 0x02, 0x00, 0x00, 0x00] + [0, 0, 0, 0]
+        // Built a part at a time: one long `+` chain of arrays is more than
+        // Swift 6.2's type checker solves in reasonable time.
+        var bytes: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D]
+        bytes += Array("IHDR".utf8)
+        bytes += bigEndian(width)
+        bytes += bigEndian(height)
+        bytes += [0x08, 0x02, 0x00, 0x00, 0x00]
+        bytes += [0, 0, 0, 0]
+        return bytes
     }
 
     /// A GIF89a header and logical screen declaring `width` × `height`.
     package static func gifHeader(width: UInt16, height: UInt16) -> [UInt8] {
-        Array("GIF89a".utf8) + littleEndian(UInt32(width), bytes: 2) + littleEndian(UInt32(height), bytes: 2)
-            + [0x00, 0x00, 0x00, 0x3B]
+        var bytes: [UInt8] = Array("GIF89a".utf8)
+        bytes += littleEndian(UInt32(width), bytes: 2)
+        bytes += littleEndian(UInt32(height), bytes: 2)
+        bytes += [0x00, 0x00, 0x00, 0x3B]
+        return bytes
     }
 
     /// A WebP `VP8X` header declaring `width` × `height` (each 1…2^24).
     package static func webpExtendedHeader(width: Int, height: Int) -> [UInt8] {
-        Array("RIFF".utf8) + littleEndian(22, bytes: 4) + Array("WEBP".utf8) + Array("VP8X".utf8)
-            + littleEndian(10, bytes: 4) + [0, 0, 0, 0] + littleEndian(UInt32(width - 1), bytes: 3)
-            + littleEndian(UInt32(height - 1), bytes: 3)
+        var bytes = riff(size: 22, chunk: "VP8X", chunkSize: 10)
+        bytes += [0, 0, 0, 0]
+        bytes += littleEndian(UInt32(width - 1), bytes: 3)
+        bytes += littleEndian(UInt32(height - 1), bytes: 3)
+        return bytes
     }
 
     /// A WebP `VP8L` header declaring `width` × `height` (each 1…16384).
     package static func webpLosslessHeader(width: Int, height: Int) -> [UInt8] {
         let bits = UInt32(width - 1) | UInt32(height - 1) << 14
-        return Array("RIFF".utf8) + littleEndian(18, bytes: 4) + Array("WEBP".utf8) + Array("VP8L".utf8)
-            + littleEndian(5, bytes: 4) + [0x2F] + littleEndian(bits, bytes: 4) + [0, 0, 0]
+        var bytes = riff(size: 18, chunk: "VP8L", chunkSize: 5)
+        bytes += [0x2F]
+        bytes += littleEndian(bits, bytes: 4)
+        bytes += [0, 0, 0]
+        return bytes
     }
 
     /// A WebP `VP8 ` header declaring `width` × `height` (each 1…16383).
     package static func webpLossyHeader(width: Int, height: Int) -> [UInt8] {
-        Array("RIFF".utf8) + littleEndian(22, bytes: 4) + Array("WEBP".utf8) + Array("VP8 ".utf8)
-            + littleEndian(10, bytes: 4) + [0x00, 0x00, 0x00, 0x9D, 0x01, 0x2A]
-            + littleEndian(UInt32(width), bytes: 2) + littleEndian(UInt32(height), bytes: 2)
+        var bytes = riff(size: 22, chunk: "VP8 ", chunkSize: 10)
+        bytes += [0x00, 0x00, 0x00, 0x9D, 0x01, 0x2A]
+        bytes += littleEndian(UInt32(width), bytes: 2)
+        bytes += littleEndian(UInt32(height), bytes: 2)
+        return bytes
     }
 
     /// A JPEG of `metadataSegments` `APP1` segments, each with
@@ -102,12 +119,27 @@ package enum TestImages {
     ) -> [UInt8] {
         var bytes: [UInt8] = [0xFF, 0xD8]
         for _ in 0..<metadataSegments {
-            bytes += [0xFF, 0xE1] + bigEndian16(UInt16(segmentPayload + 2))
+            bytes += [0xFF, 0xE1]
+            bytes += bigEndian16(UInt16(segmentPayload + 2))
             bytes += [UInt8](repeating: 0, count: segmentPayload)
         }
-        bytes += [0xFF, 0xC0, 0x00, 0x11, 0x08] + bigEndian16(height) + bigEndian16(width)
+        bytes += [0xFF, 0xC0, 0x00, 0x11, 0x08]
+        bytes += bigEndian16(height)
+        bytes += bigEndian16(width)
         bytes += [0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01]
-        return bytes + [0xFF, 0xD9]
+        bytes += [0xFF, 0xD9]
+        return bytes
+    }
+
+    /// `RIFF`, the little-endian RIFF `size`, `WEBP`, then the first chunk's
+    /// FourCC `chunk` and its little-endian `chunkSize`.
+    private static func riff(size: UInt32, chunk: String, chunkSize: UInt32) -> [UInt8] {
+        var bytes: [UInt8] = Array("RIFF".utf8)
+        bytes += littleEndian(size, bytes: 4)
+        bytes += Array("WEBP".utf8)
+        bytes += Array(chunk.utf8)
+        bytes += littleEndian(chunkSize, bytes: 4)
+        return bytes
     }
 
     private static func bigEndian(_ value: UInt32) -> [UInt8] {
