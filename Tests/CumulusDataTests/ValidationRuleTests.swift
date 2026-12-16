@@ -262,6 +262,29 @@ struct ValidationErrorsTests {
         #expect(errors[\.slug] == [])
     }
 
+    @Test("in a JSON error group, ValidationFailed is a 422 whose message is to_sentence (ADR 0070)")
+    func validationFailedJSONMessage() {
+        var errors = ValidationErrors<ErrorPost>()
+        errors.add(\.title, "can't be blank")
+        #expect(ValidationFailed(errors: errors).message == "Title can't be blank")
+        #expect(ValidationFailed(errors: errors).status == .unprocessableEntity)
+        errors.add(\.slug, "has already been taken")
+        #expect(
+            ValidationFailed(errors: errors).message == "Title can't be blank and Slug has already been taken"
+        )
+        errors.add(base: "The post is locked")
+        #expect(
+            ValidationFailed(errors: errors).message
+                == "Title can't be blank, Slug has already been taken, and The post is locked")
+    }
+
+    @Test("in a JSON error group, ModelNotFound is a 404 naming the model only (ADR 0070)")
+    func modelNotFoundJSONMessage() {
+        let missing = ModelNotFound<ErrorPost>(id: ObjectID())
+        #expect(missing.message == "ErrorPost not found")
+        #expect(missing.status == .notFound)
+    }
+
     @Test("fullMessages keeps insertion order, Rails' wording")
     func fullMessagesKeepOrder() {
         var errors = ValidationErrors<ErrorPost>()

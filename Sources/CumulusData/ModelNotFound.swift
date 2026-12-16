@@ -1,3 +1,4 @@
+import CumulusCore
 import Vapor
 
 /// No document matched — thrown by `find(_:_:on:)`, and by `save(on:)` when
@@ -34,4 +35,11 @@ public struct ModelNotFound<M: Model>: AbortError, Sendable, CustomStringConvert
     public var reason: String { "No \(M.self) matches \(filter)" }
 
     public var description: String { reason }
+}
+
+/// Inside `Group(errors: .json)`: a 404 whose message names the model only
+/// (`Post not found`), never the filter, which holds the scope's conditions
+/// (ADR 0070 decision 4).
+extension ModelNotFound: JSONErrorDescribing {
+    package var message: String { "\(M.self) not found" }
 }
