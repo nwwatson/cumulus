@@ -453,7 +453,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #438 (11-risk-image-variants-with-vips)
 - [ ] #439 (12-core-json-and-bearer-auth)
 - [x] #440 (13-core-websocket-turbo-streams)
-- [ ] #441 (14-core-webhook-signature-verification)
+- [x] #441 (14-core-webhook-signature-verification)
 - [ ] #442 (15-odm-encrypted-fields)
 - [x] #443 (16-view-sanitizer-attachments-and-embeds)
 - [ ] #496 — prose-swift: PostSanitizerTests and README keep tables; `.post` names its attachment kinds (follow-up from #443)

@@ -201,6 +201,7 @@ let package = Package(
                 "CumulusCore", "CumulusView", "CumulusAssets", "CumulusTesting",
                 .product(name: "VaporTesting", package: "vapor"),
             ],
+            exclude: ["Fixtures"],  // webhook fixtures are read from the source tree via #filePath
             swiftSettings: strictWarnings
         ),
         .testTarget(
