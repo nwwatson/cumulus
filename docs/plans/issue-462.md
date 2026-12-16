@@ -539,3 +539,14 @@ callers in prose-swift; the weight is in the leak test and the shared-file
 conflicts, and the one hard part (`no-store`) is a framework gap that is
 out of this issue's hands. The `complexity:high` label predates ADR 0070
 settling the reveal mechanism.
+
+## Amendment 1 (2026-12-16): the reveal target must survive Turbo's cache
+
+The review of nwwatson/prose-swift#38 found that `data-turbo-temporary` on the element with `id="token_reveal"` lets Turbo remove the stream's target before caching the page. After a Back navigation, the next create's `.replace("token_reveal", …)` finds nothing, so the token is created but never shown. The reviewer reproduced this with vendored Turbo 8.0.23. The owner approved fixing it in the same PR.
+
+Changes:
+- `app/views/components/admin/token_revealed.html`: the root is a plain `<div id="token_reveal">`. The inner box carries `data-turbo-temporary`, `data-controller="clipboard"` and `data-clipboard-text-value`. The stream still replaces `token_reveal`, and the index's empty `<div id="token_reveal"></div>` is unchanged.
+- `Tests/AppTests/AdminApiTokensTests.swift`: assert that the `token_reveal` root in the streamed template does not carry `data-turbo-temporary`, and that the element carrying it is inside the root and holds the token and the Copy controller.
+- Then a browser check against a locally served app: Copy then paste, Back then Forward, reload, and a second create after Back that must show its token. Record the results in the PR.
+
+cumulus records the corrected markup as a dated amendment note at the end of ADR 0070 (in nwwatson/cumulus#493), with a note on #469.
