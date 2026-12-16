@@ -67,14 +67,17 @@ extension Application.Cumulus {
             // One expression for the handler wrap and the table entry, so
             // `cumulus routes` cannot disagree with what runs.
             let checksFormToken = route.method != .GET && route.checksFormToken
-            let handler = checksFormToken ? FormToken.guarding(route.handler) : route.handler
+            var handler = checksFormToken ? FormToken.guarding(route.handler) : route.handler
             if let limit = route.uploadLimit {
-                application.on(
-                    route.method, components, body: .stream,
-                    use: UploadBody.reading(limit: limit, collectLimit: collectLimit, then: handler))
-            } else {
-                application.on(route.method, components, body: body, use: handler)
+                handler = UploadBody.reading(limit: limit, collectLimit: collectLimit, then: handler)
             }
+            // Outermost, so the token's, an upload's and the param's thrown
+            // errors are JSON too (ADR 0070 decision 4).
+            if route.errorFormat == .json {
+                handler = JSONErrors.wrapping(handler)
+            }
+            application.on(
+                route.method, components, body: route.uploadLimit == nil ? body : .stream, use: handler)
             guard route.listed else {
                 hidden.append((route.method, route.path))
                 continue

@@ -41,11 +41,25 @@ import Vapor
 /// }
 /// ```
 ///
+/// `errors: .json` answers every error its routes throw with
+/// `{"error": "<message>"}` and its status, whatever `Accept` says, for a
+/// JSON API or a `fetch` endpoint (ADR 0070 decision 4; see
+/// ``ErrorFormat``). A token API skips the form token too; its filters read
+/// the `Authorization` header, never a cookie:
+///
+/// ```swift
+/// Group(before: RateLimit(60, per: .seconds(60), name: "api"), RequireAPIToken(),
+///       formToken: .skip, errors: .json) {
+///     apiPosts
+/// }
+/// ```
+///
 /// MongoKitten also declares a `Group`: a file that imports both must write
 /// `CumulusCore.Group` (ADR 0024).
 public struct Group: RouteContent {
     let filters: [any BeforeFilter]
     let formToken: FormTokenCheck?
+    let errors: ErrorFormat?
     let body: RouteList
 
     /// Runs `filters`, in order, before every route in `body`. Write `body`
@@ -57,12 +71,20 @@ public struct Group: RouteContent {
     /// `.skip` to turn it off for `body` (Rails analogue:
     /// `skip_forgery_protection`). There is no way to turn it back on
     /// inside a skipped group.
+    ///
+    /// `errors` is `nil`, the default, to leave errors as the enclosing
+    /// groups answer them — an HTML page or Vapor's JSON by `Accept` (ADR
+    /// 0039), unless one of them says `.json` — or `.json` to answer every
+    /// thrown error in `body` with `{"error": …}` (Rails analogue:
+    /// `rescue_from … render json:`). There is no way back inside such a
+    /// group either.
     public init(
-        before filters: any BeforeFilter..., formToken: FormTokenCheck? = nil,
+        before filters: any BeforeFilter..., formToken: FormTokenCheck? = nil, errors: ErrorFormat? = nil,
         @RouteBuilder body: () -> RouteList
     ) {
         self.filters = filters
         self.formToken = formToken
+        self.errors = errors
         self.body = body()
     }
 
@@ -74,6 +96,11 @@ public struct Group: RouteContent {
         if formToken == .skip {
             for index in first..<registrar.routes.count {
                 registrar.routes[index].checksFormToken = false
+            }
+        }
+        if let errors {
+            for index in first..<registrar.routes.count {
+                registrar.routes[index].errorFormat = errors
             }
         }
     }

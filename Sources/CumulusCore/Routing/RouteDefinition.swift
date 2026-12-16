@@ -87,6 +87,10 @@ struct PendingRoute: Sendable {
     /// runs. False only inside `Group(formToken: .skip)`, which sets it
     /// once collected; nothing sets it back (ADR 0032 decision 3).
     var checksFormToken = true
+    /// How the route answers a thrown error: `.json` inside
+    /// `Group(errors: .json)`, which sets it once collected; `nil`
+    /// otherwise, for ADR 0039's answer (ADR 0070 decision 4).
+    var errorFormat: ErrorFormat?
     /// Param → constraint → parse → filters → action → encode.
     var handler: @Sendable (Request) async throws -> Response
     /// Whether the route must sit inside `Group(formToken: .skip)`: true
