@@ -9,8 +9,11 @@ struct SiteContext: Sendable, Equatable {
 }
 
 /// The fixture's request-scoped values. Rails analogue: `Current`
-/// (`ActiveSupport::CurrentAttributes`). Set by ``LoadSiteContext``, read by
-/// `views/layouts/public.html`.
+/// (`ActiveSupport::CurrentAttributes`). `site` is set by
+/// ``LoadSiteContext`` and read by `views/layouts/public.html`;
+/// `apiTokenName` is set by ``RequireAPIToken`` and read by
+/// ``ApiNotesController`` (#439).
 enum Current {
     static let site = RequestLocal<SiteContext>()
+    static let apiTokenName = RequestLocal<String>()
 }

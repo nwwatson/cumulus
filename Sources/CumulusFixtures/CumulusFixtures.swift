@@ -28,7 +28,7 @@ public enum CumulusFixtures {
         }
         // Every model with indexes goes here; `db prepare` creates them
         // (#106). Registration needs no connection.
-        app.cumulus.models = [Note.self]
+        app.cumulus.models = [Note.self, ApiToken.self]
         // The job that broadcasts the reminder form (#440, ADR 0071).
         app.cumulus.queue.jobs = [RefreshReminderJob.self]
         // The `/assets/` middleware and manifest (#116, ADR 0011), mounted as

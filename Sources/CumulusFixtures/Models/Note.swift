@@ -8,7 +8,8 @@ import CumulusData
 /// `pinned`'s default applies to a document that lacks the key, and
 /// `author` is a sub-document whose fields resolve as `\.author.name`. It
 /// declares one index (#106), `title_1`, for `NotesController`'s lookup by
-/// title; `db prepare` creates it.
+/// title; `db prepare` creates it. Its one validation, `title` present,
+/// is the JSON API's `ValidationFailed` (#439).
 @Model("notes")
 struct Note: Equatable {
     var id: ObjectID
@@ -18,6 +19,9 @@ struct Note: Equatable {
     var author: Author
 
     static var indexes: [Index<Note>] { [Index(\.title)] }
+
+    /// A note needs a title: the JSON API's 422 (#439).
+    static var validations: [ValidationRule<Note>] { [.presence(\.title)] }
 }
 
 /// Who wrote a `Note` — stored inline in the note's document, not in a

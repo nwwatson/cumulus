@@ -23,11 +23,15 @@ struct FixtureModelTests {
         #expect(Note.indexes.map(\.name) == ["title_1"])
     }
 
-    @Test("configure registers the model")
+    /// `ApiToken` since #439: its unique `tokenDigest_1`.
+    @Test("configure registers the models")
     func configureRegistersTheModel() async throws {
         try await withApp { app in
             try await CumulusFixtures.configure(app)
-            #expect(app.cumulus.models.map(ObjectIdentifier.init) == [ObjectIdentifier(Note.self)])
+            #expect(
+                app.cumulus.models.map(ObjectIdentifier.init) == [
+                    ObjectIdentifier(Note.self), ObjectIdentifier(ApiToken.self),
+                ])
         }
     }
 
