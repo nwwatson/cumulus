@@ -1,10 +1,10 @@
 ---
 title: "Port: the MCP endpoint — stateless Streamable HTTP at /mcp with Prose's 14 tools, on the API's bearer tokens"
 labels: [complexity:high, area:port, kind:feature]
-depends_on: [35-port-api-tokens-admin, 36-port-rest-api-v1, 23-port-featured-image-upload-and-variants]
+depends_on: [35-port-api-tokens-admin, 36-port-rest-api-v1, 23-port-featured-image-upload-and-variants, 57-port-writers-edit-only-their-own-posts]
 ---
 ## Milestone & why now
-M5, track E, kept or dropped by owner decision 1. Prose's last commit
+M5, track E, kept (owner decision 1, 2026-12-15). Prose's last commit
 before the survey (`c176ff7`) was making this endpoint work with Claude
 Desktop (through `mcp-remote`) and Claude Code. prose-swift has nothing
 for it.
@@ -95,8 +95,10 @@ draft 36, so a tool and its API action cannot drift.
       refused before it is buffered in full. Tests.
 - [ ] Writes go through the same code as draft 36: post bodies are
       sanitized, publishing enqueues the new-post mail once, and a
-      writer's token has the same post powers as in the admin (owner
-      decision 2). Tests.
+      writer's token has the same post powers as in the admin: every
+      post lookup goes through draft 57's `Post.editable(by:)`, so a
+      writer's tool call on another writer's post is a tool error (owner,
+      2026-12-15). Tests.
 - [ ] Tool exceptions are logged with the tool name only, never the
       arguments (they carry post bodies and file data). Test.
 - [ ] The README of prose-swift documents the Claude Code command and

@@ -82,8 +82,7 @@ answers, mirroring `Admin.PostsController`. Divergences:
       slug, so the list cannot drift from `page.rb:16-20`.
 - [ ] A page saved as published with no date gets the save's instant (whole
       seconds) and is served at `/:slug` right away. Test. This fixes a
-      Prose defect; owner decision 2 leans to "fix" since Prose never ran
-      in production.
+      Prose defect, as the owner decided (owner decision 2, 2026-12-15).
 - [ ] Saving it back to draft takes it off `/:slug` (404). Test.
 - [ ] The JSON twin: an `Accept: application/json` create answers
       `{slug, url, edit_url}`; an invalid one answers 422 `{errors}`. The

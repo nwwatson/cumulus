@@ -36,8 +36,8 @@ handle form in Prose. Admins set their handle on the profile page
 
 So this draft's useful part is the rules, which draft 22 needs anyway.
 The two endpoints are Prose behaviour with no entry point; owner
-decision 1 should say whether they are ported (as below) or dropped, in
-which case only the first two criteria remain and this folds into 22.
+decision 1 (2026-12-15) keeps every feature, so they are ported as
+below.
 
 ## App-developer API
 App code:
@@ -56,8 +56,8 @@ static let handleAvailability = Resource("handle_availability", show: HandleAvai
 ## Rails analogue / deliberate divergence
 `normalizes` becomes normalising in the setter path before validation.
 Uniqueness is the existing sparse unique index plus ADR 0056's
-case-insensitive check. One divergence, under owner decision 2 (now
-leaning to fixing): the availability check applies the format and
+case-insensitive check. One divergence, under owner decision 2
+(2026-12-15, fix): the availability check applies the format and
 length rules, so it never reports an unsavable handle as available.
 
 ## Acceptance Criteria

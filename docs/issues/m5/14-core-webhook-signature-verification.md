@@ -49,7 +49,7 @@ Group(formToken: .skip) {
 }
 
 func create(_ req: Request) async throws -> HTTPStatus {
-    let secret = try await SiteSetting.current(on: req.db).stripeWebhookSecret(…)
+    let secret = Environment.get("STRIPE_WEBHOOK_SECRET")   // owner decision 5: env, not settings
     let body = try req.verifiedWebhook(.stripe(secret: secret))   // throws → 400
     try await StripeWebhookJob(event: body).enqueue(on: req)
     return .ok
@@ -88,9 +88,12 @@ tested against vectors made by the gems.
       OpenSSL, committed with the commands that made them.
 - [ ] **No fail-open.** With no SendGrid key or no Stripe secret
       configured, the request is refused (401 or 400), not accepted
-      unverified. Prose accepts it (`sendgrid_controller.rb:17`). This
-      follows owner decision 2's recommendation to fix security
-      defects, pending that decision. Test `unconfiguredSecretRefuses`.
+      unverified. Prose accepts it (`sendgrid_controller.rb:17`). The
+      owner decided to fix this defect (owner decision 2, 2026-12-15).
+      The secrets are `STRIPE_WEBHOOK_SECRET` and
+      `SENDGRID_WEBHOOK_VERIFICATION_KEY`, read from the environment
+      (owner decision 5, 2026-12-15); the app boots without them.
+      Test `unconfiguredSecretRefuses`.
 - [ ] **SendGrid replay.** First check SendGrid's documentation on
       whether retried events are signed again. Only if they are does a
       freshness window apply. Otherwise there is no window (Prose

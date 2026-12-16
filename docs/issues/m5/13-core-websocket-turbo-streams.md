@@ -36,9 +36,8 @@ The vendored Turbo 8.0.23 has `<turbo-stream-source>`. It opens
 (`Sources/cumulus/AppTemplate/vendor/javascript/turbo.min.js`,
 `StreamSourceElement`). So no Action Cable client is needed.
 
-First port consumer: draft 43 (exports, one replace on `exports`). If
-owner decision 1 drops exports, it is draft 31 instead. Drafts 39 and 40
-follow.
+First port consumer: draft 43 (exports, one replace on `exports`), kept
+by owner decision 1 (2026-12-15). Drafts 31, 39 and 40 follow.
 
 ## App-developer API
 As the ADR from draft 03 settles it. The shape below is illustrative:
@@ -99,8 +98,8 @@ Action Cable. The divergences:
       instead, and the test pins it.
 - [ ] Broadcasts take a `Template` or escaped text, never a raw HTML
       string. Prose appends raw LLM chunks (`ai_response_job.rb:32-36`).
-      Pending owner decision 2, draft 39 escapes them, and the
-      framework offers no raw path.
+      The owner decided to fix this (owner decision 2, 2026-12-15):
+      draft 39 escapes them, and the framework offers no raw path.
 - [ ] **Lifecycle:**
       - a closed socket is unsubscribed, and the subscriber count
         returns to 0;

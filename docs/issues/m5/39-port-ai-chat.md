@@ -4,8 +4,16 @@ labels: [complexity:high, area:port, kind:feature]
 depends_on: [06-design-streaming-http, 13-core-websocket-turbo-streams, 20-port-site-settings-admin]
 ---
 ## Milestone & why now
-M5, track E, kept only if owner decision 1 keeps AI. prose-swift has no AI
-code: no `Chat`, no editor panel, no AI keys in `SiteSetting`.
+M5, track E, kept (owner decision 1, 2026-12-15). prose-swift has no AI
+code: no `Chat`, no editor panel.
+
+**Keys from the environment (owner decision 5, 2026-12-15).** The Claude
+key is `ANTHROPIC_API_KEY`, not an encrypted `SiteSetting` field as in
+Prose (`site_setting/ai_configuration.rb:20`). "AI configured" means
+`ANTHROPIC_API_KEY` is set and non-empty, Prose's `ai_configured?`
+(`:29-31`) over the environment. The key is optional: the app boots
+without it, and AI is off. This draft still depends on 20 for the
+non-secret settings it reads: `ai_model` and `ai_max_tokens`.
 
 Prose's behaviour:
 - **Models** (`app/models/chat.rb`, `message.rb`, `db/structure.sql:88,102`):
@@ -48,13 +56,13 @@ Prose's behaviour:
   with `html:`, so model output is parsed as markup inside the admin page
   before `streaming_markdown_controller.js` reads `textContent`. Model
   output can carry text from the post or a pasted prompt, so this is an
-  injection path into an authenticated page. The recommendation fixes it.
+  injection path into an authenticated page. The port fixes it (owner
+  decision 2, 2026-12-15).
 - **Clear conversation** (`ai_chat_controller.js:75-83`) creates a new
   chat, then `Turbo.visit`s the standalone page, where
   `find_or_create_by!` (`chat.rb:12`, no ordering) returns the oldest chat
-  again. Prose never ran in production, so no one depends on this; the
-  port fixes it (owner decision 2 now leans to fixing): the newest chat
-  wins.
+  again. The port fixes it (owner decision 2, 2026-12-15): the newest
+  chat wins.
 
 ## App-developer API
 App code. The broadcast spelling is draft 03's; the streaming client is
@@ -68,7 +76,8 @@ struct AiResponseJob: Job {
         let chat = try await Chat.find(\.id, chatID, on: job.db)
         try await job.broadcast(to: chat.streamName, .append("ai-messages", AssistantStreaming(chat: chat)))
         var full = ""
-        for try await text in AnthropicMessages(settings).stream(system: prompt, history: history) {
+        let key = Environment.get("ANTHROPIC_API_KEY")   // owner decision 5; read here, never in the payload
+        for try await text in AnthropicMessages(apiKey: key, model: settings.aiModel).stream(system: prompt, history: history) {
             full += text
             try await job.broadcast(to: chat.streamName, .append("ai-streaming-content-\(chat.id.hexString)", Text(text)))
         }
@@ -117,9 +126,14 @@ Messages API requires; chunks are text, never HTML.
       error box; the partial answer is not stored. Tests for each.
 - [ ] The API key never appears in logs, job payloads or error text.
       Test that the job payload holds only ids and strings above.
-- [ ] Blank content answers 422 and enqueues nothing. Without a Claude
-      key, every AI route redirects to settings. The form token applies.
-      Tests.
+- [ ] Blank content answers 422 and enqueues nothing. With
+      `ANTHROPIC_API_KEY` unset, the app boots, the editor shows no AI
+      panel (Prose creates no chat, `admin/posts_controller.rb:68`), and
+      every AI route redirects to settings with an alert naming
+      `ANTHROPIC_API_KEY` (Prose's `add_api_keys` alert,
+      `configurable.rb:13`, points at Settings and is reworded); the AI
+      section there says "Not configured" (draft 20). The form token
+      applies. Tests.
 - [ ] Manual check, recorded in the PR: a real key streams an answer
       into the editor panel without a reload.
 
@@ -132,4 +146,6 @@ HTTP server replaying SSE fixtures. No test calls Anthropic.
   `social_media` prompts (no caller in Prose).
 - ruby_llm's `models` and `tool_calls` tables, message attachments
   (decision 3).
-- Featured images (40). Encrypting the key (05/15, decision 5).
+- Featured images (40).
+- Storing or editing the key in settings: it is an environment variable
+  (owner decision 5).

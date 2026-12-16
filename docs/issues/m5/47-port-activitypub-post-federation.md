@@ -4,7 +4,7 @@ labels: [complexity:high, area:port, kind:feature]
 depends_on: [46-port-activitypub-actor-and-inbox, 55-queue-public-delayed-enqueue]
 ---
 ## Milestone & why now
-M5, track E, kept only if owner decision 1 keeps ActivityPub. Draft 46
+M5, track E, kept (owner decision 1, 2026-12-15). Draft 46
 lets the fediverse follow the site and reply; this draft sends posts to
 those followers.
 

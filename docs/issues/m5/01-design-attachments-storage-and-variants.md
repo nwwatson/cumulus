@@ -34,9 +34,11 @@ and the AI image job (`generate_featured_image_job.rb:10`).
 | digest mail (`digest_mailer.rb:2,32`) | limit width 1072 | original (mail clients lack WebP) |
 
 The OG image and email logo are served as originals (`site_helper.rb:16`).
-Storage is Disk on a volume by default; S3 only when
+Prose stores on Disk on a volume by default; S3 only when
 `ACTIVE_STORAGE_SERVICE=amazon` (`storage.yml:9-20`, `production.rb:25`,
 `deploy.yml:65` commented out, `deploy.yml:89-90` mounts `prose_storage`).
+**Owner decision 4, 2026-12-15:** production storage is Disk on a volume.
+S3 is not built.
 
 prose-swift today: `Post.featuredImagePath` and `Identity.avatarPath` are
 `String?` paths to `/uploads/<key>.<ext>` originals copied by the importer
@@ -86,10 +88,11 @@ The ADR must decide:
    `swift:6.2-noble` build and an `ubuntu:noble` runtime. Whether a Swift
    package wraps libvips was **not checked**; the ADR surveys and records
    what it finds (prime directive 3).
-2. **Disk or S3.** Pending **owner decision 4**. Disk on a volume
-   (prose-swift's `uploads` volume) is the default. S3 needs SigV4
-   signing: hand-written with swift-crypto, or a client package (an ADR
-   and a verified package name). If the owner picks Disk, S3 is out of M5.
+2. **Disk layout.** Storage is Disk on a volume (owner decision 4,
+   2026-12-15). The ADR names the root directory and the key-to-path
+   layout. The root must sit on prose-swift's `uploads` volume, the one
+   draft 51 backs up, so no stored file or variant lives outside the
+   backup. The storage protocol stays internal: there is one service.
 3. **Where an attachment lives.** An embedded value on the model
    (key, filename, content type, byte size, checksum, width, height) or a
    `blobs` collection referenced by id, as Rails does. Rich-text bodies
@@ -127,15 +130,15 @@ The ADR must decide:
     absent, as Mongo tests do).
 
 ## Rails analogue / deliberate divergence
-Active Storage: `has_one_attached`, `ActiveStorage::Blob`, the `Disk` and
-`S3` services, `variant(resize_to_limit:)` through image_processing and
+Active Storage: `has_one_attached`, `ActiveStorage::Blob`, the `Disk`
+service, `variant(resize_to_limit:)` through image_processing and
 ruby-vips. Divergences to weigh: variants are named, typed values, not
 option hashes at each call site; no polymorphic `attachments` table;
 direct uploads (`/rails/active_storage/direct_uploads`) are not assumed.
 
 ## Acceptance Criteria
 - [ ] An ADR is accepted that answers questions 1–11, with owner
-      decision 4 recorded in it.
+      decision 4 (Disk on a volume) recorded in it.
 - [ ] The ADR shows the prose-swift code for the featured image (form,
       show page srcset, OG URL, digest mail), the avatar, and one
       rich-text image.
@@ -152,7 +155,8 @@ direct uploads (`/rails/active_storage/direct_uploads`) are not assumed.
 None. This is a design issue; drafts 09, 10 and 11 carry the tests.
 
 ## Out of scope
-- Direct uploads from the browser to S3.
+- S3 or any object storage, and direct uploads to it: not built (owner
+  decision 4).
 - Video and PDF previews (Rails `representation` of non-images). Prose
   shows a file name for those (`_blob.html.erb:6-12`).
 - Lexxy itself (#255) and the attachment markup in bodies (draft 07).

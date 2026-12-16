@@ -145,5 +145,6 @@ None. This is a design issue; draft 12 carries the tests.
 ## Out of scope
 - The API's own endpoints and the token admin (drafts 35, 36).
 - MCP's JSON-RPC transport (draft 37).
-- Role checks on API writes: pending owner decision 2, decided in draft 36.
+- Role checks on API writes: draft 36 applies the admin's post rule
+  (owner decision 2, 2026-12-15).
 - OAuth, API versioning beyond the `v1` path, CORS (Prose has none).

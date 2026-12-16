@@ -4,7 +4,7 @@ labels: [complexity:high, area:port, kind:feature]
 depends_on: [39-port-ai-chat, 23-port-featured-image-upload-and-variants]
 ---
 ## Milestone & why now
-M5, track E, kept only if owner decision 1 keeps AI. prose-swift has no
+M5, track E, kept (owner decision 1, 2026-12-15). prose-swift has no
 image generation; its featured image is a `featuredImagePath` string
 (`app/models/Post.swift:29`) with no upload path until draft 23.
 
@@ -13,7 +13,11 @@ Prose's behaviour:
   /admin/posts/:slug/ai/featured_image` and `…/suggest_prompt`.
 - **Guard** (`concerns/ai/configurable.rb:17-24`): both need the Claude
   key **and** the key of the image model's provider, else a redirect to
-  settings naming the provider.
+  settings naming the provider. The port reads the keys from the
+  environment, not settings (owner decision 5, 2026-12-15):
+  `ANTHROPIC_API_KEY`, plus `GEMINI_API_KEY` for an Imagen model or
+  `OPENAI_API_KEY` for an OpenAI model. All are optional; the app boots
+  without them and image generation is off.
 - **Suggest** (`admin/ai/featured_images_controller.rb:6-30`,
   `ai/image_prompt_suggester.rb`): one non-streaming chat call with
   `SystemPrompts.image_prompt(context)` (`system_prompts.rb:120-137`); the
@@ -42,10 +46,9 @@ Prose's behaviour:
     the image is `data[0].b64_json` or, for `dall-e-3` by default,
     `data[0].url`, which ruby_llm then downloads.
 
-**Prose defect (owner decision 2, which now leans to fixing):** Cancel
-leaves a generated image as the featured image. Prose never ran in
-production, so the port fixes it: the job stores the image as a
-candidate, and only Save makes it the featured image.
+**Prose defect:** Cancel leaves a generated image as the featured image.
+The port fixes it (owner decision 2, 2026-12-15): the job stores the
+image as a candidate, and only Save makes it the featured image.
 
 ## App-developer API
 App code. Broadcast spelling per draft 03, attachments per drafts 10/23:
@@ -53,7 +56,7 @@ App code. Broadcast spelling per draft 03, attachments per drafts 10/23:
 struct GenerateFeaturedImageJob: Job {
     var postID: ObjectID; var prompt: String; var userID: ObjectID
     func perform(_ job: JobContext) async throws {
-        let image = try await ImageGenerator(settings).generate(prompt: prompt)   // Imagen or OpenAI
+        let image = try await ImageGenerator(model: settings.imageModel).generate(prompt: prompt)   // key from GEMINI_API_KEY or OPENAI_API_KEY
         let candidate = try await job.storage.store(image.data, contentType: image.mimeType)
         try await job.broadcast(to: "post_\(postID.hexString)_ai_image",
             .replace("ai-image-modal-content", FeaturedImagePreview(postID: postID, candidate: candidate)))
@@ -69,9 +72,12 @@ fetches a provider-supplied URL. The candidate-then-save flow is the
 decision 2 fix.
 
 ## Acceptance Criteria
-- [ ] Both routes are admin-only and check the form token. Without the
-      Claude key, or without the selected provider's key, they redirect
-      to settings with Prose's message naming the provider. Tests.
+- [ ] Both routes are admin-only and check the form token. With
+      `ANTHROPIC_API_KEY` unset, or the selected provider's variable
+      (`GEMINI_API_KEY` or `OPENAI_API_KEY`) unset, they redirect to
+      settings with an alert naming the missing variables. Prose's text,
+      "Add your Anthropic and … API keys in Settings"
+      (`configurable.rb:22`), no longer fits and is not copied. Tests.
 - [ ] Suggest calls the chat model (draft 39's client, non-streaming)
       with Prose's `image_prompt` text and answers a stream replacing
       `ai-image-modal-content` with the prompt form holding the trimmed
@@ -104,4 +110,5 @@ servers. No test calls Google or OpenAI.
 ## Out of scope
 - Image edits and masks (ruby_llm supports them; Prose never calls them).
 - Variants of the generated image (draft 23 makes them like any upload).
-- Encrypting the Gemini and OpenAI keys (05/15, decision 5).
+- Storing or editing the Gemini and OpenAI keys in settings: they are
+  environment variables (owner decision 5).

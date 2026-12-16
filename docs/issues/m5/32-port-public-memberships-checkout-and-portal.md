@@ -15,7 +15,9 @@ Prose's behaviour (`memberships_controller.rb`, `routes.rb:59-65`):
 - **Gate:** every action runs `require_payments_configured`, which
   redirects to the home page with no alert when the Stripe secret or
   publishable key is blank (`payment_gating.rb:14-18`,
-  `site_setting/payment_configuration.rb:14-16`).
+  `site_setting/payment_configuration.rb:14-16`). The port reads the
+  keys from `STRIPE_SECRET_KEY` and `STRIPE_PUBLISHABLE_KEY` (owner
+  decision 5, 2026-12-15), so "configured" means both are set.
 - **`GET /memberships`:** active tiers in `ordered` order
   (`memberships_controller.rb:4-6`). Each card's button depends on the
   reader (`memberships/index.html.erb:20-26`):
@@ -75,8 +77,8 @@ tier with no `stripe_price_id` yet answers 404 like an inactive tier;
 Prose sends `price: nil` to Stripe and answers 500.
 
 ## Acceptance Criteria
-- [ ] With payments not configured, all four actions redirect to `/`.
-      Test.
+- [ ] With `STRIPE_SECRET_KEY` or `STRIPE_PUBLISHABLE_KEY` unset, the app
+      boots and all four actions redirect to `/`. Test.
 - [ ] The pricing page lists active tiers in Prose's order with the
       three button states above. Tests (one per reader state).
 - [ ] Checkout by a non-confirmed or signed-out reader redirects with the

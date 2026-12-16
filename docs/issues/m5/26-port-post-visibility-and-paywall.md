@@ -39,8 +39,8 @@ Prose's behaviour:
   (`post/searchable.rb:17-32`), so a search shows 32 words from anywhere in
   a paid post; the port copies that (`helpers/SearchSnippets.swift:38`).
 
-Owner decision 2 recommends fixing the paywall leaks; with Prose never
-having run in production it now leans firmly to "fix". This draft fixes the
+The owner decided to fix the paywall leaks (owner decision 2,
+2026-12-15). This draft fixes the
 two leak sites it owns (RSS, search snippets). The others are fixed where
 they are ported: REST API (36), MCP `get_post` (37), exports (43) — each
 of those drafts must carry a "gated body is not served to a reader who

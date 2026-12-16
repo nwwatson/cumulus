@@ -48,7 +48,7 @@ Group(formToken: .skip) {
 
 // StripeWebhooksController.create
 func create(_ req: Request) async throws -> HTTPStatus {
-    let secret = try await SiteSetting.current(on: req.db).stripeWebhookSecret  // owner decision 5
+    let secret = Environment.get("STRIPE_WEBHOOK_SECRET")  // owner decision 5: env, not settings
     let event = try WebhookSignature.stripe(secret: secret)
         .verify(req, tolerance: .seconds(300), now: req.application.cumulus.clock.now)
         // throws → 400, never says which check failed
@@ -78,9 +78,15 @@ The ADR must decide:
    decision 4) because providers retry.
 5. **Missing configuration.** A blank secret or key: fail closed (refuse
    every event and log once) rather than Prose's accept-all on SendGrid.
-   Pending **owner decision 2** (recommendation: fix security defects).
-6. **Where secrets come from.** Site settings (encrypted, drafts 05/15)
-   or the environment. Pending **owner decision 5**.
+   The owner decided to fix Prose's security defects (owner decision 2,
+   2026-12-15), so the ADR records fail-closed, not a choice.
+6. **Where secrets come from.** The environment: `STRIPE_WEBHOOK_SECRET`
+   and `SENDGRID_WEBHOOK_VERIFICATION_KEY` (owner decision 5,
+   2026-12-15). Prose reads the Stripe secret from encrypted site
+   settings (`site_setting/payment_configuration.rb:9`); the port does
+   not. The app boots without either; the route then fails closed (5).
+   The ADR records how the value reaches the controller (read once at
+   boot or per request).
 7. **Answers.** Prose answers 400 (Stripe) and 401 (SendGrid). Decide
    whether to keep both, and that the body never states the reason.
 8. **The clock.** An injectable `now` so tests can sign at a fixed time

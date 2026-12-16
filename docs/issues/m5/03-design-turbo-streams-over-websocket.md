@@ -54,7 +54,7 @@ enum Streams {
 try await job.application.cumulus.streams.broadcast(
     to: Streams.exports, .replace("export_\(export.id.hexString)", ExportRow(export: export)))
 
-// AiResponseJob: one chunk, escaped as text (owner decision 2: Prose appends raw HTML)
+// AiResponseJob: one chunk, escaped as text (owner decision 2, fixed: Prose appends raw HTML)
 try await job.application.cumulus.streams.broadcast(
     to: Streams.chat(chat.id), .append("ai-streaming-content-\(chat.id.hexString)", TextChunk(delta)))
 ```
@@ -91,7 +91,8 @@ The ADR must decide:
    checked. A non-admin must get no stream.
 7. **Actions and text.** Prose broadcasts `append` and `replace` only. A
    text chunk needs an escaped-text template, not raw HTML (Prose's raw
-   chunk is a defect; pending owner decision 2).
+   chunk is a defect the owner decided to fix, owner decision 2,
+   2026-12-15).
 8. **Delivery guarantees.** Order per stream; what a late subscriber
    misses (Prose: everything before it joined); back-pressure on a slow
    client; message retention if polling.

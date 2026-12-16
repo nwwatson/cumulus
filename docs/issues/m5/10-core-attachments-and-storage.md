@@ -19,8 +19,10 @@ Two of these attach from a job, with no request:
 streamed through an admin-only controller because blob URLs never expire
 (`admin/export_downloads_controller.rb:2-6,17`).
 
-Storage is Disk, or S3 when `AWS_*` is set (`config/storage.yml`,
-`production.rb:25`). That choice is owner decision 4.
+Prose stores on Disk, or S3 when `AWS_*` is set (`config/storage.yml`,
+`production.rb:25`). **Owner decision 4, 2026-12-15:** production storage
+is Disk on a volume. The port builds only the Disk service; its root is on
+the `uploads` volume that draft 51 backs up.
 
 prose-swift has plain path strings, `Post.featuredImagePath`
 (`app/models/Post.swift:29`) and `SiteSetting.defaultOGImagePath`
@@ -34,8 +36,8 @@ First port consumer: draft 23 (featured image). Drafts 22, 21, 20, 36,
 ## App-developer API
 As the ADR from draft 01 settles it. The shape below is illustrative:
 ```swift
-// configure.swift: owner decision 4 picks the service
-try app.cumulus.storage.use(.disk(root: "storage/"))
+// configure.swift: Disk on the uploads volume (owner decision 4)
+try app.cumulus.storage.use(.disk(root: "public/uploads/"))
 
 @Model("posts")
 struct Post {
@@ -61,8 +63,8 @@ return try await req.storage.download(export.file, disposition: .attachment)
 ```
 
 ## Rails analogue / deliberate divergence
-Active Storage: `has_one_attached`, `ActiveStorage::Blob`, the Disk and
-S3 services, `rails_blob_path`, and `send_blob_stream`. The divergence is
+Active Storage: `has_one_attached`, `ActiveStorage::Blob`, the Disk
+service, `rails_blob_path`, and `send_blob_stream`. The divergence is
 that there are no callbacks: an attachment is a typed value on the model,
 and the purge of a replaced file is explicit or tied to `save`, as the
 ADR says (ADR 0040 §8: an explicit line beats a hidden hook). Unlike
@@ -111,12 +113,9 @@ Active Storage, the content type is checked on the server.
 - [ ] The Disk service works in a `swift:6.2-noble` container, writing
       as uid 1000 to a named volume, as prose-swift's image does. The
       PR records this.
-- [ ] If owner decision 4 picks S3: the service signs requests with
-      SigV4 over Vapor's `Client`, or an ADR adds a client package. No
-      Swift S3 package has been verified for this repo; Soto is the
-      known candidate and is not assumed. It is tested against a local
-      S3-compatible server, and the test skips when that server is
-      absent.
+- [ ] prose-swift's Disk root is on the `uploads` volume (`compose.yaml`
+      and the production deploy), the volume draft 51 names in its
+      backup. Variants (draft 11) are stored under the same root.
 - [ ] `/// ` docs on every public type name the Rails analogue. The
       cumulus-conventions skill gains an "Attachments" section.
 
@@ -134,5 +133,6 @@ container check.
   prose-swift's `/uploads/…` seed paths with attachments is draft 23's
   job.
 - A sweeper for unattached blobs, and mirror or CDN services.
+- S3 or any object storage: not built (owner decision 4).
 - `has_many_attached`. Its one Prose use, `Message`, is unused (owner
   decision 3).

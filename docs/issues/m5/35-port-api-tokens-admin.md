@@ -56,9 +56,11 @@ func create(_ req: Request) async throws -> FormOutcome {
 recorded here) because Cumulus's flash cookie is readable. Options
 weighed in the PR: (a) the Turbo Stream above, whose non-Turbo fallback
 redirects without the token; (b) a short-lived server-side reveal
-record bound to the session and deleted on first read; (c) encrypted
-flash (draft 05/15), if owner decision 5 keeps encryption. A blank name
-answers 422 instead of Prose's 500.
+record bound to the session and deleted on first read. Encrypted fields
+(drafts 05/15) exist, but they are for secrets stored on a record
+(webhook signing secrets, the ActivityPub key), not for the flash, which
+they do not cover (05's out of scope). A blank name answers 422 instead
+of Prose's 500.
 
 ## Acceptance Criteria
 - [ ] `ApiToken` has Prose's fields, a unique index on `tokenDigest`, and

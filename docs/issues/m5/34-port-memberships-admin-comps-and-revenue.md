@@ -38,16 +38,17 @@ Prose's behaviour:
   range start over memberships created before it, as a percentage to one
   decimal (`:27-31`, `time_bucketing.rb:25-29`).
   `membership_growth_query.rb`: new, cancellations, net, and by-month.
-- **Prose defects**, fixed in the port (owner decision 2 leans to fixing,
-  and Prose never ran in production, so no number has history to keep):
+- **Prose defects**, fixed in the port (owner decision 2, 2026-12-15;
+  Prose never ran in production, so no number has history to keep):
   MRR, ARR and "paid members" count comps (`current` includes them); the
   port counts only memberships with a Stripe subscription id. Churn keeps
   Prose's formula.
   `revenue_by_month` does not normalise yearly tiers (`:33-38`), but the
   page never renders `@revenue_by_month` (`revenue_controller.rb:21` is
   its only reader), so it is **not ported**.
-- **Who:** any signed-in user today. Pending owner decision 2, revenue,
-  comps and cancel are admin-only.
+- **Who:** any signed-in user today. The owner decided to fix this
+  (owner decision 2, 2026-12-15): revenue, comps and cancel are
+  admin-only.
 
 ## App-developer API
 App code:
@@ -89,8 +90,8 @@ rounding.
       range boundary: MRR (with yearly rounding, comps excluded), ARR, paid members (comps excluded),
       churn (0.0 when the denominator is zero), new, cancellations,
       net, and the month table. One test per number.
-- [ ] Writers are refused on revenue, comp and cancel (pending owner
-      decision 2). Test.
+- [ ] Writers are refused on revenue, comp and cancel (owner decision
+      2). Test.
 
 ## Tests
 prose-swift `AppTests` against a real Mongo; Stripe stubbed.

@@ -4,7 +4,7 @@ labels: [complexity:high, area:odm, kind:api-design, needs-adr]
 depends_on: []
 ---
 ## Milestone & why now
-M5, **conditional on owner decision 5**. Prose keeps third-party secrets in
+M5. Prose keeps third-party secrets in
 the database with Active Record encryption, all non-deterministic, so none
 is ever queried by value:
 
@@ -22,13 +22,15 @@ come from three `ACTIVE_RECORD_ENCRYPTION_*` secrets
 (`production.rb:86-88`, `deploy.yml:43-45`). Prose configures no previous
 keys, so it has no key rotation.
 
-Decision 5 asks whether to keep the admin-editable keys or move them to
-environment variables. **Moving them does not remove every encrypted
-field:** the per-webhook signing secrets (draft 42) and the generated
-ActivityPub key (draft 46) are made by the app, not typed by an operator.
-If decision 1 keeps either feature, this design is still pulled; if it
-drops both and decision 5 picks the environment, this draft and draft 15
-are deleted.
+**Owner decision 5, 2026-12-15:** the Stripe, AI and SendGrid keys come
+from environment variables, so the first five rows of the table are not
+ported as stored fields. The last two remain: they are made by the app per
+record, not typed by an operator, so they cannot live in the environment.
+Owner decision 1 keeps both features. The consumers are:
+1. draft 42, each outgoing webhook's signing secret (`webhook.rb:13`,
+   generated at `:55-56`), the first;
+2. draft 46, the generated ActivityPub private key
+   (`site_setting/activity_pub_configuration.rb:7`, generated at `:14,29`).
 
 Prose never ran in production and holds no real data (owner,
 2026-12-15). There is nothing to import, so this design needs no
@@ -44,20 +46,21 @@ ADR 0061, 0062).
 ## App-developer API
 A sketch from the table above. `/design-api` settles it.
 ```swift
+@Model("webhooks")
+struct Webhook {
+    var signingSecret: Encrypted<String>        // Rails: encrypts :signing_secret
+}
+
 @Model("site_settings")
 struct SiteSetting {
-    var claudeAPIKey: Encrypted<String>?        // Rails: encrypts :claude_api_key
-    var stripeWebhookSecret: Encrypted<String>?
     var activityPubPrivateKey: Encrypted<String>?
 }
 
-// reading (a job, a webhook controller)
-let secret = try setting.stripeWebhookSecret?.decrypted(with: app.cumulus.secrets)
+// writing: the app generates the secret (draft 42)
+webhook.signingSecret = try Encrypted(Webhook.generateSecret(), with: req.application.cumulus.secrets)
 
-// writing from the admin form (draft 20): the mask is app code
-if draft.claudeAPIKey != SiteSetting.mask {
-    setting.claudeAPIKey = try draft.claudeAPIKey.map { try Encrypted($0, with: req.application.cumulus.secrets) }
-}
+// reading (the delivery job signs the payload)
+let secret = try webhook.signingSecret.decrypted(with: context.application.cumulus.secrets)
 ```
 
 The ADR must decide:
@@ -99,12 +102,11 @@ as plaintext without the key does not compile; no deterministic mode; no
 `previous` keys; no compatibility with Rails' stored format.
 
 ## Acceptance Criteria
-- [ ] Owner decision 5 is recorded in the ledger, and this draft is kept
-      only if it, or decision 1's choice on drafts 42 and 46, pulls it.
 - [ ] An ADR is accepted that answers questions 1–8.
-- [ ] The ADR shows the SiteSetting fields, the admin form's write with
-      the mask, the Stripe webhook's read and the webhook signing
-      secret's generation as prose-swift would write them.
+- [ ] The ADR shows the webhook signing secret's generation and its read
+      by the delivery job (42), and the ActivityPub key's generation and
+      its read when signing a request (46), as prose-swift would write
+      them.
 - [ ] The ADR names its threats with a test for each: a database dump
       shows no plaintext; a ciphertext moved to another field or document
       fails; a tampered ciphertext fails; no log line or error contains
@@ -118,6 +120,8 @@ None. This is a design issue; draft 15 carries the tests.
 - Rails ciphertext interop and any decrypting export: there is no data.
 - Deterministic encryption and querying encrypted values.
 - Key rotation tooling.
+- Operator-entered keys (Stripe, AI, SendGrid). They are environment
+  variables (owner decision 5), not encrypted fields.
 - Encrypting cookies or the flash. Note for draft 42: Prose shows a new
   webhook secret through `flash[:raw_secret]`
   (`admin/webhooks_controller.rb:22,52`), and Cumulus's flash is signed,

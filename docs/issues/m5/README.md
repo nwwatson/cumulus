@@ -9,8 +9,8 @@ M5's acceptance line is "Rails Prose can be turned off". That makes it
 unlike M0–M4: its scope is everything Prose does that prose-swift does
 not, plus a first production deploy. The survey below counts about 12k
 lines of Ruby and JS in `prose-rails/app` and `config/initializers` (plus
-views), so the expansion is large (55 drafts). Owner decision 1 below can
-shrink it, and should be made before `file`.
+views), so the expansion is large (56 drafts). Owner decision 1
+(2026-12-15) kept all of it.
 
 **Settled 2026-12-15 (owner): Prose never ran in production, and there is
 no real data.** The sanitizer audit (`docs/security/html-sanitizer-audit.md:14`)
@@ -173,37 +173,28 @@ These are what draft 03 designs WebSocket Turbo Streams against.
 - `Message` attachments (unused);
 - `campaign_detail` (unused).
 
-## Owner's decisions needed before `file`
+## Owner's decisions (recorded 2026-12-15)
 
-1. **What "turned off" requires.** These features can be dropped or
-   moved past M5, with their drafts deleted before `file`:
-   - ActivityPub (46, 47);
-   - comment replies and the reply mail (48). **The mail never fires in
-     Prose**: fediverse parents have no subscriber, and no view sets
-     `parent_comment_id`. Drafting showed this, so the M4 ledger's "only
-     fires for fediverse replies" is wrong;
-   - reader handle endpoints (44). Prose renders the handle form on no
-     page. The handle rules go to 22 if 44 is dropped;
-   - the reading list (45);
-   - exports (43);
-   - outgoing webhooks (42);
-   - AI chat and images (39, 40, 06);
-   - MCP (37);
-   - the REST API (36);
-   - the `es` locale (PRD §8 Q3 leaves i18n out; the Rails UI is
-     translated into en and es).
+The ledger asked these before `file`. The owner answered on 2026-12-15:
+"Keep all features; fix the defects; use disk storage and env keys".
 
-   No feature has production usage to point to (see "Settled" above), so
-   this is a product choice, not a usage survey. The rest of Prose
-   (admin parity, visibility, analytics, Stripe, passkeys, deploy) is
-   assumed kept.
-2. **Prose defects: port faithfully or fix?** The recommendation is to
-   **fix**, now that no user depends on the old behaviour. The drafts are
-   written that way, each citing this decision:
+1. **Keep every feature.** No draft is dropped. ActivityPub (46, 47),
+   comment replies and the reply mail (48), reader handles (44), the
+   reading list (45), exports (43), outgoing webhooks (42), AI (39, 40,
+   06), MCP (37) and the REST API (36) are all in M5.
+   - 48 ports a feature that never fires in Prose: fediverse parents have
+     no subscriber, and no view sets `parent_comment_id`. So the M4
+     ledger's "only fires for fediverse replies" is wrong. The port makes
+     it work.
+   - **English only** (owner, 2026-12-15). Prose's `es` translation and
+     the `locale` setting are not ported, which matches PRD §8 Q3 and
+     CLAUDE.md's "no i18n".
+2. **Fix Prose's defects.** No user depends on the old behaviour. Each
+   draft cites this decision:
    - Security:
      - the paywall in RSS and search snippets (26);
-     - admin-only settings, keys, categories, tiers, comps and API-token
-       management (17, 20, 31, 34, 35);
+     - admin-only categories, tiers, comps and API-token management (17,
+       31, 34, 35);
      - SendGrid verification failing closed (14, 41);
      - reply-mail moderation (48);
      - raster-only uploads, so an uploaded SVG is not stored XSS (20–23).
@@ -213,21 +204,26 @@ These are what draft 03 designs WebSocket Turbo Streams against.
    - Behaviour: pages go live when published (18); AI "Clear
      conversation" and escaped stream chunks (39); no `post.updated` on
      autosave (42); availability rejects malformed handles (44).
-
-   **The API and MCP sharing the admin's post rule:** writers can edit
-   any post in Prose's admin too (`admin/posts_controller.rb:63-64`).
-   Drafts 36 and 37 inherit whatever this decision sets for the admin.
-3. **The default drops** listed above (PWA and the ruby_llm leftovers).
-4. **Production storage:** Disk on a volume, or S3? Prose's
-   `deploy.yml` lists `AWS_*` secrets but `.kamal/secrets` does not.
-   This shapes draft 10.
-5. **Secrets in settings:** keep Prose's admin-editable Stripe and AI
-   keys, which need encrypted fields (05, 15), or move them to
-   environment variables? Draft 21 already leaves SendGrid in the
-   environment, as the port does today.
-   - Moving the keys removes 15 from 20's dependencies.
-   - **05 and 15 are still needed** if 42 (per-webhook signing secrets) or
-     46 (the generated ActivityPub key) is kept.
+   - The API and MCP share the admin's post rule (36, 37). Writers can
+     edit any post in Prose's admin (`admin/posts_controller.rb:63-64`),
+     so whatever the admin enforces applies to all three.
+   - **Writers edit only their own posts** (owner, 2026-12-15). Admins
+     edit every post. One query scope, `Post.editable(by:)` (new draft 57),
+     covers the admin, every page nested under a post, the API and MCP.
+3. **Default drops stand:** the PWA files, ruby_llm's `tool_calls` and
+   `models` tables, `Message` attachments, and `campaign_detail`. These
+   are dead code, not features. Decision 1 does not revive them.
+4. **Storage is Disk** on a volume that draft 51 backs up. S3 and object
+   storage are not built (01, 10, 51).
+5. **Stripe and AI keys come from environment variables**, not the
+   settings page. This deliberately diverges from Prose, which stores
+   them encrypted in `site_settings`. The keys are optional: without
+   them, the app boots with payments or AI off.
+   - Draft 20 no longer edits keys and no longer depends on 15.
+   - SendGrid was already in the environment (21).
+   - **05 and 15 stay**, because each outgoing webhook's signing secret
+     (42) and the generated ActivityPub private key (46) are stored per
+     record. 42 is 15's first consumer.
 
 **Left to an ADR, not the owner:**
 - the image-processing route: vips CLI shelled out in the container, or
@@ -245,7 +241,7 @@ These are what draft 03 designs WebSocket Turbo Streams against.
 Fenced out of M5 on purpose:
 - SQL anything;
 - a second server or a dedicated worker container (ADR 0040);
-- i18n beyond what decision 1 keeps;
+- i18n: the port is English only (decision 1);
 - rate limiting beyond Prose's three call sites (API and MCP at 60/min, the AP inbox at 300/min). Draft 12 builds the Mongo-backed limiter they share;
 - Ruby-side bug fixes in prose-rails itself.
 
@@ -279,10 +275,10 @@ parallel once the track-A designs they depend on land.
 | Track | Drafts | Closes with |
 |---|---|---|
 | A — Framework | 01–16, 54, 55, 56 | uploads and variants, JSON plus bearer auth plus rate limiting, broadcasts, webhook verification, encrypted fields, daily and delayed jobs, sanitizer v2, date-bucket counts, off-site redirects |
-| B — Admin parity | 17–26, #251, #255 | the Swift admin covers every content screen Prose's admin has |
+| B — Admin parity | 17–26, 57, #251, #255 | the Swift admin covers every content screen Prose's admin has |
 | C — Analytics | 27–29 | the dashboard shows real traffic and growth |
 | D — Money | 30–34 | a test-mode Stripe checkout grants a membership that unlocks a paid post |
-| E — Integrations | 35–48 | API, MCP, passkeys, AI, webhooks, exports, reading list and ActivityPub, as decision 1 keeps them |
+| E — Integrations | 35–48 | API, MCP, passkeys, AI, webhooks, exports, reading list and ActivityPub (all kept, decision 1) |
 | F — Production | 49, 51–53, #388 | importer retired, prose-swift deployed, parity inventory clean, Rails retired |
 
 **Critical path:**
@@ -318,7 +314,7 @@ are not reused).
 | 17-port-categories-admin-and-tag-picker | Port: categories admin and the post form's tag picker | medium | port | feature |  | — |
 | 18-port-pages-admin | Port: pages admin — list, write, autosave, publish and delete static pages | medium | port | feature |  | — |
 | 19-port-navigation-items | Port: navigation items — header, footer and social links, with their admin (move and reorder) | medium | port | feature |  | — |
-| 20-port-site-settings-admin | Port: site settings admin — name, appearance, typography, crawlers, OG image, and the Stripe and AI keys | high | port | feature |  | 15, 10 |
+| 20-port-site-settings-admin | Port: site settings admin — name, appearance, typography, crawlers, OG image, currency and AI models | high | port | feature |  | 10 |
 | 21-port-newsletter-settings-and-email-branding | Port: newsletter settings — email branding, header logo, preheader, footer and social links | medium | port | feature |  | 10 |
 | 22-port-admin-profile-and-avatar | Port: admin profile — name, handle, Markdown bio, links and an avatar with square variants | medium | port | feature |  | 10, 11 |
 | 23-port-featured-image-upload-and-variants | Port: featured image upload and its responsive WebP variants (post page, OG, related posts, digest) | high | port | feature |  | 10, 11 |
@@ -334,8 +330,8 @@ are not reused).
 | 33-port-stripe-webhook-and-daily-sync | Port: the Stripe webhook, `StripeWebhookJob`'s four events, and the daily `SyncStripeSubscriptionJob` | high | port | feature |  | 14, 08, 32 |
 | 34-port-memberships-admin-comps-and-revenue | Port: memberships admin (list, show, cancel), complimentary memberships, and the revenue dashboard | medium | port | feature |  | 31, 28 |
 | 35-port-api-tokens-admin | Port: API tokens — the `ApiToken` model and its admin page, with the raw token shown once and never stored or put in a cookie | high | port | feature |  | — |
-| 36-port-rest-api-v1 | Port: REST API v1 — posts (with publish, schedule, unpublish), categories, tags, site and assets, with bearer tokens, pagination headers, a 60/min rate limit and JSON errors | high | port | feature |  | 12, 35, 10 |
-| 37-port-mcp-endpoint | Port: the MCP endpoint — stateless Streamable HTTP at /mcp with Prose's 14 tools, on the API's bearer tokens | high | port | feature |  | 35, 36, 23 |
+| 36-port-rest-api-v1 | Port: REST API v1 — posts (with publish, schedule, unpublish), categories, tags, site and assets, with bearer tokens, pagination headers, a 60/min rate limit and JSON errors | high | port | feature |  | 12, 35, 10, 57 |
+| 37-port-mcp-endpoint | Port: the MCP endpoint — stateless Streamable HTTP at /mcp with Prose's 14 tools, on the API's bearer tokens | high | port | feature |  | 35, 36, 23, 57 |
 | 38-port-passkeys | Port: passkeys — register and remove in the admin, and discoverable-credential sign-in on the admin sign-in page | high | port | feature |  | 12 |
 | 39-port-ai-chat | Port: AI chat per post — Anthropic Messages API streamed over the `chat_<id>` broadcast | high | port | feature |  | 06, 13, 20 |
 | 40-port-ai-featured-images | Port: AI featured images — suggest a prompt, generate with Imagen or gpt-image, broadcast on `post_<id>_ai_image` | high | port | feature |  | 39, 23 |
@@ -354,13 +350,13 @@ are not reused).
 | 54-odm-date-bucketed-and-distinct-counts | ODM: count per UTC day or month, and distinct counts per group — the second aggregation shape ADR 0013 §9 deferred | medium | odm | feature | **yes** | — |
 | 55-queue-public-delayed-enqueue | Queue: public delayed enqueue — `enqueue(_:at:)` for ActivityPub's coalesced Update | medium | queue | gap |  | — |
 | 56-core-off-site-redirect-outcome | Core: an off-site 303 from a form action — `FormOutcome.redirect(toExternal:)` for Stripe Checkout | medium | core | gap | **yes** | — |
+| 57-port-writers-edit-only-their-own-posts | Port: writers edit only their own posts — one post rule for the admin, the REST API and MCP | medium | port | feature |  | — |
 
 **Counts:**
-- 55 drafts: 35 high, 17 medium, 3 low.
+- 56 drafts: 35 high, 18 medium, 3 low.
 - Nine carry `needs-adr` (01–07, 54, 56), so `/design-api` runs nine
   times. Draft 30 is a port-level design recorded in prose-swift.
-- Decision 1 can remove up to 13 (06, 36, 37, 39, 40, 42–48), and
-  decision 5 can shrink 05 and 15.
+- Decision 1 kept every draft (2026-12-15).
 
 ## Corrections found while drafting
 
@@ -399,13 +395,14 @@ Already folded into the facts above and into the drafts:
 
 ## Progress — suggested order of work
 
-- [ ] Owner decisions 1–5 recorded in this ledger, and dropped drafts deleted
+- [x] Owner decisions 1–5 recorded in this ledger (2026-12-15; nothing dropped)
+- [x] The `es` locale: out; English only (2026-12-15)
 **Wave 1: no dependencies; start together.** These are the designs, the two small gaps and the ports that need no new framework.
 - [ ] 01-design-attachments-storage-and-variants — `/design-api`
 - [ ] 02-design-json-and-bearer-auth — `/design-api` (includes the shared rate limiter)
 - [ ] 03-design-turbo-streams-over-websocket — `/design-api` (SSE or WebSocket; broker)
 - [ ] 04-design-webhook-signature-verification — `/design-api`
-- [ ] 05-design-encrypted-fields — `/design-api` (scope set by decisions 1 and 5)
+- [ ] 05-design-encrypted-fields — `/design-api` (per-record secrets for 42 and 46; not settings keys, decision 5)
 - [ ] 06-design-streaming-http — `/design-api` (may end "app code, not framework")
 - [ ] 07-design-sanitizer-attachments-and-embeds — `/design-api`
 - [ ] 54-odm-date-bucketed-and-distinct-counts — `/design-api` (extends 0013)
@@ -422,7 +419,8 @@ Already folded into the facts above and into the drafts:
 - [ ] 26-port-post-visibility-and-paywall
 - [ ] 27-port-page-view-tracking
 - [ ] 35-port-api-tokens-admin
-- [ ] 48-port-comment-replies-and-reply-mail — if decision 1 keeps it
+- [ ] 57-port-writers-edit-only-their-own-posts (before 36, 37)
+- [ ] 48-port-comment-replies-and-reply-mail
 
 **Wave 2: framework builds, as each ADR lands.**
 - [ ] 09-core-multipart-forms
@@ -455,7 +453,7 @@ Already folded into the facts above and into the drafts:
 - [ ] 33-port-stripe-webhook-and-daily-sync
 - [ ] 34-port-memberships-admin-comps-and-revenue
 
-**Wave 5: integrations, as decision 1 keeps them.**
+**Wave 5: integrations.**
 - [ ] 37-port-mcp-endpoint
 - [ ] 39-port-ai-chat
 - [ ] 40-port-ai-featured-images

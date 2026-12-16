@@ -44,11 +44,11 @@ with no subscriber (`fediverse_actor.rb:54-62`), so the job returns at
 the confirmed-subscriber check. A local reply needs a hand-crafted
 `comment[parent_comment_id]`. The M4 ledger's "it only fires for
 fediverse replies" is therefore wrong, and this draft does not depend on
-ActivityPub (46). Owner decision 1 should say whether to port the
-dormant feature as below, or drop it until a reply control exists. A
-reply button would be new UI, not Prose's, and is not proposed here.
+ActivityPub (46). Owner decision 1 (2026-12-15) keeps every feature, so
+the dormant feature is ported as below. A reply button would be new UI,
+not Prose's, and is not proposed here.
 
-**Prose defects (owner decision 2, which now leans to fixing):**
+**Prose defects, fixed (owner decision 2, 2026-12-15):**
 - The trigger is `after_create_commit`, so a pending (unapproved) reply
   would be mailed before moderation. The port mails only an approved
   reply: at create when approved, else when the admin approves it.
