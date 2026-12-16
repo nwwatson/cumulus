@@ -329,7 +329,7 @@ are not reused).
 | #437 (10) | Core/ODM: attachments and the storage service (per the ADR from draft 01) | high | core, odm | feature |  | 01, 09 |
 | #438 (11) | Risk: image variants with libvips in the container (Linux, timing, memory, WebP, failure modes) | high | view | risk |  | 01, 10 |
 | #439 (12) | Core: JSON responses, JSON bodies, bearer-token auth and rate limiting (per the ADR from draft 02) | high | core | feature |  | 02 |
-| #440 (13) | Core/View: Turbo Stream broadcasts over WebSocket (per the ADR from draft 03) | high | core, view | feature |  | 03 |
+| #440 (13) | Core/View: Turbo Stream broadcasts over server-sent events (per the ADR from draft 03) | high | core, view | feature |  | 03 |
 | #441 (14) | Core: inbound webhook signature verification — Stripe HMAC and SendGrid ECDSA (per the ADR from draft 04) | high | core | feature |  | 04 |
 | #442 (15) | ODM: encrypted fields for stored secrets (per the ADR from draft 05) | high | odm | feature |  | 05 |
 | #443 (16) | View: sanitizer preset for attachments and embeds, plus the M5 writer re-audit (per the ADR from draft 07) | high | view | feature |  | 07 |
@@ -452,7 +452,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #437 (10-core-attachments-and-storage)
 - [ ] #438 (11-risk-image-variants-with-vips)
 - [ ] #439 (12-core-json-and-bearer-auth)
-- [ ] #440 (13-core-websocket-turbo-streams)
+- [x] #440 (13-core-websocket-turbo-streams)
 - [x] #441 (14-core-webhook-signature-verification)
 - [x] #442 (15-odm-encrypted-fields) — `EncryptedString` + `configureEncryption()` (ADR 0073)
 - [x] #443 (16-view-sanitizer-attachments-and-embeds)

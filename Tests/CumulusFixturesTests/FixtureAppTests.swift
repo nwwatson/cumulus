@@ -80,30 +80,32 @@ struct FixtureAppTests {
 
     /// Five rows since #211 added the reminder form's `edit` and `update`
     /// (`update` answers PATCH and PUT), in their own group behind
-    /// `StartFormToken`.
-    @Test("the route table is the fixture's five routes")
-    func theRouteTableIsTheFixturesFiveRoutes() async throws {
+    /// `StartFormToken`; six since #440 added the broadcast stream route to
+    /// that group.
+    @Test("the route table is the fixture's six routes")
+    func theRouteTableIsTheFixturesSixRoutes() async throws {
         try await withApp(configure: CumulusFixtures.configure) { app in
             let table = app.cumulus.routeTable
-            #expect(table.map(\.method) == [.GET, .GET, .GET, .PATCH, .PUT])
+            #expect(table.map(\.method) == [.GET, .GET, .GET, .PATCH, .PUT, .GET])
             #expect(
                 table.map(\.path) == [
                     "/", "/notes/:title", "/reminders/:id/edit", "/reminders/:id", "/reminders/:id",
+                    "/live/streams",
                 ])
             #expect(
                 table.map(\.controller) == [
                     "PagesController", "NotesController", "RemindersController", "RemindersController",
-                    "RemindersController",
+                    "RemindersController", "Broadcasts",
                 ])
-            #expect(table.map(\.action) == [nil, "show", "edit", "update", "update"])
-            #expect(table.map(\.parameter) == [nil, "String", "String", "String", "String"])
-            #expect(table.map(\.constraint) == [nil, nil, nil, nil, nil])
+            #expect(table.map(\.action) == [nil, "show", "edit", "update", "update", nil])
+            #expect(table.map(\.parameter) == [nil, "String", "String", "String", "String", nil])
+            #expect(table.map(\.constraint) == [nil, nil, nil, nil, nil, nil])
             #expect(
                 table.map(\.filters) == [
                     ["LoadSiteContext"], ["LoadSiteContext"], ["StartFormToken"], ["StartFormToken"],
-                    ["StartFormToken"],
+                    ["StartFormToken"], ["StartFormToken"],
                 ])
-            #expect(table.map(\.checksFormToken) == [false, false, false, true, true])
+            #expect(table.map(\.checksFormToken) == [false, false, false, true, true, false])
             #expect(table.allSatisfy { $0.file == "CumulusFixtures/Routes.swift" })
         }
     }
