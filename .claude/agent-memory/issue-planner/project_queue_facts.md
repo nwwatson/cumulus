@@ -276,3 +276,18 @@ macOS 6.4.2 + Docker Desktop engine 29.8.2 linux/arm64)**
 
 Related: [[cumulus-odm-write-facts]], [[cumulus-fixture-and-test-facts]],
 [[cumulus-public-type-naming-facts]].
+
+**Recurring cadences (#435, planned 2026-12-16 on master e898a5e)**
+- `Recurring.Cadence` is switched on only inside `Recurring.swift` (`key`,
+  `latestTick`, `nextTick`); scheduler, store, boot check and
+  `runRecurring(at:)` read only `key`/`job`/`jobType` and the two tick
+  functions, so a new cadence is one file plus tests. Keys are stored
+  `_id`s: never change an existing arm.
+- `t0` in the queue tests is Friday 2027-01-15 08:00 UTC; trap tests are
+  exit tests with the stderr check inside `#if DEBUG`.
+- ADR 0040 carries in-place `*Amended YYYY-MM-DD (#N): …*` notes after the
+  amended sentence (lines 371, 475): that is the form for an issue that
+  says "update ADR 0040's line", not a rewrite.
+- The cumulus-conventions skill (queue paragraph, about line 461) repeats
+  the cadence list; issues tend not to name it. When parallel queue work
+  is in flight, leave it out and flag it as a follow-up.

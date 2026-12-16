@@ -3,4 +3,11 @@
 # html5lib 1.1, Python 3 venv at .build/oracle-venv
 # input: 622 corpus entries + 20,000 generated inputs (seed 0x165A417153),
 #        sanitized with HTMLSanitizer(embeds: [youTube])
-parsed=20622 outputs-with-findings=0
+# result then: parsed=20622 outputs-with-findings=0
+#
+# re-run 2026-12-16 for #443 (ADR 0075: tables kept; the oracle's grammar
+# learned tables and colspan/rowspan), on master e898a5e plus the #443
+# working tree; html5lib 1.1, Python 3.14.0
+# input: 624 corpus entries + 20,000 generated inputs (seed 0x165A417153),
+#        sanitized with HTMLSanitizer(embeds: [youTube])
+parsed=20624 outputs-with-findings=0

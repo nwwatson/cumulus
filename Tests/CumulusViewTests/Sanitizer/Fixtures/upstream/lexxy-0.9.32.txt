@@ -4,6 +4,8 @@
 # [client-allowed-attributes] = app/assets/javascript/lexxy.js line 7843 (ALLOWED_HTML_ATTRIBUTES)
 # [client-img-attributes] = lexxy.js line 7850 (DEFAULT_TAG_ATTRIBUTES.img)
 # [client-forbid-attributes] = lexxy.js line 7909 (FORBID_ATTR)
+# [client-attachment-attributes] = lexxy.js lines 16614-16615 (ATTACHMENT_ATTRIBUTES, the
+#   attributes the editor accepts on action-text-attachment); added 2026-12-16 for #443
 
 [server-added-tags]
 video
@@ -40,3 +42,19 @@ height
 [client-forbid-attributes]
 data-controller
 data-action
+
+[client-attachment-attributes]
+alt
+caption
+content
+content-type
+data-direct-upload-id
+data-sgid
+filename
+filesize
+height
+presentation
+previewable
+sgid
+url
+width

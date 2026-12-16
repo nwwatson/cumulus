@@ -35,6 +35,25 @@ extension SanitizerFixtures {
     /// are shared, the matching code is not.
     static let youTubeChecked = CanonicalGrammarChecker.Embed(
         host: youTubeHost, pathPrefix: youTubePathPrefix)
+
+    /// The tests' own equivalents of prose-swift's attachment kinds (app
+    /// code, ADR 0075's sample).
+    static let blob = HTMLSanitizer.AttachmentKind("blob")
+    static let xPost = HTMLSanitizer.AttachmentKind("x_post")
+    static let youTubeVideo = HTMLSanitizer.AttachmentKind("youtube_video")
+
+    /// prose-swift's `HTMLSanitizer.post` as ADR 0075 writes it: the YouTube
+    /// embed and four attachment kinds.
+    static let post = HTMLSanitizer(
+        embeds: [youTube], attachments: [blob, .remoteImage, xPost, youTubeVideo])
+
+    /// The same kinds, as `CanonicalGrammarChecker` reads them: the names are
+    /// shared, the grammar code is not.
+    static let attachmentKindNames = ["blob", "remote_image", "x_post", "youtube_video"]
+
+    /// The grammar `post`'s output is checked against.
+    static let postGrammar = CanonicalGrammarChecker.Grammar.richText(
+        embeds: [youTubeChecked], attachments: attachmentKindNames)
 }
 
 /// Expects `sanitize(input)` to be `expected`, compared as UTF-8 bytes
