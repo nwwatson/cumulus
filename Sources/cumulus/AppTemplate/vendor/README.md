@@ -12,6 +12,16 @@ bundler. Every file is MIT licensed.
 | `stimulus.min.js` | `@hotwired/stimulus` | 3.2.2 | stimulus-rails 1.3.4 |
 | `stimulus-loading.js` | stimulus-rails | 1.3.4 | stimulus-rails 1.3.4 |
 
+## What Cumulus relies on in Turbo
+
+Broadcasts (ADR 0071) use Turbo's own `<turbo-stream-source>` over
+server-sent events. In Turbo 8.0.23 that element opens an `EventSource` for
+any `src` that does not start with `ws:` or `wss:` (`StreamSourceElement`),
+and `StreamObserver` renders the string `data` of each `message` event, an
+SSE event with no `event:` field. Cumulus writes a relative `src` and
+events with no `event:` field, and leaves reconnecting to `EventSource`.
+After upgrading Turbo, check that both still hold.
+
 ## Updating
 
 From `vendor/javascript/`:

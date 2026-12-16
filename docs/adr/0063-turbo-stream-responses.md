@@ -327,6 +327,8 @@ Every `broadcast_*_to` and `turbo_stream_from` in Prose is admin and M5. M4
 needs no channel. The seed is on epic #22 (owner's decision 3 in the M4
 ledger), beside AI chat, its first consumer.
 
+*(ADR 0071: the broadcast channel is SSE; #440.)*
+
 ## Rails analogue and the divergence
 
 `respond_to { |f| f.turbo_stream { render turbo_stream: turbo_stream.append(…) }; f.html { redirect_to … } }`,

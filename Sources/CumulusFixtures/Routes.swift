@@ -9,6 +9,9 @@ enum Routes: RouteDefinition {
     static let notes = Resources(param: "title", show: NotesController.show)
     /// The form round trip (#211): its pages carry a form token.
     static let reminders = Resources(edit: RemindersController.edit, update: RemindersController.update)
+    /// The broadcast stream the edit page subscribes to (#440, ADR 0071).
+    static let live = Namespace("live")
+    static let streams = Broadcasts("streams", in: live)
 
     static var body: some RouteContent {
         Group(before: LoadSiteContext()) {
@@ -17,6 +20,7 @@ enum Routes: RouteDefinition {
         }
         Group(before: StartFormToken()) {
             reminders
+            streams
         }
     }
 }

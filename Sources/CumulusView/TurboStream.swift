@@ -25,6 +25,15 @@
 /// system tells a page from a component, so this is not checked (ADR 0063
 /// decision 4).
 ///
+/// **Broadcasts** are the second consumer (ADR 0071): a job hands the same
+/// values to `app.cumulus.streams.broadcast(to:_:)` (CumulusCore), which
+/// renders them once with the application's context and sends them to every
+/// page subscribed to the stream.
+///
+/// Markup comes only from a template. There is no raw-HTML factory and no
+/// `SafeHTML` overload; streamed text goes through ``append(_:text:)``,
+/// which escapes it.
+///
 /// Only `append` and `replace`, the two actions M4 uses. Others are added
 /// when an app needs one.
 public struct TurboStream: Sendable {
@@ -48,6 +57,16 @@ public struct TurboStream: Sendable {
     /// Rails analogue: `turbo_stream.append(target, …)`.
     public static func append(_ target: String, _ content: some Template) -> TurboStream {
         TurboStream(action: .append, target: target, content: content)
+    }
+
+    /// Appends `text`, HTML-escaped, to the element whose id is `target`:
+    /// `<` becomes `&lt;`, and Turbo appends a text node. For streamed text
+    /// such as an AI answer's chunks (ADR 0071 decision 7).
+    ///
+    /// Rails has no counterpart: Prose's `html:` chunk, which parsed model
+    /// output as HTML, is the defect this replaces.
+    public static func append(_ target: String, text: String) -> TurboStream {
+        TurboStream(action: .append, target: target, content: EscapedText(text: text))
     }
 
     /// Replaces the element whose id is `target`, itself included, with
@@ -74,5 +93,14 @@ public struct TurboStream: Sendable {
         buffer.raw(#""><template>"#)
         content.render(into: &buffer, context: context)
         buffer.raw("</template></turbo-stream>")
+    }
+}
+
+/// The content of ``TurboStream/append(_:text:)``: its text, escaped.
+private struct EscapedText: Template {
+    let text: String
+
+    func render(into buffer: inout HTMLBuffer, context: RenderContext) {
+        buffer.text(text)
     }
 }

@@ -81,4 +81,24 @@ struct TurboStreamTests {
                 + #"<img src="/assets/a-123.css"></form></template></turbo-stream>"#
         )
     }
+
+    @Test("append(_:text:) writes the text escaped inside <template>, never as markup")
+    func textChunkIsEscaped() {
+        let html = rendered(.append("x", text: "<img src=x onerror=alert(1)>"))
+        #expect(
+            html
+                == #"<turbo-stream action="append" target="x"><template>"#
+                + "&lt;img src=x onerror=alert(1)&gt;</template></turbo-stream>")
+        // Nothing between <template> and </template> opens a tag.
+        let inner = html.split(separator: "<template>")[1].split(separator: "</template>")[0]
+        #expect(!inner.contains("<"))
+    }
+
+    @Test("TurboStreamSource writes the subscription's path attribute-escaped")
+    func streamSourceMarkup() {
+        let source = TurboStreamSource(subscription: StreamSubscription(path: #"/streams?s=a&b"c"#))
+        #expect(
+            source.renderedHTML()
+                == #"<turbo-stream-source src="/streams?s=a&amp;b&quot;c"></turbo-stream-source>"#)
+    }
 }

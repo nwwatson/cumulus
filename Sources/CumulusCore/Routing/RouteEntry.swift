@@ -14,7 +14,8 @@ public struct RouteEntry: Sendable, Hashable {
     public let path: String
 
     /// The controller type's name, without any enclosing type:
-    /// `PostsController` for `Admin.PostsController`.
+    /// `PostsController` for `Admin.PostsController`. A ``Broadcasts`` row,
+    /// which has no controller, shows `Broadcasts`.
     public let controller: String
 
     /// The REST role for a `Resources`, `Resource`, `NestedResources` or

@@ -8,13 +8,17 @@ import Vapor
 /// The fixture's one write path: `update` decodes `Reminder.Draft` with
 /// `req.form`, saves, and answers Turbo with a stream replacing the form
 /// (#394, ADR 0063) and every other request with a 303, or answers 422 with
-/// the form re-rendered from the submitted values. `edit` returns the concrete
+/// the form re-rendered from the submitted values. The page subscribes to
+/// the `reminders` broadcast stream (#440, ADR 0071), so `edit` and the 422
+/// sign a subscription for it. `edit` returns the concrete
 /// `Rendered<RemindersEdit>`, not `some AsyncResponseEncodable`, which
 /// Swift 6.2.4 can hang on (#194).
 struct RemindersController: Controller {
     func edit(_ req: Request, id: String) async throws -> Rendered<RemindersEdit> {
         let reminder = try await Self.find(id, on: req.db)
-        return render(RemindersEdit(reminder: reminder, notes: try await Note.all(on: req.db), errors: []))
+        let notes = try await Note.all(on: req.db)
+        let updates = try Routes.streams.subscription(to: .reminders, on: req)
+        return render(RemindersEdit(reminder: reminder, notes: notes, errors: [], updates: updates))
     }
 
     func update(_ req: Request, id: String) async throws -> FormOutcome {
@@ -24,8 +28,10 @@ struct RemindersController: Controller {
             try await reminder.save(on: req.db)
         } catch let failed as ValidationFailed<Reminder> {
             let notes = try await Note.all(on: req.db)
-            return .invalid(
-                render(RemindersEdit(reminder: reminder, notes: notes, errors: failed.errors.fullMessages)))
+            let updates = try Routes.streams.subscription(to: .reminders, on: req)
+            let page = RemindersEdit(
+                reminder: reminder, notes: notes, errors: failed.errors.fullMessages, updates: updates)
+            return .invalid(render(page))
         }
         let notes = try await Note.all(on: req.db)
         return .stream(
