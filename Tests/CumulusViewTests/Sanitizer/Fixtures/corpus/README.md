@@ -10,7 +10,7 @@ object:
 | `source` | Who published the payload or technique, with its licence where it matters. |
 | `reference` | The URL the payload was taken from, plus the section, line, vector name, advisory or CVE. Every reference here was opened when the entry was written (2026-12-04). |
 | `input` | The payload, exactly as given to `sanitize`. |
-| `expected` | What `HTMLSanitizer(embeds: [youTube])` must return, byte for byte; in `comment.jsonl`, what `HTMLSanitizer.comment` must return. |
+| `expected` | What `HTMLSanitizer(embeds: [youTube])` must return, byte for byte; in `comment.jsonl`, what `HTMLSanitizer.comment` must return; in `attachments.jsonl`, what `SanitizerFixtures.post` (the YouTube embed and the attachment kinds `blob`, `remote_image`, `x_post`, `youtube_video`) must return. |
 
 For each entry of every file but `comment.jsonl` the test checks that the
 output is accepted by `CanonicalGrammarChecker` (the independent definition
@@ -25,6 +25,30 @@ remove.
 `HTMLSanitizer.comment` and the comment grammar only. It is never part of
 `CorpusEntry.all`, and has its own pinned count, `CorpusEntry.commentCount`.
 
+`attachments.jsonl` (ADR 0075, #443) is checked the same way against
+`SanitizerFixtures.post` and the rich-text grammar with the attachment
+kinds. Each entry also runs, with no `expected`, through `HTMLSanitizer()`,
+`HTMLSanitizer(embeds: [youTube])` and `HTMLSanitizer.comment` (threat
+T14): the output must hold no `<action-text-attachment`, be accepted by the
+grammar for that sanitizer, be a fixed point, and have nothing to remove.
+It is never part of `CorpusEntry.all`, and has its own pinned count,
+`CorpusEntry.attachmentsCount`.
+
+Every entry of the other files except `comment.jsonl` also runs through
+`SanitizerFixtures.post` and must give the same `expected`, with one
+recorded exception (`SanitizerCorpusTests.expectedUnderPost`):
+`regression-action-text-attachment`, whose `sgid="x"` is not a reference,
+so with attachment kinds the element is dropped with its `caption` text
+and the output is empty.
+
+Tables are kept since ADR 0075 decision 8, so three `owasp.jsonl`
+expectations changed on 2026-12-16: `owasp-050` is `<table></table>`,
+`owasp-051` is `<table><td></td></table>` and `owasp-051-verbatim` is
+`<table></table>` (each loses only its `background`). `owasp-050-verbatim`
+stays empty: U+00A0 is not tag whitespace, so its tag name is not `table`.
+The five `mxss.jsonl` tables sit inside `<math>`, which is dropped with
+its content, and stay empty.
+
 ## Sources and licences
 
 | File | Entries | Source | Licence and what was copied |
@@ -35,6 +59,7 @@ remove.
 | `entities.jsonl` | 33 | The HTML Standard's character reference states and the URL parser's stripping rules | Written here. Schemes hidden behind named, decimal, hex, zero-padded and semicolon-less references, leading controls, embedded tab/CR/LF, mixed case, `data:`, `//host`, U+00A0 before a scheme. |
 | `hotwire.jsonl` | 19 | Turbo handbook and attribute reference, Stimulus reference | Written here. `data-turbo-method`, `-confirm`, `-stream`, `-frame`, `-action`, Stimulus `data-controller`, `data-action`, targets, values and params, and the `turbo-frame`, `turbo-stream` and `turbo-stream-source` elements. |
 | `regressions.jsonl` | 37 | Cases found while planning, building and reviewing #16 | Written here. |
+| `attachments.jsonl` | 87 | ADR 0075's threat table (T2–T8, T10–T14) and #443's list, against Lexxy 0.9.32's built `lexxy.js` and prose-rails' partials | Written here, 2026-12-16. Reference grammar (kinds, ids, Rails signed ids, empty and doubled `:`), `content` holding markup (raw and JSON-encoded), nested and wrapped attachments, `url`/`href` with plain and obfuscated schemes, Hotwire and global attributes on the element, the oEmbed script and `data-conversation`, iframe hosts and `srcdoc`, captions with markup, value grammars (`content-type` incl. `image/*`, digits, `presentation`), duplicate attributes, oversized values, tables. Every id starts `attachment-`. |
 | `comment.jsonl` | 42 | The comment preset (#393, ADR 0065): Prose's `app/helpers/comments_helper.rb` at prose-rails `c176ff7`, ADR 0065's decisions, and swift-markdown's `HTMLFormatter.swift` at `ea1d88b` (Apache-2.0; output shapes only, no code copied) | Written here, 2026-12-15. Refused schemes (`javascript:` plain and obfuscated, `data:`, `vbscript:`) and kept ones; author `rel`/`target` in every spelling; the `gsub` matching `<a ` inside a value; raw HTML that swift-markdown passes through; destinations and titles it does not escape; its block and inline shapes; rich-text-only markup. Every id starts `comment-`. |
 
 Two cases the plan listed under regressions run in `HTMLSanitizerTests`

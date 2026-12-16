@@ -40,6 +40,17 @@ struct CorpusEntry: Decodable, Sendable, CustomTestStringConvertible {
 
     /// Every entry of `comment.jsonl`; empty if it fails to load.
     static let comment: [CorpusEntry] = (try? load(commentFile)) ?? []
+
+    /// ADR 0075's attachment file, whose `expected` is
+    /// `SanitizerFixtures.post`'s output (the YouTube embed and four
+    /// attachment kinds). Never part of `all`.
+    static let attachmentsFile = "attachments"
+
+    /// Pinned like `expectedCounts`. Bump it when you append a payload.
+    static let attachmentsCount = 87
+
+    /// Every entry of `attachments.jsonl`; empty if it fails to load.
+    static let attachments: [CorpusEntry] = (try? load(attachmentsFile)) ?? []
 }
 
 /// ADR 0031's adversarial corpus. Each payload is shown to produce inert
@@ -52,6 +63,15 @@ struct SanitizerCorpusTests {
     static let plain = HTMLSanitizer()
     static let post = HTMLSanitizer(embeds: [SanitizerFixtures.youTube])
 
+    /// The existing entries whose output under `SanitizerFixtures.post`
+    /// differs from their `expected` (which is written for no attachment
+    /// kinds). `regression-action-text-attachment` holds
+    /// `<action-text-attachment sgid="x" …>caption</action-text-attachment>`:
+    /// with no kinds the tag is stripped and `caption` kept; with kinds,
+    /// `sgid="x"` is not a reference, so the element is dropped with its
+    /// content (ADR 0075 decision 2; plan I3).
+    static let expectedUnderPost: [String: String] = ["regression-action-text-attachment": ""]
+
     @Test("each corpus file loads with its pinned count")
     func counts() throws {
         for (file, count) in CorpusEntry.expectedCounts {
@@ -60,6 +80,8 @@ struct SanitizerCorpusTests {
         #expect(CorpusEntry.all.count == CorpusEntry.expectedCounts.reduce(0) { $0 + $1.count })
         #expect(try CorpusEntry.load(CorpusEntry.commentFile).count == CorpusEntry.commentCount)
         #expect(CorpusEntry.comment.count == CorpusEntry.commentCount)
+        #expect(try CorpusEntry.load(CorpusEntry.attachmentsFile).count == CorpusEntry.attachmentsCount)
+        #expect(CorpusEntry.attachments.count == CorpusEntry.attachmentsCount)
     }
 
     @Test("every .jsonl file in the corpus directory is listed, so none is silently skipped")
@@ -71,13 +93,15 @@ struct SanitizerCorpusTests {
         .map { $0.deletingPathExtension().lastPathComponent }
         #expect(
             Set(files)
-                == Set(CorpusEntry.expectedCounts.map(\.file)).union([CorpusEntry.commentFile]))
+                == Set(CorpusEntry.expectedCounts.map(\.file)).union([
+                    CorpusEntry.commentFile, CorpusEntry.attachmentsFile,
+                ]))
     }
 
     @Test("every entry cites a source and a reference, and ids are unique")
     func citations() {
         var seen: Set<String> = []
-        for entry in CorpusEntry.all + CorpusEntry.comment {
+        for entry in CorpusEntry.all + CorpusEntry.comment + CorpusEntry.attachments {
             #expect(!entry.source.isEmpty, "\(entry.id) has no source")
             #expect(!entry.reference.isEmpty, "\(entry.id) has no reference")
             #expect(seen.insert(entry.id).inserted, "duplicate id \(entry.id)")
@@ -99,6 +123,49 @@ struct SanitizerCorpusTests {
             "output:   \(output)\nexpected: \(entry.expected)")
         #expect(Array(Self.post.sanitize(output).value.utf8) == Array(output.utf8), "not a fixed point")
         #expect(Self.post.removals(in: output) == [], "removals in the output")
+        // ADR 0075: the attachment kinds change nothing for the existing
+        // corpus, except where an entry holds the attachment element itself.
+        let withAttachments = SanitizerFixtures.post.sanitize(entry.input).value
+        let expectedWithAttachments = Self.expectedUnderPost[entry.id] ?? entry.expected
+        #expect(
+            Array(withAttachments.utf8) == Array(expectedWithAttachments.utf8),
+            "with attachments: \(withAttachments)\nexpected: \(expectedWithAttachments)")
+    }
+
+    @Test(
+        "each attachment payload is inert under post, as expected, a fixed point, with nothing to remove",
+        arguments: CorpusEntry.attachments)
+    func attachmentPayload(entry: CorpusEntry) {
+        let post = SanitizerFixtures.post
+        let output = post.sanitize(entry.input).value
+        #expect(
+            CanonicalGrammarChecker.violations(in: output, grammar: SanitizerFixtures.postGrammar) == [],
+            "output: \(output)")
+        #expect(
+            Array(output.utf8) == Array(entry.expected.utf8),
+            "output:   \(output)\nexpected: \(entry.expected)")
+        #expect(Array(post.sanitize(output).value.utf8) == Array(output.utf8), "not a fixed point")
+        #expect(post.removals(in: output) == [], "removals in the output")
+    }
+
+    /// ADR 0075 T14: with no attachment kinds, no attachment survives.
+    @Test(
+        "each attachment payload leaves no attachment without kinds, and is inert, a fixed point, with nothing to remove",
+        arguments: CorpusEntry.attachments)
+    func attachmentPayloadKindsOff(entry: CorpusEntry) {
+        let checked: [(HTMLSanitizer, CanonicalGrammarChecker.Grammar)] = [
+            (Self.plain, .richText(embeds: [])),
+            (Self.post, .richText(embeds: [SanitizerFixtures.youTubeChecked])),
+            (HTMLSanitizer.comment, .comment),
+        ]
+        for (sanitizer, grammar) in checked {
+            let output = sanitizer.sanitize(entry.input).value
+            #expect(!output.lowercased().contains("<action-text-attachment"), "output: \(output)")
+            #expect(
+                CanonicalGrammarChecker.violations(in: output, grammar: grammar) == [], "output: \(output)")
+            #expect(Array(sanitizer.sanitize(output).value.utf8) == Array(output.utf8), "not a fixed point")
+            #expect(sanitizer.removals(in: output) == [], "removals in the output")
+        }
     }
 
     @Test(
