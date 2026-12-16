@@ -126,11 +126,12 @@ let package = Package(
         // MARK: Fixture app (PRD §3) — the miniature integration app; see
         // Sources/CumulusFixtures/README.md for its inventory and growth rule.
         // Its views/ compile through the plugin on every build, so CI
-        // exercises the plugin on both platforms.
+        // exercises the plugin on both platforms. CumulusQueue for its one
+        // job, which broadcasts the fixture's stream (#440, ADR 0071).
         .target(
             name: "CumulusFixtures",
             dependencies: [
-                "CumulusCore", "CumulusView", "CumulusData", "CumulusMail", "CumulusTesting",
+                "CumulusCore", "CumulusView", "CumulusData", "CumulusMail", "CumulusQueue", "CumulusTesting",
                 .product(name: "Vapor", package: "vapor"),
             ],
             exclude: ["README.md"],
@@ -258,7 +259,8 @@ let package = Package(
         .testTarget(
             name: "CumulusFixturesTests",
             dependencies: [
-                "CumulusFixtures", "CumulusView", "CumulusData", "CumulusMail", "CumulusTesting",
+                "CumulusFixtures", "CumulusView", "CumulusData", "CumulusMail", "CumulusQueue",
+                "CumulusTesting",
                 .product(name: "VaporTesting", package: "vapor"),
                 .product(name: "MongoKitten", package: "MongoKitten"),
             ],

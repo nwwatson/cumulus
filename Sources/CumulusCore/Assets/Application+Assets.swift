@@ -114,6 +114,17 @@ extension Application {
             return RenderContext(
                 importmapTags: ImportmapTags.render(resolution), flash: flash, csrfToken: csrfToken)
         }
+
+        /// The `RenderContext` a broadcast renders with (ADR 0071
+        /// decision 3): the production manifest's asset paths, or logical
+        /// names outside production, and nothing else. No flash, no form
+        /// token, and no importmap tags in any environment: a broadcast is a
+        /// fragment inside `<template>`, never a page head. It reads
+        /// `application.storage` only, so it never throws and never scans
+        /// the load path.
+        func broadcastRenderContext() -> RenderContext {
+            RenderContext(assetPaths: state?.paths ?? [:])
+        }
     }
 }
 

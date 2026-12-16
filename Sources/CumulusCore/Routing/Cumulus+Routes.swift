@@ -89,6 +89,10 @@ extension Application.Cumulus {
         // The one call every app makes, so the base URL's boot refusal
         // (ADR 0042 decision 4) is installed here, once per application.
         installBaseURLBootHandler()
+        // The broadcast broker and the handler that ends its streams on
+        // shutdown (ADR 0071 decision 9), created while configuring so no
+        // request or job creates them lazily.
+        streams.installOnce()
     }
 
     /// Every route registered through ``routes(_:)``, in registration order,

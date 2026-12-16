@@ -684,3 +684,29 @@ No new dependency, no migration, no Mongo collection.
 - **Replay and `Last-Event-ID`.**
 - **Cross-process delivery**, until the second-server fence lifts.
 - **The AI provider's own stream:** ADR 0074, #433.
+
+## Amendment · 2026-12-16 (#440's implementation plan)
+
+This note records two choices made while planning #440. It does not change
+any decision above.
+
+- **The shutdown order needs a flag.** Decision 9 left the mechanism to
+  #440 and suggested "`QueueBootHandler` closes the streams last, plus
+  CumulusCore's own handler for an app with no queue". On its own that is
+  not enough. Vapor runs lifecycle shutdown handlers in reverse order of
+  registration, and Core's handler is registered at route collection, after
+  `queue.jobs` is set. So Core's handler would run first and close the
+  streams before the queue stops. #440 adds a `package` flag,
+  `streams.closesAfterQueue`. `JobQueue.installOnce()` sets it. Core's
+  handler then stands down, and `QueueBootHandler.shutdownAsync` calls
+  `streams.close()` after the worker stops. In an app with no queue, Core's
+  handler closes the streams. The order test runs with the app configured
+  in both orders.
+- **The shutdown test is split.** `shutdownClosesStreamsAfterQueue`
+  (CumulusQueueTests) keeps the first half: a job finishing in the grace
+  reaches the subscriber, then the stream ends. The second half, "a
+  subscribe after close gets `retry` and an end", moves to
+  `subscribeAfterCloseGetsRetryAndEnd` (CumulusCoreTests), because an app
+  cannot answer a request after `asyncShutdown()`. It calls
+  `streams.close()` directly instead. All sixteen test names in "The tests
+  #440 adds" still exist.

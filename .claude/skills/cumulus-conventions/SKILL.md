@@ -607,6 +607,27 @@ helper struct. A target that applies the plugin must link CumulusData (the
   request as before. `Routes.posts.path(slug).anchor("comment_1")` →
   `/posts/slug#comment_1` (Rails `anchor:`), and `query(_:)` after it still
   goes before the `#`.
+- Broadcasts (ADR 0071; Rails: `turbo_stream_from` plus
+  `broadcast_replace_to`), over server-sent events, in-process only:
+  - names: `extension StreamName { static let exports = StreamName("exports") }`;
+  - route: `static let adminStreams = Broadcasts("streams", in: admin)`,
+    listed in `body` inside the group whose filters guard it (`in:` is
+    required);
+  - the controller signs, the template renders:
+    `updates: try Routes.adminStreams.subscription(to: .exports, on: req)`
+    as a `StreamSubscription` prop, then
+    `<TurboStreamSource subscription={ updates } />`, one per page (pass
+    several names for several streams);
+  - a job sends `job.application.cumulus.streams.broadcast(to: .exports,
+    .replace("export_\(export.id.hexString)", AdminExportRow(export: export)))`:
+    no `try`, no `await`. Streamed text is `.append(target, text: chunk)`,
+    escaped; there is no raw-HTML factory;
+  - broadcast templates get asset paths only: no flash, no form token, no
+    importmap. A form in them posts through Turbo's `X-CSRF-Token` header,
+    never with `data-turbo="false"`. No replay: a late page misses earlier
+    broadcasts;
+  - test with `let exports = app.cumulus.streams.record(.exports)`, run the
+    job, then `try exports.received()` (a `RenderedTurboStreams`).
 - A form that updates or deletes POSTs to the member path with a hidden
   `_method` field: `patch`, `put` or `delete`, in a URL-encoded body only.
   The router reads it before any filter runs. Unknown value: 400. Action

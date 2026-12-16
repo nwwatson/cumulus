@@ -115,9 +115,14 @@ public struct JobQueue: Sendable {
     /// boot check and the worker's shutdown (``QueueBootHandler``), and
     /// `serve` wrapped so it starts the worker (``ServeCommandWithWorkers``).
     /// Called by every setter that gives the queue something to run.
+    ///
+    /// It also hands the closing of broadcast streams to the queue's
+    /// shutdown, so a job finishing inside its grace still reaches the open
+    /// pages (ADR 0071 decision 9).
     package func installOnce() {
         guard application.storage[QueueConfiguredKey.self] != true else { return }
         application.storage[QueueConfiguredKey.self] = true
+        application.cumulus.streams.closesAfterQueue = true
         application.lifecycle.use(QueueBootHandler())
         let commands = application.asyncCommands
         if let serve = commands.commands["serve"] {
