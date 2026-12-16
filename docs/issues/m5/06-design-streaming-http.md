@@ -79,8 +79,10 @@ The ADR must decide:
    connection close. `AiResponseJob` is not idempotent: a retry asks
    again and could save a second assistant message. Decide what draft 39
    must do about it.
-6. **Secrets.** The API key in a header, never logged (decision 5 and
-   drafts 05/15 decide where it is stored).
+6. **Secrets.** The API key in a header, never logged. The key is
+   `ANTHROPIC_API_KEY` from the environment (owner decision 5,
+   2026-12-15), not an encrypted setting. The job reads it when it runs;
+   it is never in the job's stored payload.
 7. **Testing.** A local server in the test process that streams fixed
    SSE bytes, split at awkward boundaries; never the real API.
 
@@ -111,5 +113,5 @@ files) carries the tests.
   broadcasts use SSE).
 - MCP's streamable HTTP transport (draft 37): Prose answers it whole.
 - Non-streaming AI calls and image generation (drafts 39, 40).
-- Prose's raw-HTML chunk append, an owner decision 2 defect handled in
-  drafts 03 and 39.
+- Prose's raw-HTML chunk append, a Prose defect the owner decided to fix
+  (owner decision 2, 2026-12-15), handled in drafts 03 and 39.

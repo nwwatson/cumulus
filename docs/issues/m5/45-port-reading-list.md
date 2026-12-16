@@ -4,7 +4,7 @@ labels: [complexity:medium, area:port, kind:feature]
 depends_on: [12-core-json-and-bearer-auth]
 ---
 ## Milestone & why now
-M5, track E, kept only if owner decision 1 keeps the reading list.
+M5, track E, kept (owner decision 1, 2026-12-15).
 prose-swift has no bookmarks, no `/reading-list` page and no masthead
 link.
 

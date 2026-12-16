@@ -4,7 +4,7 @@ labels: [complexity:high, area:port, kind:feature]
 depends_on: [12-core-json-and-bearer-auth, 15-odm-encrypted-fields, 20-port-site-settings-admin, 42-port-outgoing-webhooks]
 ---
 ## Milestone & why now
-M5, track E, kept only if owner decision 1 keeps ActivityPub. prose-swift
+M5, track E, kept (owner decision 1, 2026-12-15). prose-swift
 has none; its markers: `app/views/components/comment_row.html:10` and
 `app/views/admin/comments/index.html:34` (the fediverse badges),
 `app/controllers/admin/AdminCommentsController.swift:10-12` (the Pending
@@ -15,7 +15,11 @@ Prose's behaviour (all under `activity_pub/`, 404 while
 - **Settings** (`site_setting/activity_pub_configuration.rb`): toggle,
   username (`[a-z0-9_]{1,30}`, stripped, downcased, `@` dropped), an
   RSA-2048 key pair generated when federation is first enabled and never
-  rotated (`:12-14,27-32`); the private key is encrypted.
+  rotated (`:12-14,27-32`); the private key is encrypted. The toggle and
+  username are the fediverse section of the settings page, which is why
+  this draft depends on 20; the private key is generated, never typed, so
+  it is an encrypted field (15), not an environment variable as the
+  Stripe and AI keys are (owner decision 5, 2026-12-15).
 - **Documents:** webfinger (`webfinger_controller.rb`: `acct:user@host`
   or the actor URL, `application/jrd+json`, CORS `*`); the actor
   (`actor_serializer.rb`: Person, inbox, outbox, followers, following,

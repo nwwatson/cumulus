@@ -66,7 +66,7 @@ Divergences:
   `HTMLSanitizer.comment` (ADR 0065), the Markdown-in preset;
 - the avatar must be a raster image (JPEG, PNG, GIF, WebP): Prose accepts
   any file, and an uploaded SVG served from the site's origin is a stored
-  XSS. Owner decision 2 leans to "fix", as Prose never ran in production;
+  XSS. The owner decided to fix this (owner decision 2, 2026-12-15);
 - a blank handle clears it (nil), rather than failing: the sparse unique
   index (`Identity.swift:31`) needs nil, not `""`.
 

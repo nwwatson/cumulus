@@ -4,7 +4,7 @@ labels: [complexity:high, area:port, kind:feature]
 depends_on: [10-core-attachments-and-storage, 13-core-websocket-turbo-streams]
 ---
 ## Milestone & why now
-M5, track E, kept only if owner decision 1 keeps exports. prose-swift has
+M5, track E, kept (owner decision 1, 2026-12-15). prose-swift has
 no export.
 
 Prose's behaviour:

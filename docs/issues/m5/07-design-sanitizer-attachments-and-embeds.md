@@ -82,11 +82,13 @@ The ADR must decide:
    not allowed in the stored body.
 6. **Markdown writers.** API and MCP Markdown with raw HTML is passed
    through `HTMLSanitizer.post` on save, like an admin body. Decide
-   whether raw HTML in API Markdown is kept (Prose) or escaped; pending
-   owner decision 2 only if the owner treats it as a defect.
+   whether raw HTML in API Markdown is kept (Prose) or escaped. It is
+   not a ledger-listed defect, so owner decision 2 (fix the listed
+   defects, 2026-12-15) does not settle it; the ADR does.
 7. **`class` with non-admin writers.** ADR 0031 kept `class` for Lexxy and
    flagged it for review "before M5 adds non-admin writers". API tokens
-   belong to users who may be writers (owner decision 2's role question).
+   belong to users who may be writers, held to the admin's post rule
+   (owner decision 2, 2026-12-15; draft 36).
    Decide whether `class` stays.
 8. **Newsletters.** Newsletter bodies use the same rich text
    (`newsletter.rb:11`) and render into mail. Decide how attachments

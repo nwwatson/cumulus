@@ -44,8 +44,12 @@ Prose's behaviour:
 are no longer on `Subscription`, so checkout activation raises after
 creating the row and the daily sync never updates anything; and
 `invoice.payment_failed` reads a moved field, gets nil, and marks a
-**complimentary** membership `past_due`. Pending owner decision 2, the
-port reads draft 30's pinned shapes instead of copying either bug.
+**complimentary** membership `past_due`. The owner decided to fix
+Prose's defects (owner decision 2, 2026-12-15): the port reads draft 30's
+pinned shapes instead of copying either bug.
+
+The webhook secret is `STRIPE_WEBHOOK_SECRET` from the environment, not
+an encrypted site setting as in Prose (owner decision 5, 2026-12-15).
 
 ## App-developer API
 App code:
@@ -55,7 +59,7 @@ Group(formToken: .skip) {
 }
 
 func create(_ req: Request) async throws -> Response {
-    let event = try req.verifyStripeSignature(secret: site.stripeWebhookSecret)  // draft 14's API
+    let event = try req.verifyStripeSignature(secret: Environment.get("STRIPE_WEBHOOK_SECRET"))  // draft 14's API
     try await req.queue.enqueue(StripeWebhookJob(type: event.type, object: event.dataObject))
     return Response(status: .ok)
 }
@@ -74,7 +78,8 @@ current API's fields (above), and a missing webhook secret answers 400
       route takes no form token. Test.
 - [ ] Rejected with 400 and nothing enqueued: missing header, no `v1`,
       wrong secret, a body changed by one byte, a timestamp older than
-      300 s (replay), malformed JSON, and no webhook secret configured.
+      300 s (replay), malformed JSON, and `STRIPE_WEBHOOK_SECRET` unset
+      (the app still boots).
       One test each. The compare is draft 14's constant-time one.
 - [ ] An event whose `api_version` differs from draft 30's pinned version
       is handled per draft 30's decision (logged, and refused if it says
@@ -95,12 +100,13 @@ current API's fields (above), and a missing webhook secret answers 400
 - [ ] `invoice.payment_failed` finds the membership through
       `parent.subscription_details.subscription`; an invoice with no
       subscription changes nothing, and a complimentary membership is
-      never touched. Test (the regression for the Prose bug, pending
-      owner decision 2).
+      never touched. Test (the regression for the Prose bug, owner
+      decision 2).
 - [ ] The daily job is registered at 03:00 (in the app's configured
       time zone, as Prose's cron is); it syncs only current memberships
       with a subscription id; one stubbed Stripe failure is logged and
-      the rest still sync. Tests.
+      the rest still sync. With payments not configured it does nothing,
+      as Prose's does (`sync_stripe_subscription_job.rb:5`). Tests.
 - [ ] Log lines carry the event type and membership id, never the
       secret, the signature or the customer's email. Test on the log.
 - [ ] Manual check, recorded in the PR: with Stripe test keys and the

@@ -96,9 +96,17 @@ The decision must answer:
    how the port checks it (the event's `api_version` field) and what it
    does on a mismatch (log and answer 400, so Stripe retries after the
    dashboard is fixed).
-4. **Where the keys come from.** `SiteSetting` (encrypted, draft 15) or
-   environment variables, per owner decision 5. The client takes the key
-   as a value either way.
+4. **Where the keys come from.** Environment variables:
+   `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` and
+   `STRIPE_WEBHOOK_SECRET` (owner decision 5, 2026-12-15). This is a
+   deliberate divergence: Prose stores them encrypted in `site_settings`
+   (`site_setting/payment_configuration.rb:7-9`) and edits them on the
+   settings page. "Payments configured" means `STRIPE_SECRET_KEY` and
+   `STRIPE_PUBLISHABLE_KEY` are both set and non-empty, Prose's rule
+   (`payment_configuration.rb:14-16`) over the environment. The keys are
+   optional: the app boots without them, and payments are off. Decide
+   whether they are read once at boot into a value on the application
+   or per use; the client takes the key as a value either way.
 5. **Errors.** A typed `StripeError` (HTTP status, Stripe `type`,
    `code`, `message`); never the secret key or the request body in a log
    line.
@@ -110,8 +118,9 @@ The decision must answer:
 `PaymentService::Stripe` over the `stripe` gem. Divergences: no
 `PaymentService::Base` abstraction (Stripe is the only provider; prime
 directive 2), typed responses holding only the fields Prose reads, and
-the current API's field locations instead of the broken ones (owner
-decision 2 recommends this).
+the current API's field locations instead of the broken ones (the owner
+decided to fix Prose's defects, owner decision 2, 2026-12-15); keys from
+the environment, not site settings (owner decision 5, 2026-12-15).
 
 ## Acceptance Criteria
 - [ ] The decision is written down (in prose-swift, as the doc comment
@@ -127,8 +136,8 @@ decision 2 recommends this).
       `items.data[0].price.id`, `items.data[0].current_period_start/end`,
       and invoice `parent.subscription_details.subscription`.
 - [ ] It records the two Prose defects above (with this issue's file:line
-      evidence) and the port's behaviour for each, pending owner
-      decision 2.
+      evidence) and the port's behaviour for each: fixed, per owner
+      decision 2 (2026-12-15).
 - [ ] If a library is chosen after all, the prose-swift `Package.swift`
       entry and its reason are part of the decision; Cumulus's graph is
       unchanged.

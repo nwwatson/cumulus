@@ -25,6 +25,10 @@ prose-swift deployable to the public internet on its own.
 - Secrets in `deploy.yml` (:41–50): `SECRET_KEY_BASE`, the three
   `ACTIVE_RECORD_ENCRYPTION_*`, `SMTP_PASSWORD` and four `AWS_*`.
   `.kamal/secrets` defines only the first five, so the `AWS_*` are missing.
+  The port needs none of the `AWS_*`: storage is Disk on a volume (owner
+  decision 4, 2026-12-15). The `ACTIVE_RECORD_ENCRYPTION_*` keys are
+  replaced by whatever key source draft 05's ADR picks for the encrypted
+  fields (42's signing secrets, 46's ActivityPub key).
 - Env vars read but not listed in `deploy.yml`:
   `SENDGRID_WEBHOOK_VERIFICATION_KEY` (`webhooks/sendgrid_controller.rb:16`).
 - Env vars commented out in `deploy.yml`: `WEBAUTHN_ORIGIN` and
@@ -100,17 +104,26 @@ not in the app. URL safety already comes from `baseURL` (ADR 0042 d4).
       - `APP_URL`;
       - the SendGrid verification key;
       - the WebAuthn RP ID and origin (chosen for the production domain; nothing to match);
-      - storage credentials;
       - backup credentials;
-      - the Stripe and AI keys, if decision 5 moves them to env.
-      No secret is committed, and the app refuses to boot when a required
-      one is missing (test per secret).
-- [ ] Storage follows owner decision 4. **Disk:** the storage volume is
-      named in the backup. **S3:** credentials and bucket come from
-      secrets, and a test upload and read pass on the deployed host.
+      - the encrypted-field key, if draft 05's ADR picks one separate
+        from `SECRET_KEY_BASE`;
+      - `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` and
+        `STRIPE_WEBHOOK_SECRET` (drafts 30–33);
+      - `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` and `OPENAI_API_KEY`
+        (drafts 39, 40).
+      The Stripe and AI keys are environment variables, not admin
+      settings (owner decision 5, 2026-12-15), and they are optional: the
+      app boots without them with payments or AI off, and the table marks
+      them optional. No secret is committed, and the app refuses to boot
+      when a required one is missing (test per required secret; a test
+      that boot succeeds with no Stripe or AI key).
+- [ ] Storage is Disk on the `uploads` volume (owner decision 4,
+      2026-12-15). Draft 10's Disk root, variants included, is on that
+      volume, the volume is named in the backup, and a test upload and
+      read pass on the deployed host.
 - [ ] Mongo backups:
-      - a scheduled `mongodump --archive --gzip` (plus the uploads volume
-        if Disk) is copied off the host;
+      - a scheduled `mongodump --archive --gzip` plus an archive of the
+        `uploads` volume is copied off the host;
       - retention is stated;
       - the backup does not stop the app.
 - [ ] A restore drill is recorded in the README:
@@ -142,3 +155,4 @@ not in the app. URL safety already comes from `baseURL` (ADR 0042 d4).
   Nothing in Prose pulls a proxy into generated apps. File one if this
   deploy shows a generic need.
 - CDN, monitoring, alerting.
+- S3 or any object storage: not built (owner decision 4).

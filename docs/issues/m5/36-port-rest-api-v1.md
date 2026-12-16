@@ -1,10 +1,10 @@
 ---
 title: "Port: REST API v1 — posts (with publish, schedule, unpublish), categories, tags, site and assets, with bearer tokens, pagination headers, a 60/min rate limit and JSON errors"
 labels: [complexity:high, area:port, kind:feature]
-depends_on: [12-core-json-and-bearer-auth, 35-port-api-tokens-admin, 10-core-attachments-and-storage]
+depends_on: [12-core-json-and-bearer-auth, 35-port-api-tokens-admin, 10-core-attachments-and-storage, 57-port-writers-edit-only-their-own-posts]
 ---
 ## Milestone & why now
-M5, track E, kept or dropped by owner decision 1. prose-swift has no
+M5, track E, kept (owner decision 1, 2026-12-15). prose-swift has no
 JSON API; `Post+Notifiable.swift:12` marks the API's publish path
 `TODO(M5)`.
 
@@ -49,8 +49,12 @@ under paywall leaks and missing role checks. Every token belongs to a
 API shows paid bodies only to people who can already read them. And the
 web admin also lets a writer edit or delete any post
 (`admin/posts_controller.rb:63-64`). So the API is not weaker than the
-admin today; the fix is to make both use one rule. Whatever decision 2
-gives writers in the admin, the API applies the same check.
+admin today; the fix is to make both use one rule. The owner decided to
+fix Prose's defects (owner decision 2, 2026-12-15), so the API applies
+exactly the admin's post rule, in shared code: whatever the admin allows
+a writer, the API allows, and no more. The owner set that rule on
+2026-12-15: **writers edit only their own posts**. It is built once in draft
+57 as `Post.editable(by:)`.
 
 ## App-developer API
 App code, on draft 12's JSON and bearer API:
@@ -100,8 +104,11 @@ func create(_ req: Request) async throws -> JSONOutcome {      // names from dra
       `SendPostNotificationsJob` once (`notifySubscribersIfNewlyPublished`),
       and a second publish enqueues nothing. Schedule rejects bad and
       past times with 422. Unpublish clears `publishedAt`. Tests.
-- [ ] A writer's token is held to exactly the post rule the admin uses
-      (shared code, not a copy), per owner decision 2. Test for both roles.
+- [ ] A writer's token is held to exactly the post rule the admin uses:
+      every post lookup goes through draft 57's `Post.editable(by:)`, not
+      a copy. A writer's token on another writer's post answers 404 for
+      show-for-edit, update, delete, publish, schedule and unpublish.
+      Tests for both roles.
 - [ ] Assets accept multipart and base64; a body with neither is 422;
       invalid base64 is 422; the size limit is draft 10's, and a larger
       body is 413. Tests.

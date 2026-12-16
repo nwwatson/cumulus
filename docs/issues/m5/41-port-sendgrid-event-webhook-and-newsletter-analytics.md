@@ -47,7 +47,7 @@ Prose's behaviour:
   `engagement` `active` keeps subscribers with a delivery opened or
   clicked and sent in the last 90 days; `inactive` keeps the rest.
 
-**Prose defect (new; owner decision 2, which now leans to fixing):** the
+**Prose defect (new; fixed, owner decision 2, 2026-12-15):** the
 fail-open check when the key is unset. The port fails closed.
 
 ## App-developer API

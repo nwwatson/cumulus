@@ -73,7 +73,8 @@ dependencies on 12 and 16 are not needed:
   and the request is URL-encoded (`url=…`), as the port's autosave does,
   so draft 12 is not needed.
 - **TLS:** default certificate verification. Prose's flag reset is not
-  ported (a ledger-listed defect; owner decision 2 leans to "fix").
+  ported (a ledger-listed defect the owner decided to fix, owner
+  decision 2, 2026-12-15).
 
 ## Acceptance Criteria
 - [ ] `XPost` and `YouTubeVideo` models with unique `url` indexes; the URL

@@ -4,7 +4,7 @@ labels: [complexity:high, area:port, kind:feature]
 depends_on: [15-odm-encrypted-fields]
 ---
 ## Milestone & why now
-M5, track E, kept only if owner decision 1 keeps outgoing webhooks.
+M5, track E, kept (owner decision 1, 2026-12-15).
 prose-swift has none. Its `TODO(M5)` markers this resolves:
 - `app/models/Subscriber+Authentication.swift:89` and
   `app/models/Subscriber.swift:33-34`: `subscriber.created`;
@@ -46,7 +46,7 @@ Prose's behaviour:
   once through `flash[:raw_secret]`; `webhook_deliveries#index` shows the
   newest 50.
 
-**Prose defects (owner decision 2, which now leans to fixing):**
+**Prose defects, fixed (owner decision 2, 2026-12-15):**
 - `post.updated` fires on every autosave of a published post. The port
   emits it only for a non-autosave save.
 - `comment.created` fires for unapproved fediverse comments
@@ -73,8 +73,7 @@ certificate checks) and redirects disabled, one short-lived client per
 delivery. DNS resolution is `getaddrinfo` in app code; Cumulus has no
 resolver API. `X-Prose-Delivery` is a UUID stored in the job, stable
 across retries (Prose used `job_id`; `JobContext` exposes no job id).
-The guard is shared with draft 46. If owner decision 1 drops this draft
-and keeps 46, 46 takes over the guard criteria.
+The guard is shared with draft 46, which reuses it.
 
 ## Acceptance Criteria
 - [ ] `Webhook` and `WebhookDelivery` models; the secret is an encrypted

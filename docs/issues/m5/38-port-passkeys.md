@@ -81,7 +81,7 @@ func verify(_ req: Request) async throws -> JSONOutcome {          // names from
 
 ## Rails analogue / deliberate divergence
 `webauthn-ruby` becomes swift-webauthn. Divergences, per owner decision 2
-leaning to fixes: registration asks for a resident key
+(2026-12-15, fix): registration asks for a resident key
 (`residentKey: required`), so every passkey registered here works for
 the discoverable sign-in; the challenge is single-use server-side, not
 a cookie value (Cumulus cookies are signed, not encrypted, ADR 0029).

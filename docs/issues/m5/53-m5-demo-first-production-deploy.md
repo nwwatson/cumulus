@@ -94,6 +94,7 @@ own tests.
 
 ## Out of scope
 - Moving any data from Rails (49 retired the importer).
-- Live-mode Stripe charges. Test mode proves the flow, and switching keys
-  is an operator step recorded in the README.
+- Live-mode Stripe charges. Test mode proves the flow, and switching to
+  live keys is an operator step recorded in the README: changing the
+  `STRIPE_*` environment variables (owner decision 5, 2026-12-15).
 - Monitoring, alerting and a CDN (51's fence).

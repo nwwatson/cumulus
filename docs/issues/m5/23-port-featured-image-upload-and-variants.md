@@ -61,8 +61,8 @@ back to posting `FormData` as Prose does, dropping empty file inputs, and
 `has_one_attached` plus `ImageOptimizationHelper`. Divergences:
 - uploads must be raster images (JPEG, PNG, GIF, WebP) within draft 10's
   size cap. Prose accepts any file; an SVG served from the site's origin is
-  a stored XSS. Owner decision 2 leans to "fix", as Prose never ran in
-  production;
+  a stored XSS. The owner decided to fix this (owner decision 2,
+  2026-12-15);
 - whether variants are made on upload or on first request is draft 01's
   decision; this draft only needs each URL to answer the right bytes.
 
