@@ -1,6 +1,6 @@
 # 0083 — Stripe is app code: raw HTTP through Vapor's Client, pinned to one API version, keys from the environment
 
-**Status:** proposed · 2026-12-16
+**Status:** accepted · 2026-12-16
 
 Issue #457 (draft 30). Verdict: **app code in prose-swift; Cumulus changes
 nothing.** prose-swift talks to Stripe through Vapor's `Client` with no new
