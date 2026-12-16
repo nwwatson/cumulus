@@ -133,6 +133,41 @@ struct QueueRecurringTests {
         }
     }
 
+    @Test(
+        "a daily schedule records its past tick, then enqueues one job per daily tick, and once for several missed days"
+    )
+    func dailyScheduleEnqueuesOncePerDay() async throws {
+        let schedule = Recurring.daily(hour: 8, RecordingJob(token: newToken()))
+        try await withQueue(jobs: [], recurring: [schedule]) { app, db async throws in
+            let queue = app.cumulus.queue
+            try await queue.runDueSchedules(at: seconds(-1), unseen: .recordOnly, on: db)
+            #expect(try await JobRecord.count(on: db) == 0)
+            let raw = try #require(try await recurringDocument(schedule.key, on: db))
+            #expect(raw["_id"] as? String == "RecordingJob daily 08:00")
+            #expect(try await lastRunAt(schedule.key, on: db) == seconds(-86_400))
+
+            try await queue.runDueSchedules(at: t0, unseen: .recordOnly, on: db)
+            let first = try await storedJobs(db)
+            #expect(first.count == 1)
+            #expect(first.first?.availableAt == t0)
+            #expect(try await lastRunAt(schedule.key, on: db) == t0)
+
+            for offset in [3_600.0, 86_399] {
+                try await queue.runDueSchedules(at: seconds(offset), unseen: .recordOnly, on: db)
+                #expect(try await JobRecord.count(on: db) == 1)
+                #expect(try await lastRunAt(schedule.key, on: db) == t0)
+            }
+
+            try await queue.runDueSchedules(at: seconds(86_400), unseen: .recordOnly, on: db)
+            #expect(try await JobRecord.count(on: db) == 2)
+            #expect(try await lastRunAt(schedule.key, on: db) == seconds(86_400))
+
+            try await queue.runDueSchedules(at: seconds(4 * 86_400 + 5), unseen: .recordOnly, on: db)
+            #expect(try await JobRecord.count(on: db) == 3)
+            #expect(try await lastRunAt(schedule.key, on: db) == seconds(4 * 86_400))
+        }
+    }
+
     @Test("a pass after ten missed ticks enqueues the job once, for the latest past tick")
     func missedTicksRunOnceLate() async throws {
         let schedule = Recurring.everyMinute(RecordingJob(token: newToken()))
