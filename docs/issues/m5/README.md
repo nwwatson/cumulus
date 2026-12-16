@@ -454,7 +454,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #439 (12-core-json-and-bearer-auth)
 - [ ] #440 (13-core-websocket-turbo-streams)
 - [x] #441 (14-core-webhook-signature-verification)
-- [ ] #442 (15-odm-encrypted-fields)
+- [x] #442 (15-odm-encrypted-fields) — `EncryptedString` + `configureEncryption()` (ADR 0073)
 - [x] #443 (16-view-sanitizer-attachments-and-embeds)
 - [ ] #496 — prose-swift: PostSanitizerTests and README keep tables; `.post` names its attachment kinds (follow-up from #443)
 - [ ] #455 (28-port-traffic-and-growth-dashboards)
