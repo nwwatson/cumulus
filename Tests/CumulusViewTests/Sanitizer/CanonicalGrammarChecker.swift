@@ -25,7 +25,19 @@ import Testing
 ///   that is exactly `https://` + an embed's host + its path prefix + an id
 ///   of 1–64 bytes from `[A-Za-z0-9_-]`;
 /// - balanced tags, `<iframe …>` followed at once by `</iframe>`, depth at
-///   most 256.
+///   most 256;
+/// - tables (ADR 0075 decision 8): `table thead tbody tfoot tr th td
+///   caption`, with `colspan`/`rowspan` on `th`/`td` of 1 to 4 digits and at
+///   most 1000;
+/// - `<action-text-attachment …>` (ADR 0075 decision 2) only when the
+///   sanitizer had attachment kinds, followed at once by its end tag, with
+///   only `sgid content-type url caption alt filename filesize width height
+///   presentation` (no `class`, `title` or `lang`); `content-type` required,
+///   `type/subtype` from `[a-z0-9.+-]` of at most 127 bytes, or exactly
+///   `image/*` (the amendment of 2026-12-16); `sgid` of a listed kind other
+///   than `remote_image`, `:` and 1–64 bytes of `[A-Za-z0-9_-]`; without
+///   `sgid`, `remote_image` listed and a non-empty `url` with an image
+///   scheme; never `url` with `sgid`; `presentation` exactly `gallery`.
 ///
 /// The comment grammar (ADR 0065) is narrower, with its own lists typed
 /// again from that ADR: the 15 elements of Prose's `ALLOWED_TAGS` (`br` the
@@ -48,8 +60,8 @@ enum CanonicalGrammarChecker {
     /// Which output grammar to check against.
     enum Grammar {
         /// ADR 0031: the rich-text grammar, with the embeds the sanitizer
-        /// was given.
-        case richText(embeds: [Embed])
+        /// was given, and (ADR 0075) the attachment kind names it was given.
+        case richText(embeds: [Embed], attachments: [String] = [])
         /// ADR 0065: the comment preset's grammar.
         case comment
     }
@@ -61,6 +73,8 @@ enum CanonicalGrammarChecker {
         "dfn", "div", "dl", "dt", "em", "figcaption", "figure", "h1", "h2", "h3", "h4", "h5", "h6", "hr",
         "i", "img", "ins", "kbd", "li", "mark", "ol", "p", "pre", "samp", "small", "span", "strong", "sub",
         "sup", "time", "tt", "ul", "var", "iframe",
+        // ADR 0075 decision 8
+        "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption",
     ]
     static let voidElements: Set<String> = ["br", "hr", "img"]
     static let everywhere: Set<String> = ["class", "title", "lang"]
@@ -72,10 +86,17 @@ enum CanonicalGrammarChecker {
         "ins": ["cite", "datetime"],
         "time": ["datetime"],
         "h2": ["id"], "h3": ["id"], "h4": ["id"],
+        "th": ["colspan", "rowspan"], "td": ["colspan", "rowspan"],
         "iframe": ["src", "width", "height", "frameborder", "allowfullscreen", "loading", "allow"],
     ]
     static let forbiddenNames: Set<String> = ["style", "name", "srcset", "target"]
-    static let digitAttributes: Set<String> = ["width", "height", "frameborder"]
+    static let digitAttributes: Set<String> = ["width", "height", "frameborder", "filesize"]
+    /// ADR 0075 decision 2, written out again here.
+    static let attachmentElement = "action-text-attachment"
+    static let attachmentAttributes: Set<String> = [
+        "sgid", "content-type", "url", "caption", "alt", "filename", "filesize", "width", "height",
+        "presentation",
+    ]
     static let loadingValues: Set<String> = ["lazy", "eager"]
     static let allowTokens: Set<String> = [
         "accelerometer", "autoplay", "clipboard-write", "encrypted-media", "gyroscope",
@@ -115,13 +136,14 @@ enum CanonicalGrammarChecker {
         if bytes.contains(0) { problems.append("NUL in output") }
         var stack: [String] = []
         var index = 0
-        var previousWasIframeStart = false
+        // The end tag that must follow at once: an iframe's or an attachment's.
+        var requiredEnd: String?
         while index < bytes.count {
-            if previousWasIframeStart {
-                if !bytes[index...].starts(with: Array("</iframe>".utf8)) {
-                    problems.append("iframe has content")
+            if let end = requiredEnd {
+                if !bytes[index...].starts(with: Array(end.utf8)) {
+                    problems.append("\(end) does not follow at once: the element has content")
                 }
-                previousWasIframeStart = false
+                requiredEnd = nil
             }
             let byte = bytes[index]
             if byte == UInt8(ascii: ">") {
@@ -148,7 +170,9 @@ enum CanonicalGrammarChecker {
             index = close + 1
             if tag.first == UInt8(ascii: "/") {
                 let name = String(decoding: tag.dropFirst(), as: UTF8.self)
-                if !isName(Array(tag.dropFirst())) { problems.append("bad end tag </\(name)>") }
+                if !isName(Array(tag.dropFirst())) && name != attachmentElement {
+                    problems.append("bad end tag </\(name)>")
+                }
                 if stack.last != name {
                     problems.append("unbalanced </\(name)>, open: \(stack.last ?? "none")")
                 } else {
@@ -156,8 +180,12 @@ enum CanonicalGrammarChecker {
                 }
                 continue
             }
+            let depthBefore = stack.count
             problems += checkStartTag(tag, grammar: grammar, stack: &stack)
-            if stack.last == "iframe" { previousWasIframeStart = true }
+            if stack.count > depthBefore, let last = stack.last, last == "iframe" || last == attachmentElement
+            {
+                requiredEnd = "</\(last)>"
+            }
             if stack.count > maximumDepth { problems.append("depth \(stack.count)") }
         }
         if !stack.isEmpty { problems.append("unclosed: \(stack.joined(separator: " "))") }
@@ -171,16 +199,24 @@ enum CanonicalGrammarChecker {
         let nameBytes = Array(tag[..<cursor])
         let name = String(decoding: nameBytes, as: UTF8.self)
         let embeds: [Embed]
+        var kinds: [String] = []
         let allowed: Set<String>
         let isVoid: Bool
         let isComment: Bool
         switch grammar {
-        case .richText(let richTextEmbeds):
-            guard isName(nameBytes), elements.contains(name) else {
-                return ["element <\(name)> not allowed"]
-            }
+        case .richText(let richTextEmbeds, let attachmentKinds):
             embeds = richTextEmbeds
-            allowed = everywhere.union(perElement[name] ?? [])
+            kinds = attachmentKinds
+            if name == attachmentElement {
+                // The one allowed name with `-`, and only with kinds.
+                guard !attachmentKinds.isEmpty else { return ["<\(name)> with no attachment kinds"] }
+                allowed = attachmentAttributes
+            } else {
+                guard isName(nameBytes), elements.contains(name) else {
+                    return ["element <\(name)> not allowed"]
+                }
+                allowed = everywhere.union(perElement[name] ?? [])
+            }
             isVoid = voidElements.contains(name)
             isComment = false
         case .comment:
@@ -196,6 +232,7 @@ enum CanonicalGrammarChecker {
             problems.append("<iframe> with no embeds")
         }
         var seen: Set<String> = []
+        var values: [String: [UInt8]] = [:]
         var order: [String] = []
         var position = 0
         // ( attr="value")*
@@ -218,6 +255,7 @@ enum CanonicalGrammarChecker {
                 break
             }
             let value = Array(tag[valueStart..<valueEnd])
+            if values[attribute] == nil { values[attribute] = value }
             cursor = valueEnd + 1
             defer { position += 1 }
             order.append(attribute)
@@ -250,16 +288,22 @@ enum CanonicalGrammarChecker {
                 if !embeds.contains(where: { matchesEmbed(value, $0) }) {
                     problems.append("<iframe>: src=\"\(text)\" matches no embed")
                 }
-            } else if ["href", "src", "cite"].contains(attribute),
+            } else if ["href", "src", "cite"].contains(attribute)
+                || (name == attachmentElement && attribute == "url"),
                 !urlIsAllowed(value, attribute: attribute, on: name)
             {
                 problems.append("<\(name)>: \(attribute)=\"\(text)\"")
             }
-            if !valueIsAllowed(value, attribute: attribute) {
+            if name == attachmentElement {
+                problems += attachmentValueProblems(attribute, value)
+            } else if !valueIsAllowed(value, attribute: attribute) {
                 problems.append("<\(name)>: \(attribute)=\"\(text)\" is not a valid value")
             }
         }
         if name == "iframe", !seen.contains("src") { problems.append("<iframe> without src") }
+        if name == attachmentElement {
+            problems += attachmentReferenceProblems(values, kinds: kinds)
+        }
         if isComment, name == "a" {
             if Array(order.prefix(commentLinkPrefix.count)) != commentLinkPrefix.map(\.name) {
                 problems.append("<a> does not start with rel then target")
@@ -288,6 +332,12 @@ enum CanonicalGrammarChecker {
             return !value.isEmpty && value.allSatisfy { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }
         case "loading":
             return loadingValues.contains(text)
+        case "colspan", "rowspan":
+            // ADR 0075 decision 8: digits, at most 1000; 1 to 4 bytes.
+            guard (1...4).contains(value.count),
+                value.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) })
+            else { return false }
+            return Int(text).map { $0 <= 1000 } ?? false
         case "allow":
             // token *( "; " token ), split on bytes.
             let parts = value.split(separator: UInt8(ascii: ";"), omittingEmptySubsequences: false)
@@ -303,6 +353,70 @@ enum CanonicalGrammarChecker {
         default:
             return true
         }
+    }
+
+    /// ADR 0075 decision 2's value rules for one attribute of the element.
+    static func attachmentValueProblems(_ attribute: String, _ value: [UInt8]) -> [String] {
+        let text = String(decoding: value, as: UTF8.self)
+        let ok: Bool
+        switch attribute {
+        case "content-type":
+            ok = isContentType(value)
+        case "filesize", "width", "height":
+            ok = !value.isEmpty && value.allSatisfy { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }
+        case "presentation":
+            ok = text == "gallery"
+        default:
+            ok = true
+        }
+        return ok ? [] : ["<\(attachmentElement)>: \(attribute)=\"\(text)\" is not a valid value"]
+    }
+
+    /// `type/subtype`, both from `[a-z0-9.+-]`, at most 127 bytes, or
+    /// exactly `image/*`.
+    static func isContentType(_ value: [UInt8]) -> Bool {
+        if value == Array("image/*".utf8) { return true }
+        let parts = value.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false)
+        return value.count <= 127 && parts.count == 2
+            && parts.allSatisfy { part in
+                !part.isEmpty
+                    && part.allSatisfy {
+                        (UInt8(ascii: "a")...UInt8(ascii: "z")).contains($0)
+                            || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0)
+                            || [UInt8(ascii: "."), UInt8(ascii: "+"), UInt8(ascii: "-")].contains($0)
+                    }
+            }
+    }
+
+    /// The element's reference: a `sgid` of a listed kind, or a remote image.
+    static func attachmentReferenceProblems(_ values: [String: [UInt8]], kinds: [String]) -> [String] {
+        var problems: [String] = []
+        if values["content-type"] == nil { problems.append("<\(attachmentElement)> without content-type") }
+        if let sgid = values["sgid"] {
+            if values["url"] != nil { problems.append("<\(attachmentElement)>: url with sgid") }
+            let parts = sgid.split(separator: UInt8(ascii: ":"), omittingEmptySubsequences: false)
+            let kind = String(decoding: parts.first ?? [], as: UTF8.self)
+            let validID =
+                parts.count == 2 && (1...64).contains(parts[1].count)
+                && parts[1].allSatisfy {
+                    (UInt8(ascii: "a")...UInt8(ascii: "z")).contains($0)
+                        || (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains($0)
+                        || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0)
+                        || $0 == UInt8(ascii: "_") || $0 == UInt8(ascii: "-")
+                }
+            if !validID || kind == "remote_image" || !kinds.contains(kind) {
+                problems.append("<\(attachmentElement)>: sgid=\"\(String(decoding: sgid, as: UTF8.self))\"")
+            }
+        } else {
+            if !kinds.contains("remote_image") {
+                problems.append("<\(attachmentElement)>: no sgid, no remote_image")
+            }
+            let url = values["url"].map { String(decoding: $0, as: UTF8.self) } ?? ""
+            if url.utf8.allSatisfy({ $0 <= 0x20 }) {
+                problems.append("<\(attachmentElement)>: no sgid and no url")
+            }
+        }
+        return problems
     }
 
     /// `https://` + host + path prefix + 1–64 bytes of `[A-Za-z0-9_-]`, and
@@ -343,7 +457,7 @@ enum CanonicalGrammarChecker {
         while let first = bytes.first, first <= 0x20 { bytes.removeFirst() }
         while let last = bytes.last, last <= 0x20 { bytes.removeLast() }
         let schemes: Set<String> =
-            element == "img" ? ["http", "https"] : ["http", "https", "mailto", "tel"]
+            element == "img" || attribute == "url" ? ["http", "https"] : ["http", "https", "mailto", "tel"]
         guard let colon = bytes.firstIndex(of: UInt8(ascii: ":")) else { return true }
         if let delimiter = bytes.firstIndex(where: { [0x2F, 0x3F, 0x23].contains($0) }), delimiter < colon {
             return true
@@ -454,6 +568,16 @@ struct CanonicalGrammarCheckerTests {
             "<iframe src=\"https://www.youtube.com/embed/abc\" allow=\"autoplay;web-share\"></iframe>",
             "<iframe src=\"https://www.youtube.com/embed/abc\" allow=\"\"></iframe>",
             "<iframe src=\"https://www.youtube.com/embed/abc\" allow=\"autoplay; \"></iframe>",
+            // tables (ADR 0075 decision 8)
+            "<table background=\"x\"></table>",
+            "<td style=\"x\"></td>",
+            "<td colspan=\"1001\"></td>",
+            "<td rowspan=\"00001\"></td>",
+            "<td colspan=\"2x\"></td>",
+            "<td colspan=\"\"></td>",
+            "<tr colspan=\"2\"></tr>",
+            "<colgroup></colgroup>",
+            "<col>",
             // NUL
             "a\u{0}b",
             "<p title=\"a\u{0}b\">x</p>",
@@ -510,6 +634,8 @@ struct CanonicalGrammarCheckerTests {
                 + "frameborder=\"0\" loading=\"lazy\" allow=\"accelerometer; autoplay; clipboard-write; "
                 + "encrypted-media; gyroscope; picture-in-picture; web-share\"></iframe>",
             "tab\tLF\nend",
+            "<table class=\"t\"><caption>c</caption><thead><tr><th colspan=\"2\" rowspan=\"1000\">h</th></tr>"
+                + "</thead><tbody><tr><td colspan=\"0999\">d</td></tr></tbody><tfoot></tfoot></table>",
         ])
     func accepts(output: String) {
         #expect(CanonicalGrammarChecker.violations(in: output, embeds: Self.youTube) == [], "\(output)")
@@ -569,6 +695,84 @@ struct CanonicalGrammarCheckerTests {
         let output = Self.link + " href=\"/x\">x</a>"
         #expect(!CanonicalGrammarChecker.violations(in: output, embeds: Self.youTube).isEmpty)
         #expect(!CanonicalGrammarChecker.violations(in: output, embeds: []).isEmpty)
+    }
+
+    static let attachment =
+        "<action-text-attachment sgid=\"blob:abc\" content-type=\"image/png\"></action-text-attachment>"
+
+    static let attachmentRejects: [String] = [
+        "<action-text-attachment sgid=\"blob:abc\"></action-text-attachment>",
+        "<action-text-attachment sgid=\"blob:abc\" content-type=\"text/html; x\"></action-text-attachment>",
+        "<action-text-attachment sgid=\"blob:abc\" content-type=\"text/*\"></action-text-attachment>",
+        "<action-text-attachment sgid=\"blob:abc\" content-type=\"IMAGE/PNG\"></action-text-attachment>",
+        "<action-text-attachment sgid=\"blob:abc\" content-type=\"application/"
+            + String(repeating: "x", count: 116) + "\"></action-text-attachment>",
+        "<action-text-attachment sgid=\"video:abc\" content-type=\"image/png\"></action-text-attachment>",
+        "<action-text-attachment sgid=\"remote_image:abc\" content-type=\"image/png\"></action-text-attachment>",
+        "<action-text-attachment sgid=\"blob:\" content-type=\"image/png\"></action-text-attachment>",
+        "<action-text-attachment sgid=\"blob:a:b\" content-type=\"image/png\"></action-text-attachment>",
+        "<action-text-attachment sgid=\"blob:" + String(repeating: "a", count: 65)
+            + "\" content-type=\"image/png\"></action-text-attachment>",
+        "<action-text-attachment sgid=\"blob:abc\" url=\"/a.png\" content-type=\"image/png\"></action-text-attachment>",
+        "<action-text-attachment content-type=\"image/png\"></action-text-attachment>",
+        "<action-text-attachment url=\"javascript:x\" content-type=\"image/png\"></action-text-attachment>",
+        "<action-text-attachment url=\"data:image/png,x\" content-type=\"image/png\"></action-text-attachment>",
+        "<action-text-attachment url=\"\" content-type=\"image/png\"></action-text-attachment>",
+        "<action-text-attachment sgid=\"blob:abc\" content-type=\"image/png\" class=\"x\"></action-text-attachment>",
+        "<action-text-attachment sgid=\"blob:abc\" content-type=\"image/png\" title=\"x\"></action-text-attachment>",
+        "<action-text-attachment sgid=\"blob:abc\" content-type=\"image/png\" content=\"x\"></action-text-attachment>",
+        "<action-text-attachment sgid=\"blob:abc\" content-type=\"image/png\" href=\"/\"></action-text-attachment>",
+        "<action-text-attachment sgid=\"blob:abc\" content-type=\"image/png\" previewable=\"true\"></action-text-attachment>",
+        "<action-text-attachment sgid=\"blob:abc\" content-type=\"image/png\" data-sgid=\"x\"></action-text-attachment>",
+        "<action-text-attachment sgid=\"blob:abc\" content-type=\"image/png\" presentation=\"x\"></action-text-attachment>",
+        "<action-text-attachment sgid=\"blob:abc\" content-type=\"image/png\" filesize=\"1e3\"></action-text-attachment>",
+        "<action-text-attachment sgid=\"blob:abc\" content-type=\"image/png\">x</action-text-attachment>",
+        "<action-text-attachment sgid=\"blob:abc\" content-type=\"image/png\">",
+        "<action-text-attachmentx sgid=\"blob:abc\" content-type=\"image/png\"></action-text-attachmentx>",
+    ]
+
+    @Test("the attachment grammar rejects what ADR 0075 decision 2 forbids", arguments: attachmentRejects)
+    func rejectsAttachment(output: String) {
+        #expect(
+            !CanonicalGrammarChecker.violations(in: output, grammar: SanitizerFixtures.postGrammar).isEmpty,
+            "\(output)")
+    }
+
+    static let attachmentAccepts: [String] = [
+        CanonicalGrammarCheckerTests.attachment,
+        "<p>a</p>" + CanonicalGrammarCheckerTests.attachment + "<p>b</p>",
+        "<action-text-attachment sgid=\"x_post:6760a1f2c3d4e5f6a7b8c9d1\" content-type=\"text/html\">"
+            + "</action-text-attachment>",
+        "<action-text-attachment sgid=\"blob:abc\" alt=\"\" caption=\"a &amp; &lt;b&gt;\" content-type=\"image/png\" "
+            + "filename=\"a.png\" filesize=\"1\" width=\"2\" height=\"3\" presentation=\"gallery\">"
+            + "</action-text-attachment>",
+        "<action-text-attachment url=\"https://e.com/a.jpg\" content-type=\"image/*\"></action-text-attachment>",
+        "<action-text-attachment url=\"/a.png\" content-type=\"image/png\"></action-text-attachment>",
+        "<div class=\"attachment-gallery attachment-gallery--1\">" + CanonicalGrammarCheckerTests.attachment
+            + "</div>",
+        "<table><tr><td colspan=\"2\">x</td></tr></table>",
+    ]
+
+    @Test(
+        "the attachment grammar accepts referenced elements, remote images and tables",
+        arguments: attachmentAccepts)
+    func acceptsAttachment(output: String) {
+        #expect(
+            CanonicalGrammarChecker.violations(in: output, grammar: SanitizerFixtures.postGrammar) == [],
+            "\(output)")
+    }
+
+    @Test("the element is a violation without kinds, and remote images need remote_image")
+    func attachmentNeedsKinds() {
+        #expect(!CanonicalGrammarChecker.violations(in: Self.attachment, embeds: Self.youTube).isEmpty)
+        #expect(!CanonicalGrammarChecker.violations(in: Self.attachment, grammar: .comment).isEmpty)
+        let remote =
+            "<action-text-attachment url=\"/a.png\" content-type=\"image/png\"></action-text-attachment>"
+        #expect(
+            !CanonicalGrammarChecker.violations(
+                in: remote, grammar: .richText(embeds: [], attachments: ["blob"])
+            )
+            .isEmpty)
     }
 
     @Test("depth is at most 256")

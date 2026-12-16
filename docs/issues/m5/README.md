@@ -427,21 +427,22 @@ Already folded into the facts above and into the drafts:
 - [x] #432 (05-design-encrypted-fields) — `/design-api` (per-record secrets for 42 and 46; not settings keys, decision 5) → ADR 0073 accepted
 - [x] #433 (06-design-streaming-http) — `/design-api` (may end "app code, not framework") → ADR 0074 accepted
 - [x] #434 (07-design-sanitizer-attachments-and-embeds) — `/design-api` → ADR 0075 accepted
-- [ ] #480 (54-odm-date-bucketed-and-distinct-counts) — `/design-api` (extends 0013); ADR 0076 accepted, build next
+- [x] #480 (54-odm-date-bucketed-and-distinct-counts) — ADR 0076 accepted; built
 - [ ] #482 (56-core-off-site-redirect-outcome) — `/design-api` (extends 0027); ADR 0077 accepted, build next
 - [x] #435 (08-queue-daily-recurring)
 - [ ] #481 (55-queue-public-delayed-enqueue) — addendum to ADR 0040 §11
 - [ ] Follow-up to #435, fold into #481 (same paragraph): `.claude/skills/cumulus-conventions/SKILL.md`'s cadence list should name `.daily`
 - [x] #476 (49-port-retire-the-importer) — any time (prose-swift#41; app-only, no framework gap. PRD §5 M1/M5, PRD §6 rich text and open question 5, PLAN.md's sanitizer risk and the sanitizer audit no longer promise an import of real content)
 - [ ] #444 (17-port-categories-admin-and-tag-picker)
-- [ ] #445 (18-port-pages-admin)
+- [x] #445 (18-port-pages-admin) — nwwatson/prose-swift#39
 - [ ] #446 (19-port-navigation-items)
 - [ ] #451 (24-port-editor-layout-preview-and-drawer)
 - [ ] #251 — mobile admin sidebar (closed by 24's PR)
 - [ ] #452 (25-port-x-and-youtube-embeds)
 - [ ] #453 (26-port-post-visibility-and-paywall)
 - [ ] #454 (27-port-page-view-tracking)
-- [ ] #462 (35-port-api-tokens-admin)
+- [x] #462 (35-port-api-tokens-admin) — nwwatson/prose-swift#38; `Cache-Control: no-store` waived by the owner, moved to #487
+- [ ] #487 — Gap: a write action's Turbo Stream answer cannot carry `Cache-Control: no-store` (found in #462)
 - [ ] #483 (57-port-writers-edit-only-their-own-posts) (before 36, 37)
 - [ ] #475 (48-port-comment-replies-and-reply-mail)
 
@@ -452,9 +453,10 @@ Already folded into the facts above and into the drafts:
 - [ ] #438 (11-risk-image-variants-with-vips)
 - [ ] #439 (12-core-json-and-bearer-auth)
 - [ ] #440 (13-core-websocket-turbo-streams)
-- [ ] #441 (14-core-webhook-signature-verification)
-- [ ] #442 (15-odm-encrypted-fields)
-- [ ] #443 (16-view-sanitizer-attachments-and-embeds)
+- [x] #441 (14-core-webhook-signature-verification)
+- [x] #442 (15-odm-encrypted-fields) — `EncryptedString` + `configureEncryption()` (ADR 0073)
+- [x] #443 (16-view-sanitizer-attachments-and-embeds)
+- [ ] #496 — prose-swift: PostSanitizerTests and README keep tables; `.post` names its attachment kinds (follow-up from #443)
 - [ ] #455 (28-port-traffic-and-growth-dashboards)
 - [ ] #456 (29-port-admin-dashboard-and-post-dashboard)
 

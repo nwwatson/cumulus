@@ -9,10 +9,12 @@ import Testing
 /// non-HTML buffers (#173, ADR 0012, the `view-` fixtures) and `HTMLBuffer.css`
 /// inside `<style>` (#165, ADR 0021, the `view-css-` fixtures),
 /// `HTMLBuffer.escaped` in text-only positions (#274, ADR 0038, the
-/// `view-escaped-` fixtures), the validation rules (#204, ADR 0030, the `validation-` fixture), and
+/// `view-escaped-` fixtures), an `EncryptedString` in a template (#442, ADR
+/// 0073 decision 5, `view-encrypted-string.swift`), the validation rules (#204, ADR 0030, the `validation-` fixture), and
 /// `Query.updateAll` with no change (#295, ADR 0046, `update-all-without-changes.swift`),
 /// `FieldUpdate.increment` on a non-numeric field (#392, ADR 0066,
-/// `increment-non-numeric-field.swift`), and
+/// `increment-non-numeric-field.swift`), a date-bucketed count on a non-`Date`
+/// field (#480, ADR 0076, `date-bucket-non-date-field.swift`), and
 /// `readonlyFields` declared where it would miss the requirement (#376, ADR 0062, the
 /// `readonly-fields-` fixtures, which expand the real `@Model` plugin) that no
 /// runtime test can pin: each fixture under `CompileFail/` is handed to
@@ -330,6 +332,28 @@ struct CompileFailTests {
         try await Self.expectCompileFailure(
             fixture: "readonly-fields-hand-conformance.swift",
             naming: ["does not conform to protocol 'Model'", "protocol requires property 'readonlyFields'"]
+        )
+    }
+
+    @Test(
+        "an EncryptedString does not render in a template",
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
+    )
+    func encryptedStringDoesNotRender() async throws {
+        try await Self.expectCompileFailure(
+            fixture: "view-encrypted-string.swift",
+            naming: ["EncryptedString", "CustomStringConvertible"]
+        )
+    }
+
+    @Test(
+        "a date-bucketed count on a non-Date field does not compile",
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
+    )
+    func dateBucketOfANonDateFieldDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
+            fixture: "date-bucket-non-date-field.swift",
+            naming: ["no exact matches in call to instance method 'count'", "KeyPath<Post, String>"]
         )
     }
 
