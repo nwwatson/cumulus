@@ -440,10 +440,10 @@ Already folded into the facts above and into the drafts:
 - [ ] #251 — mobile admin sidebar (closed by 24's PR)
 - [ ] #452 (25-port-x-and-youtube-embeds)
 - [ ] #453 (26-port-post-visibility-and-paywall)
-- [ ] #454 (27-port-page-view-tracking)
+- [x] #454 (27-port-page-view-tracking) — nwwatson/prose-swift#43
 - [x] #462 (35-port-api-tokens-admin) — nwwatson/prose-swift#38; `Cache-Control: no-store` waived by the owner, moved to #487
 - [ ] #487 — Gap: a write action's Turbo Stream answer cannot carry `Cache-Control: no-store` (found in #462)
-- [ ] #483 (57-port-writers-edit-only-their-own-posts) (before 36, 37)
+- [x] #483 (57-port-writers-edit-only-their-own-posts) (before 36, 37) — nwwatson/prose-swift#42; #456, #450, #466, #467 now cite it
 - [ ] #475 (48-port-comment-replies-and-reply-mail)
 
 **Wave 2: framework builds, as each ADR lands.**
@@ -454,7 +454,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #439 (12-core-json-and-bearer-auth)
 - [x] #440 (13-core-websocket-turbo-streams)
 - [x] #441 (14-core-webhook-signature-verification)
-- [ ] #442 (15-odm-encrypted-fields)
+- [x] #442 (15-odm-encrypted-fields) — `EncryptedString` + `configureEncryption()` (ADR 0073)
 - [x] #443 (16-view-sanitizer-attachments-and-embeds)
 - [ ] #496 — prose-swift: PostSanitizerTests and README keep tables; `.post` names its attachment kinds (follow-up from #443)
 - [ ] #455 (28-port-traffic-and-growth-dashboards)
@@ -482,7 +482,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #464 (37-port-mcp-endpoint)
 - [ ] #466 (39-port-ai-chat)
 - [ ] #467 (40-port-ai-featured-images)
-- [ ] #370 — Mail custom metadata (before 41)
+- [x] #370 — Mail custom metadata (before 41)
 - [ ] #468 (41-port-sendgrid-event-webhook-and-newsletter-analytics)
 - [ ] #469 (42-port-outgoing-webhooks)
 - [ ] #470 (43-port-exports)

@@ -77,6 +77,12 @@ struct DeliverLaterTests {
                 to: "ada@例え.example", name: "Ada \"The Countess\" Lovelace", subject: "Grüße — ✓",
                 listUnsubscribe: "https://example.com/u?t=abc&x=1"),
             greeting(),
+            {
+                var mail = greeting()
+                mail.metadata = ["newsletter_id": "65f0a1b2c3d4e5f6a7b8c9d0", "list.id": "7"]
+                mail.tracking = [.opens, .clicks]
+                return mail
+            }(),
         ])
     func queuedMailEqualsImmediateMail(mail: Mail) async throws {
         try await withQueuedMailApp { app, _ in
@@ -92,6 +98,36 @@ struct DeliverLaterTests {
             #expect(later.mail == mail)
             #expect(later.from == now.from)
             #expect(later.linkPaths == now.linkPaths)
+        }
+    }
+
+    /// The codec a real queued job goes through, with no Mongo.
+    @Test("a job encoded before metadata existed decodes with both empty")
+    func mailJobEncodedBeforeMetadataDecodes() throws {
+        var document = try BSONEncoder().encode(DeliverMailJob(mail: greeting()))
+        var mail = try #require(document["mail"] as? Document)
+        mail["metadata"] = nil
+        mail["tracking"] = nil
+        try #require(Set(mail.keys) == ["to", "subject", "html", "text"])
+        document["mail"] = mail
+        let job = try BSONDecoder().decode(DeliverMailJob.self, from: document)
+        #expect(job.mail == greeting())
+    }
+
+    @Test("a job queued before metadata existed is delivered", mongoReachable)
+    func jobQueuedBeforeMetadataIsDelivered() async throws {
+        try await withQueuedMailApp { app, db in
+            let outbox = app.cumulus.mail.recording()
+            try await greeting().deliverLater(on: app.cumulus.queue)
+            _ = try await db.mongo["cumulus_jobs"].updateMany(
+                where: [:],
+                to: ["$unset": ["payload.mail.metadata": 1, "payload.mail.tracking": 1]])
+            let stored = try await onlyJob(db)
+            let mail = try #require(stored.payload["mail"] as? Document)
+            try #require(mail["metadata"] == nil && mail["tracking"] == nil)
+            try await app.cumulus.queue.performEnqueued()
+            #expect(outbox.all.count == 1)
+            #expect(outbox.all.first?.mail == greeting())
         }
     }
 
