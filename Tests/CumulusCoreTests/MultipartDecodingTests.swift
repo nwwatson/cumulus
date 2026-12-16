@@ -192,9 +192,10 @@ struct MultipartDecodingTests {
         arguments: ["title", "subtitle", "count", "featured"])
     func filePartInTextFieldIsInvalid(field: String) async throws {
         try await withSpoolDirectory { spool in
-            var parts = [
+            let all: [MultipartFixture.Part] = [
                 MultipartFixture.text("title", "T"), MultipartFixture.text("featured", "1"),
-            ].filter { $0.name != field }
+            ]
+            var parts = all.filter { $0.name != Optional(field) }
             parts.append(MultipartFixture.file(field, bytes: Array("x".utf8)))
             await #expect(throws: FormError.invalid(field: field)) {
                 try await decodeMultipart(TextDraft.self, parts, spool: spool)
