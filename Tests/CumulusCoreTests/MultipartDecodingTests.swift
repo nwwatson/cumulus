@@ -352,6 +352,41 @@ struct MultipartDecodingTests {
         }
     }
 
+    /// Review 2 of PR #490's probes: file parts whose kept names or content
+    /// types, each under the 16 KiB header cap, add up to the route's limit.
+    @Test(
+        "file parts' names and content types count against the 1 MiB text cap: a 413 that leaves no file",
+        arguments: [
+            "644 empty file inputs with 16,200-byte names", "645 files with 16,150-byte content types",
+        ])
+    func filePartMetadataOverOneMiBIs413(row: String) async throws {
+        let parts: [MultipartFixture.Part]
+        if row == "644 empty file inputs with 16,200-byte names" {
+            parts = (0..<644).map { index in
+                let name = String(format: "%05d", index) + String(repeating: "n", count: 16_195)
+                return MultipartFixture.Part(name: name, filename: "", contentType: nil, body: [])
+            }
+        } else {
+            parts = (0..<645).map { index in
+                MultipartFixture.file(
+                    "f\(index)", contentType: String(repeating: "t", count: 16_150), bytes: [])
+            }
+        }
+        let bytes = MultipartFixture.body(parts)
+        // Under the route's limit, so the only 413 is the text cap's.
+        let limit = 10_485_760
+        #expect(bytes.count <= limit)
+        try await withSpoolDirectory { spool in
+            let error = await #expect(throws: Abort.self) {
+                try await readMultipart(
+                    bytes, limit: limit, spool: spool,
+                    splitAt: Array(stride(from: 65_536, to: bytes.count, by: 65_536)))
+            }
+            #expect(error?.status == .payloadTooLarge)
+            #expect(spoolContents(spool).isEmpty)
+        }
+    }
+
     @Test("a thousand parts are read; the thousand and first is unreadable")
     func partCountIsCapped() async throws {
         try await withSpoolDirectory { spool in
@@ -502,6 +537,48 @@ struct MultipartDecodingTests {
             for offsets in [[], [8_000], [16_383], [16_384], [16_385]] {
                 let read = try await readMultipart(exact, spool: spool, splitAt: offsets)
                 #expect(read.textParts.count == 1, "split at \(offsets)")
+                read.removeSpoolFiles()
+                await #expect(throws: FormError.unreadable, "split at \(offsets)") {
+                    try await readMultipart(over, spool: spool, splitAt: offsets)
+                }
+            }
+            #expect(spoolContents(spool).isEmpty)
+        }
+    }
+
+    @Test(
+        "a part after a file part has 16 KiB of headers read and one byte more unreadable, the delimiter split across chunks"
+    )
+    func laterPartHeaderLimitIsExact() async throws {
+        let file = MultipartFixture.file("avatar", bytes: Array(repeating: 66, count: 1_000))
+        // The file part, without the closing delimiter: it ends with the
+        // CRLF that begins the next part's `\r\n--x`.
+        let first = MultipartFixture.body([file])
+        let head = Array(first.prefix(first.count - Array("--x--\r\n".utf8).count))
+        // The second part's headers run from the byte after the CR that
+        // follows `\r\n--x` to the end of the blank line.
+        func body(headerBytes: Int) -> [UInt8] {
+            var part = MultipartFixture.text("name", "Ada")
+            part.extraHeaders = ["X-Pad: "]
+            let overhead =
+                MultipartFixture.body([part]).count - Array("--x\r".utf8).count
+                - Array("Ada\r\n--x--\r\n".utf8).count
+            part.extraHeaders = ["X-Pad: " + String(repeating: "a", count: headerBytes - overhead)]
+            return head + MultipartFixture.body([part])
+        }
+        let exact = body(headerBytes: MultipartBody.headerLimit)
+        let over = body(headerBytes: MultipartBody.headerLimit + 1)
+        #expect(over.count == exact.count + 1)
+        // `\r\n--x` spans head.count - 2 ..< head.count + 3.
+        let delimiterEnd = head.count + 3
+        try await withSpoolDirectory { spool in
+            let splits: [[Int]] = [
+                [], [head.count - 1], [head.count], [head.count + 2], [delimiterEnd], [delimiterEnd + 1],
+            ]
+            for offsets in splits {
+                let read = try await readMultipart(exact, spool: spool, splitAt: offsets)
+                #expect(read.textParts.count == 1, "split at \(offsets)")
+                #expect(read.files.count == 1, "split at \(offsets)")
                 read.removeSpoolFiles()
                 await #expect(throws: FormError.unreadable, "split at \(offsets)") {
                     try await readMultipart(over, spool: spool, splitAt: offsets)

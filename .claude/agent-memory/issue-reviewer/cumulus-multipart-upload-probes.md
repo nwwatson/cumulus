@@ -1,6 +1,6 @@
 ---
 name: cumulus-multipart-upload-probes
-description: How PR #490 (issue #436/#230, ADR 0069 d4/d5, ADR 0079 — MultipartBody reader, UploadedFile, acceptingUploads, spool files) was reviewed; the one Blocking (part headers are an uncounted in-memory channel), the probe shapes, and Vapor/MultipartKit facts to reuse on #437 storage and #439 acceptingBody
+description: How PR #490 (issue #436/#230, ADR 0069 d4/d5, ADR 0079 — MultipartBody reader, UploadedFile, acceptingUploads, spool files) was reviewed; r1 Blocking (part headers uncounted), r2 Blocking (per-part header cap still retains file-part names up to the route limit), the probe shapes, and Vapor/MultipartKit facts to reuse on #437 storage and #439 acceptingBody
 metadata:
   type: project
 ---
@@ -37,6 +37,22 @@ same questions come back.
 - Decoder edges that read as nil, not `invalid`: a blank text part under
   `UploadedFile?`, and an empty file input under `String?`. Bare `..` stays
   the display filename (pinned on purpose).
+
+- **r2 (b0c4167, 16 KiB per-part header cap): the cap mechanics held, the
+  bound did not.** A per-part cap times a part count is not a bound when
+  something from each part is *retained*: 644 file parts with a 16,200-byte
+  `name` and `filename=""` read fine on a 10 MiB route, 10.4 MB of dictionary
+  keys kept, no spool file. Same through `Content-Type` of a file part. When
+  a fix adds "N per item, at most M items", multiply it out, compare with the
+  route limit, and ask what outlives the item. (My own r1 fix text suggested
+  the per-part bound; check a suggested fix as hard as the code.)
+- r2 probes that came back clean and need not be repeated unless the slice
+  loop changes: reference-parser oracle (feed a second `MultipartParser` one
+  byte at a time to find each part's first body/complete event) with the span
+  set to cap+1 / cap+2 for six first-body shapes, first part and after a file
+  part, 4,400 chunkings incl. empty chunks and non-zero `readerIndex`;
+  24,000 random-token chunkings vs the one-chunk outcome; cleanup matrix at
+  three chunk sizes. Debug-build read is ~1.3 s/MB, the cut scan ~6% of it.
 
 **How to apply:** scratch suite in `Tests/CumulusCoreTests` using the shared
 `readMultipart`/`MultipartFixture`/`withSpoolDirectory` helpers, own

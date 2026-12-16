@@ -122,10 +122,11 @@ extension Application.Cumulus {
 /// this as the cap on its text parts together, and on any body that is not
 /// multipart; its file parts go to disk up to the route's own limit. So an
 /// unauthenticated request to an upload route costs at most that limit in
-/// disk writes, removed when the request ends. In memory it costs 1 MiB of
-/// text parts, plus at most 16 KiB of headers per part and at most 1,000
-/// parts, plus Vapor's buffered chunks (high-water mark 20). The body is
-/// read before the form token and the filters.
+/// disk writes, removed when the request ends. In memory it costs at most
+/// 1 MiB of text parts and file-part names and types, plus 16 KiB for the
+/// headers of the part being read, plus Vapor's buffered chunks
+/// (high-water mark 20). The body is read before the form token and the
+/// filters.
 let formBodyLimit = 1_048_576
 
 private struct RouteTableKey: StorageKey {

@@ -575,7 +575,7 @@ The review found one Blocking defect: part headers are an uncounted in-memory ch
 
 Changes, all in `Sources/CumulusCore/Forms/MultipartBody.swift` plus its tests and doc comments:
 1. **Cap the header bytes of each part at 16 KiB.** This is a fixed internal constant, not configurable; a browser's part header is under 300 bytes.
-   - The parser's state is private, so the reader counts the bytes it has fed in since the current part began (the start of the body, or the previous part's completion) until the first header or body event shows the headers are done.
+   - The parser's state is private, so the reader counts the bytes it has fed in since the current part began (the start of the body, or the previous part's completion) until a body or completion event shows the headers are done (corrected in Amendment 2).
    - Feed the chunk in slices if needed, so the refusal comes as soon as the cap is passed, before the rest of the body is read.
    - Past the cap, throw `FormError.unreadable` (400) and remove any spool files, as on other malformed bodies.
 2. **Count a file part's field name against the same 16 KiB header bound.** A long `name="…"` is refused even when the part has a `filename`.
@@ -588,3 +588,16 @@ Changes, all in `Sources/CumulusCore/Forms/MultipartBody.swift` plus its tests a
    Add a fourth row for a header name that never ends. Add a row proving a header just under 16 KiB is accepted. These go into `MultipartDecodingTests`, at the reader level, and `MultipartRequestTests`, with at least one row on a running server.
 
 Out of this amendment: the review's "should fix" items and nits are filed as #502 (ledger box added in this PR).
+
+## Amendment 2 (2026-12-16): count retained file-part metadata, from review 2 of PR #490
+
+Review 2 (https://github.com/nwwatson/cumulus/pull/490#issuecomment-7781898271) found that the 16 KiB cap is per part. A completed file part keeps its field name (as a `files` key), its declared `Content-Type` and its display filename for the whole request, and none of these were counted. So 644 file parts with 16 KB names held 10.4 MB on a 10 MiB route without writing to disk. The owner approved the fix ("Amend and rebuild").
+
+Changes:
+1. When a file part completes, count the UTF-8 bytes it keeps (its field name, declared content type and display filename) against the same 1 MiB budget as text parts, through `addText` or the same counter. An empty file input counts too. Past the budget, refuse with 413, the same as the text cap, and remove the spool files. Memory kept for the request is then at most 1 MiB in total. The 16 KiB cap bounds only the headers of the part being read.
+2. Reword the memory-bound sentence identically in the six doc sites: `formBodyLimit` in Cumulus+Routes.swift, `acceptingUploads` on PostRoute, Member, Resource and Resources, and MultipartBody.swift. The new sentence: "In memory it costs at most 1 MiB of text parts and file-part names and types, plus 16 KiB for the headers of the part being read, plus Vapor's buffered chunks (high-water mark 20)."
+3. Tests:
+   - the 644-part body (unique 16,200-byte names, `filename=""`) is refused, with the spool empty;
+   - the 645-part body (short names, 16,150-byte `Content-Type`) is refused, with the spool empty;
+   - an exact-cap row for a part that follows a file part, with the delimiter split across two chunks (inside the delimiter, and just after it). Review 2's should-fix 1.
+4. Fix the Amendment 1 nit in this file: the header count stops at a body or completion event, not at "the first header … event".

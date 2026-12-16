@@ -99,7 +99,8 @@ extension MultipartBody {
     /// arrives and keeping text parts in memory.
     ///
     /// Throws `Abort(.payloadTooLarge)` at the first byte past `limit`, or
-    /// when the text parts' names and values together pass 1 MiB
+    /// when the text parts' names and values, with each file part's name,
+    /// declared content type and display filename, together pass 1 MiB
     /// (`formBodyLimit`). Throws ``FormError/unreadable`` for an empty
     /// boundary (before MultipartKit's parser, whose `init` traps on one, is
     /// made), a parser syntax error, a part with no `Content-Disposition` or
@@ -124,6 +125,10 @@ extension MultipartBody {
     /// parser can complete a part, so the next part's count starts at the
     /// right byte; while a part's headers are not yet known to be complete,
     /// a slice also ends at the first byte past the limit.
+    ///
+    /// In memory it costs at most 1 MiB of text parts and file-part names
+    /// and types, plus 16 KiB for the headers of the part being read, plus
+    /// Vapor's buffered chunks (high-water mark 20).
     package static func read<Chunks: AsyncSequence>(
         _ chunks: Chunks, boundary: String, limit: Int, spoolDirectory: String
     ) async throws -> MultipartBody where Chunks.Element == ByteBuffer {
@@ -201,7 +206,8 @@ private struct Reader {
     var body = MultipartBody()
     /// Bytes fed so far.
     var total = 0
-    /// The text parts' names and values so far.
+    /// The text parts' names and values, and the file parts' names,
+    /// declared content types and display filenames, so far.
     var textBytes = 0
     /// The last bytes fed, enough for the closing delimiter and a CRLF.
     var tail: [UInt8] = []
@@ -342,6 +348,7 @@ private struct Reader {
         if let filename {
             if handle == nil {
                 guard !filename.isEmpty else {
+                    try addText(name.utf8.count)
                     body.files[name] = .emptyInput
                     return reset()
                 }
@@ -350,10 +357,15 @@ private struct Reader {
             }
             try handle?.close()
             handle = nil
+            // What the body keeps for the request counts with the text
+            // parts, so many file parts cannot hold the route's limit in
+            // memory under the per-part header cap.
+            let displayName = UploadedFile.displayName(filename)
+            let contentType = headers.first(name: .contentType)
+            try addText(name.utf8.count + displayName.utf8.count + (contentType?.utf8.count ?? 0))
             body.files[name] = .file(
                 UploadedFile(
-                    filename: UploadedFile.displayName(filename),
-                    declaredContentType: headers.first(name: .contentType), byteCount: fileBytes,
+                    filename: displayName, declaredContentType: contentType, byteCount: fileBytes,
                     spoolPath: spoolPath ?? ""))
         } else {
             guard let value = String(validating: text, as: UTF8.self) else { throw FormError.unreadable }
