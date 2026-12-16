@@ -28,8 +28,9 @@ extension JobQueue {
     ///
     /// Limits. A job enqueued with `enqueue` is stamped with the wall clock,
     /// so an `instant` before it does not run that job; `runRecurring(at:)`
-    /// stamps with its own instant. A job type whose `retryDelay` is zero runs
-    /// all its attempts in one call. A job that enqueues another every time it
+    /// stamps with its own instant. A job enqueued `at:` a later instant is
+    /// left for a drain at or after it (ADR 0080). A job type whose `retryDelay`
+    /// is zero runs all its attempts in one call. A job that enqueues another every time it
     /// runs never drains; there is no cap. Jobs run one at a time in claim
     /// order, with no heartbeat and no concurrency, and there is no inline
     /// mode. The drain sets the application's queue clock for its length, so
