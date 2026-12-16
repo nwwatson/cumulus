@@ -365,7 +365,7 @@ are not reused).
 | #473 (46) | Port: ActivityPub actor, webfinger, collections and the HTTP-signed inbox (follows, likes, replies) | high | port | feature |  | 12, 15, 20, 42 |
 | #474 (47) | Port: ActivityPub post federation — Create/Update/Delete fan-out with a 2-minute coalesced Update | high | port | feature |  | 46, 55 |
 | #475 (48) | Port: comment replies, `notify_on_reply` and the reply mail, with a working, moderated unsubscribe | medium | port | feature |  | — |
-| #476 (49) | Port: retire the Prose importer and the Rails export script — there is no production data to move | low | port | chore |  | — |
+| #476 (49) | Port: retire the Prose importer and the Rails export script — there is no production data to move | medium | port | chore |  | — |
 | #477 (51) | Port: production deploy for prose-swift — TLS proxy, host allow-list, secrets, storage, Mongo backups and a restore drill | high | port | feature |  | 10, 03, #388 |
 | #478 (52) | Port: a parity inventory — every Prose route, job, mailer and screen mapped to prose-swift or a recorded drop | medium | port | chore |  | 51 |
 | #479 (53) | M5 demo: prose-swift's first production deploy, with every kept integration live — Rails Prose retired | high | port | chore |  | 51, 52 |
@@ -432,7 +432,7 @@ Already folded into the facts above and into the drafts:
 - [x] #435 (08-queue-daily-recurring)
 - [ ] #481 (55-queue-public-delayed-enqueue) — addendum to ADR 0040 §11
 - [ ] Follow-up to #435, fold into #481 (same paragraph): `.claude/skills/cumulus-conventions/SKILL.md`'s cadence list should name `.daily`
-- [ ] #476 (49-port-retire-the-importer) — any time
+- [x] #476 (49-port-retire-the-importer) — any time (prose-swift#41; app-only, no framework gap. PRD §5 M1/M5, PRD §6 rich text and open question 5, PLAN.md's sanitizer risk and the sanitizer audit no longer promise an import of real content)
 - [ ] #444 (17-port-categories-admin-and-tag-picker)
 - [ ] #445 (18-port-pages-admin)
 - [ ] #446 (19-port-navigation-items)

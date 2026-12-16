@@ -80,3 +80,38 @@ warnings-as-errors and applies template diffs by hand). Related:
   demo *script* for a port milestone lives in the port repo.
 - prose-swift's local checkout can sit on a merged feature branch; `git
   checkout master && git pull --ff-only` before reading it.
+
+**Added 2026-12-16 while planning #476 (retire the importer):**
+- **Port issues run in per-issue sibling worktrees** (`prose-swift-<n>`,
+  branch `issue-<n>-…`), several at once; the plain `prose-swift`
+  checkout can be stale. `../cumulus` still resolves to the main cumulus
+  checkout from any of them. To forecast collisions, read the siblings:
+  `git -C ../prose-swift-<m> diff --name-only origin/master` plus
+  `status --porcelain` (all were empty that day, so forecast from issue
+  titles). Hot files every port issue touches: `README.md`,
+  `app/config/configure.swift` (models list, commands, jobs),
+  `Tests/AppTests/Support/*TestDatabase.swift`.
+- **Deleting app code: grep the test target for its symbols first.**
+  prose-swift's whole test harness was built on importer helpers
+  (`ProseImporter.models`/`.counts`, `ImportDatabase.drop`,
+  `ImportError.notConnected`) in 19 files the issue never named. An
+  issue's "existing suite minus the deleted tests" is a claim to probe.
+- **Scratch proof recipe for a port change (verified):** `git archive`
+  cumulus HEAD and the prose-swift worktree HEAD into
+  `<scratch>/w/{cumulus,prose-swift}` (keeps the `../cumulus` path dep);
+  cold `swift build --build-tests` 195 s on macOS 6.4.4, incremental
+  18 s; `swift test` 55 s for 520 tests against
+  `docker run -d --rm -p 27476:27017 mongo:8` with
+  `CUMULUS_TEST_MONGO_URL=mongodb://localhost:27476/prose_swift_test`.
+  Nothing listens on 27017 on this machine by default.
+- **`db.mongo[name].drop()` compiles with only `import CumulusData`** and
+  no MongoKitten dependency in the app's `Package.swift` (macOS 6.4.4;
+  Linux 6.2.4 not probed). `Package.resolved` is unchanged by removing
+  the direct dependency. The ODM has no bulk delete or collection drop,
+  so test databases need that one escape-hatch call.
+- The main cumulus checkout's `.build` can be stale against the SDK
+  ("cannot load module … built with SDK macosx27.2 when using 27.3");
+  a `swiftc -typecheck -I ../cumulus/.build/debug` probe then fails on
+  the import. Do not rebuild a shared checkout; use the scratch recipe.
+- `App --help` boots `configure`, so it needs a reachable Mongo
+  (`MONGO_URL`).
