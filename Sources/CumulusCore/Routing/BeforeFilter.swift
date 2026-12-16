@@ -8,6 +8,11 @@ import Vapor
 /// cannot render or return a response — the signature has no result
 /// (ADR 0010 §4).
 ///
+/// On a route declared with `acceptingBody(upTo:)` a filter runs before the
+/// body is collected, so it sees no body (`req.body.data` is `nil`); it
+/// decides from headers, such as a bearer token or the client's IP (ADR
+/// 0070 decision 10).
+///
 /// ```swift
 /// struct RequireSignIn: BeforeFilter {
 ///     func before(_ req: Request) async throws {

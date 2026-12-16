@@ -17,7 +17,9 @@ import Vapor
 ///
 /// A POST whose form body has `_method` reaches `update` (`patch`, `put`)
 /// or `destroy` (`delete`); without one it reaches `create`. The body is
-/// URL-encoded, or multipart after ``acceptingUploads(upTo:)``.
+/// URL-encoded, or multipart after ``acceptingUploads(upTo:)``. After
+/// ``acceptingBody(upTo:)`` there is no `_method`: an API client sends
+/// PATCH, PUT and DELETE.
 public struct Resource<C: Controller>: RouteContent {
     /// The namespace's segments, then the name's.
     let base: [String]
@@ -31,6 +33,8 @@ public struct Resource<C: Controller>: RouteContent {
     let line: Int
     /// Set by ``acceptingUploads(upTo:)``.
     var uploadLimit: Int?
+    /// Set by ``acceptingBody(upTo:)``.
+    var bodyLimit: Int?
 
     /// Serves, under `/<name>`: `new` at `GET /new`, `create` at `POST`,
     /// `show` at `GET`, `edit` at `GET /edit`, `update` at `PATCH` and `PUT`,
@@ -115,10 +119,43 @@ public struct Resource<C: Controller>: RouteContent {
         return copy
     }
 
+    /// Collects a body of up to `limit` on this resource's POST, PATCH and PUT
+    /// routes, never on GET or DELETE, *after* the filters,
+    /// for a large JSON body from an authenticated client, such as MCP's
+    /// 16 MiB (ADR 0070 decision 10). Every other route collects at most
+    /// 1 MiB before anything runs.
+    ///
+    /// ```swift
+    /// static let session = Resource("session", in: api, create: Api.SessionsController.create)
+    ///     .acceptingBody(upTo: "2mb")
+    /// ```
+    ///
+    /// The route streams its body; the filters run with the body unread
+    /// (`req.body.data` is `nil` in a filter), so a request a `RateLimit`
+    /// or a token filter refuses never makes the server hold it. Then a
+    /// `Content-Length` or a body over `limit` is a 413, and the action
+    /// reads the body with `req.json` as on any route. It boots only inside
+    /// `Group(formToken: .skip)`, and not beside ``acceptingUploads(upTo:)``
+    /// (``RouteError/bodyChecksFormToken(path:file:line:)``,
+    /// ``RouteError/bodyAndUploads(path:file:line:)``).
+    ///
+    /// Rails analogue: none in Rails itself, which reads the body before
+    /// any `before_action`; Prose's MCP controller checks
+    /// `MAX_REQUEST_BYTES` in the action.
+    ///
+    /// Such a resource serves API clients, which send real PATCH, PUT and
+    /// DELETE: a POST reaches `create` only, and `_method` is never read
+    /// (ADR 0081).
+    public func acceptingBody(upTo limit: ByteCount) -> Self {
+        var copy = self
+        copy.bodyLimit = limit.value
+        return copy
+    }
+
     public func collect(into registrar: inout RouteRegistrar) {
         let filters = registrar.filters
-        func filtered(_ action: RouteHandler.Handler?) -> RouteHandler.Handler? {
-            action.map { RouteHandler.collection(filters: filters, action: $0) }
+        func filtered(_ action: RouteHandler.Handler?, deferred: Int? = nil) -> RouteHandler.Handler? {
+            action.map { RouteHandler.collection(filters: filters, deferredBody: deferred, action: $0) }
         }
         func add(
             _ method: HTTPMethod, _ suffix: [String], _ role: String?, _ handler: RouteHandler.Handler?
@@ -130,22 +167,30 @@ public struct Resource<C: Controller>: RouteContent {
                 pattern: segments.joined(separator: "/"), controller: String(describing: C.self),
                 action: role, file: file, line: line, filters: filters, parameter: nil, constraint: nil,
                 listed: role != nil, handler: handler)
-            route.uploadLimit = [.POST, .PATCH, .PUT].contains(method) ? uploadLimit : nil
+            let writes = [.POST, .PATCH, .PUT].contains(method)
+            route.uploadLimit = writes ? uploadLimit : nil
+            route.bodyLimit = writes ? bodyLimit : nil
             registrar.routes.append(route)
         }
 
+        // With a deferred body, `_method` cannot be read before the filters,
+        // so a POST is `create` alone (ADR 0081).
         let post: RouteHandler.Handler? =
-            create == nil && update == nil && destroy == nil
-            ? nil
-            : MethodOverride.handler(
-                create: filtered(create), update: filtered(update), destroy: filtered(destroy))
+            if bodyLimit != nil {
+                filtered(create, deferred: bodyLimit)
+            } else if create == nil && update == nil && destroy == nil {
+                nil
+            } else {
+                MethodOverride.handler(
+                    create: filtered(create), update: filtered(update), destroy: filtered(destroy))
+            }
         add(.GET, ["new"], "new", filtered(new))
         if create != nil { add(.POST, [], "create", post) }
         add(.GET, [], "show", filtered(show))
         add(.GET, ["edit"], "edit", filtered(edit))
-        add(.PATCH, [], "update", filtered(update))
-        add(.PUT, [], "update", filtered(update))
+        add(.PATCH, [], "update", filtered(update, deferred: bodyLimit))
+        add(.PUT, [], "update", filtered(update, deferred: bodyLimit))
         add(.DELETE, [], "destroy", filtered(destroy))
-        if create == nil { add(.POST, [], nil, post) }
+        if create == nil, bodyLimit == nil { add(.POST, [], nil, post) }
     }
 }

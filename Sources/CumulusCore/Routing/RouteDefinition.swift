@@ -100,6 +100,11 @@ struct PendingRoute: Sendable {
     /// `acceptingUploads(upTo:)`; such a route streams its body (ADR 0069
     /// decision 4). `nil` for every other route.
     var uploadLimit: Int?
+    /// The body limit in bytes of a POST, PATCH or PUT route declared with
+    /// `acceptingBody(upTo:)`: the route streams its body and its handler
+    /// collects it after the filters (ADR 0070 decision 10). `nil` for
+    /// every other route.
+    var bodyLimit: Int?
 
     /// The display path: `/`, `/posts/:slug`.
     var path: String { Self.display(segments) }
