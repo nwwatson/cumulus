@@ -12,6 +12,7 @@ extension Application {
     /// CumulusData, ADR 0013 §10; `app.cumulus.routes(_:)`, ADR 0010;
     /// `app.cumulus.secrets`, ADR 0029; `app.cumulus.baseURL`, ADR 0042;
     /// `app.cumulus.streams`, ADR 0071; `app.cumulus.trustedProxies`, ADR 0070;
+    /// `app.cumulus.attachments`, ADR 0069;
     /// `app.cumulus.mail` from CumulusMail, ADR 0042).
     /// CumulusCore owns the namespace; other targets extend it. Rails
     /// analogue: `Rails.application.config`.

@@ -13,6 +13,8 @@ import Testing
 /// `view-escaped-` fixtures), an `EncryptedString` in a template (#442, ADR
 /// 0073 decision 5, `view-encrypted-string.swift`), the validation rules (#204, ADR 0030, the `validation-` fixture), and
 /// `Query.updateAll` with no change (#295, ADR 0046, `update-all-without-changes.swift`),
+/// a `PrivateAttachment` with no `url` (#437, ADR 0069 decision 3,
+/// `attachments-private-has-no-url.swift`),
 /// `FieldUpdate.increment` on a non-numeric field (#392, ADR 0066,
 /// `increment-non-numeric-field.swift`), a date-bucketed count on a non-`Date`
 /// field (#480, ADR 0076, `date-bucket-non-date-field.swift`), and
@@ -352,6 +354,17 @@ struct CompileFailTests {
         try await Self.expectCompileFailure(
             fixture: "view-encrypted-string.swift",
             naming: ["EncryptedString", "CustomStringConvertible"]
+        )
+    }
+
+    @Test(
+        "a PrivateAttachment has no url",
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
+    )
+    func privateAttachmentHasNoPublicURL() async throws {
+        try await Self.expectCompileFailure(
+            fixture: "attachments-private-has-no-url.swift",
+            naming: ["PrivateAttachment", "url"]
         )
     }
 

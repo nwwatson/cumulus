@@ -1,0 +1,242 @@
+import CumulusTesting
+import Foundation
+import Testing
+import Vapor
+import VaporTesting
+
+@testable import CumulusCore
+
+/// The Disk store (#437, ADR 0069 decisions 2, 8 and 9; ADR 0082 decisions
+/// 1, 2, 6 and 10): where `store`, `storePrivate`, `exists` and `purge` put
+/// and take files, and what a failure leaves. Every test writes under a
+/// `configureTemporaryRoot()` directory. No MongoDB.
+@Suite("Attachment store")
+struct AttachmentStoreTests {
+    @Test("store writes each type to public/<k0k1>/<k2k3>/<key>/original.<ext>, 0600 in 0700 directories")
+    func storesEachType() async throws {
+        try await withApp { app in
+            let root = try app.cumulus.attachments.configureTemporaryRoot()
+            for (bytes, type) in [
+                (TestImages.jpeg, ImageType.jpeg), (TestImages.png, .png), (TestImages.gif, .gif),
+                (TestImages.webp, .webp),
+            ] {
+                let stored = try await app.cumulus.attachments.store(
+                    Data(bytes), filename: "../photos/cat.\(type.fileExtension)", accepting: .images)
+                #expect(stored.contentType == type)
+                #expect(stored.byteSize == bytes.count)
+                #expect(stored.filename == "cat.\(type.fileExtension)")
+                let key = stored.key.description
+                let directory = root + "public/\(key.prefix(2))/\(key.dropFirst(2).prefix(2))/\(key)/"
+                let path = directory + "original.\(type.fileExtension)"
+                #expect(FileManager.default.contents(atPath: path) == Data(bytes))
+                #expect(stored.url.description == "/uploads/\(key)/original.\(type.fileExtension)")
+                #expect(try permissions(path) == 0o600)
+                #expect(try permissions(directory) == 0o700)
+                #expect(await app.cumulus.attachments.exists(stored))
+            }
+            #expect(contents(root + "tmp/uploads/").isEmpty)
+        }
+    }
+
+    @Test("a refused store leaves no directory and no spool file")
+    func refusedStoreLeavesNothing() async throws {
+        try await withApp { app in
+            let root = try app.cumulus.attachments.configureTemporaryRoot()
+            await #expect(throws: AttachmentRefused.empty) {
+                try await app.cumulus.attachments.store(Data(), filename: "empty.png", accepting: .images)
+            }
+            await #expect(throws: AttachmentRefused.notAnImage) {
+                try await app.cumulus.attachments.store(
+                    Data("GIF8".utf8), filename: "a.gif", accepting: .images)
+            }
+            #expect(contents(root + "public/").isEmpty)
+            #expect(contents(root + "tmp/uploads/").isEmpty)
+        }
+    }
+
+    @Test("an application's store works with no request: a job's path")
+    func storeWithoutARequest() async throws {
+        try await withApp { app in
+            let root = try app.cumulus.attachments.configureTemporaryRoot()
+            let store = app.cumulus.attachments
+            #expect(store.request == nil)
+            let file = try await store.storePrivate(
+                Data("PK\u{3}\u{4} zip bytes".utf8), filename: "export 2026/12.zip", contentType: .zip)
+            #expect(file.filename == "12.zip")
+            #expect(file.byteSize == 14)
+            let key = file.key.description
+            let path = root + "private/\(key.prefix(2))/\(key.dropFirst(2).prefix(2))/\(key)/original"
+            #expect(FileManager.default.contents(atPath: path) == Data("PK\u{3}\u{4} zip bytes".utf8))
+            #expect(try permissions(path) == 0o600)
+            let image = try await store.store(Data(TestImages.gif), filename: "a.gif", accepting: .images)
+            #expect(await store.exists(image))
+            await #expect(throws: AttachmentError.downloadOutsideRequest) { try await store.download(file) }
+        }
+    }
+
+    @Test("storage used before configure, or with a relative root, is a typed error")
+    func notConfigured() async throws {
+        try await withApp { app in
+            await #expect(throws: AttachmentError.notConfigured) {
+                try await app.cumulus.attachments.store(
+                    Data(TestImages.png), filename: "a.png", accepting: .images)
+            }
+            await #expect(throws: AttachmentError.notConfigured) {
+                try await app.cumulus.attachments.storePrivate(Data([1]), filename: "a", contentType: .zip)
+            }
+            #expect(throws: AttachmentError.rootNotAbsolute(root: "storage/")) {
+                try app.cumulus.attachments.configure(root: "storage/")
+            }
+            #expect(
+                AttachmentError.notConfigured.description.contains("app.cumulus.attachments.configure(root:"))
+        }
+    }
+
+    @Test("configure normalises the root and moves the upload spool under it")
+    func configureMovesTheSpool() async throws {
+        try await withApp { app in
+            let parent = FileManager.default.temporaryDirectory.appendingPathComponent(
+                "cumulus-configure-\(UUID().uuidString)"
+            ).path
+            defer { try? FileManager.default.removeItem(atPath: parent) }
+            try app.cumulus.attachments.configure(root: parent + "/storage")
+            #expect(app.cumulus.attachments.configuration?.layout.root == parent + "/storage/")
+            #expect(app.cumulus.uploadSpoolDirectory == parent + "/storage/tmp/uploads/")
+            // Nothing is created until something is stored, and then the
+            // root's missing parents too.
+            #expect(!FileManager.default.fileExists(atPath: parent))
+            _ = try await app.cumulus.attachments.store(
+                Data(TestImages.png), filename: "a.png", accepting: .images)
+            #expect(FileManager.default.fileExists(atPath: parent + "/storage/public"))
+        }
+    }
+
+    @Test("exists is true only for a stored public original")
+    func exists() async throws {
+        try await withApp { app in
+            let store = app.cumulus.attachments
+            let stray = try #require(AttachmentKey("0123456789abcdef0123456789abcdef"))
+            let unconfigured = CumulusCore.Attachment(
+                key: stray, filename: "a.png", contentType: .png, byteSize: 1)
+            #expect(await store.exists(unconfigured) == false)
+            try store.configureTemporaryRoot()
+            let stored = try await store.store(Data(TestImages.png), filename: "a.png", accepting: .images)
+            #expect(await store.exists(stored))
+            #expect(await store.exists(unconfigured) == false)
+            let wrongType = CumulusCore.Attachment(
+                key: stored.key, filename: "a.jpg", contentType: .jpeg, byteSize: 1)
+            #expect(await store.exists(wrongType) == false)
+            let secret = try await store.storePrivate(Data([1, 2, 3]), filename: "a.png", contentType: .png)
+            let forged = CumulusCore.Attachment(
+                key: secret.key, filename: "a.png", contentType: .png, byteSize: 3)
+            #expect(await store.exists(forged) == false)
+        }
+    }
+
+    @Test("purge removes the key's directory and leaves the shards; nil and a missing key do nothing")
+    func purge() async throws {
+        try await withApp { app in
+            let store = app.cumulus.attachments
+            let root = try store.configureTemporaryRoot()
+            await store.purge(Optional<CumulusCore.Attachment>.none)
+            await store.purge(Optional<PrivateAttachment>.none)
+            let stored = try await store.store(Data(TestImages.png), filename: "a.png", accepting: .images)
+            let key = stored.key.description
+            let shard = root + "public/\(key.prefix(2))/\(key.dropFirst(2).prefix(2))/"
+            await store.purge(stored)
+            #expect(!FileManager.default.fileExists(atPath: shard + key))
+            #expect(FileManager.default.fileExists(atPath: shard))
+            #expect(await store.exists(stored) == false)
+            await store.purge(stored)  // already gone: nothing to do
+
+            let secret = try await store.storePrivate(Data([1]), filename: "a", contentType: .zip)
+            let privateKey = secret.key.description
+            await store.purge(secret)
+            #expect(
+                !FileManager.default.fileExists(
+                    atPath: root
+                        + "private/\(privateKey.prefix(2))/\(privateKey.dropFirst(2).prefix(2))/\(privateKey)"
+                ))
+        }
+    }
+
+    @Test("a root under a regular file is a typed write failure, and nothing is left in the spool")
+    func storageFailureIsTyped() async throws {
+        try await withApp { app in
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(
+                "cumulus-not-a-directory-\(UUID().uuidString)")
+            try Data("x".utf8).write(to: file)
+            defer { try? FileManager.default.removeItem(at: file) }
+            try app.cumulus.attachments.configure(root: file.path + "/storage/")
+            do {
+                _ = try await app.cumulus.attachments.store(
+                    Data(TestImages.png), filename: "a.png", accepting: .images)
+                Issue.record("stored under a regular file")
+            } catch let error as AttachmentError {
+                guard case .writeFailed(let path, _) = error else {
+                    Issue.record("unexpected \(error)")
+                    return
+                }
+                #expect(path.hasPrefix(file.path))
+                #expect(error.description.contains("writable"))
+            }
+        }
+    }
+
+    @Test("the download filename keeps ASCII letters, digits and . _ - + @, at most 64 of them")
+    func headerFilename() {
+        #expect(AttachmentStore.headerFilename("export-2026_12.zip") == "export-2026_12.zip")
+        #expect(AttachmentStore.headerFilename("a\"b\r\nc;d é.zip") == "a_b__c_d__.zip")
+        #expect(AttachmentStore.headerFilename("") == "download")
+        #expect(AttachmentStore.headerFilename(String(repeating: "x", count: 100)).count == 64)
+        #expect(AttachmentStore.headerFilename("ada+report@prose.zip") == "ada+report@prose.zip")
+    }
+
+    @Test("a refused store inside Group(errors: .json) answers 422 with the sentence")
+    func refusedStoreIsJSON422() async throws {
+        try await withApp { app in
+            try app.cumulus.secrets.configure()
+            try app.cumulus.attachments.configureTemporaryRoot()
+            try app.cumulus.routes(StoreJSONRoutes.self)
+            try await app.testing().test(
+                .POST, "/api/assets", headers: ["Content-Type": "application/json"],
+                body: ByteBuffer(string: #"{"name":"x"}"#)
+            ) { response in
+                #expect(response.status == .unprocessableEntity)
+                #expect(
+                    response.body.string == #"{"error":"The file must be a JPEG, PNG, GIF or WebP image"}"#)
+            }
+        }
+    }
+}
+
+private struct StoreJSONOK: Codable, Sendable {
+    var url: String
+}
+
+private struct StoreJSONController: Controller {
+    func create(_ req: Request) async throws -> JSONResponse<StoreJSONOK> {
+        let image = try await req.attachments.store(
+            Data("<svg/>".utf8), filename: "x.svg", accepting: .images)
+        return .created(StoreJSONOK(url: image.url.description))
+    }
+}
+
+private enum StoreJSONRoutes: RouteDefinition {
+    static var body: some RouteContent {
+        CumulusCore.Group(formToken: .skip, errors: .json) {
+            PostRoute("api/assets", StoreJSONController.create)
+        }
+    }
+}
+
+/// The permission bits of `path`.
+func permissions(_ path: String) throws -> Int {
+    let attributes = try FileManager.default.attributesOfItem(atPath: path)
+    return (attributes[.posixPermissions] as? Int ?? 0) & 0o777
+}
+
+/// The names in `directory`; empty when it does not exist.
+private func contents(_ directory: String) -> [String] {
+    (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []
+}

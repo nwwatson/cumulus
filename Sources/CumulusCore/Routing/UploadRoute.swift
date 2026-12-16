@@ -3,9 +3,11 @@ import Vapor
 extension Application.Cumulus {
     /// Where upload routes spool file parts while a request runs (ADR 0069
     /// decision 4): `storage/tmp/uploads/` under the working directory
-    /// unless set. Read at each request. Not public: #437's
-    /// `attachments.configure(root:)` repoints it, and tests and the fixture
-    /// point it at a temp directory so no test writes into the repository.
+    /// unless set. Read at each request. Not public:
+    /// `app.cumulus.attachments.configure(root:)` repoints it to
+    /// `<root>tmp/uploads/` (#437), so a stored upload is a rename on one
+    /// filesystem; a test that sets it after `configure` gets `EXDEV` from
+    /// that rename, as `AttachmentError.writeFailed`.
     package var uploadSpoolDirectory: String {
         get {
             application.storage[UploadSpoolDirectoryKey.self]

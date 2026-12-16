@@ -1,3 +1,4 @@
+import CumulusCore
 import CumulusData
 import CumulusQueue
 import CumulusTesting
@@ -38,13 +39,11 @@ public enum CumulusFixtures {
         // Signed cookies and the form token (ADR 0029): `routes(_:)` refuses a
         // non-GET route without them. In testing it uses a fixed key.
         try app.cumulus.secrets.configure()
-        // The profile form's file parts spool here (#436), a fresh directory
-        // under the system temp dir, so no test writes `storage/` into the
-        // repository.
-        app.cumulus.uploadSpoolDirectory =
-            FileManager.default.temporaryDirectory
-            .appendingPathComponent("cumulus-fixture-uploads-\(UUID().uuidString)", isDirectory: true).path
-            + "/"
+        // Attachment storage (#437, ADR 0069) at a fresh root under the
+        // system temp dir, removed at shutdown, so no test writes `storage/`
+        // into the repository. It also moves the upload spool there (#436),
+        // so a stored avatar is a rename.
+        try app.cumulus.attachments.configureTemporaryRoot(variants: FixtureVariant.self)
         try app.cumulus.routes(Routes.self)
     }
 }

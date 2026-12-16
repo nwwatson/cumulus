@@ -1124,6 +1124,88 @@ try await mailer.digest(subscriber, posts: posts)?.deliverLater(on: req.queue) /
 - **A mail template must not read a `RequestLocal`** (`Current.site`): there
   is no request, and the read traps. Pass what the layout needs as props.
 
+## Attachments (CumulusCore and CumulusData, ADR 0069 and ADR 0082)
+
+#437 landed Disk storage, public and private attachments, the `/uploads/`
+middleware and `attach`; #438 adds the `vips` variant builder. Rails
+analogue: Active Storage (`has_one_attached`, `ActiveStorage::Blob`, the
+Disk service, `rails_blob_path`, `send_blob_stream`, `purge_later`), with
+no callbacks and no `blobs` collection.
+
+```swift
+// configure.swift — before FileMiddleware, before routes(_:)
+try app.cumulus.attachments.configure(
+    root: app.directory.workingDirectory + "storage/", variants: ImageVariant.self)
+
+// app/models/ImageVariant.swift — the only sizes /uploads/ serves
+enum ImageVariant: AttachmentVariant {
+    case card, column
+    var transform: ImageTransform {
+        switch self {
+        case .card: .limit(width: 400, format: .webp(quality: 80))
+        case .column: .fill(width: 768, height: 432, format: .original)
+        }
+    }
+}
+
+@Model("posts")
+struct Post { var id: ObjectID; var title: String; var featuredImage: Attachment? }   // has_one_attached
+@Model("exports")
+struct Export { var id: ObjectID; var file: PrivateAttachment? }                    // no URL at all
+
+static let adminPosts = Resources(…).acceptingUploads(upTo: "10mb")   // the size cap is the route's
+
+// update: a refused file is a field error (422), the old file goes only after the save
+do {
+    try await req.attachments.attach(draft.featuredImage, to: \.featuredImage, of: &post) {
+        try await $0.save(on: req.db)
+    }
+} catch let failed as ValidationFailed<Post> {
+    return .invalid(render(AdminPostsEdit(post: post, errors: failed.errors.fullMessages)))
+}
+// destroy: purge explicitly after a removal
+if try await post.delete(on: req.db) { await req.attachments.purge(post.featuredImage) }
+
+// a job: no request needed
+export.file = try await job.application.cumulus.attachments.storePrivate(data, filename: "x.zip", contentType: .zip)
+// the admin download, behind its filter: streamed, Content-Disposition: attachment
+return try await req.attachments.download(file)
+```
+
+```html
+@if let image = post.featuredImage {
+  <img src={ image.url(ImageVariant.column) } srcset={ image.srcset([ImageVariant.card, .column]) }>
+}
+```
+
+- **Refused, never stored:** anything but JPEG, PNG, GIF or WebP by its
+  *bytes* (the client's type and filename are ignored), SVG and HTML
+  renamed `.png` included, an empty file, and more than 40 megapixels.
+  `attach` makes that a `ValidationFailed<M>` on the field; a bare
+  `store(_:accepting: .images)` throws `AttachmentRefused`, which
+  `Group(errors: .json)` answers 422.
+- Storage failures (unwritable or missing root, full disk) are
+  `AttachmentError.writeFailed`: a 500 page, and no document refers to the
+  missing file. Outside development and testing, boot is refused for an
+  unwritable root (`rootNotWritable`) and for an upload route with no
+  `configure` (`uploadRouteWithoutStorage`); every command but `assets`
+  needs the volume mounted.
+- Keys are 32 lowercase hex characters (`AttachmentKey`); filenames never
+  reach a path. URLs are `/uploads/<key>/original.<ext>` and
+  `/uploads/<key>/<spec>.<ext>`, served `inline` with `nosniff`, immutable
+  outside development and testing. A spec outside the registered enum is
+  a 404. Until #438, a registered variant not on disk serves the original
+  in development and testing and is a 503 elsewhere.
+- Files live under the root: `public/`, `private/` and `tmp/uploads/`
+  (the upload spool, swept at `serve` boot). Never under `public/` of the
+  app: `FileMiddleware` would serve private files.
+- A rich-text image: `Attachment(rebuiltFrom: reference)` (nil for a bad
+  key or type), then `await req.attachments.exists(image)` before rendering.
+- In tests: `try app.cumulus.attachments.configureTemporaryRoot()` (or
+  `(variants:)`) — a fresh temp root removed at shutdown. Test files write
+  the type as **`CumulusCore.Attachment`**: Swift Testing has its own
+  `Attachment`, and the bare name is ambiguous there.
+
 ## Testing rules
 
 - Swift Testing only (`@Test`, `#expect`, `@Suite`).
@@ -1133,6 +1215,8 @@ try await mailer.digest(subscriber, posts: posts)?.deliverLater(on: req.queue) /
 - Template compiler changes = golden files (see /golden), reviewed by hand.
 - ODM/queue = real MongoDB (env CUMULUS_TEST_MONGO_URL), skip cleanly when
   absent, never mock MongoKitten.
+- Storage = a real temp directory: `app.cumulus.attachments.configureTemporaryRoot()`,
+  never a mocked filesystem and never a root in the working directory.
 - Every public API lands with doc comments naming its Rails analogue.
 
 ## Hard boundaries

@@ -1,4 +1,4 @@
-@template()
+@template(profile: Profile?, errors: [String])
 <!DOCTYPE html>
 <html>
   <head>
@@ -9,9 +9,13 @@
     @if let notice = context.flash.notice {
       <p id="notice">{ notice }</p>
     }
+    @if let avatar = profile?.avatar {
+      <img id="avatar" src={ avatar.url } alt={ avatar.filename }>
+    }
     <form id="profile_form" action={ Routes.profile.path() } method="post" enctype="multipart/form-data">
       { context.csrfTokenField }
       <input type="hidden" name="_method" value="patch">
+      <FormErrors messages={ errors } />
       <input type="text" name="name">
       <input type="file" name="avatar">
       <button>Save</button>

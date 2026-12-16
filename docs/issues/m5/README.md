@@ -450,7 +450,8 @@ Already folded into the facts above and into the drafts:
 - [x] #436 (09-core-multipart-forms)
 - [x] #230 — `_method` from multipart bodies (closed by 09)
 - [ ] #502 — multipart reader follow-ups from the #490 review (after 09)
-- [ ] #437 (10-core-attachments-and-storage)
+- [x] #437 (10-core-attachments-and-storage)
+- [ ] prose-swift: the `uploads` volume moves to `/app/storage` in `compose.yaml` and the `Dockerfile` (#437's criterion; carried by #450, backup in #477)
 - [ ] #438 (11-risk-image-variants-with-vips)
 - [x] #439 (12-core-json-and-bearer-auth) — ADR 0070 built; spellings in ADR 0081
 - [ ] prose-swift: `app/models/Session.swift:40` records `req.clientIP` instead of `req.remoteAddress?.ipAddress`, as `cumulus g auth` now does (follow-up from #439; issue not yet filed)
