@@ -145,16 +145,6 @@ struct AcceptingBodyTests {
         }
     }
 
-    @Test("the refusals name the route and the fix")
-    func refusalDescriptions() {
-        let unskipped = RouteError.bodyChecksFormToken(path: "/mcp", file: "App/routes.swift", line: 9)
-        #expect(unskipped.description.hasPrefix("App/routes.swift:9: /mcp"))
-        #expect(unskipped.description.contains("Group(formToken: .skip)"))
-        let both = RouteError.bodyAndUploads(path: "/mcp", file: "App/routes.swift", line: 9)
-        #expect(both.description.contains("acceptingBody(upTo:)"))
-        #expect(both.description.contains("acceptingUploads(upTo:)"))
-    }
-
     @Test(
         "acceptingBodyCollectsAfterFilters: a 401 leaves the body unread; an authorised body up to the limit decodes"
     )

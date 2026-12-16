@@ -1,3 +1,4 @@
+import CumulusTesting
 import CumulusView
 import Foundation
 import Synchronization
@@ -290,7 +291,7 @@ struct JSONErrorGroupTests {
             #expect(JSONErrorGroupLog.shared.runs == before)
             // With the header Turbo and `lib/request.js` send, it runs.
             let browser = try await formTokenBrowser(app.testing())
-            try await app.testing().test(.POST, "error_group_notes", headers: browser.headers) { res in
+            try await app.testing().test(.POST, "error_group_notes", headers: browser.jsonHeaders) { res in
                 #expect(res.status == .created)
                 let body = try res.content.decode(JSONErrorGroupOK.self)
                 #expect(body == JSONErrorGroupOK(ok: true))
@@ -309,7 +310,7 @@ struct JSONErrorGroupTests {
                 ("token/ok", wrong, .unauthorized),
                 ("token/boom", JSONErrorGroupToken.secret, .internalServerError),
             ] {
-                var headers = HTTPHeaders()
+                var headers = TestBrowser().jsonHeaders
                 headers.bearerAuthorization = BearerAuthorization(token: token)
                 try await app.testing().test(.GET, path, headers: headers) { res in
                     #expect(res.status == status)

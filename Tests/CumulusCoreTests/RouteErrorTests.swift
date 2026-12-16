@@ -275,4 +275,16 @@ struct RouteErrorTests {
             #expect(app.routes.all.count == 9)
         }
     }
+
+    @Test("the acceptingBody refusals name the route and the fix (ADR 0070 decision 10)")
+    func acceptingBodyDescriptions() {
+        #expect(
+            RouteError.bodyChecksFormToken(path: "/mcp", file: "App/routes.swift", line: 9).description
+                == "App/routes.swift:9: /mcp is declared acceptingBody(upTo:) outside Group(formToken: .skip); "
+                + "the form-token check reads the body before the filters, so it cannot wait for them")
+        #expect(
+            RouteError.bodyAndUploads(path: "/mcp", file: "App/routes.swift", line: 9).description
+                == "App/routes.swift:9: /mcp is declared both acceptingBody(upTo:) and acceptingUploads(upTo:); "
+                + "a route reads multipart uploads before its filters or a body after them, not both")
+    }
 }
