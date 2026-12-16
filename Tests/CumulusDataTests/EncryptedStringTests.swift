@@ -193,6 +193,40 @@ struct EncryptedStringTests {
         }
     }
 
+    @Test(
+        "a sealed value re-encoded as non-canonical base64 is malformed",
+        arguments: ["extra padding", "unused bits"])
+    func nonCanonicalBase64IsMalformed(alteration: String) async throws {
+        try await withSecrets { secrets in
+            var hook = try hook(with: secrets)
+            // One byte of plaintext seals to 29 bytes; 29 mod 3 is 2, so the
+            // base64 ends in one `=` and its last data character carries two
+            // unused bits.
+            hook.signingSecret = try EncryptedString(
+                "x", for: \Hook.signingSecret, of: hook.id, with: secrets)
+            #expect(try hook.decrypt(\.signingSecret, with: secrets) == "x")
+            let body = String(try stored(hook.signingSecret).dropFirst(3))
+            #expect(body.hasSuffix("=") && !body.hasSuffix("=="))
+            let altered: String
+            switch alteration {
+            case "extra padding":
+                altered = body + "="
+            default:
+                let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+                var characters = Array(body)
+                let last = characters.count - 2
+                let index = try #require(alphabet.firstIndex(of: characters[last]))
+                characters[last] = alphabet[index ^ 0x01]
+                altered = String(characters)
+            }
+            // Foundation decodes the altered body to the same bytes.
+            #expect(Data(base64Encoded: altered) == Data(base64Encoded: body))
+            hook.signingSecret = try encrypted(storing: "v1:" + altered)
+            let error = decryptionFailure { _ = try hook.decrypt(\.signingSecret, with: secrets) }
+            #expect(error?.reason == .malformed)
+        }
+    }
+
     @Test("a valid v2: body is still malformed: only v1: is read")
     func otherVersionIsMalformed() async throws {
         try await withSecrets { secrets in

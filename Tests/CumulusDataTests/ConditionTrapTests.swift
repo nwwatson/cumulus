@@ -143,6 +143,19 @@ struct ConditionTrapTests {
         #endif
     }
 
+    @Test("unique on an encrypted field traps")
+    func uniqueOnEncryptedFieldTraps() async throws {
+        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
+            _ = ValidationRule<Vault>.unique(\.secret)
+        }
+        #if DEBUG
+            let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
+            #expect(stderr.contains("Vault.secret is an EncryptedString"))
+        #else
+            _ = result
+        #endif
+    }
+
     @Test("a plain field of the same model resolves, and readonlyFields may name an encrypted field")
     func plainFieldBesideEncryptedOneResolves() {
         #expect(Condition<Vault>.path(\Vault.label) == "label")

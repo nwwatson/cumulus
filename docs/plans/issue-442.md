@@ -710,3 +710,40 @@ guard), but it is security-adjacent cryptography with a threat table of
 roughly forty test cases across four test targets, a trap on the ODM's
 shared path, and nine places where the ADR is silent and the reading must
 be stated rather than guessed.
+
+## Amendment 1 (2026-12-16): review fixes for PR #495
+
+The PR #495 review (comment 7774455176) found no Blocking items and three
+should-fix items. The owner approved all three ("Apply all", 2026-12-16).
+Nothing else changes.
+
+1. **Strict base64.** In `Sources/CumulusData/EncryptedString.swift`,
+   `plaintext(model:path:id:with:)` decodes the body with
+   `Data(base64Encoded:)`. Foundation also accepts encodings that are not
+   canonical: an extra trailing `=`, or changed unused bits in the last
+   character before the padding. Those decode to the same bytes, so an
+   altered stored string still decrypts. After decoding, require
+   `combined.base64EncodedString() == body`; any mismatch throws
+   `.malformed`. Tests in `Tests/CumulusDataTests/EncryptedStringTests.swift`:
+   two cases built from a real sealed value, one with an extra trailing
+   `=` and one with the last data character's unused bits flipped (pick a
+   value whose padding leaves unused bits). Both must give `.malformed`.
+   They may be rows of `malformedValuesAreRejected` or a sibling test.
+   The orchestrator checks them on `swift:6.2-noble` as well.
+2. **A `unique` trap test.** In `Tests/CumulusDataTests/ConditionTrapTests.swift`,
+   add one exit-test row: a `unique` validation on the encrypted field
+   traps, naming the model and the field, in the same style as
+   `presenceOnEncryptedFieldTraps`.
+3. **Record the decision 3 difference in ADR 0073.** Add a section at the
+   end of `docs/adr/0073-encrypted-fields.md` headed
+   "Amendment (2026-12-16)". Leave the original text untouched. It
+   records that MongoKitten's default `.adaptive` decoder loads an Int,
+   Double or Bool stored in an `EncryptedString` field as text, so the
+   document loads and `decrypt` fails with `.malformed`. A subdocument
+   still fails to load. The security property is unchanged: a non-string
+   value is never accepted as plaintext. It also names the test that pins
+   this, `nonStringFieldFailsToDecode`.
+
+Order: 1 (red test, then the fix), 2, 3, then `swift format lint`. Then
+`swift build --build-tests` and the filtered tests, through
+`CUMULUS_TEST_MONGO_URL=mongodb://localhost:27017/cumulus_test_442 /Users/nwwatson/Projects/full-stack-vapor/.m5-gate/run-gated.sh 442 …`.

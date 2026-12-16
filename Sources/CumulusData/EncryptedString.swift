@@ -161,15 +161,18 @@ public struct EncryptedString: Codable, Sendable, Equatable, CustomDebugStringCo
     }
 
     /// Decrypts the stored value, which must have been made for `path` of
-    /// `id` in `M`'s collection.
+    /// `id` in `M`'s collection. The body must be canonical base64, exactly
+    /// what `base64EncodedString()` writes: an extra `=` or changed unused
+    /// bits decode to the same bytes, so they are refused as malformed.
     fileprivate func plaintext<M: Model>(
         model: M.Type, path: String, id: ObjectID, with secrets: Application.Cumulus.Secrets
     ) throws -> String {
         func failure(_ reason: DecryptionFailed.Reason) -> DecryptionFailed {
             DecryptionFailed(model: "\(M.self)", field: path, id: id, reason: reason)
         }
-        guard stored.hasPrefix(Self.prefix),
-            let combined = Data(base64Encoded: String(stored.dropFirst(Self.prefix.count)))
+        guard stored.hasPrefix(Self.prefix) else { throw failure(.malformed) }
+        let body = String(stored.dropFirst(Self.prefix.count))
+        guard let combined = Data(base64Encoded: body), combined.base64EncodedString() == body
         else { throw failure(.malformed) }
         let bytes: Data
         do {
