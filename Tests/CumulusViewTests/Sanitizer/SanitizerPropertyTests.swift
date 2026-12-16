@@ -64,6 +64,23 @@ enum HostileInput {
             "<a rel=\"nofollow noopener\" target=\"_blank\">", "</a>", "<h1>", "</h1>", "<a href=\"/x\">",
         ]
 
+    /// `fragments` plus ADR 0075's attachment element, its attributes and
+    /// values, whole start and end tags, and table tags. `fragments` is not
+    /// edited, so the sequences the other floors were measured on do not
+    /// move.
+    static let attachmentFragments: [String] =
+        fragments + [
+            "action-text-attachment", " sgid=", "\"blob:abc\"", "\"x_post:6760a1f2c3d4e5f6a7b8c9d1\"",
+            "\"BAh7--x\"", " content-type=", "\"image/png\"", "\"image/*\"", " url=", " content=",
+            " caption=", " presentation=", "\"gallery\"", " filesize=", " colspan=", " rowspan=", "\"2\"",
+            "<action-text-attachment sgid=\"blob:abc\" content-type=\"image/png\">",
+            "<action-text-attachment url=\"https://e.com/a.png\" content-type=\"image/*\">",
+            "<action-text-attachment sgid=\"x_post:6760a1f2c3d4e5f6a7b8c9d1\" content-type=\"text/html\" "
+                + "content=\"&lt;script&gt;x&lt;/script&gt;\">",
+            "</action-text-attachment>", "<div class=\"attachment-gallery\">", "<table>", "</table>", "<tr>",
+            "<td>", "</td>", "<th colspan=\"2\">",
+        ]
+
     /// The input at `index` of the fixed sequence: 1 to 60 fragments.
     static func make(_ index: Int) -> String {
         make(index, from: fragments)
@@ -106,7 +123,24 @@ struct SanitizerPropertyTests {
         ("commentDepth2", commentDepthLimited(2), .comment),
     ]
 
-    static let sanitizers: [Checked] = richTextSanitizers + commentSanitizers
+    /// ADR 0075: `SanitizerFixtures.post` (the YouTube embed and four
+    /// attachment kinds), unlimited and with nesting capped.
+    static let attachmentSanitizers: [Checked] = [
+        ("post", SanitizerFixtures.post, SanitizerFixtures.postGrammar),
+        ("postDepth1", attachmentDepthLimited(1), SanitizerFixtures.postGrammar),
+        ("postDepth2", attachmentDepthLimited(2), SanitizerFixtures.postGrammar),
+    ]
+
+    static let sanitizers: [Checked] = richTextSanitizers + commentSanitizers + attachmentSanitizers
+
+    /// `SanitizerFixtures.post` with nesting capped at `depth`.
+    static func attachmentDepthLimited(_ depth: Int, maximumBytes: Int = HTMLSanitizer.maximumBytes)
+        -> HTMLSanitizer
+    {
+        HTMLSanitizer(
+            embeds: [SanitizerFixtures.youTube], attachments: SanitizerFixtures.post.attachments,
+            maximumDepth: depth, maximumBytes: maximumBytes)
+    }
 
     /// The YouTube sanitizer with nesting capped at `depth`, so flattening
     /// is common in short generated inputs.
@@ -127,6 +161,9 @@ struct SanitizerPropertyTests {
     /// 2026-12-04 with the seed and fragments above: 8,915 flattening runs
     /// out of 40,000 (each input under `depth1` and under `depth2`), and
     /// 4,558 of 20,000 outputs of the YouTube sanitizer kept a heading `id`.
+    /// Re-measured on 2026-12-16 after ADR 0075 kept tables: 8,919
+    /// flattening runs (the `table`/`td` fragments now open elements) and
+    /// 4,558 heading ids.
     /// The floors are about half of those, so adding a fragment does not
     /// trip them but losing a branch does.
     static let minimumDepthLimitHits = 4_000
@@ -137,6 +174,13 @@ struct SanitizerPropertyTests {
     /// 2026-12-15 with the seed, `fragments` and `commentFragments` above:
     /// 7,953 of 40,000. The floor is about half of that.
     static let minimumCommentLinks = 4_000
+
+    /// Coverage floor for `generatedAttachments`: outputs of
+    /// `SanitizerFixtures.post` holding a kept attachment element, over both
+    /// sequences (40,000 inputs). Measured on 2026-12-16 with the seed,
+    /// `fragments` and `attachmentFragments` above: 5,740 of 40,000. The
+    /// floor is about half of that.
+    static let minimumKeptAttachments = 2_800
 
     /// The number of `.element` removals: flattening at the depth limit is
     /// the only thing that makes a depth-limited sanitizer report more of
@@ -170,7 +214,9 @@ struct SanitizerPropertyTests {
         if !violations.isEmpty {
             failures.append("grammar: \(violations) in \(output.debugDescription)")
         }
-        if let name = firstNameOutsideAllowlist(output, policy: sanitizer.policy) {
+        if let name = firstNameOutsideAllowlist(
+            output, policy: sanitizer.policy, hasAttachments: !sanitizer.attachments.isEmpty)
+        {
             failures.append("tokenizer found \(name) in \(output.debugDescription)")
         }
         let removals = sanitizer.removals(in: output)
@@ -184,8 +230,14 @@ struct SanitizerPropertyTests {
     }
 
     /// Runs the sanitizer's own tokenizer over `output` (ADR 0031: "the
-    /// tokenizer, run over any output, finds only allowlisted names").
-    static func firstNameOutsideAllowlist(_ output: String, policy: SanitizerPolicy) -> String? {
+    /// tokenizer, run over any output, finds only allowlisted names"). The
+    /// attachment element counts as allowlisted only for a sanitizer with
+    /// attachment kinds (ADR 0075).
+    static func firstNameOutsideAllowlist(
+        _ output: String, policy: SanitizerPolicy, hasAttachments: Bool = false
+    )
+        -> String?
+    {
         var tokenizer = HTMLTokenizer(preprocessed: Array(output.utf8))
         while let token = tokenizer.next() {
             switch token {
@@ -194,6 +246,7 @@ struct SanitizerPropertyTests {
                 let isKept: Bool
                 switch rule {
                 case .keep, .iframe: isKept = true
+                case .attachment: isKept = hasAttachments
                 default: isKept = false
                 }
                 guard isKept else { return "element " + String(decoding: name, as: UTF8.self) }
@@ -204,6 +257,7 @@ struct SanitizerPropertyTests {
             case .endTag(let name):
                 switch SanitizerAllowlist.rule(forElement: name, policy: policy) {
                 case .keep(isVoid: false), .iframe: continue
+                case .attachment where hasAttachments: continue
                 default: return "end tag " + String(decoding: name, as: UTF8.self)
                 }
             case .comment:
@@ -286,11 +340,43 @@ struct SanitizerPropertyTests {
             "the comment link pair was written \(commentLinks) times")
     }
 
+    @Test("properties hold over 40,000 generated inputs under the attachment sanitizers, keeping attachments")
+    func generatedAttachments() {
+        var failed = 0
+        var keptAttachments = 0
+        let element = Array("<action-text-attachment".utf8)
+        outer: for fragments in [HostileInput.fragments, HostileInput.attachmentFragments] {
+            for index in 0..<HostileInput.count {
+                let input = HostileInput.make(index, from: fragments)
+                let output = Array(SanitizerFixtures.post.sanitize(input).value.utf8)
+                if output.indices.contains(where: { output[$0...].starts(with: element) }) {
+                    keptAttachments += 1
+                }
+                for (name, sanitizer, grammar) in Self.attachmentSanitizers {
+                    let failures = Self.failures(input, sanitizer: sanitizer, grammar: grammar)
+                    guard !failures.isEmpty else { continue }
+                    failed += 1
+                    Issue.record(
+                        """
+                        seed \(HostileInput.seed) index \(index) sanitizer \(name)
+                        input: \(input.debugDescription)
+                        \(failures.joined(separator: "\n"))
+                        """)
+                }
+                if failed >= 10 { break outer }
+            }
+        }
+        #expect(
+            keptAttachments >= Self.minimumKeptAttachments,
+            "an attachment element was kept \(keptAttachments) times")
+    }
+
     @Test("properties hold over the corpus")
     func corpus() {
         #expect(!CorpusEntry.all.isEmpty)
         #expect(!CorpusEntry.comment.isEmpty)
-        for entry in CorpusEntry.all + CorpusEntry.comment {
+        #expect(!CorpusEntry.attachments.isEmpty)
+        for entry in CorpusEntry.all + CorpusEntry.comment + CorpusEntry.attachments {
             for (name, sanitizer, grammar) in Self.sanitizers {
                 let failures = Self.failures(entry.input, sanitizer: sanitizer, grammar: grammar)
                 if !failures.isEmpty {
@@ -319,6 +405,10 @@ struct SanitizerPropertyTests {
                 ),
                 HostileInput.commentFragments
             ),
+            (
+                ("post", Self.attachmentDepthLimited(8, maximumBytes: 64), SanitizerFixtures.postGrammar),
+                HostileInput.attachmentFragments
+            ),
         ]
         for ((name, sanitizer, grammar), fragments) in small {
             var failed = 0
@@ -346,12 +436,14 @@ struct SanitizerPropertyTests {
         }
     }
 
-    /// Review-time only: with `CUMULUS_SANITIZER_ORACLE_OUT` set, writes two
+    /// Review-time only: with `CUMULUS_SANITIZER_ORACLE_OUT` set, writes three
     /// files of JSON lines for `tools/review/sanitizer-oracle/oracle.py`:
     /// `sanitizer.jsonl` (the rich-text preset over every corpus and generated
-    /// input) and `sanitizer-comment.jsonl` (`HTMLSanitizer.comment` over the
-    /// comment corpus, the main corpus and both generated sequences). Does
-    /// nothing otherwise.
+    /// input), `sanitizer-comment.jsonl` (`HTMLSanitizer.comment` over the
+    /// comment corpus, the main corpus and both generated sequences) and
+    /// `sanitizer-attachments.jsonl` (`SanitizerFixtures.post` over the
+    /// attachment corpus, the main corpus and the plain and attachment
+    /// generated sequences). Does nothing otherwise.
     @Test("writes the oracle's input when asked")
     func oracleDump() throws {
         guard let directory = ProcessInfo.processInfo.environment["CUMULUS_SANITIZER_ORACLE_OUT"] else {
@@ -367,6 +459,13 @@ struct SanitizerPropertyTests {
                 + (0..<HostileInput.count).map(HostileInput.make)
                 + (0..<HostileInput.count).map { HostileInput.make($0, from: HostileInput.commentFragments) },
             sanitizer: HTMLSanitizer.comment, to: directory + "/sanitizer-comment.jsonl")
+        try Self.writeOracleLines(
+            CorpusEntry.attachments.map(\.input) + CorpusEntry.all.map(\.input)
+                + (0..<HostileInput.count).map(HostileInput.make)
+                + (0..<HostileInput.count).map {
+                    HostileInput.make($0, from: HostileInput.attachmentFragments)
+                },
+            sanitizer: SanitizerFixtures.post, to: directory + "/sanitizer-attachments.jsonl")
     }
 
     private static func writeOracleLines(_ inputs: [String], sanitizer: HTMLSanitizer, to path: String) throws
