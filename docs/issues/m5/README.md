@@ -490,7 +490,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #467 (40-port-ai-featured-images)
 - [x] #370 — Mail custom metadata (before 41)
 - [x] #468 (41-port-sendgrid-event-webhook-and-newsletter-analytics) — nwwatson/prose-swift#46; SendGrid console check pending the owner
-- [ ] #469 (42-port-outgoing-webhooks)
+- [x] #469 (42-port-outgoing-webhooks) — nwwatson/prose-swift#54; request-bin check of a signed `ping` pending the owner
 - [ ] #470 (43-port-exports)
 - [ ] #473 (46-port-activitypub-actor-and-inbox)
 - [ ] #474 (47-port-activitypub-post-federation)
