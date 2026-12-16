@@ -67,3 +67,4 @@
 - [Port editor layout facts](project_port_editor_layout_facts.md) — plain `Slot` named prop refused, in-tag `@if let` probed, RenderedForm reads `form=`, newsletters lack autosave, compiler binary path (#451).
 - [Attachment storage facts](project_attachment_storage_facts.md) — Swift Testing `Attachment` clash, FileIO needs a Request, #437/#438 split, boot-sweep hazard (#437).
 - [Port taxonomy and picker facts](project_port_taxonomy_and_picker_facts.md) — id arrays render in stored order, repeated-name test helper limit, `<template>` compiles, JS lib imports, RequireAdmin, ADR numbers (#444).
+- [Port navigation facts](project_port_navigation_facts.md) — #446: stale "no arrays" form doc, reorder endpoint needs no gap, public-layout RequestLocal sites, ObjectId ties only per second; RequireAdmin came from #444.
