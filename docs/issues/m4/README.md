@@ -197,7 +197,7 @@ remove it.
 - [x] #402 (15-port-fragment-caching) (closed as not planned 2026-12-15 with #396, ADR 0068: `PostCard` renders uncached)
 - [x] #403 (16-port-autosave)
 - [x] #404 (17-m4-demo) — run the milestone demo (`docs/demos/m4/`). Passed 2026-12-16 from the built image under `docker compose`: every criterion passed, fragment caching was not run (not built, ADR 0068), and no fault was found, so no `kind:gap` was filed
-- [x] Tick epic #21 and close it (closed 2026-12-16)
+- [x] Tick epic #21 and close it (closed 2026-12-15 with the M4 milestone)
 - [x] Expand M5 (`/expand-milestone 5`): drafted 2026-12-15 in `docs/issues/m5/` (not filed yet)
 
 ## Filing record
