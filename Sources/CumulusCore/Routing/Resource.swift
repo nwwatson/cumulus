@@ -41,11 +41,11 @@ public struct Resource<C: Controller>: RouteContent {
         _ name: String,
         in namespace: Namespace? = nil,
         new: (@Sendable (C) -> @Sendable (Request) async throws -> any AsyncResponseEncodable)? = nil,
-        create: (@Sendable (C) -> @Sendable (Request) async throws -> FormOutcome)? = nil,
+        create: (@Sendable (C) -> @Sendable (Request) async throws -> any WriteResponse)? = nil,
         show: (@Sendable (C) -> @Sendable (Request) async throws -> any AsyncResponseEncodable)? = nil,
         edit: (@Sendable (C) -> @Sendable (Request) async throws -> any AsyncResponseEncodable)? = nil,
-        update: (@Sendable (C) -> @Sendable (Request) async throws -> FormOutcome)? = nil,
-        destroy: (@Sendable (C) -> @Sendable (Request) async throws -> FormOutcome)? = nil,
+        update: (@Sendable (C) -> @Sendable (Request) async throws -> any WriteResponse)? = nil,
+        destroy: (@Sendable (C) -> @Sendable (Request) async throws -> any WriteResponse)? = nil,
         file: String = #fileID, line: Int = #line
     ) {
         let controller = C()

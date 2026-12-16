@@ -19,7 +19,8 @@ import Vapor
 ///
 /// It serves `POST` (create) and `DELETE` (destroy) at
 /// `<parent base>/:<parent param>/<name>` (ADR 0064 decision 2). Both actions
-/// take the parent's value, `(Request, Q) -> FormOutcome`; a value that does
+/// take the parent's value, `(Request, Q) -> any WriteResponse` (a
+/// ``FormOutcome``, or a ``JSONResponse``, ADR 0070); a value that does
 /// not parse is a 404 before any filter runs. The URL has no placeholder of
 /// its own, so there is no `param:`. The name is written out because Cumulus
 /// has no singularizer (ADR 0027 decision 1); it is literal and a `/` in it
@@ -52,8 +53,8 @@ public struct NestedResource<C: Controller, Q: LosslessStringConvertible & Senda
     public init<Parent: Controller>(
         _ name: String,
         under parent: Resources<Parent, Q>,
-        create: (@Sendable (C) -> @Sendable (Request, Q) async throws -> FormOutcome)? = nil,
-        destroy: (@Sendable (C) -> @Sendable (Request, Q) async throws -> FormOutcome)? = nil,
+        create: (@Sendable (C) -> @Sendable (Request, Q) async throws -> any WriteResponse)? = nil,
+        destroy: (@Sendable (C) -> @Sendable (Request, Q) async throws -> any WriteResponse)? = nil,
         file: String = #fileID, line: Int = #line
     ) {
         let controller = C()

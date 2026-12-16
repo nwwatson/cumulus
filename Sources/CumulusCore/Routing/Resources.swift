@@ -24,7 +24,9 @@ import Vapor
 /// form), but with `new` and `edit` both declared, `GET /posts/new/edit`
 /// reaches `edit` with `"new"` (ADR 0037); Rails gets there by fall-through.
 ///
-/// `create`, `update` and `destroy` must return ``FormOutcome``. A browser
+/// `create`, `update` and `destroy` return ``FormOutcome``, or
+/// ``JSONResponse`` for a JSON client: any ``WriteResponse``, so a plain
+/// page does not compile (ADR 0027 decision 4, ADR 0070 decision 2). A browser
 /// form can only POST, so a POST to the member path whose form body has
 /// `_method` reaches `update` (`patch`, `put`) or `destroy` (`delete`),
 /// behind the same filters (ADR 0027 decision 2). The body is URL-encoded,
@@ -63,11 +65,11 @@ public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>:
         param: String = "id",
         index: (@Sendable (C) -> @Sendable (Request) async throws -> any AsyncResponseEncodable)? = nil,
         new: (@Sendable (C) -> @Sendable (Request) async throws -> any AsyncResponseEncodable)? = nil,
-        create: (@Sendable (C) -> @Sendable (Request) async throws -> FormOutcome)? = nil,
+        create: (@Sendable (C) -> @Sendable (Request) async throws -> any WriteResponse)? = nil,
         show: (@Sendable (C) -> @Sendable (Request, P) async throws -> any AsyncResponseEncodable)? = nil,
         edit: (@Sendable (C) -> @Sendable (Request, P) async throws -> any AsyncResponseEncodable)? = nil,
-        update: (@Sendable (C) -> @Sendable (Request, P) async throws -> FormOutcome)? = nil,
-        destroy: (@Sendable (C) -> @Sendable (Request, P) async throws -> FormOutcome)? = nil,
+        update: (@Sendable (C) -> @Sendable (Request, P) async throws -> any WriteResponse)? = nil,
+        destroy: (@Sendable (C) -> @Sendable (Request, P) async throws -> any WriteResponse)? = nil,
         file: String = #fileID, line: Int = #line
     ) {
         let controller = C()
@@ -221,7 +223,7 @@ extension Resources where P == String {
         in namespace: Namespace? = nil,
         index: (@Sendable (C) -> @Sendable (Request) async throws -> any AsyncResponseEncodable)? = nil,
         new: (@Sendable (C) -> @Sendable (Request) async throws -> any AsyncResponseEncodable)? = nil,
-        create: (@Sendable (C) -> @Sendable (Request) async throws -> FormOutcome)? = nil,
+        create: (@Sendable (C) -> @Sendable (Request) async throws -> any WriteResponse)? = nil,
         file: String = #fileID, line: Int = #line
     ) {
         self.init(

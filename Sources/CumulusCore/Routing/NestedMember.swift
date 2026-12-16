@@ -1,7 +1,8 @@
 import Vapor
 
 /// One custom write action on a member of a ``NestedResources``: a `POST`
-/// that checks the form token and answers with ``FormOutcome``.
+/// that checks the form token and answers with ``FormOutcome``, or with
+/// ``JSONResponse`` for a JSON client (any ``WriteResponse``, ADR 0070).
 ///
 /// Rails analogue:
 /// `resources :post_versions do member { post :restore } end` nested under
@@ -61,7 +62,7 @@ public struct NestedMember<
     public init<Parent: Controller>(
         of parent: NestedResources<Parent, Q, P>,
         post segment: String,
-        _ action: @escaping @Sendable (C) -> @Sendable (Request, Q, P) async throws -> FormOutcome,
+        _ action: @escaping @Sendable (C) -> @Sendable (Request, Q, P) async throws -> any WriteResponse,
         file: String = #fileID, line: Int = #line
     ) {
         self.base = parent.base

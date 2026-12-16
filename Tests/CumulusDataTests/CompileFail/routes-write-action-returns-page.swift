@@ -1,6 +1,6 @@
 // Compile-fail fixture for CompileFailTests (#207, ADR 0027 decision 4): a
-// `create` that returns a plain page instead of `FormOutcome` must not
-// compile. The line marked `COMPILE-FAIL` is the one error; the test also
+// `create` that returns a plain page instead of a `WriteResponse`
+// (`FormOutcome` or `JSONResponse`, ADR 0070 decision 2) must not compile. The line marked `COMPILE-FAIL` is the one error; the test also
 // typechecks this file with that line removed, which must succeed
 // warning-free. Excluded from the CumulusDataTests target in Package.swift.
 //

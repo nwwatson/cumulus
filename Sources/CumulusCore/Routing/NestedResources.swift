@@ -20,10 +20,10 @@ import Vapor
 ///
 /// Five actions, in Rails' order (ADR 0057, ADR 0064 decision 1):
 /// - `index` at `GET <collection>`, `(Request, Q) -> any AsyncResponseEncodable`;
-/// - `create` at `POST <collection>`, `(Request, Q) -> FormOutcome`;
+/// - `create` at `POST <collection>`, `(Request, Q) -> any WriteResponse`;
 /// - `show` at `GET <collection>/:<param>`, `(Request, Q, P) -> any AsyncResponseEncodable`;
-/// - `update` at `PATCH` and `PUT <collection>/:<param>`, `(Request, Q, P) -> FormOutcome`;
-/// - `destroy` at `DELETE <collection>/:<param>`, `(Request, Q, P) -> FormOutcome`.
+/// - `update` at `PATCH` and `PUT <collection>/:<param>`, `(Request, Q, P) -> any WriteResponse`;
+/// - `destroy` at `DELETE <collection>/:<param>`, `(Request, Q, P) -> any WriteResponse`.
 ///
 /// `new` and `edit` do not exist; they are added when a port needs them
 /// (ADR 0064 decision 1).
@@ -35,7 +35,8 @@ import Vapor
 /// ``RouteError/duplicatePlaceholder(path:name:file:line:)`` (ADR 0057).
 /// A value that does not parse is a 404 before any filter runs.
 ///
-/// The writes return ``FormOutcome`` and check the form token unless the
+/// The writes return ``FormOutcome``, or ``JSONResponse`` for a JSON client
+/// (ADR 0070 decision 2), and check the form token unless the
 /// route is listed under `Group(formToken: .skip)`. A browser form reaches
 /// `update` with a POST to the member path whose URL-encoded body has
 /// `_method=patch` (or `put`), and `destroy` with `_method=delete` (ADR 0027
@@ -72,10 +73,10 @@ public struct NestedResources<
         under parent: Resources<Parent, Q>,
         param: String,
         index: (@Sendable (C) -> @Sendable (Request, Q) async throws -> any AsyncResponseEncodable)? = nil,
-        create: (@Sendable (C) -> @Sendable (Request, Q) async throws -> FormOutcome)? = nil,
+        create: (@Sendable (C) -> @Sendable (Request, Q) async throws -> any WriteResponse)? = nil,
         show: (@Sendable (C) -> @Sendable (Request, Q, P) async throws -> any AsyncResponseEncodable)? = nil,
-        update: (@Sendable (C) -> @Sendable (Request, Q, P) async throws -> FormOutcome)? = nil,
-        destroy: (@Sendable (C) -> @Sendable (Request, Q, P) async throws -> FormOutcome)? = nil,
+        update: (@Sendable (C) -> @Sendable (Request, Q, P) async throws -> any WriteResponse)? = nil,
+        destroy: (@Sendable (C) -> @Sendable (Request, Q, P) async throws -> any WriteResponse)? = nil,
         file: String = #fileID, line: Int = #line
     ) {
         let controller = C()

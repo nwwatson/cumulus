@@ -1,7 +1,8 @@
 import Vapor
 
 /// One custom write action on a member of a ``Resources``: a `POST` that
-/// checks the form token and answers with ``FormOutcome``.
+/// checks the form token and answers with ``FormOutcome``, or with
+/// ``JSONResponse`` for a JSON client (any ``WriteResponse``, ADR 0070).
 ///
 /// Rails analogue: `resources :newsletters do member { post :send_newsletter } end`,
 /// and its helper `send_newsletter_newsletter_path(newsletter)`.
@@ -49,7 +50,7 @@ public struct Member<C: Controller, P: LosslessStringConvertible & Sendable>: Ro
     public init<Parent: Controller>(
         of parent: Resources<Parent, P>,
         post segment: String,
-        _ action: @escaping @Sendable (C) -> @Sendable (Request, P) async throws -> FormOutcome,
+        _ action: @escaping @Sendable (C) -> @Sendable (Request, P) async throws -> any WriteResponse,
         file: String = #fileID, line: Int = #line
     ) {
         self.base = parent.base
