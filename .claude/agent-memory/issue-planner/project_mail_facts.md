@@ -189,3 +189,35 @@ Related: [[cumulus-queue-facts]], [[cumulus-vapor-http-and-boot-facts]],
 - Narrowing an accepted ADR = a new extends-record (README: never edited);
   ADR numbers 0050/0051 were claimed before they appeared in `ls docs/adr`,
   so take the next number from the coordinator, not only from `ls`.
+
+## #370 planning (2026-12-16, branch 9d06970; macOS 6.4.4 only, no Mongo, no Linux)
+
+- **A request body's raw bytes cannot be pinned.** Vapor's JSON content
+  encoder is a plain `JSONEncoder`; two requests in one process came out
+  with different top-level key orders. "Byte-identical body" in an issue
+  means same keys and values: compare a canonical
+  `JSONSerialization` re-serialisation (`[.sortedKeys,
+  .withoutEscapingSlashes]`) against a literal, and run that pin green
+  before the source change.
+- **A queued mail is BSON, not JSON**: `cumulus_jobs.payload.mail.*` via
+  `BSONEncoder`. A "stored before the upgrade still decodes" criterion needs
+  a BSON test (encode, drop keys from the sub-document, decode: Mongo-free),
+  beside any JSON one. Adding a non-optional member to `Mail` needs a
+  hand-written `init(from:)`; the synthesised `CodingKeys` is usable in it
+  while `encode(to:)` stays synthesised.
+- An `OptionSet` over `Int` stores as a bare integer in JSON and BSON; its
+  raw values are then persisted and need a pin. BSON dictionary keys with
+  `.` or `$` round-trip through the codec and the server insert (probed in
+  the #370 review); a key containing NUL makes the insert fail.
+- A public type added to CumulusMail needed no edit in
+  `PublicTypeNameTests` (directory scan; `MailTracking` probed free).
+- `.claude/skills/cumulus-conventions/SKILL.md` restates adapter behaviour
+  ("tracking off, no `custom_args`"): a mail change must grep it.
+- **Probe environment traps**: `nc -z localhost 27017` reported success
+  with no listener (`lsof` showed none) and the `cumulus-test-mongo`
+  container published no host port; the skip text "MongoDB unreachable" is
+  the truth. Docker's daemon store can be read-only (no `run`, no `exec`).
+  A scratch copy with `cp -cR` of the main checkout's `.build` still took
+  16 min for `swift build --build-tests` on a loaded machine (a transient
+  link failure cleared on re-run), and a `sleep` over about 170 s is moved
+  to the background by the tool.
