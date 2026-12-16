@@ -434,7 +434,7 @@ Already folded into the facts above and into the drafts:
 - [x] Follow-up to #435, fold into #481 (same paragraph): `.claude/skills/cumulus-conventions/SKILL.md`'s cadence list should name `.daily`
 - [ ] #476 (49-port-retire-the-importer) — any time
 - [ ] #444 (17-port-categories-admin-and-tag-picker)
-- [ ] #445 (18-port-pages-admin)
+- [x] #445 (18-port-pages-admin) — nwwatson/prose-swift#39
 - [ ] #446 (19-port-navigation-items)
 - [ ] #451 (24-port-editor-layout-preview-and-drawer)
 - [ ] #251 — mobile admin sidebar (closed by 24's PR)
@@ -453,8 +453,8 @@ Already folded into the facts above and into the drafts:
 - [ ] #438 (11-risk-image-variants-with-vips)
 - [ ] #439 (12-core-json-and-bearer-auth)
 - [ ] #440 (13-core-websocket-turbo-streams)
-- [ ] #441 (14-core-webhook-signature-verification)
-- [ ] #442 (15-odm-encrypted-fields)
+- [x] #441 (14-core-webhook-signature-verification)
+- [x] #442 (15-odm-encrypted-fields) — `EncryptedString` + `configureEncryption()` (ADR 0073)
 - [x] #443 (16-view-sanitizer-attachments-and-embeds)
 - [ ] #496 — prose-swift: PostSanitizerTests and README keep tables; `.post` names its attachment kinds (follow-up from #443)
 - [ ] #455 (28-port-traffic-and-growth-dashboards)
