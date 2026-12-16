@@ -168,6 +168,49 @@ struct WebhookSignatureTests {
         #expect(expired?.cause == .signatureMismatch)
     }
 
+    /// Each verdict is stripe-ruby 19.6.2's on the same header lines joined
+    /// with `", "`, as Puma 8.0.2 joins repeated fields
+    /// (`ext/puma_http11/puma_http11.c:185-195`), run with `tolerance: nil`
+    /// so only the signature decides (every `t` here is inside the window).
+    /// From `Tests/CumulusCoreTests`, with stripe 19.6.2 on `GEM_PATH`:
+    ///
+    ///     ruby -rstripe -e '
+    ///     p = File.binread("Fixtures/webhooks/stripe-payload.json"); s = "whsec_test_cumulus_441"; t = 1765843200; o = t + 60
+    ///     g = Stripe::Webhook::Signature.compute_signature(Time.at(t), p, s); w = "ab" * 32
+    ///     [["t=#{t},t=#{o},v1=#{g}"], ["t=#{o},t=#{t},v1=#{g}"], ["t=#{t},v1=#{w}", "v1=#{g}"],
+    ///      ["v1=#{g}", "t=#{t}"], ["t=#{o},v1=#{w}", "t=#{t},v1=#{g}"]].each do |lines|
+    ///       Stripe::Webhook::Signature.verify_header(p, lines.join(", "), s, tolerance: nil); puts "verifies"
+    ///     rescue Stripe::SignatureVerificationError => e then puts "refused: #{e.message}"
+    ///     end'
+    ///
+    /// It printed, in order: verifies, refused, verifies, verifies, refused
+    /// (both refusals `No signatures found matching the expected signature
+    /// for payload`).
+    @Test("the first t wins, and every Stripe-Signature line's v1 counts, as stripe-ruby behind Puma")
+    func stripeDuplicateTimestampAndHeaders() throws {
+        let payload = try webhookFixture("stripe-payload.json")
+        let stripe = WebhookSignature.stripe(secret: stripeSecret)
+        let other = stripeT + 60
+        let good = stripeMAC(t: "\(stripeT)", body: payload, secret: stripeSecret)
+        let wrong = String(repeating: "ab", count: 32)
+        func refusal(_ lines: String...) -> WebhookRefusal? {
+            let headers = HTTPHeaders(lines.map { ("Stripe-Signature", $0) })
+            return webhookRefusal(stripe, body: buffer(payload), headers: headers, now: stripeNow)
+        }
+
+        // One line, two `t`: the first wins.
+        #expect(refusal("t=\(stripeT),t=\(other),v1=\(good)") == nil)
+        #expect(refusal("t=\(other),t=\(stripeT),v1=\(good)")?.cause == .signatureMismatch)
+
+        // Two lines: the second line's v1 counts.
+        #expect(refusal("t=\(stripeT),v1=\(wrong)", "v1=\(good)") == nil)
+        // Two lines: the second line holds the only t.
+        #expect(refusal("v1=\(good)", "t=\(stripeT)") == nil)
+        // Two lines, each with a t: the first line's t wins.
+        #expect(
+            refusal("t=\(other),v1=\(wrong)", "t=\(stripeT),v1=\(good)")?.cause == .signatureMismatch)
+    }
+
     @Test("sendgrid-ruby 6.7.0's high-S fixture and an OpenSSL-made pair verify, at any age")
     func sendGridVectors() throws {
         let payload = try webhookFixture("sendgrid-gem-payload.bin")

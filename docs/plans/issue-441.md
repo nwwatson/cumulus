@@ -441,6 +441,66 @@ test; revert each): compare only the first `v1`
   under the same type name would collide at merge. Name this one
   `WebhookLogHandler` / `WebhookLogRecorder`.
 
+## Amendment 2 (2026-12-16, after review): duplicate `t` and duplicate `Stripe-Signature` headers
+
+The owner accepted review Should-fix 2 ("Apply all", relayed from the M5
+session). The boot-path malformed-key test (Should-fix 3) stays with
+#460/#468 and is noted on those issues instead. This amendment overrides
+anything above that it contradicts.
+
+**What Prose does.** Prose's `Gemfile.lock` has puma 8.0.2 (with thruster
+in front), rack 3.2.7 and stripe 19.6.2. In stripe-ruby,
+`get_timestamp_and_signatures` (`webhook.rb:104-109`) takes the **first**
+`t` (`select { … }[0]`) and **every** `v1`. The Cumulus parser already
+keeps the first `t`. When a request carries two `Stripe-Signature` lines,
+the Rack server decides what stripe-ruby sees. The working assumption is
+that Puma joins repeated header fields into one value with `", "`, so
+stripe-ruby sees `line1, line2`: the first line's `t`, and the `v1`
+entries from both lines.
+
+**Steps.**
+A1. Check the assumption against puma 8.0.2's source: the C parser's
+    header handling (`ext/puma_http11/puma_http11.c`, `http_field`) and
+    anything in `lib/puma/request.rb` that touches duplicate fields. If
+    Puma does **not** join them (for example, the last line wins), stop
+    and report what it does. Do not guess.
+A2. If Puma joins with `", "`: in `verifyStripe`, read
+    `headers[Self.stripeHeader]` (every line, in order). Refuse with
+    `.missingHeader` when there are none, and join them with `", "`
+    before `StripeHeader.parse`. The `maxStripeCandidates` cap still
+    applies across the joined value. Update the `///` on the parser and
+    on `verifyStripe` to say this. SendGrid is unchanged. Record any
+    duplicate-header decision there only if the ADR already covers it;
+    otherwise note it in the report.
+A3. Tests, in `WebhookSignatureTests.swift`, as one new
+    `@Test` (`stripeDuplicateTimestampAndHeaders`), each case pinning
+    stripe-ruby's behaviour:
+    - The header is `t=<good>,t=<other>,v1=<mac for good>`: it verifies.
+      `t=<other>,t=<good>,v1=<mac for good>` is refused with
+      `signatureMismatch`, because the first `t` wins. Use `<other>`
+      inside the tolerance window, so the refusal comes from the
+      signature and not the clock.
+    - Two header lines, where the first is `t=<good>,v1=<wrong>` and the
+      second is `v1=<good mac>`: this verifies, because the `v1` from the
+      second line counts.
+    - Two header lines, where the first has only `v1=<good mac>` and the
+      second is `t=<good>`: this verifies, because the joined value
+      `v1=…, t=…` holds the only `t`.
+    - Two header lines, each with its own `t`, where only the second
+      line's `t` and `v1` are right: this is refused, because the first
+      line's `t` wins.
+    - Where possible, derive the expected verdicts from the stripe-ruby
+      gem already installed in the scratchpad gem home, run on the
+      `", "`-joined string, and record that command in the test's
+      comment.
+A4. Run `swift format lint --strict` on the changed files, then
+    `swift build --build-tests`, then
+    `swift test --skip-build --filter "WebhookSignatureTests|WebhookRequestTests"`.
+    Every heavy run goes through
+    `/Users/nwwatson/Projects/full-stack-vapor/.m5-gate/run-gated.sh 441 …`
+    with `CUMULUS_TEST_MONGO_URL=mongodb://localhost:27017/cumulus_test_441`.
+    Do not commit; the orchestrator runs `bin/check` and commits.
+
 ## Complexity Assessment
 
 medium — two new source files of modest size on primitives already in the

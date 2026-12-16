@@ -36,7 +36,11 @@ public struct WebhookSignature: Sendable {
     /// Stripe's signed webhooks: `Stripe-Signature: t=<unix>,v1=<hex>[,v1=…]`,
     /// HMAC-SHA256 over `"<t>.<body>"` keyed by the secret's UTF-8 bytes
     /// (the whole `whsec_…` string). Any `v1` entry may match (at most the
-    /// first 8 are considered); other entries are ignored. The timestamp must
+    /// first 8 are considered); other entries are ignored. When `t` appears
+    /// more than once, the first wins. Repeated `Stripe-Signature` lines are
+    /// joined with `", "`, in order, and read as one value, as stripe-ruby
+    /// sees them behind Puma: the first `t` of any line, and the `v1` entries
+    /// of every line (the 8-entry cap counts across them). The timestamp must
     /// be within `tolerance` of now on either side, checked after the
     /// signature.
     ///
@@ -113,16 +117,20 @@ public struct WebhookSignature: Sendable {
     /// the verifier hash the body without bound (ADR 0072 decision 3).
     static let maxStripeCandidates = 8
 
+    /// Reads every `Stripe-Signature` line, in order, joined with `", "` as
+    /// Puma 8.0.2 joins repeated fields, so the verdict is stripe-ruby's
+    /// behind Prose's server: none is ``WebhookRefusal/Cause/missingHeader(_:)``.
     private func verifyStripe(
         key: SymmetricKey?, tolerance: Duration, body: ByteBuffer?, headers: HTTPHeaders, now: Date
     ) throws(WebhookRefusal) -> Data {
         let refuse = { (cause: WebhookRefusal.Cause) in WebhookRefusal(scheme: "stripe", cause: cause) }
         guard let key else { throw refuse(.notConfigured) }
-        guard let value = headers.first(name: Self.stripeHeader) else {
-            throw refuse(.missingHeader(Self.stripeHeader))
-        }
+        // Every Stripe-Signature line, joined as Puma 8.0.2 joins repeated
+        // fields (`puma_http11.c` `http_field`) before stripe-ruby reads them.
+        let lines = headers[Self.stripeHeader]
+        guard !lines.isEmpty else { throw refuse(.missingHeader(Self.stripeHeader)) }
         let header: StripeHeader
-        switch StripeHeader.parse(value) {
+        switch StripeHeader.parse(lines.joined(separator: ", ")) {
         case .success(let parsed): header = parsed
         case .failure(let failure): throw refuse(.malformedHeader(failure.rawValue))
         }
@@ -287,6 +295,8 @@ extension Request {
 /// A parsed `Stripe-Signature` header, following stripe-ruby
 /// `webhook.rb:104-109`: items split on `,` with leading whitespace dropped,
 /// each split at its first `=`; items without `=` and unknown keys ignored.
+/// The first `t` wins and every `v1` is kept. `value` is every header line
+/// joined with `", "` (see `verifyStripe`), so this reads them as one.
 private struct StripeHeader {
     let timestamp: Int64
     let signatures: [Substring]
