@@ -81,8 +81,8 @@ Tracked as issues rather than prose, so they cannot be forgotten:
   standing regression suite: every new report becomes a corpus line. The
   round-trip against a real Prose export is not applicable today: no real
   export exists ([#236](https://github.com/nwwatson/cumulus/issues/236),
-  closed as not planned). The editor-output check moved to #218, and the
-  test re-runs if M5's import brings real Prose content
+  closed as not planned). The editor-output check moved to #218. Nothing is
+  imported (#476), so the corpus is the whole regression suite
   (`docs/security/html-sanitizer-audit.md`).
 - Remaining PRD §6 risks (MongoKitten bus factor, image processing, macro build
   cost, WebSocket Turbo streams) get issues when their milestone is expanded.
