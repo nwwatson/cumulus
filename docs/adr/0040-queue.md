@@ -485,6 +485,8 @@ Delayed execution exists — retries set `availableAt` in the future — but
 `set(wait:)` is federation), and the scheduled newsletter is found by polling,
 as Prose finds it. It becomes public with the first caller.
 
+*Amended 2026-12-16 (#481): public as `enqueue(_:at:)`; ADR 0080.*
+
 ## Rails analogue and the divergence
 
 ActiveJob with Solid Queue: `perform_later`, `retry_on`, `discard_on`,

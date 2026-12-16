@@ -451,7 +451,9 @@ helper struct. A target that applies the plugin must link CumulusData (the
   `app.cumulus.queue.jobs` (scheduled ones are listed by being in
   `app.cumulus.queue.recurring`; the framework's mail job is not listed),
   enqueued with
-  `try await req.queue.enqueue(…)`. Delivery is **at-least-once**: every job
+  `try await req.queue.enqueue(…)`; a job for later is
+  `enqueue(_:at:)` (ADR 0080), an ordinary job record, and inside a job the
+  instant is built from `job.now`. Delivery is **at-least-once**: every job
   must be idempotent. Compare due times against `job.now`, not `Date()`.
   Workers run inside `App serve`; there is no worker command.
   `app.cumulus.queue.concurrency` (default 3) caps jobs in `perform` at
@@ -459,8 +461,8 @@ helper struct. A target that applies the plugin must link CumulusData (the
   shutdown `perform` is cancelled after 8 s and the job put back without
   using an attempt: let `CancellationError` propagate.
 - Schedules (ADR 0040 §6): `app.cumulus.queue.recurring = [.everyMinute(…),
-  .weekly(on: .monday, hour: 8, …), .monthly(on: 1, hour: 8, …)]`, all in
-  UTC; no cron strings. `monthly` takes days 1–28 only, and an hour or
+  .daily(hour: 3, …), .weekly(on: .monday, hour: 8, …), .monthly(on: 1,
+  hour: 8, …)]`, all in UTC; no cron strings. `monthly` takes days 1–28 only, and an hour or
   minute out of range traps, naming the job. Every `serve` process runs the
   scheduler; each tick enqueues once across processes. Missed ticks run
   once, late; a schedule seen for the first time records its past tick and

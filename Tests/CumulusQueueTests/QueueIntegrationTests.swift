@@ -94,6 +94,58 @@ struct QueueIntegrationTests {
         }
     }
 
+    @Test("a delayed job is not claimable before its instant and is at it")
+    func delayedJobIsNotClaimedBeforeItsInstant() async throws {
+        try await withQueue(jobs: [RecordingJob.self]) { app, db async throws in
+            app.cumulus.queue.clock = TestClock().now
+            let token = newToken()
+            try await app.cumulus.queue.enqueue(RecordingJob(token: token), at: seconds(120))
+
+            let stored = try await storedJob(db)
+            #expect(stored.state == .ready)
+            #expect(stored.availableAt == seconds(120))
+            #expect(stored.enqueuedAt == t0)
+            #expect(stored.attempts == 0)
+
+            #expect(try await JobStore(db: db).claim(at: seconds(119.999)) == nil)
+            let runner = JobRunner(application: app, db: db)
+            #expect(try await runner.runNext(at: seconds(120)) == .succeeded)
+            #expect(runs(token).count == 1)
+        }
+    }
+
+    @Test(
+        "a delayed job at a past instant is stored as given and claimed after earlier waiting jobs and before later ones"
+    )
+    func delayedJobInThePastIsClaimableAtOnce() async throws {
+        try await withQueue(jobs: [RecordingJob.self, FailingJob.self, SharedNameJob.self]) {
+            app, db async throws in
+            app.cumulus.queue.clock = TestClock().now
+            // One waiting job with an earlier availableAt, one with a later.
+            try await app.cumulus.queue.enqueue(SharedNameJob(), availableAt: seconds(-7200), on: db)
+            try await app.cumulus.queue.enqueue(FailingJob(token: newToken()))
+            try await app.cumulus.queue.enqueue(RecordingJob(token: newToken()), at: seconds(-3600))
+
+            let stored = try #require(try await JobRecord.where(\.name == "RecordingJob").all(on: db).first)
+            #expect(stored.availableAt == seconds(-3600))
+
+            let store = JobStore(db: db)
+            #expect(try await store.claim(at: t0)?.name == "Shared")
+            #expect(try await store.claim(at: t0)?.name == "RecordingJob")
+            #expect(try await store.claim(at: t0)?.name == "FailingJob")
+        }
+    }
+
+    @Test("delayed enqueue of an unregistered type throws and writes nothing")
+    func unregisteredJobIsRefusedAtDelayedEnqueue() async throws {
+        try await withQueue(jobs: [RecordingJob.self]) { app, db async throws in
+            await #expect(throws: QueueError.unregistered(name: "NotListedJob")) {
+                try await app.cumulus.queue.enqueue(NotListedJob(), at: seconds(120))
+            }
+            #expect(try await JobRecord.count(on: db) == 0)
+        }
+    }
+
     // MARK: Claim
 
     @Test("twenty concurrent claims over ten ready jobs claim each job exactly once")
