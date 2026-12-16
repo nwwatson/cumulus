@@ -78,6 +78,7 @@ public struct JobQueue: Sendable {
     /// ```swift
     /// app.cumulus.queue.recurring = [
     ///     .everyMinute(PublishScheduledPostsJob()),
+    ///     .daily(hour: 3, SyncStripeSubscriptionJob()),
     ///     .weekly(on: .monday, hour: 8, SendDigestsJob(frequency: .weekly)),
     ///     .monthly(on: 1, hour: 8, SendDigestsJob(frequency: .monthly)),
     /// ]
@@ -115,9 +116,14 @@ public struct JobQueue: Sendable {
     /// boot check and the worker's shutdown (``QueueBootHandler``), and
     /// `serve` wrapped so it starts the worker (``ServeCommandWithWorkers``).
     /// Called by every setter that gives the queue something to run.
+    ///
+    /// It also hands the closing of broadcast streams to the queue's
+    /// shutdown, so a job finishing inside its grace still reaches the open
+    /// pages (ADR 0071 decision 9).
     package func installOnce() {
         guard application.storage[QueueConfiguredKey.self] != true else { return }
         application.storage[QueueConfiguredKey.self] = true
+        application.cumulus.streams.closesAfterQueue = true
         application.lifecycle.use(QueueBootHandler())
         let commands = application.asyncCommands
         if let serve = commands.commands["serve"] {
@@ -193,8 +199,8 @@ public struct JobQueue: Sendable {
         nonmutating set { application.storage[TimingsKey.self] = newValue }
     }
 
-    /// The clock the worker claims with and public ``enqueue(_:)`` stamps
-    /// with; `nil`, the default, means the database's own clock (the wall
+    /// The clock the worker claims with and both public enqueues,
+    /// ``enqueue(_:)`` and ``enqueue(_:at:)``, stamp with; `nil`, the default, means the database's own clock (the wall
     /// clock). Package-scoped: tests set it so a job enqueued from inside a
     /// running job is stamped on the same clock the worker claims with.
     /// `performEnqueued(at:)` sets it for the length of a drain.
@@ -250,16 +256,49 @@ public struct JobQueue: Sendable {
     /// `app.cumulus.database.connect()` is a programmer error and traps, as
     /// `req.db` does. Rails analogue: `perform_later`.
     public func enqueue<J: Job>(_ job: J) async throws {
+        try await enqueue(job, availableAt: nil, on: connectedDatabase())
+    }
+
+    /// Stores `job` to run no sooner than `instant`.
+    ///
+    /// ```swift
+    /// // Prose: a post's ActivityPub Update waits two minutes, so edits coalesce.
+    /// try await req.queue.enqueue(
+    ///     FederatePostJob(postID: post.id, kind: .update, updatedAt: post.updatedAt),
+    ///     at: Date().addingTimeInterval(120))
+    /// ```
+    ///
+    /// The job is an ordinary `cumulus_jobs` record, claimed, leased and
+    /// retried like any other; no worker claims it before `instant`. The
+    /// guarantee is "not before", never "exactly at": the poll interval and
+    /// worker load add to it. Throws ``QueueError/unregistered(name:)``,
+    /// writing nothing, when `J` is not registered, as ``enqueue(_:)`` does.
+    /// An `instant` in the past is stored as given: the job is claimable at
+    /// once, after waiting jobs with an earlier `availableAt` and before those
+    /// with a later one (claims go oldest `availableAt` first). Inside a job, build `instant`
+    /// from `job.now`, not `Date()`. Calling it before
+    /// `app.cumulus.database.connect()` is a programmer error and traps.
+    ///
+    /// Rails analogue: `set(wait_until: instant).perform_later` and
+    /// `set(wait: d).perform_later` (`instant` is `now + d`). Unlike Solid
+    /// Queue there is no separate scheduled-job table (ADR 0080).
+    public func enqueue<J: Job>(_ job: J, at instant: Date) async throws {
+        try await enqueue(job, availableAt: instant, on: connectedDatabase())
+    }
+
+    /// The database to stamp an enqueue with: the connected one, on the
+    /// queue's ``clock`` when one is set. Traps before `connect()`.
+    private func connectedDatabase() -> Database {
         guard let db = application.cumulus.database.current else {
             preconditionFailure(
                 "queue.enqueue used before app.cumulus.database.connect() — call it in configure(_:)")
         }
-        try await enqueue(job, availableAt: nil, on: clock.map { db.withClock($0) } ?? db)
+        return clock.map { db.withClock($0) } ?? db
     }
 
     /// ``enqueue(_:)`` on an explicit database, claimable from `availableAt`
-    /// (the database's clock when `nil`). Package-scoped: there is no public
-    /// delayed enqueue in M3 (ADR 0040 §11).
+    /// (the database's clock when `nil`). The single implementation behind
+    /// both public calls, ``enqueue(_:)`` and ``enqueue(_:at:)`` (ADR 0080).
     package func enqueue<J: Job>(_ job: J, availableAt: Date? = nil, on db: Database) async throws {
         // By name, then by identity: a worker resolves the stored name to the
         // first registered type of that name, so that type must be `J`.

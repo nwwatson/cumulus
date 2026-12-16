@@ -451,7 +451,9 @@ helper struct. A target that applies the plugin must link CumulusData (the
   `app.cumulus.queue.jobs` (scheduled ones are listed by being in
   `app.cumulus.queue.recurring`; the framework's mail job is not listed),
   enqueued with
-  `try await req.queue.enqueue(…)`. Delivery is **at-least-once**: every job
+  `try await req.queue.enqueue(…)`; a job for later is
+  `enqueue(_:at:)` (ADR 0080), an ordinary job record, and inside a job the
+  instant is built from `job.now`. Delivery is **at-least-once**: every job
   must be idempotent. Compare due times against `job.now`, not `Date()`.
   Workers run inside `App serve`; there is no worker command.
   `app.cumulus.queue.concurrency` (default 3) caps jobs in `perform` at
@@ -459,8 +461,8 @@ helper struct. A target that applies the plugin must link CumulusData (the
   shutdown `perform` is cancelled after 8 s and the job put back without
   using an attempt: let `CancellationError` propagate.
 - Schedules (ADR 0040 §6): `app.cumulus.queue.recurring = [.everyMinute(…),
-  .weekly(on: .monday, hour: 8, …), .monthly(on: 1, hour: 8, …)]`, all in
-  UTC; no cron strings. `monthly` takes days 1–28 only, and an hour or
+  .daily(hour: 3, …), .weekly(on: .monday, hour: 8, …), .monthly(on: 1,
+  hour: 8, …)]`, all in UTC; no cron strings. `monthly` takes days 1–28 only, and an hour or
   minute out of range traps, naming the job. Every `serve` process runs the
   scheduler; each tick enqueues once across processes. Missed ticks run
   once, late; a schedule seen for the first time records its past tick and
@@ -486,6 +488,47 @@ helper struct. A target that applies the plugin must link CumulusData (the
 - Migrations: declarative indexes on the model + (later) ordered data
   migrations. Schema changes Mongo doesn't need (a new optional or
   defaulted field) get no migration at all.
+
+### Encrypted fields (ADR 0073)
+
+Rails: `encrypts :signing_secret, deterministic: false`. For a secret the
+app itself generates per record (a webhook's signing secret, a generated
+private key).
+
+- Configure both keys in `configure.swift`; they are independent:
+  `try app.cumulus.secrets.configure()` (`SECRET_KEY_BASE`) and
+  `try app.cumulus.secrets.configureEncryption()` (`ENCRYPTION_KEY`).
+  Development and testing use a fixed public key; every other environment
+  refuses to boot when `ENCRYPTION_KEY` is unset, under 32 bytes, or equal
+  to `SECRET_KEY_BASE`. `cumulus new` apps do not call it — add it with the
+  first encrypted field. Without it, encrypting or decrypting throws
+  `SecretsError.notConfigured(feature: "EncryptedString")`.
+- Declare `var signingSecret: EncryptedString` (or `EncryptedString?`; a
+  missing key reads `nil`). Mint the id first — the ciphertext is bound to
+  collection, field and id — then
+  `try EncryptedString(secret, for: \Webhook.signingSecret, of: id, with: req.application.cumulus.secrets)`.
+  To replace it, assign a new `EncryptedString` and `save`.
+- Decrypt only at the point of use, never in a controller that renders:
+  `try webhook.decrypt(\.signingSecret, with: job.application.cumulus.secrets)`.
+  Jobs and commands pass `application.cumulus.secrets`; no `Request`.
+- A query, `== nil`, sort, `.set`, `Index`, `presence`/`unique` or any
+  validation rule on the field **traps** naming the model and field.
+  Rendering it (`{ webhook.signingSecret }`) does **not compile**; printing,
+  `dump` and logs show `EncryptedString([redacted])`. `Equatable` compares
+  ciphertext, so two encryptions of one secret are unequal.
+- A value that will not decrypt throws `DecryptionFailed` (`.malformed`,
+  `.notAuthentic`; a 500 whose answer says only "Internal Server Error").
+  The document still loads, so the edit page can regenerate the secret. A
+  plain string written into the field by hand is `.malformed`, never
+  plaintext.
+- **No rotation.** Changing or losing `ENCRYPTION_KEY` makes every stored
+  value `.notAuthentic`; back it up with the database. Recovery is
+  regenerating each secret (and telling whoever held the old one).
+- **When not to use one:** a secret an operator types in (Stripe, AI,
+  SendGrid keys) is an environment variable, not a field. Never put an
+  `EncryptedString` in a form struct (a client could post an old ciphertext
+  back), and never put the plaintext in the flash (signed, not encrypted) —
+  show a just-generated secret from the value in hand.
 
 ## Controllers and routing (CumulusCore)
 
@@ -607,6 +650,27 @@ helper struct. A target that applies the plugin must link CumulusData (the
   request as before. `Routes.posts.path(slug).anchor("comment_1")` →
   `/posts/slug#comment_1` (Rails `anchor:`), and `query(_:)` after it still
   goes before the `#`.
+- Broadcasts (ADR 0071; Rails: `turbo_stream_from` plus
+  `broadcast_replace_to`), over server-sent events, in-process only:
+  - names: `extension StreamName { static let exports = StreamName("exports") }`;
+  - route: `static let adminStreams = Broadcasts("streams", in: admin)`,
+    listed in `body` inside the group whose filters guard it (`in:` is
+    required);
+  - the controller signs, the template renders:
+    `updates: try Routes.adminStreams.subscription(to: .exports, on: req)`
+    as a `StreamSubscription` prop, then
+    `<TurboStreamSource subscription={ updates } />`, one per page (pass
+    several names for several streams);
+  - a job sends `job.application.cumulus.streams.broadcast(to: .exports,
+    .replace("export_\(export.id.hexString)", AdminExportRow(export: export)))`:
+    no `try`, no `await`. Streamed text is `.append(target, text: chunk)`,
+    escaped; there is no raw-HTML factory;
+  - broadcast templates get asset paths only: no flash, no form token, no
+    importmap. A form in them posts through Turbo's `X-CSRF-Token` header,
+    never with `data-turbo="false"`. No replay: a late page misses earlier
+    broadcasts;
+  - test with `let exports = app.cumulus.streams.record(.exports)`, run the
+    job, then `try exports.received()` (a `RenderedTurboStreams`).
 - A form that updates or deletes POSTs to the member path with a hidden
   `_method` field: `patch`, `put` or `delete`, in a URL-encoded body only.
   The router reads it before any filter runs. Unknown value: 400. Action
@@ -986,7 +1050,11 @@ try await mailer.digest(subscriber, posts: posts)?.deliverLater(on: req.queue) /
   HTML part's `href`s on `app.cumulus.baseURL` as path and query, for
   `TestBrowser` to follow. It does not read the text part.
 - Production sends with `.sendGrid(apiKey:sandbox:)` (#299): one POST to
-  SendGrid's v3 Mail Send through `client`, tracking off, no `custom_args`.
+  SendGrid's v3 Mail Send through `client`. `mail.metadata`
+  (`[String: String]`) is sent as the personalization's `custom_args` and
+  comes back on every event; `mail.tracking = [.opens, .clicks]` turns on
+  open and click tracking for that mail, off by default (ADR 0078). File and
+  log delivery ignore both.
   2xx returns; 429/5xx → `.unavailable(status:)`; other statuses →
   `.rejected(status:body:)` with SendGrid's body; no response →
   `.transport`. The app reads `SENDGRID_API_KEY` in `configure.swift`

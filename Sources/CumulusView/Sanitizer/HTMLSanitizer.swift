@@ -10,24 +10,31 @@
 ///   model sanitizes once, on save, and stores the `SafeHTML` the type says
 ///   was cleaned. `.comment` runs on render from stored Markdown (ADR 0065).
 /// - Rails' lists are global and mutable (`allowed_tags=` in an
-///   initializer); here the rules are fixed. The rich-text policy has one
-///   knob, `embeds`, a `Sendable` value an app names (`HTMLSanitizer.post`);
-///   the comment preset has none.
+///   initializer); here the rules are fixed. The rich-text policy has two
+///   knobs, `embeds` and `attachments`, `Sendable` values an app names
+///   (`HTMLSanitizer.post`); the comment preset has none.
 /// - Rails parses into a Nokogiri tree and scrubs it; this tokenizes and
 ///   writes a small canonical grammar, so safety rests on what is written,
 ///   not on parsing exactly as a browser does.
 ///
-/// The rich-text policy is Rails' default safelist plus `figure` and `figcaption`,
-/// with attributes per element, only `http`, `https`, `mailto` and `tel`
-/// URLs (`http` and `https` for images), no `style`, no `data-*` (so no
-/// `data-turbo-method`), and no `id` outside `h2`–`h4`. Elements whose
-/// content is not text (`script`, `style`, `svg`, `noscript`, …) go with
-/// their content; any other element outside the list loses its tag and
-/// keeps its text. `docs/adr/0031-html-sanitizer.md` lists every rule.
+/// The rich-text policy is Rails' default safelist plus `figure`,
+/// `figcaption` and table structure (`table thead tbody tfoot tr th td
+/// caption`, ADR 0075), with attributes per element, only `http`, `https`,
+/// `mailto` and `tel` URLs (`http` and `https` for images), no `style`, no
+/// `data-*` (so no `data-turbo-method`), and no `id` outside `h2`–`h4`.
+/// Elements whose content is not text (`script`, `style`, `svg`,
+/// `noscript`, …) go with their content; any other element outside the list
+/// loses its tag and keeps its text. `docs/adr/0031-html-sanitizer.md` and
+/// `docs/adr/0075-attachments-and-embeds-in-rich-text.md` list every rule.
+///
+/// With a non-empty `attachments` set, `<action-text-attachment>` is kept as
+/// a reference, emitted empty with a cut-down attribute list (ADR 0075
+/// decision 2); `RichText` expands it at render.
 ///
 /// ```swift
 /// extension HTMLSanitizer {
-///     static let post = HTMLSanitizer(embeds: [.youTube])
+///     static let post = HTMLSanitizer(
+///         embeds: [.youTube], attachments: [.blob, .remoteImage, .xPost, .youTubeVideo])
 /// }
 /// post.bodyHTML = HTMLSanitizer.post.sanitize(draft.bodyHTML)
 /// ```
@@ -63,6 +70,45 @@ public struct HTMLSanitizer: Sendable {
             self.host = Array(host.utf8)
             self.pathPrefix = Array(pathPrefix.utf8)
         }
+    }
+
+    /// A kind of `<action-text-attachment>` the sanitizer keeps: the
+    /// `<kind>` of its stored reference `sgid="<kind>:<id>"`, which the app's
+    /// `RichText` closure switches over at render (ADR 0075 decisions 2–4).
+    /// It mirrors `Embed`.
+    ///
+    /// Rails analogue: `ActionText::Attachment` with its `sgid`, a signed
+    /// global id naming any attachable record. Here the reference is not
+    /// signed and names a kind the app lists, as `Embed` names an iframe
+    /// source; the authority check is the render-time expansion's.
+    ///
+    /// The name must match `[a-z][a-z0-9_]{0,31}`. **An invalid kind matches
+    /// nothing**: it is not an error and is not repaired, so
+    /// `AttachmentKind("Blob")` keeps no element at all.
+    ///
+    /// ```swift
+    /// extension HTMLSanitizer.AttachmentKind {
+    ///     static let blob = HTMLSanitizer.AttachmentKind("blob")
+    ///     static let xPost = HTMLSanitizer.AttachmentKind("x_post")
+    /// }
+    /// ```
+    public struct AttachmentKind: Sendable, Hashable {
+        let name: [UInt8]
+
+        /// A kind named `name`, kept byte for byte. A name outside
+        /// `[a-z][a-z0-9_]{0,31}` is not an error but a kind that matches
+        /// nothing.
+        ///
+        /// Rails analogue: the attachable's class, as its global id names it.
+        public init(_ name: String) {
+            self.name = Array(name.utf8)
+        }
+
+        /// A pasted image Lexxy keeps by URL, with no `sgid`: Rails'
+        /// `ActionText::Attachables::RemoteImage`. Its `url` must pass the
+        /// `img src` rule (`http`, `https` or relative, never `data:`). Its
+        /// name is `remote_image`, which no `sgid` may use.
+        public static let remoteImage = AttachmentKind("remote_image")
     }
 
     /// One thing `sanitize` removed, in document order.
@@ -111,19 +157,31 @@ public struct HTMLSanitizer: Sendable {
 
     let policy: SanitizerPolicy
     let embeds: Set<Embed>
+    let attachments: Set<AttachmentKind>
     let depthLimit: Int
     let byteLimit: Int
 
-    /// Rich text: Rails' default safelist plus `figure`/`figcaption`, narrowed
-    /// as ADR 0031 decision 2 lists. `embeds` admits `<iframe>` whose `src` is
-    /// exactly `https://<host><pathPrefix><id>`; none by default.
+    /// Rich text: Rails' default safelist plus `figure`/`figcaption` and
+    /// tables, narrowed as ADR 0031 decision 2 and ADR 0075 list. `embeds`
+    /// admits `<iframe>` whose `src` is exactly
+    /// `https://<host><pathPrefix><id>`; `attachments` admits
+    /// `<action-text-attachment>` whose reference names one of its kinds
+    /// (or, for `.remoteImage`, an allowed `url`). Both are empty by
+    /// default, so `HTMLSanitizer()` keeps neither.
+    ///
+    /// A kept attachment is written empty, with only `sgid`, `content-type`
+    /// (required, lowercased), `url` (remote images only), `caption`,
+    /// `alt`, `filename`, `filesize`, `width`, `height` and
+    /// `presentation="gallery"`, in source order. Its content, `content`,
+    /// `href`, `previewable`, every `data-*`, `on*`, `class`, `style` and
+    /// `id` are dropped.
     ///
     /// Rails analogue: `Rails::HTML5::SafeListSanitizer.new` with Action
     /// Text's `allowed_tags` and `allowed_attributes`, fixed here rather than
     /// passed in.
-    public init(embeds: Set<Embed> = []) {
+    public init(embeds: Set<Embed> = [], attachments: Set<AttachmentKind> = []) {
         self.init(
-            policy: .richText, embeds: embeds, maximumDepth: Self.maximumDepth,
+            policy: .richText, embeds: embeds, attachments: attachments, maximumDepth: Self.maximumDepth,
             maximumBytes: Self.maximumBytes)
     }
 
@@ -156,10 +214,12 @@ public struct HTMLSanitizer: Sendable {
 
     /// Lets tests lower the limits and choose the policy.
     init(
-        policy: SanitizerPolicy = .richText, embeds: Set<Embed>, maximumDepth: Int, maximumBytes: Int
+        policy: SanitizerPolicy = .richText, embeds: Set<Embed>, attachments: Set<AttachmentKind> = [],
+        maximumDepth: Int, maximumBytes: Int
     ) {
         self.policy = policy
         self.embeds = embeds
+        self.attachments = attachments
         self.depthLimit = maximumDepth
         self.byteLimit = maximumBytes
     }
@@ -190,7 +250,10 @@ public struct HTMLSanitizer: Sendable {
     /// over `maximumBytes`, as part of `.truncated`). Under
     /// `HTMLSanitizer.comment`, an `a`'s `rel` or `target` is reported only
     /// when its value, ASCII-lowercased, is not the one the preset writes
-    /// (`nofollow noopener`, `_blank`).
+    /// (`nofollow noopener`, `_blank`). As for a kept `iframe`, what sits
+    /// inside a kept `<action-text-attachment>` is discarded and not
+    /// reported; a dropped one is reported once, as
+    /// `.element("action-text-attachment")`.
     ///
     /// Rails analogue: none; Loofah scrubbers do not report what they drop.
     public func removals(in html: String) -> [Removal] {
@@ -202,7 +265,9 @@ public struct HTMLSanitizer: Sendable {
             embeds
             .filter { SanitizerURL.isUsableEmbed(host: $0.host, pathPrefix: $0.pathPrefix) }
             .map { (host: $0.host, pathPrefix: $0.pathPrefix) }
+        let kinds = Set(attachments.map(\.name).filter(SanitizerAttachment.isKindName))
         return SanitizerSerializer.run(
-            html, policy: policy, embeds: usable, maximumDepth: depthLimit, maximumBytes: byteLimit)
+            html, policy: policy, embeds: usable, attachments: kinds, maximumDepth: depthLimit,
+            maximumBytes: byteLimit)
     }
 }

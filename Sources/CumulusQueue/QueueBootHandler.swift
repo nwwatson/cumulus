@@ -1,3 +1,4 @@
+import CumulusCore
 import Vapor
 
 /// Refuses to boot an app whose registered job types share a stored name,
@@ -29,9 +30,15 @@ struct QueueBootHandler: LifecycleHandler {
     /// Lifecycle handlers
     /// shut down before application storage does, so the database is still
     /// open for these writes.
+    ///
+    /// Last, it ends every open broadcast stream (ADR 0071 decision 9), so a
+    /// job that finished inside the grace has reached the open pages and
+    /// Vapor's quiesce finds no stream in flight. Closing is immediate, so
+    /// the 22 s worst case stands.
     func shutdownAsync(_ application: Application) async {
         await application.cumulus.queue.scheduler?.stop()
         await application.cumulus.queue.worker?.stop()
+        application.cumulus.streams.close()
     }
 
     /// The sync path, used only by apps on Vapor's deprecated sync API. It
@@ -44,5 +51,6 @@ struct QueueBootHandler: LifecycleHandler {
     func shutdown(_ application: Application) {
         application.cumulus.queue.scheduler?.cancel()
         application.cumulus.queue.worker?.cancel()
+        application.cumulus.streams.close()
     }
 }

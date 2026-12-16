@@ -82,4 +82,6 @@ sessions append here before implementation begins.
 - [0075 — Attachments and embeds in rich text: a stored reference element, expanded at render by typed components](0075-attachments-and-embeds-in-rich-text.md)
 - [0076 — Counts per UTC day or month, and distinct counts: two more fixed-shape aggregation terminals](0076-date-bucketed-and-distinct-counts.md)
 - [0077 — `FormOutcome.redirect(toExternal:)`: an off-site 303 from a form action, on a form Turbo does not drive](0077-off-site-redirect-outcome.md)
+- [0078 — `Mail.metadata` and `Mail.tracking`: provider-echoed key/value pairs and per-mail open/click tracking](0078-mail-metadata-and-tracking.md)
 - [0079 — Multipart upload spellings: `TestBrowser.multipart(fields:files:)`, `RouteEntry.uploadLimit`, `acceptingUploads` on four route values](0079-multipart-upload-spellings.md)
+- [0080 — Public delayed enqueue: `enqueue(_:at:)` with an absolute `Date`](0080-public-delayed-enqueue.md)

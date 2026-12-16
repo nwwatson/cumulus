@@ -34,8 +34,9 @@ engine ships so its own test suite has something real to boot.
     with `req.form`, saves, and answers a `FormOutcome` — a stream
     replacing `reminder_form` with `ReminderForm` for Turbo's `Accept` and
     a 303 otherwise (#394, ADR 0063), or 422 with the submitted values
-    (#211, ADR 0027). `edit` returns the concrete
-    `Rendered<RemindersEdit>` because of #194.
+    (#211, ADR 0027). `edit` and the 422 also sign a subscription to the
+    `reminders` broadcast stream for the page (#440, ADR 0071). `edit`
+    returns the concrete `Rendered<RemindersEdit>` because of #194.
   - `ProfilesController`
     (`Sources/CumulusFixtures/Controllers/ProfilesController.swift`), the
     file upload (#436, ADR 0069 decisions 4 and 5): `edit` renders a
@@ -53,8 +54,19 @@ engine ships so its own test suite has something real to boot.
   `Resource("profile", edit: ProfilesController.edit, update: ProfilesController.update).acceptingUploads(upTo: "2mb")`
   — `GET /profile/edit`, `PATCH` and `PUT /profile`, its writes upload
   routes (#436) — in a `Group(before: StartFormToken())` (#211, ADR 0029
-  decision 7): eight rows in `routeTable`. The values are also the path
-  helpers.
+  decision 7), beside the ninth route, `Broadcasts("streams", in: live)` —
+  `GET /live/streams`, the edit page's server-sent event stream (#440, ADR
+  0071), under `Namespace("live")`: nine rows in `routeTable`. The values
+  are also the path helpers.
+- **One broadcast stream and one job** — `StreamName.reminders`
+  (`Sources/CumulusFixtures/Streams/StreamName+Fixtures.swift`) and
+  `RefreshReminderJob` (`Sources/CumulusFixtures/Jobs/RefreshReminderJob.swift`),
+  registered in `app.cumulus.queue.jobs`, which loads a reminder and
+  broadcasts `.replace("reminder_form", ReminderForm(…))` to it with no
+  request (#440, ADR 0071). `FixtureBroadcastTests` subscribes to the edit
+  page's `<turbo-stream-source>` in memory, runs the job, and posts the
+  broadcast form with Turbo's header token. Registering the job installs
+  the queue, so `db prepare` also sees `cumulus_jobs`.
 - **One request local and one filter** — `Current.site`
   (`Sources/CumulusFixtures/Current.swift`) and `LoadSiteContext`
   (`Sources/CumulusFixtures/Filters/LoadSiteContext.swift`), read by the
@@ -78,7 +90,8 @@ engine ships so its own test suite has something real to boot.
   `views/reminders/edit.html`, compiled to `RemindersEdit`, a whole document
   with no `@layout` whose `<head>` writes `{ context.csrfMetaTags }` and
   whose `<ReminderForm>` writes `{ context.csrfTokenField }` and `_method`
-  (#211). Only the real plugin proves what the compiler emits for
+  (#211); its `updates: StreamSubscription` prop renders
+  `<TurboStreamSource subscription={ updates } />` (#440). Only the real plugin proves what the compiler emits for
   a textarea's leading newline, escaped values and `selected`/`checked`, so
   the round-trip tests need it here. `layouts/public.html` is unchanged:
   `FixtureTemplateTests` pins its bytes.

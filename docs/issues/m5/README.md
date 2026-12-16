@@ -56,10 +56,11 @@ Epic #22's checklist was compared against three surveys on 2026-12-15.
 - **Turbo Streams:** `TurboStream` (ADR 0063) is `Sendable`, but its
   render is `package` and needs a request-built `RenderContext`. There is
   no WebSocket code (ADR 0063 §8).
-- **Queue:** `Recurring` has `everyMinute`, `weekly` and `monthly`, but
-  no `.daily`, which ADR 0040 :299 reserved for "M5's Stripe sync".
-  Delayed enqueue is `package` only. ActivityPub's 2-minute coalescing
-  delay is its only consumer (ADR 0040 :39), so it becomes public (55).
+- **Queue:** `Recurring` has `everyMinute`, `daily`, `weekly` and
+  `monthly`; `.daily` landed with #435 (ADR 0040 :299 reserved it for
+  "M5's Stripe sync"). Delayed enqueue is `package` only. ActivityPub's
+  2-minute coalescing delay is its only consumer (ADR 0040 :39), so it
+  becomes public (55).
 - **Signing:** `SignedMessage` and `Secrets` (HKDF per purpose) exist.
   There are no encrypted fields. Prose encrypts with Active Record
   encryption:
@@ -105,9 +106,9 @@ Epic #22's checklist was compared against three surveys on 2026-12-15.
   labels, setup and sessions.
 - Jobs: publish scheduled posts, newsletters (send and scheduled), post
   notifications and digests.
-- The importer (#122) carries six models only: identities, categories,
+- The importer (#122) carried six models only: identities, categories,
   tags, site setting, pages and posts, with original blobs copied to
-  `public/uploads/`.
+  `public/uploads/`. #476 deleted it.
 - Post bodies are a `<textarea>` of sanitized HTML. Images are
   `/uploads/…` paths with no upload path and no variants.
 - `compose.yaml` is the deploy, with no TLS proxy or backups.
@@ -328,7 +329,7 @@ are not reused).
 | #437 (10) | Core/ODM: attachments and the storage service (per the ADR from draft 01) | high | core, odm | feature |  | 01, 09 |
 | #438 (11) | Risk: image variants with libvips in the container (Linux, timing, memory, WebP, failure modes) | high | view | risk |  | 01, 10 |
 | #439 (12) | Core: JSON responses, JSON bodies, bearer-token auth and rate limiting (per the ADR from draft 02) | high | core | feature |  | 02 |
-| #440 (13) | Core/View: Turbo Stream broadcasts over WebSocket (per the ADR from draft 03) | high | core, view | feature |  | 03 |
+| #440 (13) | Core/View: Turbo Stream broadcasts over server-sent events (per the ADR from draft 03) | high | core, view | feature |  | 03 |
 | #441 (14) | Core: inbound webhook signature verification — Stripe HMAC and SendGrid ECDSA (per the ADR from draft 04) | high | core | feature |  | 04 |
 | #442 (15) | ODM: encrypted fields for stored secrets (per the ADR from draft 05) | high | odm | feature |  | 05 |
 | #443 (16) | View: sanitizer preset for attachments and embeds, plus the M5 writer re-audit (per the ADR from draft 07) | high | view | feature |  | 07 |
@@ -364,7 +365,7 @@ are not reused).
 | #473 (46) | Port: ActivityPub actor, webfinger, collections and the HTTP-signed inbox (follows, likes, replies) | high | port | feature |  | 12, 15, 20, 42 |
 | #474 (47) | Port: ActivityPub post federation — Create/Update/Delete fan-out with a 2-minute coalesced Update | high | port | feature |  | 46, 55 |
 | #475 (48) | Port: comment replies, `notify_on_reply` and the reply mail, with a working, moderated unsubscribe | medium | port | feature |  | — |
-| #476 (49) | Port: retire the Prose importer and the Rails export script — there is no production data to move | low | port | chore |  | — |
+| #476 (49) | Port: retire the Prose importer and the Rails export script — there is no production data to move | medium | port | chore |  | — |
 | #477 (51) | Port: production deploy for prose-swift — TLS proxy, host allow-list, secrets, storage, Mongo backups and a restore drill | high | port | feature |  | 10, 03, #388 |
 | #478 (52) | Port: a parity inventory — every Prose route, job, mailer and screen mapped to prose-swift or a recorded drop | medium | port | chore |  | 51 |
 | #479 (53) | M5 demo: prose-swift's first production deploy, with every kept integration live — Rails Prose retired | high | port | chore |  | 51, 52 |
@@ -426,22 +427,24 @@ Already folded into the facts above and into the drafts:
 - [x] #432 (05-design-encrypted-fields) — `/design-api` (per-record secrets for 42 and 46; not settings keys, decision 5) → ADR 0073 accepted
 - [x] #433 (06-design-streaming-http) — `/design-api` (may end "app code, not framework") → ADR 0074 accepted
 - [x] #434 (07-design-sanitizer-attachments-and-embeds) — `/design-api` → ADR 0075 accepted
-- [ ] #480 (54-odm-date-bucketed-and-distinct-counts) — `/design-api` (extends 0013); ADR 0076 accepted, build next
+- [x] #480 (54-odm-date-bucketed-and-distinct-counts) — ADR 0076 accepted; built
 - [ ] #482 (56-core-off-site-redirect-outcome) — `/design-api` (extends 0027); ADR 0077 accepted, build next
-- [ ] #435 (08-queue-daily-recurring)
-- [ ] #481 (55-queue-public-delayed-enqueue) — addendum to ADR 0040 §11
-- [ ] #476 (49-port-retire-the-importer) — any time
+- [x] #435 (08-queue-daily-recurring)
+- [x] #481 (55-queue-public-delayed-enqueue) — addendum to ADR 0040 §11; ADR 0080
+- [x] Follow-up to #435, fold into #481 (same paragraph): `.claude/skills/cumulus-conventions/SKILL.md`'s cadence list should name `.daily`
+- [x] #476 (49-port-retire-the-importer) — any time (prose-swift#41; app-only, no framework gap. PRD §5 M1/M5, PRD §6 rich text and open question 5, PLAN.md's sanitizer risk and the sanitizer audit no longer promise an import of real content)
 - [ ] #444 (17-port-categories-admin-and-tag-picker)
-- [ ] #445 (18-port-pages-admin)
+- [x] #445 (18-port-pages-admin) — nwwatson/prose-swift#39
 - [ ] #446 (19-port-navigation-items)
 - [ ] #451 (24-port-editor-layout-preview-and-drawer)
 - [ ] #251 — mobile admin sidebar (closed by 24's PR)
 - [ ] #452 (25-port-x-and-youtube-embeds)
 - [ ] #453 (26-port-post-visibility-and-paywall)
-- [ ] #454 (27-port-page-view-tracking)
-- [ ] #462 (35-port-api-tokens-admin)
-- [ ] #483 (57-port-writers-edit-only-their-own-posts) (before 36, 37)
-- [ ] #475 (48-port-comment-replies-and-reply-mail)
+- [x] #454 (27-port-page-view-tracking) — nwwatson/prose-swift#43
+- [x] #462 (35-port-api-tokens-admin) — nwwatson/prose-swift#38; `Cache-Control: no-store` waived by the owner, moved to #487
+- [ ] #487 — Gap: a write action's Turbo Stream answer cannot carry `Cache-Control: no-store` (found in #462)
+- [x] #483 (57-port-writers-edit-only-their-own-posts) (before 36, 37) — nwwatson/prose-swift#42; #456, #450, #466, #467 now cite it
+- [x] #475 (48-port-comment-replies-and-reply-mail) — nwwatson/prose-swift#40
 
 **Wave 2: framework builds, as each ADR lands.**
 - [x] #436 (09-core-multipart-forms)
@@ -450,10 +453,11 @@ Already folded into the facts above and into the drafts:
 - [ ] #437 (10-core-attachments-and-storage)
 - [ ] #438 (11-risk-image-variants-with-vips)
 - [ ] #439 (12-core-json-and-bearer-auth)
-- [ ] #440 (13-core-websocket-turbo-streams)
-- [ ] #441 (14-core-webhook-signature-verification)
-- [ ] #442 (15-odm-encrypted-fields)
-- [ ] #443 (16-view-sanitizer-attachments-and-embeds)
+- [x] #440 (13-core-websocket-turbo-streams)
+- [x] #441 (14-core-webhook-signature-verification)
+- [x] #442 (15-odm-encrypted-fields) — `EncryptedString` + `configureEncryption()` (ADR 0073)
+- [x] #443 (16-view-sanitizer-attachments-and-embeds)
+- [ ] #496 — prose-swift: PostSanitizerTests and README keep tables; `.post` names its attachment kinds (follow-up from #443)
 - [ ] #455 (28-port-traffic-and-growth-dashboards)
 - [ ] #456 (29-port-admin-dashboard-and-post-dashboard)
 
@@ -479,7 +483,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #464 (37-port-mcp-endpoint)
 - [ ] #466 (39-port-ai-chat)
 - [ ] #467 (40-port-ai-featured-images)
-- [ ] #370 — Mail custom metadata (before 41)
+- [x] #370 — Mail custom metadata (before 41)
 - [ ] #468 (41-port-sendgrid-event-webhook-and-newsletter-analytics)
 - [ ] #469 (42-port-outgoing-webhooks)
 - [ ] #470 (43-port-exports)
@@ -489,7 +493,7 @@ Already folded into the facts above and into the drafts:
 **Wave 6: production.**
 - [ ] #346 — MongoKitten upstream report (any time)
 - [ ] #254 — `parameterize`: triage into or out of M5
-- [ ] #388 — fresh database answers 500 (blocks 51)
+- [x] #388 — fresh database answers 500 (blocks 51) (prose-swift#37; app-only, no framework gap: public pages fall back to the unsaved default settings)
 - [ ] #477 (51-port-production-deploy)
 - [ ] #478 (52-port-parity-inventory)
 - [ ] #479 (53-m5-demo-first-production-deploy) — run the milestone demo

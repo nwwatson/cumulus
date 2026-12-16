@@ -296,7 +296,9 @@ the job's id, name and attempt.
 
 Schedules are values: `.everyMinute`, `.weekly(on:hour:minute:)` and
 `.monthly(on:hour:minute:)`. They cover every schedule Prose has in M3;
-`.daily` arrives with M5's Stripe sync. `monthly` accepts days 1–28 only —
+`.daily` arrives with M5's Stripe sync. *Amended 2026-12-16 (#435): it
+has. `.daily(hour:minute:)` ticks once a day at that UTC time; its key is
+`<JobName> daily HH:MM`.* `monthly` accepts days 1–28 only —
 anything else traps, like a malformed `Index` (ADR 0021) — so there is no
 month-end rule to define. All schedules are in UTC, as Prose's are, so there
 is no daylight-saving rule either.
@@ -482,6 +484,8 @@ Delayed execution exists — retries set `availableAt` in the future — but
 `enqueue(_:at:)` is not public. No M3 caller needs it (Prose's only
 `set(wait:)` is federation), and the scheduled newsletter is found by polling,
 as Prose finds it. It becomes public with the first caller.
+
+*Amended 2026-12-16 (#481): public as `enqueue(_:at:)`; ADR 0080.*
 
 ## Rails analogue and the divergence
 

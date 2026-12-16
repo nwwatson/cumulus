@@ -783,3 +783,20 @@ fixed-point and grammar checks. The grammar checker
   `attachments(in:)` collects the references first, so there is no N+1
   query.
 - The writer gate is still one preset, on save, for every writer.
+
+## Amendment 2026-12-16
+
+Owner decision during #443. Decision 2's `content-type` rule
+(`type/subtype` from `[a-z0-9.+-]`) also accepts the exact value
+`image/*`, after ASCII lowercasing. No other `type/*` and no `*/*` is
+accepted.
+
+Why: Lexxy 0.9.32 writes a pasted `<img>` as an attachment with no `sgid`
+and `content-type="image/*"` (the gem's built
+`app/assets/javascript/lexxy.js`, line 10322, in
+`ActionTextAttachmentNode.importDOM`'s `img` conversion). Under the rule as
+first written, every such element failed the `content-type` check and was
+dropped on save, so `.remoteImage` could never keep what this decision says
+it is for: "what Lexxy makes of a pasted `<img>`". The value names no
+format and is never a URL or markup, so accepting it adds no surface. The
+original text above is left unedited.

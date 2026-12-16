@@ -85,7 +85,9 @@ struct ServingApp {
 /// command line, bound to an ephemeral port on 127.0.0.1, connected, with
 /// `jobs` registered, `recurring` scheduled (when not empty) and the suite's
 /// short timings (poll 20 ms, heartbeat 50 ms, grace 200 ms, scheduler
-/// slice 10 ms); `configure` then adjusts each. The apps are handed
+/// slice 10 ms); `configure` then adjusts each. `beforeJobs` runs on each
+/// app before `jobs` is set, for a case that must configure something
+/// first (the shutdown order, #440). The apps are handed
 /// to `body` not yet started: the body calls `try await app.startup()`.
 ///
 /// `body` also gets a separate connection to the same database, which
@@ -96,7 +98,8 @@ struct ServingApp {
 /// them ignored).
 func withServingApps(
     _ count: Int = 1, arguments: [String] = ["App", "serve"], jobs: [any Job.Type],
-    recurring: [Recurring] = [], configure: (Application) async throws -> Void = { _ in },
+    recurring: [Recurring] = [], beforeJobs: (Application) async throws -> Void = { _ in },
+    configure: (Application) async throws -> Void = { _ in },
     _ body: ([ServingApp], Database) async throws -> Void
 ) async throws {
     let url = try scratchDatabaseURL()
@@ -124,6 +127,7 @@ func withServingApps(
             app.http.server.configuration.port = 0
             app.console = CapturingConsole()
             try await app.cumulus.database.connect(to: url)
+            try await beforeJobs(app)
             app.cumulus.queue.jobs = jobs
             if !recurring.isEmpty {
                 app.cumulus.queue.recurring = recurring

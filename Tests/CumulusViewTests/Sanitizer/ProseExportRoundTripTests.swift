@@ -7,7 +7,8 @@ import Testing
 /// sanitizer with nothing removed. Runs only when `CUMULUS_PROSE_EXPORT_DIR`
 /// names a `prose:export` directory; an export holds real content and is
 /// never committed. `docs/security/html-sanitizer-audit.md` records which
-/// export it last ran against.
+/// export it last ran against. #476 (prose-swift) deleted the export script,
+/// so this test runs only against an export produced from git history.
 @Suite("Prose export round-trip")
 struct ProseExportRoundTripTests {
     static var exportDirectory: String? {

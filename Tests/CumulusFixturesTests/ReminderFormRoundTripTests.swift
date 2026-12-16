@@ -31,7 +31,8 @@ enum ReminderFixture {
 
     /// The edit page for `reminder`, rendered with the token `test`.
     static func page(_ reminder: Reminder, errors: [String] = []) -> String {
-        RemindersEdit(reminder: reminder, notes: notes, errors: errors)
+        let updates = StreamSubscription(path: "/live/streams?s=test")
+        return RemindersEdit(reminder: reminder, notes: notes, errors: errors, updates: updates)
             .renderedHTML(context: RenderContext(csrfToken: "test"))
     }
 

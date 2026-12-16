@@ -13,6 +13,9 @@ enum Routes: RouteDefinition {
     /// The file upload (#436, ADR 0069): a multipart form with `_method`.
     static let profile = Resource("profile", edit: ProfilesController.edit, update: ProfilesController.update)
         .acceptingUploads(upTo: "2mb")
+    /// The broadcast stream the edit page subscribes to (#440, ADR 0071).
+    static let live = Namespace("live")
+    static let streams = Broadcasts("streams", in: live)
 
     static var body: some RouteContent {
         Group(before: LoadSiteContext()) {
@@ -22,6 +25,7 @@ enum Routes: RouteDefinition {
         Group(before: StartFormToken()) {
             reminders
             profile
+            streams
         }
     }
 }
