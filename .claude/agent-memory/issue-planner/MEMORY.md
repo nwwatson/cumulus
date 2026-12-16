@@ -66,3 +66,4 @@
 - [Port SendGrid webhook facts](project_port_sendgrid_webhook_facts.md) — Ruby round(1) ≠ `%.1f` (1/400 pin), tests must re-install env settings, async resolver, ADR 0078 beats issue text (#468).
 - [Port editor layout facts](project_port_editor_layout_facts.md) — plain `Slot` named prop refused, in-tag `@if let` probed, RenderedForm reads `form=`, newsletters lack autosave, compiler binary path (#451).
 - [Attachment storage facts](project_attachment_storage_facts.md) — Swift Testing `Attachment` clash, FileIO needs a Request, #437/#438 split, boot-sweep hazard (#437).
+- [Port taxonomy and picker facts](project_port_taxonomy_and_picker_facts.md) — id arrays render in stored order, repeated-name test helper limit, `<template>` compiles, JS lib imports, RequireAdmin, ADR numbers (#444).

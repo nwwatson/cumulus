@@ -433,7 +433,7 @@ Already folded into the facts above and into the drafts:
 - [x] #481 (55-queue-public-delayed-enqueue) — addendum to ADR 0040 §11; ADR 0080
 - [x] Follow-up to #435, fold into #481 (same paragraph): `.claude/skills/cumulus-conventions/SKILL.md`'s cadence list should name `.daily`
 - [x] #476 (49-port-retire-the-importer) — any time (prose-swift#41; app-only, no framework gap. PRD §5 M1/M5, PRD §6 rich text and open question 5, PLAN.md's sanitizer risk and the sanitizer audit no longer promise an import of real content)
-- [ ] #444 (17-port-categories-admin-and-tag-picker)
+- [x] #444 (17-port-categories-admin-and-tag-picker) — nwwatson/prose-swift#52
 - [x] #445 (18-port-pages-admin) — nwwatson/prose-swift#39
 - [ ] #446 (19-port-navigation-items)
 - [x] #451 (24-port-editor-layout-preview-and-drawer) — nwwatson/prose-swift#48
