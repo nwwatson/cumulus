@@ -434,14 +434,15 @@ Already folded into the facts above and into the drafts:
 - [ ] Follow-up to #435, fold into #481 (same paragraph): `.claude/skills/cumulus-conventions/SKILL.md`'s cadence list should name `.daily`
 - [ ] #476 (49-port-retire-the-importer) — any time
 - [ ] #444 (17-port-categories-admin-and-tag-picker)
-- [ ] #445 (18-port-pages-admin)
+- [x] #445 (18-port-pages-admin) — nwwatson/prose-swift#39
 - [ ] #446 (19-port-navigation-items)
 - [ ] #451 (24-port-editor-layout-preview-and-drawer)
 - [ ] #251 — mobile admin sidebar (closed by 24's PR)
 - [ ] #452 (25-port-x-and-youtube-embeds)
 - [ ] #453 (26-port-post-visibility-and-paywall)
 - [ ] #454 (27-port-page-view-tracking)
-- [ ] #462 (35-port-api-tokens-admin)
+- [x] #462 (35-port-api-tokens-admin) — nwwatson/prose-swift#38; `Cache-Control: no-store` waived by the owner, moved to #487
+- [ ] #487 — Gap: a write action's Turbo Stream answer cannot carry `Cache-Control: no-store` (found in #462)
 - [ ] #483 (57-port-writers-edit-only-their-own-posts) (before 36, 37)
 - [ ] #475 (48-port-comment-replies-and-reply-mail)
 
