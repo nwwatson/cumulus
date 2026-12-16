@@ -87,3 +87,4 @@ sessions append here before implementation begins.
 - [0080 — Public delayed enqueue: `enqueue(_:at:)` with an absolute `Date`](0080-public-delayed-enqueue.md)
 - [0081 — JSON API spellings: `RouteEntry.bodyLimit` and `errorFormat`, the `acceptingBody` refusals, no `_method`, `TrustedProxiesError`, redirects in a JSON group](0081-json-api-spellings.md)
 - [0082 — Attachment storage spellings: `AttachmentStore`, `Data` bytes, `AttachmentKey`, the refusals and errors, variant specs, the temp-root helper, boot and the pre-#438 variant branch](0082-attachment-storage-spellings.md)
+- [0083 — Stripe is app code: raw HTTP through Vapor's Client, pinned to one API version, keys from the environment](0083-stripe-integration-is-app-code.md)
