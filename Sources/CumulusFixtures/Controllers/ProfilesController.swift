@@ -1,15 +1,18 @@
 import CumulusCore
+import CumulusData
 import Vapor
 
-/// A profile form with a file input (#436, ADR 0069 decisions 4 and 5).
-/// Rails analogue: `ProfilesController#edit` and `#update` on
-/// `resource :profile`.
+/// The profile form with a file input (#436, #437; ADR 0069 decisions 4, 5
+/// and 9). Rails analogue: `ProfilesController#edit` and `#update` on
+/// `resource :profile`, with `has_one_attached :avatar`.
 ///
-/// The fixture's one upload: `edit` renders a `multipart/form-data` form
-/// that POSTs `_method=patch`, and `update` decodes `Draft` with `req.form`
-/// and redirects to the edit page with a notice naming what arrived. No
-/// model and no storage: the file is spooled and removed with the request.
-/// `edit` returns the concrete `Rendered<ProfilesEdit>`, not
+/// `edit` renders the stored profile, if any, with its avatar, in a
+/// `multipart/form-data` form that POSTs `_method=patch`. `update` decodes
+/// `Draft` with `req.form` and stores the avatar through
+/// `req.attachments.attach`, creating the profile on the first save: a file
+/// that is not a raster image, or a blank name, re-renders the form with a
+/// 422 and the old avatar kept; otherwise it redirects to the edit page
+/// with a notice. `edit` returns the concrete `Rendered<ProfilesEdit>`, not
 /// `some AsyncResponseEncodable`, which Swift 6.2.4 can hang on (#194).
 struct ProfilesController: Controller {
     /// What the profile form sets.
@@ -20,12 +23,25 @@ struct ProfilesController: Controller {
     }
 
     func edit(_ req: Request) async throws -> Rendered<ProfilesEdit> {
-        render(ProfilesEdit())
+        render(ProfilesEdit(profile: try await Profile.first(on: req.db), errors: []))
     }
 
     func update(_ req: Request) async throws -> FormOutcome {
         let draft = try req.form(Draft.self)
-        let file = draft.avatar.map { "\($0.filename), \($0.byteCount) bytes" } ?? "no file"
-        return .redirect(to: Routes.profile.editPath(), notice: "Saved \(draft.name) with \(file).")
+        let existing = try await Profile.first(on: req.db)
+        var profile = existing ?? Profile(id: ObjectID(), name: "", avatar: nil)
+        profile.name = draft.name
+        do {
+            try await req.attachments.attach(draft.avatar, to: \.avatar, of: &profile) { profile in
+                if existing == nil {
+                    try await profile.create(on: req.db)
+                } else {
+                    try await profile.save(on: req.db)
+                }
+            }
+        } catch let failed as ValidationFailed<Profile> {
+            return .invalid(render(ProfilesEdit(profile: profile, errors: failed.errors.fullMessages)))
+        }
+        return .redirect(to: Routes.profile.editPath(), notice: "Saved \(profile.name).")
     }
 }

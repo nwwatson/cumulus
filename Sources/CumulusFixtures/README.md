@@ -6,7 +6,7 @@ engine ships so its own test suite has something real to boot.
 
 ## Inventory
 
-- **Three models**:
+- **Four models**:
   - `Note` (`Sources/CumulusFixtures/Models/Note.swift`), a
     `@Model("notes")` with a defaulted field and an `@Embedded` `Author`
     (#102, ADR 0013) — the only place the macro is integration-tested
@@ -22,6 +22,15 @@ engine ships so its own test suite has something real to boot.
     One field of each kind a form carries: text, two textareas, an enum,
     an optional date, an optional note id and two `Bool`s. No indexes, so
     it is not in `app.cumulus.models`.
+  - `Profile` (`Sources/CumulusFixtures/Models/Profile.swift`), a
+    `@Model("profiles")` with `name` (present) and `avatar: Attachment?`,
+    stored as a four-key sub-document (#437, ADR 0069 decision 3): the
+    upload form's one document. No indexes, so it is not in
+    `app.cumulus.models`.
+- **One variant set** — `FixtureVariant`
+  (`Sources/CumulusFixtures/Models/FixtureVariant.swift`), a two-case
+  `AttachmentVariant` (`fill-96x96-webp80` and `limit-w768-webp80`, #437,
+  ADR 0069 decision 6), registered by `configure`.
 - **Five controllers**, registered through `Routes`
   (`Sources/CumulusFixtures/Routes.swift`, ADR 0010):
   - `PagesController`
@@ -44,12 +53,15 @@ engine ships so its own test suite has something real to boot.
     returns the concrete `Rendered<RemindersEdit>` because of #194.
   - `ProfilesController`
     (`Sources/CumulusFixtures/Controllers/ProfilesController.swift`), the
-    file upload (#436, ADR 0069 decisions 4 and 5): `edit` renders a
-    `multipart/form-data` form with `_method=patch` and a file input, and
-    `update` decodes a `Draft` with an `UploadedFile?` and redirects to the
-    edit page with a notice naming the file and its size. No model and no
-    storage: the file is spooled and removed with the request. `edit`
-    returns the concrete `Rendered<ProfilesEdit>` because of #194.
+    file upload (#436, #437; ADR 0069 decisions 4, 5 and 9): `edit` renders
+    the stored `Profile`'s avatar and a `multipart/form-data` form with
+    `_method=patch` and a file input, and `update` decodes a `Draft` with an
+    `UploadedFile?`, stores it with `req.attachments.attach` (creating the
+    profile on the first save), and redirects to the edit page with a
+    notice, or answers 422 with the field error for a file that is not a
+    raster image. `ProfileUploadRequestTests` reads the avatar back from its
+    `/uploads/` URL. `edit` returns the concrete `Rendered<ProfilesEdit>`
+    because of #194.
   - `ApiNotesController`
     (`Sources/CumulusFixtures/Controllers/ApiNotesController.swift`), the
     token-authenticated JSON API (#439, ADR 0070): `create` decodes a
@@ -108,7 +120,8 @@ engine ships so its own test suite has something real to boot.
 - **Three pages** — `views/pages/home.html`, compiled to `PagesHome`, which
   uses both the layout and the `Greeting` component;
   `views/profiles/edit.html`, compiled to `ProfilesEdit`, a whole document
-  with the flash notice and the upload form (#436); and
+  with the flash notice, the stored avatar's `<img>`, the form errors and
+  the upload form (#436, #437); and
   `views/reminders/edit.html`, compiled to `RemindersEdit`, a whole document
   with no `@layout` whose `<head>` writes `{ context.csrfMetaTags }` and
   whose `<ReminderForm>` writes `{ context.csrfTokenField }` and `_method`
@@ -154,9 +167,11 @@ tests keep running on machines without MongoDB, and registers `Note` and
 (#106, #439). It calls
 `app.cumulus.secrets.configure()` before the routes (#211): `routes(_:)`
 refuses the reminder form's non-GET route without it, and in testing it
-uses a fixed key and reads no environment variable. It points the upload
-spool directory at a fresh directory under the system temp dir (#436), so
-no test writes `storage/` into the repository.
+uses a fixed key and reads no environment variable. It configures
+attachment storage at a fresh root under the system temp dir with
+`app.cumulus.attachments.configureTemporaryRoot(variants: FixtureVariant.self)`
+(#437), which also moves the upload spool there (#436), so no test writes
+`storage/` into the repository.
 
 The fixture is ahead of the `cumulus new` template here: the template has
 no form yet. #213 (scaffold) generates the first one.
