@@ -13,7 +13,8 @@ import Testing
 /// 0073 decision 5, `view-encrypted-string.swift`), the validation rules (#204, ADR 0030, the `validation-` fixture), and
 /// `Query.updateAll` with no change (#295, ADR 0046, `update-all-without-changes.swift`),
 /// `FieldUpdate.increment` on a non-numeric field (#392, ADR 0066,
-/// `increment-non-numeric-field.swift`), and
+/// `increment-non-numeric-field.swift`), a date-bucketed count on a non-`Date`
+/// field (#480, ADR 0076, `date-bucket-non-date-field.swift`), and
 /// `readonlyFields` declared where it would miss the requirement (#376, ADR 0062, the
 /// `readonly-fields-` fixtures, which expand the real `@Model` plugin) that no
 /// runtime test can pin: each fixture under `CompileFail/` is handed to
@@ -342,6 +343,17 @@ struct CompileFailTests {
         try await Self.expectCompileFailure(
             fixture: "view-encrypted-string.swift",
             naming: ["EncryptedString", "CustomStringConvertible"]
+        )
+    }
+
+    @Test(
+        "a date-bucketed count on a non-Date field does not compile",
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
+    )
+    func dateBucketOfANonDateFieldDoesNotCompile() async throws {
+        try await Self.expectCompileFailure(
+            fixture: "date-bucket-non-date-field.swift",
+            naming: ["no exact matches in call to instance method 'count'", "KeyPath<Post, String>"]
         )
     }
 
