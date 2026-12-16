@@ -28,7 +28,8 @@ public struct EmailAddress: Codable, Sendable, Equatable {
 /// type, the mail names its two templates (so a wrong prop or a missing part
 /// is a compile error), and it has no `from` (the sender is
 /// `app.cumulus.mail.defaultFrom`, filled in at delivery), no `cc`, no
-/// headers dictionary. A mailer is a plain struct whose methods return
+/// headers dictionary. ``metadata`` and ``tracking`` are instructions to the
+/// provider, not parts of the message (ADR 0078). A mailer is a plain struct whose methods return
 /// `Mail`, or `Mail?` to decline:
 ///
 /// ```swift
@@ -70,6 +71,25 @@ public struct Mail: Codable, Sendable, Equatable {
     /// Rails analogue: setting both through `headers[]`.
     public var listUnsubscribe: String?
 
+    /// Key/value pairs the provider echoes back on every event it reports for
+    /// this mail, such as the ids of the rows the mail was sent for. Empty by
+    /// default.
+    ///
+    /// `SendGridDelivery` sends them as the personalization's `custom_args`.
+    /// SendGrid puts these pairs at the top level of each event beside its
+    /// own fields (`event`, `email`, `timestamp`, ...), so a key with one of
+    /// those names collides; use names of your own, such as `newsletter_id`.
+    /// Values are strings (an `ObjectID` goes in as its `hexString`). They
+    /// are not a header, and only `SendGridDelivery` sends them: file and log
+    /// delivery ignore them. Nothing validates them (ADR 0078).
+    ///
+    /// Rails analogue: sendgrid-ruby's `personalization.add_custom_arg`.
+    public var metadata: [String: String]
+
+    /// Which recipient actions the provider records for this mail. Empty by
+    /// default; only `SendGridDelivery` acts on it.
+    public var tracking: MailTracking
+
     /// Renders `html` and `text` now, with the empty `RenderContext()`: no
     /// flash, no form token, no importmap, and `context.assetPath` is
     /// relative, so a mail template must not use it (ADR 0042 decision 3).
@@ -80,16 +100,56 @@ public struct Mail: Codable, Sendable, Equatable {
     /// decision 2). A mail template must not read a `RequestLocal`: there is
     /// no request.
     ///
+    /// `metadata` and `tracking` are instructions to the provider (ADR 0078).
+    ///
     /// Rails analogue: `mail(to:, subject:)` rendering
     /// `<action>.html.erb` and `<action>.text.erb`.
     public init(
         to: EmailAddress, subject: String, html: some Template, text: some TextTemplate,
-        listUnsubscribe: String? = nil
+        listUnsubscribe: String? = nil, metadata: [String: String] = [:],
+        tracking: MailTracking = []
     ) {
         self.to = to
         self.subject = subject
         self.html = html.renderedHTML()
         self.text = text.renderedText()
         self.listUnsubscribe = listUnsubscribe
+        self.metadata = metadata
+        self.tracking = tracking
     }
+
+    /// Decodes a mail. A job queued by a build before ADR 0078 has neither
+    /// `metadata` nor `tracking`, and decodes with both empty.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        to = try container.decode(EmailAddress.self, forKey: .to)
+        subject = try container.decode(String.self, forKey: .subject)
+        html = try container.decode(String.self, forKey: .html)
+        text = try container.decode(String.self, forKey: .text)
+        listUnsubscribe = try container.decodeIfPresent(String.self, forKey: .listUnsubscribe)
+        metadata = try container.decodeIfPresent([String: String].self, forKey: .metadata) ?? [:]
+        tracking = try container.decodeIfPresent(MailTracking.self, forKey: .tracking) ?? []
+    }
+}
+
+/// Which recipient actions the provider records for a ``Mail`` (ADR 0078).
+///
+/// Rails analogue: none in Action Mailer; sendgrid-ruby's `TrackingSettings`
+/// (`OpenTracking`, and `ClickTracking` with `enable_text: false`).
+///
+/// The raw values are stored with queued mail and must not change.
+public struct MailTracking: OptionSet, Codable, Sendable, Hashable {
+    public let rawValue: Int
+
+    public init(rawValue: Int) {
+        self.rawValue = rawValue
+    }
+
+    /// Record when the recipient opens the mail.
+    public static let opens = MailTracking(rawValue: 1 << 0)
+
+    /// Record when the recipient clicks a link in the HTML part. The provider
+    /// rewrites every HTML link through its own domain; the text part's links
+    /// are never rewritten.
+    public static let clicks = MailTracking(rawValue: 1 << 1)
 }

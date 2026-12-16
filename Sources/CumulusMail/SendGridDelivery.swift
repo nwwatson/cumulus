@@ -19,13 +19,16 @@ import Vapor
 /// The request goes through the application's Vapor `Client`, with
 /// `Authorization: Bearer <apiKey>` and a 30-second deadline for the whole
 /// request. Its JSON body carries one personalization with the one
-/// recipient, the sender, the subject, the `text/plain` part (omitted when
+/// recipient and, when ``Mail/metadata`` is not empty, its pairs as
+/// `custom_args`; the sender, the subject, the `text/plain` part (omitted when
 /// it is empty, which SendGrid refuses) then the `text/html` part, the
 /// `List-Unsubscribe` pair when ``Mail/listUnsubscribe`` is set, and
-/// `tracking_settings` with click and open tracking **off**: click tracking
-/// would rewrite every link through SendGrid's domain, and nothing reads the
-/// events before M5. Values are sent verbatim; JSON escaping is the only
-/// encoding (ADR 0043).
+/// `tracking_settings`: open tracking on when ``Mail/tracking`` holds
+/// `.opens`, click tracking on when it holds `.clicks`. Tracking follows the
+/// mail and is off by default. The text part's links are never rewritten
+/// (`enable_text` is always `false`); click tracking rewrites every HTML link
+/// through SendGrid's domain, so leave it off for sign-in links. Values are
+/// sent verbatim; JSON escaping is the only encoding (ADR 0043).
 ///
 /// Outcomes:
 /// - a 2xx returns (SendGrid answers 202, or 200 in sandbox mode);
@@ -140,7 +143,10 @@ private struct SendGridRequest: Encodable {
     }
 
     init(mail: Mail, from: EmailAddress, sandbox: Bool) {
-        personalizations = [Personalization(to: [Address(mail.to)])]
+        personalizations = [
+            Personalization(
+                to: [Address(mail.to)], customArgs: mail.metadata.isEmpty ? nil : mail.metadata)
+        ]
         self.from = Address(from)
         subject = mail.subject
         var content: [Content] = []
@@ -151,12 +157,20 @@ private struct SendGridRequest: Encodable {
         headers =
             pairs.isEmpty
             ? nil : Dictionary(pairs.map { ($0.name, $0.value) }, uniquingKeysWith: { $1 })
-        trackingSettings = TrackingSettings()
+        trackingSettings = TrackingSettings(
+            clickTracking: ClickTracking(enable: mail.tracking.contains(.clicks)),
+            openTracking: Flag(enable: mail.tracking.contains(.opens)))
         mailSettings = sandbox ? MailSettings() : nil
     }
 
     struct Personalization: Encodable {
         var to: [Address]
+        var customArgs: [String: String]?
+
+        enum CodingKeys: String, CodingKey {
+            case to
+            case customArgs = "custom_args"
+        }
     }
 
     struct Address: Encodable {
@@ -175,8 +189,8 @@ private struct SendGridRequest: Encodable {
     }
 
     struct TrackingSettings: Encodable {
-        var clickTracking = ClickTracking()
-        var openTracking = Flag(enable: false)
+        var clickTracking: ClickTracking
+        var openTracking: Flag
 
         enum CodingKeys: String, CodingKey {
             case clickTracking = "click_tracking"
@@ -185,7 +199,7 @@ private struct SendGridRequest: Encodable {
     }
 
     struct ClickTracking: Encodable {
-        var enable = false
+        var enable: Bool
         var enableText = false
 
         enum CodingKeys: String, CodingKey {

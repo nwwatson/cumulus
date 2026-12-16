@@ -478,7 +478,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #464 (37-port-mcp-endpoint)
 - [ ] #466 (39-port-ai-chat)
 - [ ] #467 (40-port-ai-featured-images)
-- [ ] #370 — Mail custom metadata (before 41)
+- [x] #370 — Mail custom metadata (before 41)
 - [ ] #468 (41-port-sendgrid-event-webhook-and-newsletter-analytics)
 - [ ] #469 (42-port-outgoing-webhooks)
 - [ ] #470 (43-port-exports)

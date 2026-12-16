@@ -71,6 +71,66 @@ struct SendGridDeliveryTests {
         }
     }
 
+    /// A mail with no metadata and no tracking sends the body it sent before
+    /// ADR 0078: the same keys and values at every level, and no `custom_args`.
+    /// Not a byte comparison: `JSONEncoder`'s key order varies between two
+    /// requests in one process, so the body is compared in sorted-key form.
+    /// Green before ADR 0078's change.
+    @Test func emptyMailBodyIsUnchanged() async throws {
+        try await withSendGrid { app, stub in
+            try await greeting().deliverNow(on: app.cumulus.mail)
+
+            let request = try #require(await stub.requests.first)
+            let object = try JSONSerialization.jsonObject(with: request.body)
+            let canonical = try JSONSerialization.data(
+                withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
+            #expect(
+                String(decoding: canonical, as: UTF8.self)
+                    == #"{"content":[{"type":"text/plain","value":"Hello, Ada!\n"},{"type":"text/html","value":"<html><body><p>Hello, Ada!</p></body></html>"}],"from":{"email":"news@example.com","name":"Example News"},"personalizations":[{"to":[{"email":"reader@example.com"}]}],"subject":"Hello","tracking_settings":{"click_tracking":{"enable":false,"enable_text":false},"open_tracking":{"enable":false}}}"#
+            )
+            #expect(!String(decoding: request.body, as: UTF8.self).contains("custom_args"))
+        }
+    }
+
+    @Test func metadataIsSentAsCustomArgs() async throws {
+        try await withSendGrid { app, stub in
+            let metadata = [
+                "newsletter_id": "65f0a1b2c3d4e5f6a7b8c9d0",
+                "subscriber_id": "65f1a1b2c3d4e5f6a7b8c9d0",
+                "note": "Zoë \"q\"\r\nx",
+            ]
+            var mail = greeting()
+            mail.metadata = metadata
+            try await mail.deliverNow(on: app.cumulus.mail)
+
+            let json = try #require(await stub.requests.first).json()
+            let personalizations = try #require(json["personalizations"] as? [[String: Any]])
+            #expect(personalizations.count == 1)
+            #expect(personalizations[0]["custom_args"] as? [String: String] == metadata)
+            #expect(Set(personalizations[0].keys) == ["to", "custom_args"])
+            #expect(json["custom_args"] == nil)
+        }
+    }
+
+    @Test(arguments: [[], [MailTracking.opens], [MailTracking.clicks], [MailTracking.opens, .clicks]])
+    func trackingFollowsTheMail(options: [MailTracking]) async throws {
+        let tracking = MailTracking(options)
+        try await withSendGrid { app, stub in
+            var mail = greeting()
+            mail.tracking = tracking
+            try await mail.deliverNow(on: app.cumulus.mail)
+
+            let json = try #require(await stub.requests.first).json()
+            let settings = try #require(json["tracking_settings"] as? [String: Any])
+            let click = try #require(settings["click_tracking"] as? [String: Any])
+            let open = try #require(settings["open_tracking"] as? [String: Any])
+            #expect(open["enable"] as? Bool == tracking.contains(.opens))
+            #expect(click["enable"] as? Bool == tracking.contains(.clicks))
+            #expect(click["enable_text"] as? Bool == false)
+            #expect(Set(click.keys) == ["enable", "enable_text"])
+        }
+    }
+
     @Test func defaultBaseURLIsSendGrid() {
         let delivery = SendGridDelivery.sendGrid(apiKey: "SG.test-key")
         #expect(delivery.baseURL == "https://api.sendgrid.com")

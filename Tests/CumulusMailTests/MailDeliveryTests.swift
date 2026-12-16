@@ -161,4 +161,15 @@ struct MailDeliveryTests {
             #expect(await log.sent.isEmpty)
         }
     }
+
+    /// ADR 0078 decision 4: the ADR 0043 scan does not extend to metadata.
+    @Test("metadata holding a line break is delivered, not refused")
+    func metadataIsNotScanned() async throws {
+        try await withMailApp { app, log in
+            var mail = greeting()
+            mail.metadata = ["k\r\nBcc": "a\r\nb"]
+            try await mail.deliverNow(on: app.cumulus.mail)
+            #expect(await log.sent.first?.mail == mail)
+        }
+    }
 }
