@@ -6,7 +6,8 @@ import Testing
 /// routes DSL (#112, ADR 0010 §1 and §7, and #207, ADR 0027 decision 4: the
 /// `routes-` fixtures, the two `…write-action-returns-page.swift`, #394, ADR 0063
 /// decision 3: `routes-stream-outcome-takes-no-page.swift`, and #439, ADR 0070
-/// decision 2: `routes-write-action-accepts-json.swift`, which must compile), the
+/// decision 2: `routes-write-action-accepts-json.swift`, which must compile, and #482,
+/// ADR 0077 decision 1: `outcome-external-redirect-takes-url.swift`), the
 /// non-HTML buffers (#173, ADR 0012, the `view-` fixtures) and `HTMLBuffer.css`
 /// inside `<style>` (#165, ADR 0021, the `view-css-` fixtures),
 /// `HTMLBuffer.escaped` in text-only positions (#274, ADR 0038, the
@@ -200,6 +201,17 @@ struct CompileFailTests {
         try await Self.expectCompileFailure(
             fixture: "routes-stream-outcome-takes-no-page.swift",
             naming: ["to expected argument type 'TurboStream'"]
+        )
+    }
+
+    @Test(
+        "an off-site redirect does not take a String",
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
+    )
+    func offSiteRedirectTakesNoString() async throws {
+        try await Self.expectCompileFailure(
+            fixture: "outcome-external-redirect-takes-url.swift",
+            naming: ["to expected argument type 'URL'"]
         )
     }
 
