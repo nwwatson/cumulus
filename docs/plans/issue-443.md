@@ -774,3 +774,26 @@ shared by two readers, a new public render-time type, an independent
 checker that must be re-typed from the ADR, about a dozen fixture families
 read by hand, and nine recorded interpretations of an accepted ADR. It
 agrees with the `complexity:high` label.
+
+## Review follow-ups (owner, 2026-12-16)
+
+The review of PR #494 found nothing blocking. The owner approved these
+changes to the same PR:
+
+1. **`RichText.editorHTML` doc comment** (`Sources/CumulusView/RichText.swift`):
+   reword the "Saving the editor's value…drops all that this added"
+   paragraph so it matches what a save keeps. A save drops `content`,
+   `previewable`, `url` (on a non-remote kind) and `data-*` again, but
+   `filename` and `filesize` from `.file` are kept attributes, replaced in
+   place. A save with no edits stores the same bytes only when `fields`
+   passes the element's own `filename`/`filesize`.
+2. **`RichText.render(into:context:)`** gets a `///` doc comment like
+   `Slot.swift`'s: it writes `html` through unchanged, replacing each
+   attachment element with what the expansion closure returns, or nothing.
+3. A cumulus issue for the prose-swift follow-up, plus a ledger box for it
+   in `docs/issues/m5/README.md`, under #443.
+4. Notes on #463 (an attachment element missing its end tag silently
+   swallows the rest of the body) and #255 (every Lexxy save with an
+   attachment reports removals).
+
+Items 1–2 are doc-only. No behaviour, test or golden changes.

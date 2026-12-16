@@ -123,8 +123,15 @@ public struct RichText: Template {
     /// byte. The result is a `String`, escaped again by the attribute it is
     /// written into.
     ///
-    /// Saving the editor's value through the same sanitizer drops all that
-    /// this added, so a save with no edits stores the same bytes.
+    /// Saving the editor's value through the same sanitizer keeps only the
+    /// attributes in its attachment table. It drops `content` and
+    /// `previewable`, which are not in it, and `url` on a kind with an
+    /// `sgid` (`url` is kept only on a remote image), as it drops any other
+    /// attribute Lexxy adds. It keeps `filename` and `filesize` from
+    /// `.file`: each replaced the element's own value in place, or was
+    /// appended when the element had none. So a save with no edits stores
+    /// the same bytes only when `fields` passes the element's own
+    /// `filename` and `byteSize`, and the element already had both.
     ///
     /// Rails analogue: Lexxy's `rich_text_area_tag`, which renders each
     /// custom attachment's partial into its `content` attribute.
@@ -147,6 +154,12 @@ public struct RichText: Template {
         return String(decoding: output, as: UTF8.self)
     }
 
+    /// Appends `html` to `buffer` unchanged, except that each attachment
+    /// element is replaced with what `attachment` returns for it, rendered
+    /// into the same buffer, or with nothing when that is `nil` or the
+    /// element does not parse.
+    ///
+    /// Rails analogue: `ActionText::Content#render_attachments`.
     public func render(into buffer: inout HTMLBuffer, context: RenderContext) {
         let bytes = Array(html.value.utf8)
         guard Self.containsAttachment(bytes) else {
