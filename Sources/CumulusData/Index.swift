@@ -38,6 +38,11 @@ public struct Index<M: Model>: Sendable, Equatable, CustomStringConvertible {
     /// Ascending, or text with the declared weights.
     package let kind: IndexKind
 
+    /// The TTL, in seconds after the indexed date, after which the server
+    /// removes a document; `nil` for an index that removes nothing. Only
+    /// the framework declares one (``expiring(_:afterSeconds:)``).
+    package private(set) var expireAfterSeconds: Int? = nil
+
     /// An index over `keys`, ascending, in the order given — the order
     /// matters for a compound index, as in Mongo.
     ///
@@ -137,6 +142,19 @@ public struct Index<M: Model>: Sendable, Equatable, CustomStringConvertible {
         return Index(fields: paths, kind: .text(weights: resolved))
     }
 
+    /// An ascending index on one date field with a TTL: the server removes a
+    /// document `seconds` after the date it holds (`0`: at that date). Mongo
+    /// names it as it names `Index(key)`. `package`, not public (ADR 0070
+    /// decision 6): its one user is `RateLimit`'s `cumulus_rate_limits`.
+    ///
+    /// Rails analogue: none in Active Record; Solid Cache expires its rows
+    /// with a background job instead.
+    package static func expiring(_ key: PartialKeyPath<M>, afterSeconds seconds: Int) -> Index<M> {
+        var index = Index(key)
+        index.expireAfterSeconds = seconds
+        return index
+    }
+
     /// The name Mongo gives an index over these keys by default: each path
     /// followed by `_1`, joined by `_` (`slug_1`,
     /// `status_1_publishedAt_1`) — or, for a text index, by `_text`
@@ -162,7 +180,8 @@ public struct Index<M: Model>: Sendable, Equatable, CustomStringConvertible {
             return IndexSpecification(
                 collection: M.collection, name: name,
                 keys: fields.map { IndexKey(path: $0.string, order: 1) },
-                unique: unique, sparse: sparse, caseInsensitive: caseInsensitive)
+                unique: unique, sparse: sparse, caseInsensitive: caseInsensitive,
+                expireAfterSeconds: expireAfterSeconds)
         case .text(let weights):
             var all: [String: Int] = [:]
             for field in fields { all[field.string] = weights[field] ?? 1 }

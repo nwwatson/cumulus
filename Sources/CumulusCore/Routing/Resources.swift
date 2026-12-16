@@ -24,11 +24,15 @@ import Vapor
 /// form), but with `new` and `edit` both declared, `GET /posts/new/edit`
 /// reaches `edit` with `"new"` (ADR 0037); Rails gets there by fall-through.
 ///
-/// `create`, `update` and `destroy` must return ``FormOutcome``. A browser
+/// `create`, `update` and `destroy` return ``FormOutcome``, or
+/// ``JSONResponse`` for a JSON client: any ``WriteResponse``, so a plain
+/// page does not compile (ADR 0027 decision 4, ADR 0070 decision 2). A browser
 /// form can only POST, so a POST to the member path whose form body has
 /// `_method` reaches `update` (`patch`, `put`) or `destroy` (`delete`),
 /// behind the same filters (ADR 0027 decision 2). The body is URL-encoded,
-/// or multipart after ``acceptingUploads(upTo:)``.
+/// or multipart after ``acceptingUploads(upTo:)``. After
+/// ``acceptingBody(upTo:)`` there is no `_method`: an API client sends
+/// PATCH, PUT and DELETE.
 public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>: RouteContent {
     /// The namespace's segments, then the controller's.
     let base: [String]
@@ -44,6 +48,8 @@ public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>:
     let line: Int
     /// Set by ``acceptingUploads(upTo:)``.
     var uploadLimit: Int?
+    /// Set by ``acceptingBody(upTo:)``.
+    var bodyLimit: Int?
 
     /// Serves, under `/<segment>`: `index` at `GET`, `new` at `GET /new`,
     /// `create` at `POST`, `show` at `GET /:<param>`, `edit` at
@@ -63,11 +69,11 @@ public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>:
         param: String = "id",
         index: (@Sendable (C) -> @Sendable (Request) async throws -> any AsyncResponseEncodable)? = nil,
         new: (@Sendable (C) -> @Sendable (Request) async throws -> any AsyncResponseEncodable)? = nil,
-        create: (@Sendable (C) -> @Sendable (Request) async throws -> FormOutcome)? = nil,
+        create: (@Sendable (C) -> @Sendable (Request) async throws -> any WriteResponse)? = nil,
         show: (@Sendable (C) -> @Sendable (Request, P) async throws -> any AsyncResponseEncodable)? = nil,
         edit: (@Sendable (C) -> @Sendable (Request, P) async throws -> any AsyncResponseEncodable)? = nil,
-        update: (@Sendable (C) -> @Sendable (Request, P) async throws -> FormOutcome)? = nil,
-        destroy: (@Sendable (C) -> @Sendable (Request, P) async throws -> FormOutcome)? = nil,
+        update: (@Sendable (C) -> @Sendable (Request, P) async throws -> any WriteResponse)? = nil,
+        destroy: (@Sendable (C) -> @Sendable (Request, P) async throws -> any WriteResponse)? = nil,
         file: String = #fileID, line: Int = #line
     ) {
         let controller = C()
@@ -158,16 +164,50 @@ public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>:
         return copy
     }
 
+    /// Collects a body of up to `limit` on this resource's POST, PATCH and PUT
+    /// routes, never on GET or DELETE, *after* the filters,
+    /// for a large JSON body from an authenticated client, such as MCP's
+    /// 16 MiB (ADR 0070 decision 10). Every other route collects at most
+    /// 1 MiB before anything runs.
+    ///
+    /// ```swift
+    /// static let documents = Resources(in: api, create: Api.DocumentsController.create)
+    ///     .acceptingBody(upTo: "16mb")
+    /// ```
+    ///
+    /// The route streams its body; the filters run with the body unread
+    /// (`req.body.data` is `nil` in a filter), so a request a `RateLimit`
+    /// or a token filter refuses never makes the server hold it. Then a
+    /// `Content-Length` or a body over `limit` is a 413, and the action
+    /// reads the body with `req.json` as on any route. It boots only inside
+    /// `Group(formToken: .skip)`, and not beside ``acceptingUploads(upTo:)``
+    /// (``RouteError/bodyChecksFormToken(path:file:line:)``,
+    /// ``RouteError/bodyAndUploads(path:file:line:)``).
+    ///
+    /// Rails analogue: none in Rails itself, which reads the body before
+    /// any `before_action`; Prose's MCP controller checks
+    /// `MAX_REQUEST_BYTES` in the action.
+    ///
+    /// Such a resource serves API clients, which send real PATCH, PUT and
+    /// DELETE: `create` takes POST directly, `_method` is never read, and
+    /// there is no `_method` POST at the member path (ADR 0081).
+    public func acceptingBody(upTo limit: ByteCount) -> Self {
+        var copy = self
+        copy.bodyLimit = limit.value
+        return copy
+    }
+
     public func collect(into registrar: inout RouteRegistrar) {
         let filters = registrar.filters
-        func collection(_ action: RouteHandler.Handler?) -> RouteHandler.Handler? {
-            action.map { RouteHandler.collection(filters: filters, action: $0) }
+        func collection(_ action: RouteHandler.Handler?, deferred: Int? = nil) -> RouteHandler.Handler? {
+            action.map { RouteHandler.collection(filters: filters, deferredBody: deferred, action: $0) }
         }
         func member(
-            _ action: (@Sendable (Request, P) async throws -> Response)?
+            _ action: (@Sendable (Request, P) async throws -> Response)?, deferred: Int? = nil
         ) -> RouteHandler.Handler? {
             action.map {
-                RouteHandler.member(placeholder: param, constraint: nil, filters: filters, action: $0)
+                RouteHandler.member(
+                    placeholder: param, constraint: nil, filters: filters, deferredBody: deferred, action: $0)
             }
         }
         func add(
@@ -183,13 +223,21 @@ public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>:
                 controller: String(describing: C.self), action: role, file: file, line: line,
                 filters: filters, parameter: isMember ? String(describing: P.self) : nil,
                 constraint: nil, listed: role != nil, handler: handler)
-            route.uploadLimit = [.POST, .PATCH, .PUT].contains(method) ? uploadLimit : nil
+            let writes = [.POST, .PATCH, .PUT].contains(method)
+            route.uploadLimit = writes ? uploadLimit : nil
+            route.bodyLimit = writes ? bodyLimit : nil
             registrar.routes.append(route)
         }
 
         add(.GET, [], "index", collection(index))
         add(.GET, [.constant("new")], "new", collection(new))
-        add(.POST, [], "create", collection(create).map { MethodOverride.handler(create: $0) })
+        if bodyLimit != nil {
+            // The body is not collected before the filters, so `_method`
+            // cannot be read; API clients send the real method (ADR 0081).
+            add(.POST, [], "create", collection(create, deferred: bodyLimit))
+        } else {
+            add(.POST, [], "create", collection(create).map { MethodOverride.handler(create: $0) })
+        }
         add(.GET, [.parameter(param)], "show", member(show))
         add(.GET, [.parameter(param), .constant("edit")], "edit", member(edit))
         // ADR 0037 decision 1: `/new` is a literal and the router never
@@ -202,10 +250,10 @@ public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>:
                 RouteHandler.member(
                     fixed: "new", placeholder: param, filters: filters, action: edit))
         }
-        add(.PATCH, [.parameter(param)], "update", member(update))
-        add(.PUT, [.parameter(param)], "update", member(update))
+        add(.PATCH, [.parameter(param)], "update", member(update, deferred: bodyLimit))
+        add(.PUT, [.parameter(param)], "update", member(update, deferred: bodyLimit))
         add(.DELETE, [.parameter(param)], "destroy", member(destroy))
-        if update != nil || destroy != nil {
+        if bodyLimit == nil, update != nil || destroy != nil {
             add(
                 .POST, [.parameter(param)], nil,
                 MethodOverride.handler(update: member(update), destroy: member(destroy)))
@@ -221,7 +269,7 @@ extension Resources where P == String {
         in namespace: Namespace? = nil,
         index: (@Sendable (C) -> @Sendable (Request) async throws -> any AsyncResponseEncodable)? = nil,
         new: (@Sendable (C) -> @Sendable (Request) async throws -> any AsyncResponseEncodable)? = nil,
-        create: (@Sendable (C) -> @Sendable (Request) async throws -> FormOutcome)? = nil,
+        create: (@Sendable (C) -> @Sendable (Request) async throws -> any WriteResponse)? = nil,
         file: String = #fileID, line: Int = #line
     ) {
         self.init(

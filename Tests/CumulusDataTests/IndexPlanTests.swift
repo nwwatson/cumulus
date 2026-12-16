@@ -12,21 +12,23 @@ private func key(_ path: String, _ order: Int32 = 1) -> IndexKey {
 
 private func declared(
     _ name: String, _ keys: [IndexKey], unique: Bool = false, sparse: Bool = false,
-    caseInsensitive: Bool = false, collection: String = "posts", text: TextIndexSettings? = nil
+    caseInsensitive: Bool = false, collection: String = "posts", text: TextIndexSettings? = nil,
+    expireAfterSeconds: Int? = nil
 ) -> IndexSpecification {
     IndexSpecification(
         collection: collection, name: name, keys: keys, unique: unique, sparse: sparse,
-        caseInsensitive: caseInsensitive, text: text)
+        caseInsensitive: caseInsensitive, text: text, expireAfterSeconds: expireAfterSeconds)
 }
 
 private func live(
     _ name: String, _ keys: [IndexKey], unique: Bool = false, sparse: Bool = false,
     caseInsensitive: Bool = false, collection: String = "posts", options: [String] = [],
-    text: TextIndexSettings? = nil
+    text: TextIndexSettings? = nil, expireAfterSeconds: Int? = nil
 ) -> LiveIndex {
     LiveIndex(
         collection: collection, name: name, keys: keys, unique: unique, sparse: sparse,
-        caseInsensitive: caseInsensitive, options: options, text: text)
+        caseInsensitive: caseInsensitive, options: options, text: text, expireAfterSeconds: expireAfterSeconds
+    )
 }
 
 private let idIndex = live("_id_", [key("_id")])
@@ -177,6 +179,38 @@ struct IndexPlanTests {
         #expect(
             IndexPlan.diff(declared: [slugUnique], live: [idIndex, plain], prune: false, force: false).isEmpty
         )
+    }
+
+    @Test("a TTL declaration matches a live TTL index of the same value only (ADR 0070 decision 6)")
+    func ttlMatchesByValue() {
+        let ttl = declared("expiresAt_1", [key("expiresAt")], expireAfterSeconds: 0)
+        let same = live(
+            "expiresAt_1", [key("expiresAt")], options: ["expireAfterSeconds"], expireAfterSeconds: 0)
+        #expect(IndexPlan.diff(declared: [ttl], live: [idIndex, same], prune: false, force: false).isEmpty)
+
+        let other = live(
+            "expiresAt_1", [key("expiresAt")], options: ["expireAfterSeconds"], expireAfterSeconds: 3600)
+        #expect(
+            IndexPlan.diff(declared: [ttl], live: [idIndex, other], prune: false, force: false).conflicts
+                == [IndexPlan.Conflict(declared: ttl, live: other)])
+
+        let plain = live("expiresAt_1", [key("expiresAt")])
+        #expect(
+            IndexPlan.diff(declared: [ttl], live: [idIndex, plain], prune: false, force: false).conflicts
+                == [IndexPlan.Conflict(declared: ttl, live: plain)])
+
+        // A TTL index with another option besides is still a conflict.
+        let hidden = live(
+            "expiresAt_1", [key("expiresAt")], options: ["expireAfterSeconds", "hidden"],
+            expireAfterSeconds: 0)
+        #expect(
+            IndexPlan.diff(declared: [ttl], live: [idIndex, hidden], prune: false, force: false).conflicts
+                == [IndexPlan.Conflict(declared: ttl, live: hidden)])
+
+        #expect(IndexPlan.diff(declared: [ttl], live: [idIndex], prune: false, force: false).creates == [ttl])
+        #expect(ttl.definition == "{ expiresAt: 1 } expires after 0s")
+        // The live side prints as before: the option's name only.
+        #expect(same.definition == "{ expiresAt: 1 } with expireAfterSeconds")
     }
 
     @Test("a live definition names the options it carries")

@@ -105,6 +105,23 @@ struct TestBrowserTests {
         #expect(browser.headers[.accept].isEmpty)
     }
 
+    @Test("jsonHeaders are headers plus Accept: application/json (ADR 0070 decision 12)")
+    func jsonHeaders() {
+        var browser = TestBrowser()
+        #expect(browser.jsonHeaders[.accept] == ["application/json"])
+        #expect(browser.jsonHeaders.count == 1)
+
+        browser.absorb(
+            setCookies("form_token=a.b; Path=/", "flash=f; Path=/"),
+            body: ByteBuffer(string: #"<meta name="csrf-token" content="tok">"#))
+        let headers = browser.jsonHeaders
+        #expect(headers[.cookie] == browser.headers[.cookie])
+        #expect(headers[.init("X-CSRF-Token")] == ["tok"])
+        #expect(headers[.accept] == ["application/json"])
+        #expect(headers.count == browser.headers.count + 1)
+        #expect(browser.headers[.accept].isEmpty)
+    }
+
     @Test(
         "the token RenderContext writes reads back exactly",
         arguments: ["plain", #"a"b"#, "a<b", "a>b", "a&b", "a'b", #"&amp;"<>'"#])

@@ -35,6 +35,8 @@ public struct PostRoute<C: Controller>: RouteContent {
     let action: @Sendable (Request) async throws -> Response
     /// Set by ``acceptingUploads(upTo:)``.
     var uploadLimit: Int?
+    /// Set by ``acceptingBody(upTo:)``.
+    var bodyLimit: Int?
 
     // Keep this `some` initializer and the `any` one beside it separate, for
     // the reason `Get` gives (#194, #208).
@@ -115,14 +117,46 @@ public struct PostRoute<C: Controller>: RouteContent {
         return copy
     }
 
+    /// Collects a body of up to `limit` on this POST *after* the filters,
+    /// for a large JSON body from an authenticated client, such as MCP's
+    /// 16 MiB (ADR 0070 decision 10). Every other route collects at most
+    /// 1 MiB before anything runs.
+    ///
+    /// ```swift
+    /// Group(before: RateLimit(60, per: .seconds(60), name: "mcp"), RequireAPIToken(),
+    ///       formToken: .skip, errors: .json) {
+    ///     PostRoute("mcp", Mcp.SessionsController.handle).acceptingBody(upTo: "16mb")
+    /// }
+    /// ```
+    ///
+    /// The route streams its body; the filters run with the body unread
+    /// (`req.body.data` is `nil` in a filter), so a request a `RateLimit`
+    /// or a token filter refuses never makes the server hold it. Then a
+    /// `Content-Length` or a body over `limit` is a 413, and the action
+    /// reads the body with `req.json` as on any route. It boots only inside
+    /// `Group(formToken: .skip)`, and not beside ``acceptingUploads(upTo:)``
+    /// (``RouteError/bodyChecksFormToken(path:file:line:)``,
+    /// ``RouteError/bodyAndUploads(path:file:line:)``).
+    ///
+    /// Rails analogue: none in Rails itself, which reads the body before
+    /// any `before_action`; Prose's MCP controller checks
+    /// `MAX_REQUEST_BYTES` in the action.
+    public func acceptingBody(upTo limit: ByteCount) -> Self {
+        var copy = self
+        copy.bodyLimit = limit.value
+        return copy
+    }
+
     public func collect(into registrar: inout RouteRegistrar) {
         var route = PendingRoute(
             method: .POST, segments: segments, expectedPlaceholders: 0, pattern: pattern,
             controller: String(describing: C.self), action: nil, file: file, line: line,
             filters: registrar.filters, parameter: nil, constraint: nil,
-            handler: RouteHandler.collection(filters: registrar.filters, action: action))
+            handler: RouteHandler.collection(
+                filters: registrar.filters, deferredBody: bodyLimit, action: action))
         route.requiresSkippedFormToken = true
         route.uploadLimit = uploadLimit
+        route.bodyLimit = bodyLimit
         registrar.routes.append(route)
     }
 }

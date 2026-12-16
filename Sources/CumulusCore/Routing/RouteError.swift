@@ -35,6 +35,17 @@ public enum RouteError: Error, Equatable, CustomStringConvertible {
     /// (ADR 0057 decision 3, ADR 0064 decision 5).
     case duplicatePlaceholder(path: String, name: String, file: String, line: Int)
 
+    /// A route declared with `acceptingBody(upTo:)` outside
+    /// `Group(formToken: .skip)`. The form-token check runs before the
+    /// filters and may read a URL-encoded body, so a token-checked route
+    /// cannot wait for the filters to collect it (ADR 0070 decision 10).
+    case bodyChecksFormToken(path: String, file: String, line: Int)
+
+    /// A route declared with both `acceptingBody(upTo:)` and
+    /// `acceptingUploads(upTo:)`: one reads the body after the filters, the
+    /// other before them (ADR 0070 decision 10, ADR 0069 decision 4).
+    case bodyAndUploads(path: String, file: String, line: Int)
+
     public var description: String {
         switch self {
         case .placeholderCount(let pattern, let expected, let found, let file, let line):
@@ -51,6 +62,12 @@ public enum RouteError: Error, Equatable, CustomStringConvertible {
             "\(file):\(line): PostRoute(\"\(path)\") is outside Group(formToken: .skip); a browser form posts to a Resource and answers with FormOutcome"
         case .duplicatePlaceholder(let path, let name, let file, let line):
             "\(file):\(line): \(path) names :\(name) twice; give the NestedResources on this path a param: unlike its parent's"
+        case .bodyChecksFormToken(let path, let file, let line):
+            "\(file):\(line): \(path) is declared acceptingBody(upTo:) outside Group(formToken: .skip); "
+                + "the form-token check reads the body before the filters, so it cannot wait for them"
+        case .bodyAndUploads(let path, let file, let line):
+            "\(file):\(line): \(path) is declared both acceptingBody(upTo:) and acceptingUploads(upTo:); "
+                + "a route reads multipart uploads before its filters or a body after them, not both"
         }
     }
 }

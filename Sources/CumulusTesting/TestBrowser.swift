@@ -24,6 +24,10 @@ import Vapor
 /// }
 /// ```
 ///
+/// A JSON request sends ``jsonHeaders``, which add `Accept:
+/// application/json`; an API test sets the bearer token on them with
+/// Vapor's `headers.bearerAuthorization` (ADR 0070 decision 12).
+///
 /// A write answering `FormOutcome.stream` answers its streams to
 /// ``turboStreamHeaders``, which ``RenderedTurboStreams`` reads back
 /// (ADR 0063 decision 7); the same request with ``headers`` gets the 303:
@@ -113,6 +117,31 @@ public struct TestBrowser: Sendable {
     public var turboStreamHeaders: HTTPHeaders {
         var headers = headers
         headers.add(name: .accept, value: "text/vnd.turbo-stream.html, text/html, application/xhtml+xml")
+        return headers
+    }
+
+    /// ``headers`` plus `Accept: application/json`, for a JSON request: an
+    /// endpoint outside `Group(errors: .json)` then answers its errors in
+    /// JSON (ADR 0039), and a browser-session JSON endpoint gets the form
+    /// token and cookies it checks (ADR 0070 decision 8). An API client's
+    /// bearer token is Vapor's own setter:
+    ///
+    /// ```swift
+    /// var headers = TestBrowser().jsonHeaders
+    /// headers.bearerAuthorization = BearerAuthorization(token: token)
+    /// try await app.testing().test(
+    ///     .POST, "api/posts", headers: headers,
+    ///     beforeRequest: { try $0.content.encode(NewPost(title: "Hi"), as: .json) }
+    /// ) { res in
+    ///     #expect(res.status == .created)
+    ///     let post = try res.content.decode(PostJSON.self)
+    /// }
+    /// ```
+    ///
+    /// Rails analogue: `post posts_path, as: :json` in an integration test.
+    public var jsonHeaders: HTTPHeaders {
+        var headers = headers
+        headers.add(name: .accept, value: "application/json")
         return headers
     }
 

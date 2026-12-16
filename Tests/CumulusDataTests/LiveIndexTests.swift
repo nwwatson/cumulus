@@ -19,6 +19,7 @@ struct LiveIndexTests {
         let options: [String]
         var text: TextIndexSettings? = nil
         var caseInsensitive = false
+        var expireAfterSeconds: Int? = nil
         var testDescription: String { label }
     }
 
@@ -43,7 +44,7 @@ struct LiveIndexTests {
                 "expireAfterSeconds": Int32(3600),
             ],
             name: "createdAt_1", keys: [IndexKey(path: "createdAt", order: 1)], unique: false, sparse: false,
-            options: ["expireAfterSeconds"]),
+            options: ["expireAfterSeconds"], expireAfterSeconds: 3600),
         Case(
             label: "TTL as Int",
             document: [
@@ -51,7 +52,14 @@ struct LiveIndexTests {
                 "expireAfterSeconds": 3600,
             ],
             name: "createdAt_1", keys: [IndexKey(path: "createdAt", order: 1)], unique: false, sparse: false,
-            options: ["expireAfterSeconds"]),
+            options: ["expireAfterSeconds"], expireAfterSeconds: 3600),
+        Case(
+            label: "TTL as Double",
+            document: [
+                "v": 2, "key": ["expiresAt": 1] as Document, "name": "expiresAt_1", "expireAfterSeconds": 0.0,
+            ],
+            name: "expiresAt_1", keys: [IndexKey(path: "expiresAt", order: 1)], unique: false, sparse: false,
+            options: ["expireAfterSeconds"], expireAfterSeconds: 0),
         Case(
             label: "hidden",
             document: ["v": 2, "key": ["slug": 1] as Document, "name": "slug_1", "hidden": true],
@@ -226,6 +234,7 @@ struct LiveIndexTests {
         #expect(index.options == testCase.options)
         #expect(index.text == testCase.text)
         #expect(index.caseInsensitive == testCase.caseInsensitive)
+        #expect(index.expireAfterSeconds == testCase.expireAfterSeconds)
     }
 
     @Test("an index without a name or a key document is unreadable")

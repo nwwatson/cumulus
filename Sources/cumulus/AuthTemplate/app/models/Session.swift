@@ -31,13 +31,16 @@ extension Session {
     static let lifetime: TimeInterval = 14 * 24 * 60 * 60
 
     /// A new, unsaved session for `userID`, with a fresh token and the
-    /// request's address and user agent. Rails analogue:
-    /// `user.sessions.create!(user_agent:, ip_address:)`.
+    /// request's address and user agent. The address is `req.clientIP`,
+    /// which believes `X-Forwarded-For` only from the proxies
+    /// `app.cumulus.trustedProxies` names (ADR 0070 decision 7). Rails
+    /// analogue: `user.sessions.create!(user_agent:, ip_address:)`, with
+    /// `request.remote_ip`.
     init(userID: ObjectID, request req: Request) {
         let now = Date()
         self.init(
             id: ObjectID(), userID: userID, token: SecureToken.urlSafe(bytes: 32),
-            expiresAt: now.addingTimeInterval(Self.lifetime), ipAddress: req.remoteAddress?.ipAddress,
+            expiresAt: now.addingTimeInterval(Self.lifetime), ipAddress: req.clientIP,
             userAgent: req.headers.first(name: .userAgent).map(Self.truncated), createdAt: now, updatedAt: now
         )
     }

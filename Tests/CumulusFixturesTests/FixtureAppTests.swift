@@ -82,39 +82,58 @@ struct FixtureAppTests {
     /// (`update` answers PATCH and PUT), in their own group behind
     /// `StartFormToken`; eight since #436 added the profile upload form's
     /// `edit` and `update` beside them, its writes upload routes; nine since
-    /// #440 added the broadcast stream route to that group.
-    @Test("the route table is the fixture's nine routes")
-    func theRouteTableIsTheFixturesNineRoutes() async throws {
+    /// #440 added the broadcast stream route to that group; twelve since
+    /// #439 added the JSON API's `create` and `update` in a
+    /// `Group(errors: .json)` behind `RateLimit` and `RequireAPIToken`.
+    @Test("the route table is the fixture's twelve routes")
+    func theRouteTableIsTheFixturesTwelveRoutes() async throws {
         try await withApp(configure: CumulusFixtures.configure) { app in
             let table = app.cumulus.routeTable
-            #expect(table.map(\.method) == [.GET, .GET, .GET, .PATCH, .PUT, .GET, .PATCH, .PUT, .GET])
+            #expect(
+                table.map(\.method) == [
+                    .GET, .GET, .GET, .PATCH, .PUT, .GET, .PATCH, .PUT, .GET, .POST, .PATCH, .PUT,
+                ])
             #expect(
                 table.map(\.path) == [
                     "/", "/notes/:title", "/reminders/:id/edit", "/reminders/:id", "/reminders/:id",
-                    "/profile/edit", "/profile", "/profile", "/live/streams",
+                    "/profile/edit", "/profile", "/profile", "/live/streams", "/api/api_notes",
+                    "/api/api_notes/:id", "/api/api_notes/:id",
                 ])
             #expect(
                 table.map(\.controller) == [
                     "PagesController", "NotesController", "RemindersController", "RemindersController",
                     "RemindersController", "ProfilesController", "ProfilesController", "ProfilesController",
-                    "Broadcasts",
+                    "Broadcasts", "ApiNotesController", "ApiNotesController", "ApiNotesController",
                 ])
             #expect(
                 table.map(\.action) == [
-                    nil, "show", "edit", "update", "update", "edit", "update", "update", nil,
+                    nil, "show", "edit", "update", "update", "edit", "update", "update", nil, "create",
+                    "update",
+                    "update",
                 ])
             #expect(
-                table.map(\.parameter) == [nil, "String", "String", "String", "String", nil, nil, nil, nil])
-            #expect(table.map(\.constraint) == [nil, nil, nil, nil, nil, nil, nil, nil, nil])
+                table.map(\.parameter) == [
+                    nil, "String", "String", "String", "String", nil, nil, nil, nil, nil, "ObjectId",
+                    "ObjectId",
+                ])
+            #expect(table.allSatisfy { $0.constraint == nil })
+            let api = ["RateLimit", "RequireAPIToken"]
             #expect(
                 table.map(\.filters) == [
                     ["LoadSiteContext"], ["LoadSiteContext"], ["StartFormToken"], ["StartFormToken"],
                     ["StartFormToken"], ["StartFormToken"], ["StartFormToken"], ["StartFormToken"],
-                    ["StartFormToken"],
+                    ["StartFormToken"], api, api, api,
                 ])
             #expect(
-                table.map(\.checksFormToken) == [false, false, false, true, true, false, true, true, false])
-            #expect(table.map(\.uploadLimit) == [nil, nil, nil, nil, nil, nil, 2_097_152, 2_097_152, nil])
+                table.map(\.checksFormToken) == [
+                    false, false, false, true, true, false, true, true, false, false, false, false,
+                ])
+            #expect(
+                table.map(\.uploadLimit) == [
+                    nil, nil, nil, nil, nil, nil, 2_097_152, 2_097_152, nil, nil, nil, nil,
+                ])
+            #expect(table.map(\.errorFormat) == Array(repeating: nil, count: 9) + [.json, .json, .json])
+            #expect(table.allSatisfy { $0.bodyLimit == nil })
             #expect(table.allSatisfy { $0.file == "CumulusFixtures/Routes.swift" })
         }
     }
@@ -127,6 +146,8 @@ struct FixtureAppTests {
         #expect(Routes.reminders.editPath("abc").description == "/reminders/abc/edit")
         #expect(Routes.profile.path().description == "/profile")
         #expect(Routes.profile.editPath().description == "/profile/edit")
+        let id = ObjectID()
+        #expect(Routes.apiNotes.path(id).description == "/api/api_notes/\(id.hexString)")
     }
 
     @Test(

@@ -369,6 +369,7 @@ package struct IndexPreparer {
         if index.unique { command.unique = true }
         if index.sparse { command.sparse = true }
         if index.caseInsensitive { command.collation = caseInsensitiveCollation }
+        if let seconds = index.expireAfterSeconds { command.expireAfterSeconds = seconds }
         return command
     }
 
@@ -456,11 +457,24 @@ extension LiveIndex {
             keys: key.map { path, value in IndexKey(path: path, order: IndexPreparer.order(value)) },
             unique: document["unique"] as? Bool ?? false, sparse: document["sparse"] as? Bool ?? false,
             caseInsensitive: caseInsensitive,
-            options: document.keys.filter { !excluded.contains($0) }.sorted(), text: text)
+            options: document.keys.filter { !excluded.contains($0) }.sorted(), text: text,
+            expireAfterSeconds: document["expireAfterSeconds"].flatMap(Self.seconds))
     }
 }
 
 extension LiveIndex {
+    /// A listed `expireAfterSeconds` as a whole number of seconds: the
+    /// server lists it as `Int32`, `Int` or `Double` depending on who
+    /// created the index. Anything else, or a fraction, is `nil`.
+    static func seconds(_ value: Primitive) -> Int? {
+        switch value {
+        case let value as Int32: Int(value)
+        case let value as Int: value
+        case let value as Double: Int(exactly: value)
+        default: nil
+        }
+    }
+
     /// Whether a listed collation is exactly the one
     /// `Index(…, caseInsensitive: true)` sends. The server lists a collation
     /// with every default filled in (`caseLevel: false`, `caseFirst: "off"`,

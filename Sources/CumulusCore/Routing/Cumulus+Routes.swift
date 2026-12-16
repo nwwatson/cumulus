@@ -21,6 +21,14 @@ extension Application.Cumulus {
     /// `multipart/form-data` up to its declared limit, file parts spooled to
     /// disk, and any other body collected as above, never past that limit
     /// (ADR 0069 decision 4). Multipart anywhere else is `req.form`'s 415.
+    /// A route declared with `acceptingBody(upTo:)` streams its body too, and
+    /// collects it up to its limit after its filters, just before the
+    /// action; it boots only inside `Group(formToken: .skip)` (ADR 0070
+    /// decision 10).
+    ///
+    /// A route inside `Group(errors: .json)` answers every error it throws,
+    /// the form token's, the param's, any filter's and the action's, as
+    /// `{"error": …}` with its status (ADR 0070 decision 4; ``ErrorFormat``).
     ///
     /// Every route that is not GET checks the form token first — after an
     /// upload route has read its body, before `_method` is read, before the
@@ -50,6 +58,15 @@ extension Application.Cumulus {
         if secrets.state == nil, let write = registrar.routes.first(where: { $0.method != .GET }) {
             throw RouteError.secretsNotConfigured(method: write.method.rawValue, path: write.path)
         }
+        // Once per filter type, so a framework filter can register what it
+        // needs (`RateLimit`'s collection) before anything is served.
+        var hooked: Set<ObjectIdentifier> = []
+        for filter in registrar.routes.flatMap(\.filters) {
+            guard let hook = filter as? any RouteBootHook,
+                hooked.insert(ObjectIdentifier(type(of: filter))).inserted
+            else { continue }
+            hook.registered(on: application)
+        }
         let collectLimit = max(formBodyLimit, application.routes.defaultMaxBodySize.value)
         let formBody = HTTPBodyStreamStrategy.collect(maxSize: ByteCount(value: collectLimit))
         for route in registrar.routes {
@@ -67,14 +84,17 @@ extension Application.Cumulus {
             // One expression for the handler wrap and the table entry, so
             // `cumulus routes` cannot disagree with what runs.
             let checksFormToken = route.method != .GET && route.checksFormToken
-            let handler = checksFormToken ? FormToken.guarding(route.handler) : route.handler
+            var handler = checksFormToken ? FormToken.guarding(route.handler) : route.handler
             if let limit = route.uploadLimit {
-                application.on(
-                    route.method, components, body: .stream,
-                    use: UploadBody.reading(limit: limit, collectLimit: collectLimit, then: handler))
-            } else {
-                application.on(route.method, components, body: body, use: handler)
+                handler = UploadBody.reading(limit: limit, collectLimit: collectLimit, then: handler)
             }
+            // Outermost, so the token's, an upload's and the param's thrown
+            // errors are JSON too (ADR 0070 decision 4).
+            if route.errorFormat == .json {
+                handler = JSONErrors.wrapping(handler)
+            }
+            let streams = route.uploadLimit != nil || route.bodyLimit != nil
+            application.on(route.method, components, body: streams ? .stream : body, use: handler)
             guard route.listed else {
                 hidden.append((route.method, route.path))
                 continue
@@ -86,7 +106,8 @@ extension Application.Cumulus {
                     file: route.file, line: route.line,
                     filters: route.filters.map { String(describing: type(of: $0)) },
                     parameter: route.parameter, constraint: route.constraint?.description,
-                    checksFormToken: checksFormToken, uploadLimit: route.uploadLimit))
+                    checksFormToken: checksFormToken, uploadLimit: route.uploadLimit,
+                    errorFormat: route.errorFormat, bodyLimit: route.bodyLimit))
         }
         application.storage[RouteTableKey.self] = entries
         application.storage[HiddenRoutesKey.self] = hidden
@@ -180,12 +201,17 @@ enum RouteHandler {
         return { req, parent, value in try await bound(req, parent, value).encodeResponse(for: req) }
     }
 
+    /// A collection action behind `filters`. With `deferredBody`, the
+    /// route's limit under `acceptingBody(upTo:)`, the body is collected
+    /// after the filters and before the action (``DeferredBody``).
     static func collection(
-        filters: [any BeforeFilter], action: @escaping @Sendable (Request) async throws -> Response
+        filters: [any BeforeFilter], deferredBody: Int? = nil,
+        action: @escaping @Sendable (Request) async throws -> Response
     ) -> @Sendable (Request) async throws -> Response {
         { req in
             try await RequestScope.run {
                 for filter in filters { try await filter.before(req) }
+                if let deferredBody { try await DeferredBody.collect(req, limit: deferredBody) }
                 return try await action(req)
             }
         }
@@ -193,11 +219,12 @@ enum RouteHandler {
 
     static func member<P: LosslessStringConvertible & Sendable>(
         placeholder: String, constraint: ParamConstraint?, filters: [any BeforeFilter],
+        deferredBody: Int? = nil,
         action: @escaping @Sendable (Request, P) async throws -> Response
     ) -> @Sendable (Request) async throws -> Response {
         member(
             raw: { $0.parameters.get(placeholder) }, constraint: constraint, filters: filters,
-            action: action)
+            deferredBody: deferredBody, action: action)
     }
 
     /// A member action of a nested resource (`show`, `update`, `destroy` or a
@@ -236,7 +263,7 @@ enum RouteHandler {
 
     private static func member<P: LosslessStringConvertible & Sendable>(
         raw getRaw: @escaping @Sendable (Request) -> String?, constraint: ParamConstraint?,
-        filters: [any BeforeFilter], preset: (@Sendable (Request) -> Void)? = nil,
+        filters: [any BeforeFilter], deferredBody: Int? = nil, preset: (@Sendable (Request) -> Void)? = nil,
         action: @escaping @Sendable (Request, P) async throws -> Response
     ) -> @Sendable (Request) async throws -> Response {
         { req in
@@ -246,6 +273,7 @@ enum RouteHandler {
             preset?(req)
             return try await RequestScope.run {
                 for filter in filters { try await filter.before(req) }
+                if let deferredBody { try await DeferredBody.collect(req, limit: deferredBody) }
                 return try await action(req, value)
             }
         }
@@ -258,6 +286,16 @@ enum RouteValidation {
     static func validate(_ routes: [PendingRoute], after taken: [(HTTPMethod, String)]) throws {
         for route in routes where route.requiresSkippedFormToken && route.checksFormToken {
             throw RouteError.postChecksFormToken(path: route.path, file: route.file, line: route.line)
+        }
+        // ADR 0070 decision 10, ADR 0081: a deferred body waits for the
+        // filters, which a multipart read or a form-token check cannot.
+        for route in routes where route.bodyLimit != nil {
+            if route.uploadLimit != nil {
+                throw RouteError.bodyAndUploads(path: route.path, file: route.file, line: route.line)
+            }
+            if route.checksFormToken {
+                throw RouteError.bodyChecksFormToken(path: route.path, file: route.file, line: route.line)
+            }
         }
         for route in routes {
             let found = route.segments.filter { if case .parameter = $0 { true } else { false } }.count

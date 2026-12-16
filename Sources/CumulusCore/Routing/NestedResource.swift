@@ -24,11 +24,12 @@ import Vapor
 /// takes the parent's value: `show` is `(Request, Q) -> any
 /// AsyncResponseEncodable` (an action declared `-> some
 /// AsyncResponseEncodable` is accepted) and needs no form token; `create` and
-/// `destroy` are `(Request, Q) -> FormOutcome`. A value that does not parse is
-/// a 404 before any filter runs. The URL has no placeholder of its own, so
-/// there is no `param:`. The name is written out because Cumulus has no
-/// singularizer (ADR 0027 decision 1); it is literal and a `/` in it makes
-/// more than one segment.
+/// `destroy` are `(Request, Q) -> any WriteResponse` (a ``FormOutcome``, or a
+/// ``JSONResponse``, ADR 0070). A value that does not parse is a 404 before
+/// any filter runs. The URL has no placeholder of its own, so there is no
+/// `param:`. The name is written out because Cumulus has no singularizer
+/// (ADR 0027 decision 1); it is literal and a `/` in it makes more than one
+/// segment.
 ///
 /// A browser form reaches `destroy` with a POST whose URL-encoded body has
 /// `_method=delete` (ADR 0027 decision 2). Both writes check the form token
@@ -58,9 +59,9 @@ public struct NestedResource<C: Controller, Q: LosslessStringConvertible & Senda
     public init<Parent: Controller>(
         _ name: String,
         under parent: Resources<Parent, Q>,
-        create: (@Sendable (C) -> @Sendable (Request, Q) async throws -> FormOutcome)? = nil,
+        create: (@Sendable (C) -> @Sendable (Request, Q) async throws -> any WriteResponse)? = nil,
         show: (@Sendable (C) -> @Sendable (Request, Q) async throws -> any AsyncResponseEncodable)? = nil,
-        destroy: (@Sendable (C) -> @Sendable (Request, Q) async throws -> FormOutcome)? = nil,
+        destroy: (@Sendable (C) -> @Sendable (Request, Q) async throws -> any WriteResponse)? = nil,
         file: String = #fileID, line: Int = #line
     ) {
         let controller = C()

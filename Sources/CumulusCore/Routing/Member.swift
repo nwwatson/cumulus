@@ -1,7 +1,8 @@
 import Vapor
 
 /// One custom write action on a member of a ``Resources``: a `POST` that
-/// checks the form token and answers with ``FormOutcome``.
+/// checks the form token and answers with ``FormOutcome``, or with
+/// ``JSONResponse`` for a JSON client (any ``WriteResponse``, ADR 0070).
 ///
 /// Rails analogue: `resources :newsletters do member { post :send_newsletter } end`,
 /// and its helper `send_newsletter_newsletter_path(newsletter)`.
@@ -41,6 +42,8 @@ public struct Member<C: Controller, P: LosslessStringConvertible & Sendable>: Ro
     let line: Int
     /// Set by ``acceptingUploads(upTo:)``.
     var uploadLimit: Int?
+    /// Set by ``acceptingBody(upTo:)``.
+    var bodyLimit: Int?
 
     /// Serves `action` at `POST <parent>/:<param>/<segment>`. `segment` is
     /// literal; a `/` in it makes more than one segment
@@ -49,7 +52,7 @@ public struct Member<C: Controller, P: LosslessStringConvertible & Sendable>: Ro
     public init<Parent: Controller>(
         of parent: Resources<Parent, P>,
         post segment: String,
-        _ action: @escaping @Sendable (C) -> @Sendable (Request, P) async throws -> FormOutcome,
+        _ action: @escaping @Sendable (C) -> @Sendable (Request, P) async throws -> any WriteResponse,
         file: String = #fileID, line: Int = #line
     ) {
         self.base = parent.base
@@ -96,6 +99,34 @@ public struct Member<C: Controller, P: LosslessStringConvertible & Sendable>: Ro
         return copy
     }
 
+    /// Collects a body of up to `limit` on this member POST *after* the filters,
+    /// for a large JSON body from an authenticated client, such as MCP's
+    /// 16 MiB (ADR 0070 decision 10). Every other route collects at most
+    /// 1 MiB before anything runs.
+    ///
+    /// ```swift
+    /// static let importPosts = Member(of: apiPosts, post: "import", Api.PostsController.importPosts)
+    ///     .acceptingBody(upTo: "16mb")
+    /// ```
+    ///
+    /// The route streams its body; the filters run with the body unread
+    /// (`req.body.data` is `nil` in a filter), so a request a `RateLimit`
+    /// or a token filter refuses never makes the server hold it. Then a
+    /// `Content-Length` or a body over `limit` is a 413, and the action
+    /// reads the body with `req.json` as on any route. It boots only inside
+    /// `Group(formToken: .skip)`, and not beside ``acceptingUploads(upTo:)``
+    /// (``RouteError/bodyChecksFormToken(path:file:line:)``,
+    /// ``RouteError/bodyAndUploads(path:file:line:)``).
+    ///
+    /// Rails analogue: none in Rails itself, which reads the body before
+    /// any `before_action`; Prose's MCP controller checks
+    /// `MAX_REQUEST_BYTES` in the action.
+    public func acceptingBody(upTo limit: ByteCount) -> Self {
+        var copy = self
+        copy.bodyLimit = limit.value
+        return copy
+    }
+
     public func collect(into registrar: inout RouteRegistrar) {
         let segments: [PendingRoute.Segment] =
             base.map { .constant($0) } + [.parameter(param)] + suffix.map { .constant($0) }
@@ -105,8 +136,10 @@ public struct Member<C: Controller, P: LosslessStringConvertible & Sendable>: Ro
             controller: String(describing: C.self), action: nil, file: file, line: line,
             filters: registrar.filters, parameter: String(describing: P.self), constraint: nil,
             handler: RouteHandler.member(
-                placeholder: param, constraint: nil, filters: registrar.filters, action: action))
+                placeholder: param, constraint: nil, filters: registrar.filters, deferredBody: bodyLimit,
+                action: action))
         route.uploadLimit = uploadLimit
+        route.bodyLimit = bodyLimit
         registrar.routes.append(route)
     }
 }

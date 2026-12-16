@@ -1,6 +1,7 @@
 // Compile-fail fixture for CompileFailTests (#207, ADR 0027 decision 4): the
 // singular `Resource`'s `destroy` (a sign-out) that returns a plain page
-// instead of `FormOutcome` must not compile. Its sibling
+// instead of a `WriteResponse` (`FormOutcome` or `JSONResponse`, ADR 0070
+// decision 2) must not compile. Its sibling
 // `routes-write-action-returns-page.swift` pins `Resources(create:)`; this
 // one pins the other initializer and a write slot that is not `create`. The
 // line marked `COMPILE-FAIL` is the one error; the test also typechecks

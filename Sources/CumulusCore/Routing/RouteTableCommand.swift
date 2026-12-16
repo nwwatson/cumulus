@@ -11,8 +11,10 @@ import Vapor
 /// stands in), filters, and the param check (`String`, or `String, .slug`
 /// when constrained). A non-GET row whose form-token check is off ends its
 /// filters cell with `formToken: .skip`, spelled as the source spells it
-/// (ADR 0033 decision 7), and an upload route's row then ends it with its
-/// limit, `uploads: 10mb` (ADR 0079 decision 2).
+/// (ADR 0033 decision 7); then a row inside `Group(errors: .json)` with
+/// `errors: .json`, a route declared `acceptingBody(upTo:)` with its limit,
+/// `body: 16mb` (ADR 0081), and an upload route's row with its limit,
+/// `uploads: 10mb` (ADR 0079 decision 2).
 enum RouteTableFormat {
     static func lines(_ entries: [RouteEntry]) -> [String] {
         guard !entries.isEmpty else { return ["no routes registered"] }
@@ -25,9 +27,13 @@ enum RouteTableFormat {
                     entry.constraint.map { "\(parameter), .\($0)" } ?? parameter
                 } ?? ""
             let skipsFormToken = entry.method != .GET && !entry.checksFormToken
-            let filters =
-                entry.filters + (skipsFormToken ? ["formToken: .skip"] : [])
-                + (entry.uploadLimit.map { ["uploads: \(byteCount($0))"] } ?? [])
+            // Statements, not one `+` chain: Swift 6.2 cannot type-check
+            // the chain in reasonable time.
+            var filters = entry.filters
+            if skipsFormToken { filters.append("formToken: .skip") }
+            if entry.errorFormat == .json { filters.append("errors: .json") }
+            if let limit = entry.bodyLimit { filters.append("body: \(byteCount(limit))") }
+            if let limit = entry.uploadLimit { filters.append("uploads: \(byteCount(limit))") }
             return [entry.method.rawValue, entry.path, action, filters.joined(separator: ", "), param]
         }
         let widths = (0..<5).map { column in rows.map { $0[column].count }.max() ?? 0 }
@@ -57,7 +63,7 @@ struct RouteTableCommand: AsyncCommand {
     }
 
     let help =
-        "Print the application's route table: method, path, controller#action or declaration site, filters (and formToken: .skip, uploads: <limit>), param check."
+        "Print the application's route table: method, path, controller#action or declaration site, filters (and formToken: .skip, errors: .json, body: <limit>, uploads: <limit>), param check."
 
     func run(using context: CommandContext, signature: Signature) async throws {
         for line in RouteTableFormat.lines(context.application.cumulus.routeTable) {

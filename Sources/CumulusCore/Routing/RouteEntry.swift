@@ -58,6 +58,21 @@ public struct RouteEntry: Sendable, Hashable {
     /// limit.
     public let uploadLimit: Int?
 
+    /// How the route answers a thrown error: `.json` for a row declared
+    /// inside `Group(errors: .json)` (ADR 0070 decision 4), `nil` for ADR
+    /// 0039's HTML-or-JSON by `Accept`. `cumulus routes` marks such a row
+    /// with `errors: .json`, as the source spells it (ADR 0081). No Rails
+    /// analogue: `rails routes` does not show `rescue_from`.
+    public let errorFormat: ErrorFormat?
+
+    /// The body limit in bytes of a route declared with
+    /// `acceptingBody(upTo:)`, which collects its body after its filters
+    /// (ADR 0070 decision 10); `nil` for every other route. A field of its
+    /// own, not ``uploadLimit``: such a route refuses multipart. `cumulus
+    /// routes` marks the row with `body: 16mb` (ADR 0081). No Rails
+    /// analogue: `rails routes` shows no body limit.
+    public let bodyLimit: Int?
+
     // `HTTPMethod` is `Equatable` but not `Hashable`; it hashes by its raw
     // value.
     public func hash(into hasher: inout Hasher) {
@@ -72,5 +87,7 @@ public struct RouteEntry: Sendable, Hashable {
         hasher.combine(constraint)
         hasher.combine(checksFormToken)
         hasher.combine(uploadLimit)
+        hasher.combine(errorFormat)
+        hasher.combine(bodyLimit)
     }
 }

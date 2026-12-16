@@ -6,18 +6,23 @@ engine ships so its own test suite has something real to boot.
 
 ## Inventory
 
-- **Two models**:
+- **Three models**:
   - `Note` (`Sources/CumulusFixtures/Models/Note.swift`), a
     `@Model("notes")` with a defaulted field and an `@Embedded` `Author`
     (#102, ADR 0013) — the only place the macro is integration-tested
-    against Mongo. It declares one index, `title_1` (#106).
+    against Mongo. It declares one index, `title_1` (#106), and one
+    validation, `title` present, the JSON API's 422 (#439).
+  - `ApiToken` (`Sources/CumulusFixtures/Models/ApiToken.swift`), a
+    `@Model("api_tokens")` with `name`, a unique `tokenDigest` (SHA-256 hex
+    of the raw token) and `revokedAt` (#439, ADR 0070 decision 5): the
+    JSON API's bearer tokens.
   - `Reminder` (`Sources/CumulusFixtures/Models/Reminder.swift`), a
     `@Model("reminders")` with a `Draft`, `apply(_:)` and two validations
     (ADR 0027, ADR 0030): the form round trip (#211, ADR 0028 decision 2).
     One field of each kind a form carries: text, two textareas, an enum,
     an optional date, an optional note id and two `Bool`s. No indexes, so
     it is not in `app.cumulus.models`.
-- **Four controllers**, registered through `Routes`
+- **Five controllers**, registered through `Routes`
   (`Sources/CumulusFixtures/Routes.swift`, ADR 0010):
   - `PagesController`
     (`Sources/CumulusFixtures/Controllers/PagesController.swift`), a
@@ -45,6 +50,13 @@ engine ships so its own test suite has something real to boot.
     edit page with a notice naming the file and its size. No model and no
     storage: the file is spooled and removed with the request. `edit`
     returns the concrete `Rendered<ProfilesEdit>` because of #194.
+  - `ApiNotesController`
+    (`Sources/CumulusFixtures/Controllers/ApiNotesController.swift`), the
+    token-authenticated JSON API (#439, ADR 0070): `create` decodes a
+    `NewNote` with `req.json` and answers `JSONResponse.created`, and
+    `update(_:id:)` decodes a `NotePatch` of `Patch` fields, so a key the
+    client leaves out is left unchanged, the cross-module proof of
+    `Patch`'s decoding overload.
 - **One route table** — `Routes` (`Sources/CumulusFixtures/Routes.swift`),
   an `enum Routes: RouteDefinition` (ADR 0010) with `Root(PagesController.home)`
   and `Resources(param: "title", show: NotesController.show)` — `GET /` and
@@ -56,8 +68,13 @@ engine ships so its own test suite has something real to boot.
   routes (#436) — in a `Group(before: StartFormToken())` (#211, ADR 0029
   decision 7), beside the ninth route, `Broadcasts("streams", in: live)` —
   `GET /live/streams`, the edit page's server-sent event stream (#440, ADR
-  0071), under `Namespace("live")`: nine rows in `routeTable`. The values
-  are also the path helpers.
+  0071), under `Namespace("live")`; and
+  `Resources(in: api, create: ApiNotesController.create, update: ApiNotesController.update)`
+  — `POST /api/api_notes`, `PATCH` and `PUT /api/api_notes/:id` — under
+  `Namespace("api")` in
+  `Group(before: RateLimit(3, per: .seconds(60), name: "fixture_api"), RequireAPIToken(), formToken: .skip, errors: .json)`
+  (#439, ADR 0070): twelve rows in `routeTable`. The values are also the
+  path helpers.
 - **One broadcast stream and one job** — `StreamName.reminders`
   (`Sources/CumulusFixtures/Streams/StreamName+Fixtures.swift`) and
   `RefreshReminderJob` (`Sources/CumulusFixtures/Jobs/RefreshReminderJob.swift`),
@@ -67,11 +84,16 @@ engine ships so its own test suite has something real to boot.
   page's `<turbo-stream-source>` in memory, runs the job, and posts the
   broadcast form with Turbo's header token. Registering the job installs
   the queue, so `db prepare` also sees `cumulus_jobs`.
-- **One request local and one filter** — `Current.site`
+- **Two request locals and two filters** — `Current.site`
   (`Sources/CumulusFixtures/Current.swift`) and `LoadSiteContext`
   (`Sources/CumulusFixtures/Filters/LoadSiteContext.swift`), read by the
   layout's `<title>` (#113) — the only integration test of ADR 0010 §4's
-  request scope.
+  request scope; and `Current.apiTokenName`, set by `RequireAPIToken`
+  (`Sources/CumulusFixtures/Filters/RequireAPIToken.swift`), ADR 0070's
+  sample bearer filter with Prose's two 401 messages, and read by
+  `ApiNotesController` (#439). `ApiNotesRequestTests` drives the API
+  through a real Mongo: the refused credentials, a session cookie alone,
+  the rate limit counting before the token check, and `Patch`.
 - **One page layout** — `views/layouts/public.html`, compiled to `Layouts.Public`;
   its `<link rel="stylesheet" href={ context.assetPath("fixture.css") }>` is
   the integration test of `RenderContext.assetPath` (#116, ADR 0011), and
@@ -127,8 +149,9 @@ with `app.cumulus.routes(Routes.self)`, the way a dummy app's
 `config/application.rb` and `routes.rb` would. It
 connects `app.cumulus.database` to `CUMULUS_TEST_MONGO_URL` when that server
 is reachable and boots without a database otherwise (#103), so the page
-tests keep running on machines without MongoDB, and registers `Note` in
-`app.cumulus.models` so `db prepare` knows its index (#106). It calls
+tests keep running on machines without MongoDB, and registers `Note` and
+`ApiToken` in `app.cumulus.models` so `db prepare` knows their indexes
+(#106, #439). It calls
 `app.cumulus.secrets.configure()` before the routes (#211): `routes(_:)`
 refuses the reminder form's non-GET route without it, and in testing it
 uses a fixed key and reads no environment variable. It points the upload

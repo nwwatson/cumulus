@@ -81,6 +81,28 @@ enum UploadTableRoutes: RouteDefinition {
     }
 }
 
+private struct TableDocumentsController: Controller {
+    func create(_ req: Request) async throws -> JSONResponse<[String: Int]> { .created(["id": 1]) }
+    func show(_ req: Request, id: Int) async throws -> JSONResponse<[String: Int]> { .ok(["id": id]) }
+    func update(_ req: Request, id: Int) async throws -> JSONResponse<[String: Int]> { .ok(["id": id]) }
+    func destroy(_ req: Request, id: Int) async throws -> JSONResponse<Never> { .noContent }
+    func outside(_ req: Request) async throws -> String { "outside" }
+}
+
+/// A token API's shape: a JSON group with a deferred-body resource, and a
+/// route outside it.
+private enum JSONTableRoutes: RouteDefinition {
+    static var body: some RouteContent {
+        CumulusCore.Group(formToken: .skip, errors: .json) {
+            Resources(
+                create: TableDocumentsController.create, show: TableDocumentsController.show,
+                update: TableDocumentsController.update, destroy: TableDocumentsController.destroy
+            ).acceptingBody(upTo: "16mb")
+        }
+        Get("outside", TableDocumentsController.outside)
+    }
+}
+
 /// `Vapor.Routes` makes a bare `Routes` ambiguous in this file.
 enum SkippedResourceRoutes: RouteDefinition {
     static let unsubscribe = Resource(
@@ -101,13 +123,14 @@ struct RouteTableCommandTests {
     private static func entry(
         _ path: String, _ controller: String, method: HTTPMethod = .GET, action: String? = nil, line: Int = 0,
         filters: [String] = ["LoadSiteContext"], parameter: String? = nil, constraint: String? = nil,
-        checksFormToken: Bool? = nil, uploadLimit: Int? = nil
+        checksFormToken: Bool? = nil, uploadLimit: Int? = nil, errorFormat: ErrorFormat? = nil,
+        bodyLimit: Int? = nil
     ) -> RouteEntry {
         RouteEntry(
             method: method, path: path, controller: controller, action: action,
             file: "App/routes.swift", line: line, filters: filters, parameter: parameter,
             constraint: constraint, checksFormToken: checksFormToken ?? (method != .GET),
-            uploadLimit: uploadLimit)
+            uploadLimit: uploadLimit, errorFormat: errorFormat, bodyLimit: bodyLimit)
     }
 
     private static let prose: [RouteEntry] = [
@@ -263,6 +286,56 @@ struct RouteTableCommandTests {
         #expect(RouteTableFormat.byteCount(1_536_000) == "1500kb")
         #expect(RouteTableFormat.byteCount(2_048) == "2kb")
         #expect(RouteTableFormat.byteCount(1_025) == "1025")
+    }
+
+    @Test("marks a JSON error group and a deferred body, after formToken: .skip (ADR 0081)")
+    func marksJSONGroupsAndDeferredBodies() {
+        let lines = RouteTableFormat.lines([
+            Self.entry(
+                "/api/posts", "PostsController", action: "index", filters: ["RateLimit", "RequireAPIToken"],
+                errorFormat: .json),
+            Self.entry(
+                "/mcp", "SessionsController", method: .POST, line: 7,
+                filters: ["RateLimit", "RequireAPIToken"],
+                checksFormToken: false, errorFormat: .json, bodyLimit: 16_777_216),
+            Self.entry(
+                "/reading-list/items", "ReadingListItemsController", method: .POST, action: "create",
+                filters: ["RequireIdentityJSON"], errorFormat: .json),
+            Self.entry(
+                "/api/assets", "AssetsController", method: .POST, line: 4, filters: [],
+                checksFormToken: false,
+                uploadLimit: 10_485_760, errorFormat: .json),
+        ])
+        #expect(
+            lines == [
+                "GET   /api/posts           PostsController#index                    RateLimit, RequireAPIToken, errors: .json",
+                "POST  /mcp                 SessionsController (App/routes.swift:7)  RateLimit, RequireAPIToken, formToken: .skip, errors: .json, body: 16mb",
+                "POST  /reading-list/items  ReadingListItemsController#create        RequireIdentityJSON, errors: .json",
+                "POST  /api/assets          AssetsController (App/routes.swift:4)    formToken: .skip, errors: .json, uploads: 10mb",
+            ])
+    }
+
+    /// A JSON group's rows all carry the error format; a deferred-body
+    /// resource's POST, PATCH and PUT rows carry its limit.
+    @Test("a JSON group's rows carry errors: .json; a deferred-body resource's write rows its limit")
+    func jsonGroupRows() async throws {
+        try await withApp { app in
+            try app.cumulus.secrets.configure()
+            try app.cumulus.routes(JSONTableRoutes.self)
+            let rows = app.cumulus.routeTable.map {
+                "\($0.method.rawValue) \($0.path) \($0.errorFormat.map { "\($0)" } ?? "-") \($0.bodyLimit ?? 0)"
+            }
+            #expect(
+                rows == [
+                    "POST /table_documents json 16777216", "GET /table_documents/:id json 0",
+                    "PATCH /table_documents/:id json 16777216", "PUT /table_documents/:id json 16777216",
+                    "DELETE /table_documents/:id json 0", "GET /outside - 0",
+                ])
+            let lines = RouteTableFormat.lines(app.cumulus.routeTable)
+            #expect(lines[0].hasSuffix("formToken: .skip, errors: .json, body: 16mb"))
+            #expect(lines[1].contains("errors: .json"))
+            #expect(!lines[5].contains("errors:"))
+        }
     }
 
     /// Registers real upload routes: their POST, PATCH and PUT rows carry

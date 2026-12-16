@@ -587,7 +587,9 @@ private key).
   declaration site (`PagesController (App/routes.swift:12)`), because Swift
   cannot recover a method name (ADR 0010 §6); no helper-name column. A
   non-GET row inside `Group(formToken: .skip)` ends its filters cell with
-  `formToken: .skip` (`RouteEntry.checksFormToken`, ADR 0033 decision 7).
+  `formToken: .skip` (`RouteEntry.checksFormToken`, ADR 0033 decision 7),
+  then `errors: .json`, `body: 16mb` and `uploads: 10mb` where they apply
+  (ADR 0079, ADR 0081).
 - `Resources` has no `only:`: the actions are the labelled method
   references you pass, in the order `index:`, `new:`, `create:`, `show:`,
   `edit:`, `update:`, `destroy:` (Rails' verbs and paths; `update` answers
@@ -631,9 +633,10 @@ private key).
   is one of: no param, no `index:`, name written out (no singularizer).
 - Form pages have helpers: `newPath()` and `editPath(slug)` (`editPath()` on
   a singular `Resource`). A form posts to `path()` or `path(slug)`.
-- `create`, `update` and `destroy` must return `FormOutcome` (ADR 0027):
-  `.redirect(to: Routes.posts.path(), notice: "…")` is a 303,
-  `.invalid(render(PostsNew(…)))` is a 422. A plain page does not compile.
+- `create`, `update` and `destroy` return `FormOutcome` (ADR 0027) or,
+  for a JSON answer, `JSONResponse` (both are `any WriteResponse`, ADR
+  0070 decision 2): `.redirect(to: Routes.posts.path(), notice: "…")` is a
+  303, `.invalid(render(PostsNew(…)))` is a 422. A plain page does not compile.
   Never hand-build a `Response` for this. `notice:`/`alert:` on
   `.redirect` become the flash for the next rendered page.
 - Turbo Streams (ADR 0063; Rails: `respond_to` with `format.turbo_stream`
@@ -693,6 +696,58 @@ private key).
   never into models directly.
 - Anything request-scoped flows through the request context/TaskLocals, not
   globals.
+
+### JSON APIs (ADR 0070, ADR 0081)
+
+Rails analogue: `render json:`, `head :no_content`, `rescue_from … render
+json: { error: }`, Rails 8 `rate_limit`.
+
+- **Answer:** `JSONResponse<Body>`: `.ok(value)`, `.created(value)`,
+  `.status(.unprocessableEntity, value)`, `JSONResponse<Never>.noContent`
+  (204). Vapor's global encoder, so dates are ISO 8601. Use it when the
+  answer has no HTML page or redirect beside it (tag create, reorder, the
+  token API). `FormOutcome`'s `json:` twin (ADR 0063) stays for a form that
+  also has an HTML answer (autosave). Never hand-build a `Response`.
+- **Body:** `try req.json(NewPost.self)` reads `application/json` only
+  (415 otherwise) with typed `JSONBodyError`s (400 naming the key). A
+  browser form's `URLSearchParams` stays `req.form`; only a nested body
+  (a passkey credential, the token API) is JSON.
+- **PATCH:** a field the client may leave out is `Patch<Value>`, decoded
+  with `container.decode(Patch<String>.self, forKey: .title)` (absent is
+  `.unchanged`; `null` is a 400 unless `Value` is optional), applied with
+  `patch.title.apply(to: &post.title)`.
+- **Errors:** wrap an API in `Group(…, errors: .json)`: every error any
+  route in it throws (form token, param, filter, action) answers
+  `{"error": "…"}` with its status; `ModelNotFound` is 404 "Post not
+  found", `ValidationFailed` 422 with the messages as a sentence, anything
+  unknown 500 "Internal server error" (logged with method and path only).
+  A thrown redirect passes through. Outside such a group errors follow
+  `Accept` (ADR 0039).
+- **Bearer auth is app code:** a `BeforeFilter` reading
+  `req.headers.bearerAuthorization?.token`, finding the token by its SHA-256
+  digest with an indexed equality match, and setting a `Current` local.
+  Never log the header or the token. A token API lives in
+  `Group(formToken: .skip, errors: .json)`, and under `.skip` a session
+  cookie must never authenticate: the filter reads only the bearer header.
+  Browser JSON endpoints stay in their usual token-checked group (Turbo and
+  `lib/request.js` send `X-CSRF-Token`).
+- **Rate limit:** `RateLimit(60, per: .seconds(60), name: "api")`, a
+  `BeforeFilter` in CumulusData counting per `req.clientIP` and window in
+  `cumulus_rate_limits` (shared across processes; `db prepare` creates its
+  TTL index). List it **before** the auth filter so unauthenticated
+  requests count. Over the limit is a 429 with `Retry-After`.
+- **Client IP:** `req.clientIP` is the peer address unless
+  `app.cumulus.trustedProxies = try TrustedProxies("10.0.0.0/8")` names the
+  peer; only then is `X-Forwarded-For` walked right to left. Default: no
+  proxy trusted, so a spoofed header is ignored.
+- **Large bodies:** `PostRoute("mcp", …).acceptingBody(upTo: "16mb")` (also
+  `Resources`, `Resource`, `Member`) runs the filters with the body unread,
+  then collects up to the limit (413 over). Only inside
+  `Group(formToken: .skip)`, never with `acceptingUploads`; such a resource
+  reads no `_method`.
+- **Tests:** `browser.jsonHeaders` (cookies, `X-CSRF-Token`, `Accept:
+  application/json`); set `headers.bearerAuthorization =
+  BearerAuthorization(token: raw)`; decode with `res.content.decode`.
 
 ### Sessions, cookies and flash (ADR 0029)
 
