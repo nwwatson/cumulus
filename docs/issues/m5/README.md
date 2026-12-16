@@ -443,7 +443,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #454 (27-port-page-view-tracking)
 - [ ] #462 (35-port-api-tokens-admin)
 - [ ] #483 (57-port-writers-edit-only-their-own-posts) (before 36, 37)
-- [ ] #475 (48-port-comment-replies-and-reply-mail)
+- [x] #475 (48-port-comment-replies-and-reply-mail) — nwwatson/prose-swift#40
 
 **Wave 2: framework builds, as each ADR lands.**
 - [ ] #436 (09-core-multipart-forms)
