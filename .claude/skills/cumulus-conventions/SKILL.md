@@ -1020,7 +1020,11 @@ try await mailer.digest(subscriber, posts: posts)?.deliverLater(on: req.queue) /
   HTML part's `href`s on `app.cumulus.baseURL` as path and query, for
   `TestBrowser` to follow. It does not read the text part.
 - Production sends with `.sendGrid(apiKey:sandbox:)` (#299): one POST to
-  SendGrid's v3 Mail Send through `client`, tracking off, no `custom_args`.
+  SendGrid's v3 Mail Send through `client`. `mail.metadata`
+  (`[String: String]`) is sent as the personalization's `custom_args` and
+  comes back on every event; `mail.tracking = [.opens, .clicks]` turns on
+  open and click tracking for that mail, off by default (ADR 0078). File and
+  log delivery ignore both.
   2xx returns; 429/5xx → `.unavailable(status:)`; other statuses →
   `.rejected(status:body:)` with SendGrid's body; no response →
   `.transport`. The app reads `SENDGRID_API_KEY` in `configure.swift`

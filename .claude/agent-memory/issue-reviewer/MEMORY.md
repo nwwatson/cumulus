@@ -73,6 +73,7 @@
 - [Post versions port probes](cumulus-post-versions-port-probes.md) — #397 (prose-swift #29 + #411) no Blocking; APFS-clone scratch recipe, CRLF grapheme trap in line split, AC misdescribes Prose schema, side-effect order in admin update.
 - [Increment probes](cumulus-increment-probes.md) — #392 (ADR 0066 `.increment`) no Blocking; review from a running gate log, double-increment arm unpinned, no GitHub milestones.
 - [Autosave JSON outcome probes](cumulus-autosave-json-outcome-probes.md) — #403 (ADR 0063 d6 `json:` twin + prose-swift autosave): framework clean; copied `preventSubmit` kills the kept Save button, stale slug siblings after replaceState.
+- [Mail metadata probes](cumulus-mail-metadata-probes.md) — #499 (#370, ADR 0078) no Blocking; odd-key queue probe (NUL key throws InvalidBSON at enqueue), Swift Testing cuts output at NUL, no Linux probe.
 - [Encrypted field probes](cumulus-encrypted-field-probes.md) — #495 (#442, ADR 0073 EncryptedString) no Blocking; Foundation base64 leniency (extra `=`, trailing bits), gate-queue trap for scratch probes, unpinned `unique` trap.
 - [Webhook signature probes](cumulus-webhook-signature-probes.md) — #489 (#441, ADR 0072) no Blocking; openssl fixture re-derivation, plan-vs-PR-body named-check trap, first-`t` and boot-test gaps for #460/#468.
 - [Admin pages port probes](cumulus-admin-pages-port-probes.md) — #445 (prose-swift #39) no Blocking; read-only twin checklist, importer `insert` skips beforeSave, no browser record + uncommented TODO recur.
@@ -80,3 +81,5 @@
 - [Sanitizer attachment probes](cumulus-sanitizer-attachment-probes.md) — #494 (#443, ADR 0075) no Blocking; two-commit standalone swiftc differential for "preset unchanged", RichText invariants, unreported swallowed content.
 - [Fresh-db default probes](cumulus-fresh-db-default-probes.md) — #388 (prose-swift #37 + ledger #491) no Blocking; caller grep, master's 500 pin as counterfactual, two-PR `Closes` merge-order trap, M5 gate throttle + per-issue Mongo port.
 - [Delayed enqueue probes](cumulus-delayed-enqueue-probes.md) — #505 (#481, ADR 0080 `enqueue(_:at:)`) one Blocking: "ahead of waiting jobs" vs the claim sort; in-job delay unpinned; parallel ADR numbers.
+- [Page-view port probes](cumulus-page-view-port-probes.md) — #454 (prose-swift #43) no Blocking; write placed before `async let` awaits, per-view cascade loop pulls `deleteAll`, app re-reads SECRET_KEY_BASE, hop hashed as text.
+- [Post ownership port probes](cumulus-post-ownership-port-probes.md) — #483 (prose-swift #42) no Blocking; one all-sites mutant, dead private Mongo = skipped pass, gh check for "siblings cite this" claims.

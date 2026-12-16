@@ -23,6 +23,20 @@ struct OutboxTests {
         #expect(logs.records.filter { $0.message.contains("reader@example.com") }.isEmpty)
     }
 
+    @Test("sent.mail exposes metadata and tracking")
+    func outboxExposesMetadataAndTracking() async throws {
+        try await withBareMailApp { app in
+            let outbox = app.cumulus.mail.recording()
+            var mail = greeting()
+            mail.metadata = ["newsletter_id": "65f0a1b2c3d4e5f6a7b8c9d0"]
+            mail.tracking = [.opens, .clicks]
+            try await mail.deliverNow(on: app.cumulus.mail)
+            let sent = try #require(outbox.last(to: "reader@example.com"))
+            #expect(sent.mail.metadata["newsletter_id"] == "65f0a1b2c3d4e5f6a7b8c9d0")
+            #expect(sent.mail.tracking == [.opens, .clicks])
+        }
+    }
+
     @Test("mails come back in delivery order")
     func mailsAreReturnedInDeliveryOrder() async throws {
         try await withBareMailApp { app in

@@ -59,9 +59,71 @@ struct MailTests {
 
     @Test("a mail round-trips through Codable")
     func mailRoundTripsThroughCodable() throws {
-        for mail in [greeting(name: "Reader", listUnsubscribe: "https://example.com/u"), greeting()] {
+        var marked = greeting()
+        marked.metadata = ["newsletter_id": "abc", "list.id": "1"]
+        marked.tracking = [.opens, .clicks]
+        for mail in [
+            greeting(name: "Reader", listUnsubscribe: "https://example.com/u"), greeting(), marked,
+        ] {
             let data = try JSONEncoder().encode(mail)
             #expect(try JSONDecoder().decode(Mail.self, from: data) == mail)
         }
+    }
+
+    @Test("metadata and tracking default to empty")
+    func metadataAndTrackingDefaultToEmpty() {
+        #expect(greeting().metadata.isEmpty)
+        #expect(greeting().tracking.isEmpty)
+    }
+
+    @Test("init takes metadata and tracking as trailing parameters")
+    func initTakesMetadataAndTracking() {
+        let metadata = ["newsletter_id": "abc"]
+        let plain = Mail(
+            to: EmailAddress("reader@example.com"), subject: "Hi", html: GreetingMail(name: "Ada"),
+            text: GreetingMailText(name: "Ada"), metadata: metadata, tracking: .opens)
+        #expect(plain.metadata == metadata)
+        #expect(plain.tracking == .opens)
+        #expect(plain.listUnsubscribe == nil)
+        let full = Mail(
+            to: EmailAddress("reader@example.com"), subject: "Hi", html: GreetingMail(name: "Ada"),
+            text: GreetingMailText(name: "Ada"), listUnsubscribe: "https://example.com/u",
+            metadata: metadata, tracking: [.opens, .clicks])
+        #expect(full.listUnsubscribe == "https://example.com/u")
+        #expect(full.metadata == metadata)
+        #expect(full.tracking == [.opens, .clicks])
+    }
+
+    /// Literal JSON in the shape the build before ADR 0078 wrote.
+    @Test("a mail stored before metadata existed decodes with both empty")
+    func mailStoredBeforeMetadataDecodes() throws {
+        let withAll =
+            #"{"to":{"address":"reader@example.com","name":"Ada"},"subject":"Hello","html":"<p>Hi</p>","text":"Hi\n","listUnsubscribe":"https://example.com/u"}"#
+        let mail = try JSONDecoder().decode(Mail.self, from: Data(withAll.utf8))
+        #expect(mail.to == EmailAddress("reader@example.com", name: "Ada"))
+        #expect(mail.subject == "Hello")
+        #expect(mail.html == "<p>Hi</p>")
+        #expect(mail.text == "Hi\n")
+        #expect(mail.listUnsubscribe == "https://example.com/u")
+        #expect(mail.metadata.isEmpty)
+        #expect(mail.tracking.isEmpty)
+
+        let bare =
+            #"{"to":{"address":"reader@example.com"},"subject":"Hello","html":"<p>Hi</p>","text":"Hi\n"}"#
+        let other = try JSONDecoder().decode(Mail.self, from: Data(bare.utf8))
+        #expect(other.to == EmailAddress("reader@example.com"))
+        #expect(other.listUnsubscribe == nil)
+        #expect(other.metadata.isEmpty)
+        #expect(other.tracking.isEmpty)
+    }
+
+    /// The raw values are stored in `cumulus_jobs`; they must never change.
+    @Test("tracking raw values are stable")
+    func trackingRawValuesAreStable() throws {
+        #expect(MailTracking.opens.rawValue == 1)
+        #expect(MailTracking.clicks.rawValue == 2)
+        #expect(MailTracking.opens != MailTracking.clicks)
+        #expect(
+            String(decoding: try JSONEncoder().encode(MailTracking([.opens, .clicks])), as: UTF8.self) == "3")
     }
 }
