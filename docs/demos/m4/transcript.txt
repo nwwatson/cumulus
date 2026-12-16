@@ -1,0 +1,247 @@
+# cumulus #404 M4 demo transcript, run 2026-12-16 (UTC).
+# Sections 1-3 and every '$ mongosh' block are the standard output of docs/demos/m4/demo
+# (subcommands up, mongo, logs, down). The '== B<n>' blocks are the browser steps, recorded
+# from the browser tool's output in the order they ran: the ARM and CHECK snippets of
+# docs/demos/m4/browser.js, the browser's own network log, and what was clicked or typed.
+# Times are UTC. Added after the run: these header lines, the '== step 4' to '== step 7'
+# titles and the '-- ...' captions. 'built in 5s' in step 1 is a build-cache hit: the same
+# sources had been built cold (236 s) minutes before; see the README's Gaps found.
+
+== cumulus #404 M4 demo ==
+
+== step 1: header and build ==
+date (UTC): 2026-12-16T02:55:29Z
+host: Darwin arm64
+docker server: 29.8.2 (linux/arm64)
+docker compose: 5.6.0
+prose-swift 47ead56 2026-12-15 Merge pull request #35 from nwwatson/issue-401-moderation
+cumulus     3881fff 2026-12-15 Merge pull request #421 from nwwatson/automated/issue-401-moderation-bbec9d
+compose project: cumulus-404-demo-4887; database: prose_swift_production; app: 127.0.0.1:8404; APP_URL: http://localhost:8404
+SENDGRID_API_KEY: a generated placeholder (no mail leaves the machine); MAIL_FROM: Prose Demo <demo@example.com>
+tailwindcss in the image: 4.1.18 (the Dockerfile downloads and checks it)
+cumulus-404-m4: built in 5s
+cumulus-404-m4 image size: 422000367 bytes
+-- the built stylesheet (Tailwind v4 ran in the build)
+public/assets/actiontext-226d849e1db213cb.css 7871 bytes: /*
+ * Rich text content styles for Lexxy
+public/assets/application-5e4ffa575970818a.css 2166 bytes: /*
+ * This is a manifest file that'll be
+public/assets/syntax_highlight-d2150f1485322d4a.css 1822 bytes: /*
+ * Syntax highlighting theme for High
+public/assets/tailwind-b5bea14df29d1f07.css 131578 bytes: /*! tailwindcss v4.1.18 | MIT License | 
+
+== step 2: deploy from a clean volume, then seed ==
+-- volumes of the project before up: 0
+$ docker compose up -d --no-build --wait --wait-timeout 300
+   Container cumulus-404-demo-4887-app-1 Healthy 
+   Container cumulus-404-demo-4887-mongo-1 Healthy 
+[exit status 0]
+app  running  healthy
+mongo  running  healthy
+$ docker compose exec -T app ./App db seed --allow-production
+   [ INFO ] Connecting to MongoDB at mongodb://mongo:27017/prose_swift_production
+   seeded: posts 14, categories 4, tags 9, identities 4, pages 2, site_settings 1, users 0, sessions 0, subscribers 0, subscriber_labels 0, segments 0, mailing_lists 1, newsletters 0, newsletter_deliveries 0, post_versions 3, comments 4, loves 2
+-- seeded counts
+   posts: 14
+   comments: 4
+   loves: 2
+   post_versions: 3
+   identities: 4
+   users: 0
+
+== step 3: the admin ==
+GET /admin/setup/new -> 200
+POST /admin/setup displayName=Demo Admin email=demo-admin@example.com password=<password> -> 303
+GET /posts/welcome-to-the-swift-port (anonymous) -> 200
+stack is up; the browser steps follow (README.md)
+
+== step 4: the browser steps (built-in browser, http://localhost:8404) ==
+tab A: the public post page; tab B: the admin. The admin signed in on /admin/session/new with the generated password (not printed).
+
+== B1 comment post (the comment's createdAt: 2026-12-16T02:56:14Z) on /posts/welcome-to-the-swift-port, admin signed in
+ARM -> {"marker":0.3998624850847461,"navigationEntries":1,"url":"/posts/welcome-to-the-swift-port"}
+action: typed "M4 demo comment with **bold** text." into the comment form, clicked Comment
+CHECK -> {"fetches":[{"accept":"text/vnd.turbo-stream.html, text/html, application/xhtml+xml","contentType":"text/vnd.turbo-stream.html; charset=utf-8","method":"POST","status":200,"url":"/posts/welcome-to-the-swift-port/comments"}],"marker":0.3998624850847461,"markerKept":true,"navigationEntries":1,"navigationType":"navigate","resourceFetches":["/posts/welcome-to-the-swift-port/comments"],"urlBefore":"/posts/welcome-to-the-swift-port","urlNow":"/posts/welcome-to-the-swift-port"}
+network log (browser) since the page load, last entry: POST http://localhost:8404/posts/welcome-to-the-swift-port/comments -> 200 OK (no document request after the page's own load)
+rendered row: id comment_6b21fdce1bbae50930cf662d, meta "Demo Admin · less than a minute ago", body "<p>M4 demo comment with <strong>bold</strong> text.</p>"; #comments now has 5 rows
+
+== B2 comment edit
+ARM -> {"marker":0.26276981251341003,"navigationEntries":1,"url":"/posts/welcome-to-the-swift-port"}
+action: clicked the comment's Edit, replaced the text with "M4 demo comment, edited in place.", clicked Save
+CHECK -> {"fetches":[{"accept":"text/vnd.turbo-stream.html, text/html, application/xhtml+xml","contentType":"text/vnd.turbo-stream.html; charset=utf-8","method":"POST","status":200,"url":"/posts/welcome-to-the-swift-port/comments/6b21fdce1bbae50930cf662d"}],"marker":0.26276981251341003,"markerKept":true,"meta":"Demo Admin · less than a minute ago · edited","navigationEntries":1,"navigationType":"navigate","resourceFetches":["/posts/welcome-to-the-swift-port/comments/6b21fdce1bbae50930cf662d"],"row":"<p>M4 demo comment, edited in place.</p>","urlBefore":"/posts/welcome-to-the-swift-port","urlNow":"/posts/welcome-to-the-swift-port"}
+(the form's method is POST with _method=patch; the network log's last entry: POST .../comments/6b21fdce1bbae50930cf662d -> 200 OK)
+
+== B3 comment delete
+ARM -> {"marker":0.710118245520308,"navigationEntries":1,"url":"/posts/welcome-to-the-swift-port"}; window.confirm stubbed to answer yes and record its prompt (Turbo asks through window.confirm for data-turbo-confirm)
+action: clicked the comment's Delete
+CHECK (1 s after the click) -> {"confirms":["Delete this comment?"],"fetches":[{"accept":"text/vnd.turbo-stream.html, text/html, application/xhtml+xml","contentType":"text/vnd.turbo-stream.html; charset=utf-8","method":"POST","status":200,"url":"/posts/welcome-to-the-swift-port/comments/6b21fdce1bbae50930cf662d"}],"marker":0.710118245520308,"markerKept":true,"navigationEntries":1,"navigationType":"navigate","resourceFetches":["/posts/welcome-to-the-swift-port/comments/6b21fdce1bbae50930cf662d"],"urlBefore":"/posts/welcome-to-the-swift-port","urlNow":"/posts/welcome-to-the-swift-port"}
+  (that read still found the row's old author line: the check ran before Turbo applied the replace)
+re-read seconds later, same page, no navigation -> {"count":5,"text":"[deleted]"} for #comment_6b21fdce1bbae50930cf662d
+network log's last entry: POST .../comments/6b21fdce1bbae50930cf662d -> 200 OK
+
+-- the comment after the delete
+$ mongosh prose_swift_production --eval 'printjson(db.comments.findOne({_id: ObjectId("6b21fdce1bbae50930cf662d")}))'
+   {
+     _id: ObjectId('6b21fdce1bbae50930cf662d'),
+     postID: ObjectId('6b21fdb4addc2396c7975973'),
+     identityID: ObjectId('6b21fdb42e887856695a1acc'),
+     body: '[deleted]',
+     approved: true,
+     editedAt: ISODate('2026-12-16T02:56:35.655Z'),
+     deletedAt: ISODate('2026-12-16T02:56:51.461Z'),
+     createdAt: ISODate('2026-12-16T02:56:14.123Z'),
+     updatedAt: ISODate('2026-12-16T02:56:51.461Z')
+   }
+
+== B4 love (and the start of the love-count check)
+ARM (tab A, the post page) -> {"marker":0.6517158153636681,"navigationEntries":1,"url":"/posts/welcome-to-the-swift-port","loveButton":"love-btn love-btn--unliked","count":"2"}
+tab B opened /admin/posts/welcome-to-the-swift-port/edit at 2026-12-16T02:57:17.681Z (its form has no lovesCount field: _method,title,subtitle,bodyHTML,status,publishedAt,slug,categoryID,mailingListIDs[],featured,metaDescription)
+action (tab A): a first click landed on the LinkedIn share link (the screenshot's coordinate frame is scaled); it sent no request and the page did not move (fetches [], marker kept). Second click on the love button:
+CHECK (tab A, 2026-12-16T02:57:39.798Z) -> {"count":"3","fetches":[{"accept":"text/vnd.turbo-stream.html, text/html, application/xhtml+xml","contentType":"text/vnd.turbo-stream.html; charset=utf-8","method":"POST","status":200,"url":"/posts/welcome-to-the-swift-port/love"}],"loveButton":"love-btn love-btn--liked","marker":0.6517158153636681,"markerKept":true,"navigationEntries":1,"navigationType":"navigate","resourceFetches":["/posts/welcome-to-the-swift-port/love"],"urlBefore":"/posts/welcome-to-the-swift-port","urlNow":"/posts/welcome-to-the-swift-port"}
+network log's last entry: POST http://localhost:8404/posts/welcome-to-the-swift-port/love -> 200 OK
+
+== B5 love-count check: save the admin edit opened before the love
+tab B: typed a new subtitle (a first attempt appended to the old text; autosave sent that 3 s later as PATCH), then set the subtitle with form_input to "Edited in the admin after a love (M4 demo)." and clicked Save
+tab B after the save (2026-12-16T02:57:50.846Z) -> {"flash":"Post updated.","subtitle":"Edited in the admin after a love (M4 demo).","url":"/admin/posts/welcome-to-the-swift-port/edit"}
+app log since 02:57:15Z: POST /posts/.../love; PATCH /admin/posts/welcome-to-the-swift-port (autosave); POST /admin/posts/welcome-to-the-swift-port (Save, _method=patch); GET .../post_versions; GET .../edit
+
+-- the post after the admin save (opened before the love)
+$ mongosh prose_swift_production --eval 'const p = db.posts.findOne({slug: "welcome-to-the-swift-port"}); print("lovesCount: " + p.lovesCount + "; loves documents: " + db.loves.countDocuments({postID: p._id}) + "; subtitle: " + p.subtitle + "; updatedAt: " + p.updatedAt.toISOString()); db.loves.find({postID: p._id}).forEach(l => print("love by " + db.identities.findOne({_id: l.identityID}).name + " at " + l.createdAt.toISOString()))'
+   lovesCount: 3; loves documents: 3; subtitle: Edited in the admin after a love (M4 demo).; updatedAt: 2026-12-16T02:57:48.850Z
+   love by Ada Example at 2026-12-16T02:55:48.049Z
+   love by Grace Sample at 2026-12-16T02:55:48.051Z
+   love by Demo Admin at 2026-12-16T02:57:37.809Z
+
+== B6 unlove
+ARM -> {"marker":0.05585470287652472,"navigationEntries":1,"url":"/posts/welcome-to-the-swift-port","loveButton":"love-btn love-btn--liked","count":"3"}
+action: clicked the (liked) love button
+CHECK (2026-12-16T02:58:14.150Z) -> {"count":"2","fetches":[{"accept":"text/vnd.turbo-stream.html, text/html, application/xhtml+xml","contentType":"text/vnd.turbo-stream.html; charset=utf-8","method":"POST","status":200,"url":"/posts/welcome-to-the-swift-port/love"}],"loveButton":"love-btn love-btn--unliked","marker":0.05585470287652472,"markerKept":true,"navigationEntries":1,"navigationType":"navigate","resourceFetches":["/posts/welcome-to-the-swift-port/love"],"urlBefore":"/posts/welcome-to-the-swift-port","urlNow":"/posts/welcome-to-the-swift-port"}
+(the liked form posts _method=delete; network log's last entry: POST .../love -> 200 OK)
+
+-- after the unlove
+$ mongosh prose_swift_production --eval 'const p = db.posts.findOne({slug: "welcome-to-the-swift-port"}); print("lovesCount: " + p.lovesCount + "; loves documents: " + db.loves.countDocuments({postID: p._id}))'
+   lovesCount: 2; loves documents: 2
+
+== B7 autosave (tab B, /admin/posts/new)
+ARM -> {"marker":0.8057573592517936,"navigationEntries":1,"url":"/admin/posts/new"}; the fetch wrapper also records when each fetch was sent and the last input event before it
+action: typed the title "Autosave demo post"; 2.4 s after the last keystroke: no fetch, status "Unsaved changes", URL /admin/posts/new
+5 s later -> {"fetches":[{"contentType":"application/json; charset=utf-8","lastInputBeforeMs":12291,"method":"POST","sentAtMs":15297,"status":200,"url":"/admin/posts"}],"formAction":"/admin/posts/autosave-demo-post","marker":0.8057573592517936,"markerKept":true,"methodField":"patch","navigationEntries":1,"status":"Saved","url":"/admin/posts/autosave-demo-post/edit"}
+  => saved 3006 ms after the last keystroke; the address bar became the edit URL (history.replaceState), no page load
+burst: typed three paragraphs into the body, 4 s apart
+CHECK (2026-12-16T02:58:58.197Z) -> {"fetches":["POST /admin/posts -> 200 application/json; charset=utf-8; sent 3006 ms after the last input","PATCH /admin/posts/autosave-demo-post -> 200 application/json; charset=utf-8; sent 3001 ms after the last input","PATCH /admin/posts/autosave-demo-post -> 200 application/json; charset=utf-8; sent 3002 ms after the last input","PATCH /admin/posts/autosave-demo-post -> 200 application/json; charset=utf-8; sent 3003 ms after the last input"],"markerKept":true,"navigationEntries":1,"status":"Saved","url":"/admin/posts/autosave-demo-post/edit"}
+
+-- the autosaved post and its versions after the burst
+$ mongosh prose_swift_production --eval 'const p = db.posts.findOne({slug: "autosave-demo-post"}); print("post: " + p.title + " / " + p.status + " / body " + JSON.stringify(p.bodyHTML) + " / createdAt " + p.createdAt.toISOString() + " / updatedAt " + p.updatedAt.toISOString()); print("post_versions for it: " + db.post_versions.countDocuments({postID: p._id})); db.post_versions.find({postID: p._id}).forEach(v => print("  v" + v.versionNumber + " at " + v.createdAt.toISOString() + " body " + JSON.stringify(v.bodyHTML)))'
+   post: Autosave demo post / draft / body "<p>First burst edit.</p><p>Second burst edit.</p><p>Third burst edit.</p>" / createdAt 2026-12-16T02:58:37.480Z / updatedAt 2026-12-16T02:58:57.192Z
+   post_versions for it: 1
+     v1 at 2026-12-16T02:58:49.170Z body "<p>First burst edit.</p>"
+
+== B8 three versions, the diff, restore (tab B, /admin/posts/a-tour-of-the-document-mapper/edit)
+original: title "A tour of the document mapper", body a 582-character trix-content document
+edit 1: title "Versions demo: first", body "<p>The first body.</p>\n<p>A line that stays.</p>"; the inputs started an autosave (PATCH) before Save was clicked; then Save (POST, _method=patch). The versions frame: "v1 — Versions demo: first" (made by the 5-minute cooldown rule: the post had no version)
+edit 2: title "Versions demo: second", body "<p>The second body.</p>\n<p>A line that stays.</p>"; Save -> the frame still showed v1 only (inside the cooldown); clicked "Save version" -> frame "v2 — Versions demo: second", "v1 — Versions demo: first"
+edit 3: title "Versions demo: third", body "<p>The third body.</p>\n<p>A line that stays.</p>\n<p>A line added in the third edit.</p>"; Save; "Save version" (the frame read 2 s later still listed v2, v1: it had not reloaded; the database already had v3, below)
+reloaded edit page, versions frame -> "v3 — Versions demo: third · Dec 16, 2026 at 3:00 AM · Demo Admin", "v2 — Versions demo: second · 2:59 AM", "v1 — Versions demo: first · 2:59 AM", each with a Diff link
+clicked v1's Diff -> frame: "v1 / Dec 16, 2026 at 2:59 AM · Demo Admin / Restore Back / Title changed: Versions demo: first → Versions demo: third / Content changes: - The first body. / + The third body. /   (blank) /   A line that stays. / + (blank) / + A line added in the third edit." (screenshot: version-diff.jpg)
+diff markup: <div class="whitespace-pre-wrap bg-red-100 text-red-800">- The first body.</div> <div class="whitespace-pre-wrap bg-green-100 text-green-800">+ The third body.</div> ... <div class="whitespace-pre-wrap bg-green-100 text-green-800">+ A line added in the third edit.</div>
+clicked Restore; window.confirm stubbed, prompt recorded: "Restore this version? Your current content will be replaced."
+after -> {"flash":"Version restored.","title":"Versions demo: first","body":"<p>The first body.</p>\n<p>A line that stays.</p>","url":"/admin/posts/a-tour-of-the-document-mapper/edit"}
+public page GET /posts/a-tour-of-the-document-mapper -> h1 "Versions demo: first", <title> "Versions demo: first — Prose", content "<p>The first body.</p>\n<p>A line that stays.</p>"
+
+-- the post and its versions after the restore (v4 is the snapshot restore takes of the content it replaces)
+$ mongosh prose_swift_production --eval 'const p = db.posts.findOne({slug: "a-tour-of-the-document-mapper"}); print("post: " + p.title + " / " + JSON.stringify(p.bodyHTML) + " / updatedAt " + p.updatedAt.toISOString()); db.post_versions.find({postID: p._id}).sort({versionNumber: 1}).forEach(v => print("  v" + v.versionNumber + " " + v.createdAt.toISOString() + " " + v.title + " " + JSON.stringify(v.bodyHTML)))'
+   post: Versions demo: first / "<p>The first body.</p>\n<p>A line that stays.</p>" / updatedAt 2026-12-16T03:00:39.795Z
+     v1 2026-12-16T02:59:25.553Z Versions demo: first "<p>The first body.</p>\n<p>A line that stays.</p>"
+     v2 2026-12-16T02:59:52.327Z Versions demo: second "<p>The second body.</p>\n<p>A line that stays.</p>"
+     v3 2026-12-16T03:00:07.433Z Versions demo: third "<p>The third body.</p>\n<p>A line that stays.</p>\n<p>A line added in the third edit.</p>"
+     v4 2026-12-16T03:00:39.794Z Versions demo: third "<p>The third body.</p>\n<p>A line that stays.</p>\n<p>A line added in the third edit.</p>"
+
+== B9 admin moderation (tab B, /admin/comments)
+list before: Demo Admin [deleted]; ada [deleted]; grace "Does firstOrInsert retry on a duplicate key? ..." (6b21fdb415925d5b29f18a90); ada "Glad it helped. ..." (a reply, 6b21fdb4d1418265acc878bb); grace "Great write-up. ..." (6b21fdb4520727306f518a2f)
+Reject on grace's firstOrInsert comment -> flash "Comment rejected.", its row's button now reads "Approve"
+Delete on ada's "Glad it helped" reply; window.confirm stubbed, prompt "Delete this comment?"
+  the first read showed the old list and flash, with <html aria-busy="true"> and Turbo's progress bar: tab B was a background tab, and Turbo renders a visit on an animation frame, which a background tab does not run. Brought tab B to the front -> flash "Comment deleted.", the reply's row gone, 4 rows left. Not an app fault. (The same explains B8's stale versions frame: tab B was in the background.)
+app log: POST /admin/comments/6b21fdb415925d5b29f18a90 (reject), GET /admin/comments, POST /admin/comments/6b21fdb4d1418265acc878bb (delete), GET /admin/comments
+post page (tab A, fresh load) -> #comments rows: comment_6b21fdb4520727306f518a2f "Great write-up. ...", comment_6b21fdb4feb953f4c9bf2a02 [deleted], comment_6b21fdce1bbae50930cf662d [deleted]; the rejected comment: absent; the deleted reply: absent
+
+-- comments after moderation
+$ mongosh prose_swift_production --eval 'db.comments.find({}, {body:1, approved:1, deletedAt:1}).sort({createdAt: 1}).forEach(c => print(c._id + " approved=" + c.approved + " deleted=" + (c.deletedAt ? c.deletedAt.toISOString() : "no") + " " + JSON.stringify(c.body.slice(0, 50)))); print("6b21fdb4d1418265acc878bb exists: " + (db.comments.countDocuments({_id: ObjectId("6b21fdb4d1418265acc878bb")}) > 0))'
+   6b21fdb4520727306f518a2f approved=true deleted=no "Great write-up. The part about **indexes** was exa"
+   6b21fdb415925d5b29f18a90 approved=false deleted=no "Does `firstOrInsert` retry on a duplicate key?\n\n> "
+   6b21fdb4feb953f4c9bf2a02 approved=true deleted=2025-03-26T10:00:00.000Z "[deleted]"
+   6b21fdce1bbae50930cf662d approved=true deleted=2026-12-16T02:56:51.461Z "[deleted]"
+   6b21fdb4d1418265acc878bb exists: false
+
+== B10 subscribe from the post page (tab A, anonymous)
+tab B: Sign out -> /admin/session/new; tab A brought to the front and reloaded /posts/welcome-to-the-swift-port
+anonymous page: #comment_form shows "Subscribe to join the conversation." with <turbo-frame id="subscription_form">; its form fields: authenticity_token=<token>, source_post_id=6b21fdb4addc2396c7975973, email=, commit=Subscribe; the love button renders love-btn--disabled
+ARM -> {"marker":0.6636890179313341,"navigationEntries":1,"url":"/posts/welcome-to-the-swift-port"}
+action: typed demo-reader@example.com, clicked Subscribe
+CHECK -> {"fetches":[{"accept":"text/vnd.turbo-stream.html, text/html, application/xhtml+xml","contentType":"text/vnd.turbo-stream.html; charset=utf-8","method":"POST","status":200,"url":"/subscriptions"}],"frame":"Check your email for a sign-in link.","marker":0.6636890179313341,"markerKept":true,"navigationEntries":1,"navigationType":"navigate","resourceFetches":["/subscriptions"],"urlBefore":"/posts/welcome-to-the-swift-port","urlNow":"/posts/welcome-to-the-swift-port"}
+network log's last entry: POST http://localhost:8404/subscriptions -> 200 OK
+-- the subscriber and the confirmation mail's job (the SendGrid key is a placeholder; a 401 is expected)
+$ mongosh prose_swift_production --eval 'const s = db.subscribers.findOne({email: "demo-reader@example.com"}); print("subscriber: " + s.email + " sourcePostID=" + s.sourcePostID + " confirmedAt=" + s.confirmedAt + " authTokenDigest=" + (s.authTokenDigest ? "<set>" : s.authTokenDigest)); db.cumulus_jobs.find({}, {name:1, attempts:1, lastError:1, availableAt:1}).forEach(j => print("job " + j.name + " attempts=" + j.attempts + " availableAt=" + (j.availableAt && j.availableAt.toISOString()) + " lastError=" + JSON.stringify(j.lastError).slice(0, 200)))'
+   subscriber: demo-reader@example.com sourcePostID=6b21fdb4addc2396c7975973 confirmedAt=undefined authTokenDigest=<set>
+   job Cumulus.DeliverMail attempts=1 availableAt=undefined lastError="the mail provider rejected the mail with status 401: {\"errors\":[{\"message\":\"The provided authorization grant is invalid, expired, or revoked\",\"field\":null,\"help\":null}]}"
+
+== step 5: fragment caching ==
+not run: fragment caching was not built (ADR 0068; #395, #396 and #402 closed as not planned). The image has no cache store. Final counts; the empty 'caches:' means no collection name contains
+"cache" (the query's `|| "none"` binds to the whole string, so it never printed):
+$ mongosh prose_swift_production --eval 'for (const c of ["posts","comments","loves","post_versions","subscribers","users","cumulus_jobs"]) print(c + ": " + db[c].countDocuments({})); print("caches: " + db.getCollectionNames().filter(n => /cache/i.test(n)).join(",") || "none")'
+   posts: 15
+   comments: 4
+   loves: 2
+   post_versions: 9
+   subscribers: 1
+   users: 1
+   cumulus_jobs: 1
+   caches: 
+
+== step 6: the app's log for the run (requests other than assets and GET /up, jobs, errors) ==
+   created 30 indexes
+   [ NOTICE ] Server started on http://0.0.0.0:8080
+   [ INFO ] queue: running jobs in this process, concurrency 3, polling every 1.0 seconds
+   [ INFO ] queue: running 4 recurring schedules in this process
+   [ INFO ] POST /admin/setup [request-id: ED16D2E9-EAC7-441B-A22D-942DFD715C2F]
+   [ INFO ] POST /admin/session [request-id: 4907D50A-3FAB-4ED7-9B21-E4EB14566E93]
+   [ INFO ] job succeeded in 1.1 ms [job.attempt: 1, job.id: 6b21fdc06ac3755cc1f0b5b1, job.name: PublishScheduledPostsJob]
+   [ INFO ] job succeeded in 2.1 ms [job.attempt: 1, job.id: 6b21fdc0fd4e11f38b22003e, job.name: SendScheduledNewslettersJob]
+   [ INFO ] POST /posts/welcome-to-the-swift-port/comments [request-id: C914ED2B-3CE1-4AFF-9A25-822632BF6F2C]
+   [ INFO ] POST /posts/welcome-to-the-swift-port/comments/6b21fdce1bbae50930cf662d [request-id: B312ADE8-E81E-450C-A659-E9C954F4F0B4]
+   [ INFO ] POST /posts/welcome-to-the-swift-port/comments/6b21fdce1bbae50930cf662d [request-id: 921D522B-54FC-4886-A3D8-C6B26F9D9A28]
+   [ INFO ] job succeeded in 1.0 ms [job.attempt: 1, job.id: 6b21fdfc325a95774be37cf8, job.name: PublishScheduledPostsJob]
+   [ INFO ] job succeeded in 0.9 ms [job.attempt: 1, job.id: 6b21fdfcf53dff1c31602f8f, job.name: SendScheduledNewslettersJob]
+   [ INFO ] POST /posts/welcome-to-the-swift-port/love [request-id: E36F71E4-B7C0-4C50-B648-9080CD37D73D]
+   [ INFO ] PATCH /admin/posts/welcome-to-the-swift-port [request-id: E00E16F8-CB81-48ED-80AF-788DC4269869]
+   [ INFO ] POST /admin/posts/welcome-to-the-swift-port [request-id: 1087CA6A-57B5-4F89-8D58-900E8EED9E4D]
+   [ INFO ] job succeeded in 1.1 ms [job.attempt: 1, job.id: 6b21fe38c9a3d919b9c1c48d, job.name: PublishScheduledPostsJob]
+   [ INFO ] job succeeded in 0.6 ms [job.attempt: 1, job.id: 6b21fe38e42eb1e8dc3fcb72, job.name: SendScheduledNewslettersJob]
+   [ INFO ] POST /posts/welcome-to-the-swift-port/love [request-id: 936E6DCF-C7A6-4AA7-A51E-CF89CED6D712]
+   [ INFO ] POST /admin/posts [request-id: EC623F9A-60B3-480D-84B5-DC69E22C9320]
+   [ INFO ] PATCH /admin/posts/autosave-demo-post [request-id: 9ED9A67F-1AA8-483E-BC69-0E27E4AF6498]
+   [ INFO ] PATCH /admin/posts/autosave-demo-post [request-id: 3AA76562-B1D2-4E8F-8D10-2DAD7604CEC6]
+   [ INFO ] PATCH /admin/posts/autosave-demo-post [request-id: C3E95FB3-D0A2-4F59-9D96-05FD65CF85CE]
+   [ INFO ] job succeeded in 1.4 ms [job.attempt: 1, job.id: 6b21fe7492b323455867e726, job.name: PublishScheduledPostsJob]
+   [ INFO ] job succeeded in 0.7 ms [job.attempt: 1, job.id: 6b21fe745ee68caab2ec2398, job.name: SendScheduledNewslettersJob]
+   [ INFO ] PATCH /admin/posts/a-tour-of-the-document-mapper [request-id: E4504034-9BB1-4A03-ABA8-8989CF841F18]
+   [ INFO ] POST /admin/posts/a-tour-of-the-document-mapper [request-id: 0B1D4EE2-2304-4E31-808F-23F9F90A394A]
+   [ INFO ] POST /admin/posts/a-tour-of-the-document-mapper [request-id: 8BB7659B-8B33-4BA9-A185-F618C6FD4361]
+   [ INFO ] POST /admin/posts/a-tour-of-the-document-mapper/post_versions [request-id: 5B559F1F-5FE7-4588-96B3-70E980C36120]
+   [ INFO ] job succeeded in 1.1 ms [job.attempt: 1, job.id: 6b21feb0a8a775b2b11169fb, job.name: PublishScheduledPostsJob]
+   [ INFO ] job succeeded in 0.8 ms [job.attempt: 1, job.id: 6b21feb052aa7ad44610639a, job.name: SendScheduledNewslettersJob]
+   [ INFO ] POST /admin/posts/a-tour-of-the-document-mapper [request-id: 17923DE3-A671-464F-9FC5-4CEB15F61FC8]
+   [ INFO ] POST /admin/posts/a-tour-of-the-document-mapper/post_versions [request-id: C601A24A-E02A-43AA-9C00-22DB954B7AF8]
+   [ INFO ] POST /admin/posts/a-tour-of-the-document-mapper/post_versions/6b21fe8d536bcfeb5d9c5f84/restore [request-id: 4165BEDA-96CA-47B9-95EA-5C5EF5758F78]
+   [ INFO ] job succeeded in 1.0 ms [job.attempt: 1, job.id: 6b21feecb6521dc88d1a6a09, job.name: PublishScheduledPostsJob]
+   [ INFO ] job succeeded in 0.8 ms [job.attempt: 1, job.id: 6b21feece5ddd9dc0d42d0d9, job.name: SendScheduledNewslettersJob]
+   [ INFO ] POST /admin/comments/6b21fdb415925d5b29f18a90 [request-id: 3F236F42-1BB2-415D-924E-01C38FEB82AF]
+   [ INFO ] POST /admin/comments/6b21fdb4d1418265acc878bb [request-id: D926C8CD-F6A8-457E-9462-AB1834B3E32D]
+   [ INFO ] job succeeded in 1.0 ms [job.attempt: 1, job.id: 6b21ff28099141973db3ca21, job.name: PublishScheduledPostsJob]
+   [ INFO ] job succeeded in 0.6 ms [job.attempt: 1, job.id: 6b21ff281e0929ccdffce58b, job.name: SendScheduledNewslettersJob]
+   [ INFO ] POST /admin/session [request-id: C8D0BC39-C3A2-4E50-9235-FF99245F6192]
+   [ INFO ] POST /subscriptions [request-id: 5F90C13F-BA67-4843-A318-9AAD97C96527]
+   [ ERROR ] job failed: the mail provider rejected the mail with status 401: {"errors":[{"message":"The provided authorization grant is invalid, expired, or revoked","field":null,"help":null}]} [job.attempt: 1, job.id: 6b21ff3df21310698b979fb2, job.name: Cumulus.DeliverMail]
+
+== step 7: teardown ==
+$ docs/demos/m4/demo down
+stack removed; volumes removed; /private/tmp/claude-502/s/782018219538/scratchpad/m4state removed
