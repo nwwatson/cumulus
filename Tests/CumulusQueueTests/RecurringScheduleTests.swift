@@ -5,7 +5,7 @@ import VaporTesting
 
 @testable import CumulusQueue
 
-// ADR 0040 §1 and §6 without a database: the UTC arithmetic of the three
+// ADR 0040 §1 and §6 without a database: the UTC arithmetic of the four
 // cadences, the schedule keys, the traps on a malformed declaration, and
 // the registry and boot check a schedule takes part in.
 
@@ -95,6 +95,56 @@ struct RecurringScheduleTests {
             ])
     }
 
+    @Test("daily at 03:00 ticks once a day, across month, year and leap-February ends")
+    func nextTickDaily() {
+        check(
+            .daily(hour: 3, TickJob()),
+            [
+                TickCase(
+                    instant: utc(2027, 1, 15, 2, 59, 59), latest: utc(2027, 1, 14, 3),
+                    next: utc(2027, 1, 15, 3)),
+                TickCase(
+                    instant: utc(2027, 1, 15, 3), latest: utc(2027, 1, 15, 3), next: utc(2027, 1, 16, 3)),
+                TickCase(
+                    instant: utc(2027, 1, 15, 3).addingTimeInterval(0.25), latest: utc(2027, 1, 15, 3),
+                    next: utc(2027, 1, 16, 3)),
+                TickCase(
+                    instant: utc(2027, 1, 31, 12), latest: utc(2027, 1, 31, 3), next: utc(2027, 2, 1, 3)),
+                TickCase(
+                    instant: utc(2026, 12, 31, 23, 59, 59), latest: utc(2026, 12, 31, 3),
+                    next: utc(2027, 1, 1, 3)),
+                TickCase(
+                    instant: utc(2028, 2, 28, 3), latest: utc(2028, 2, 28, 3), next: utc(2028, 2, 29, 3)),
+                TickCase(
+                    instant: utc(2028, 2, 29, 2, 59, 59), latest: utc(2028, 2, 28, 3),
+                    next: utc(2028, 2, 29, 3)),
+                TickCase(
+                    instant: utc(2028, 2, 29, 12), latest: utc(2028, 2, 29, 3), next: utc(2028, 3, 1, 3)),
+                TickCase(
+                    instant: utc(2027, 2, 28, 12), latest: utc(2027, 2, 28, 3), next: utc(2027, 3, 1, 3)),
+            ])
+    }
+
+    @Test("daily with a minute ticks at that minute")
+    func nextTickDailyWithMinute() {
+        check(
+            .daily(hour: 23, minute: 59, TickJob()),
+            [
+                TickCase(
+                    instant: utc(2027, 1, 15, 23, 58), latest: utc(2027, 1, 14, 23, 59),
+                    next: utc(2027, 1, 15, 23, 59)),
+                TickCase(
+                    instant: utc(2027, 1, 15, 23, 59), latest: utc(2027, 1, 15, 23, 59),
+                    next: utc(2027, 1, 16, 23, 59)),
+                TickCase(
+                    instant: utc(2027, 1, 16, 0, 0), latest: utc(2027, 1, 15, 23, 59),
+                    next: utc(2027, 1, 16, 23, 59)),
+            ])
+        check(
+            .daily(hour: 0, TickJob()),
+            [TickCase(instant: utc(2027, 1, 15), latest: utc(2027, 1, 15), next: utc(2027, 1, 16))])
+    }
+
     @Test("weekly on Monday 08:00 ticks once a week, across month, year and leap-February ends")
     func nextTickWeekly() {
         check(
@@ -182,6 +232,9 @@ struct RecurringScheduleTests {
     func nextTickBracketsTheInstant() {
         let schedules: [Recurring] = [
             .everyMinute(TickJob()),
+            .daily(hour: 3, TickJob()),
+            .daily(hour: 0, minute: 0, TickJob()),
+            .daily(hour: 23, minute: 59, TickJob()),
             .weekly(on: .monday, hour: 8, TickJob()),
             .weekly(on: .thursday, hour: 0, TickJob()),
             .weekly(on: .wednesday, hour: 23, minute: 59, TickJob()),
@@ -220,6 +273,9 @@ struct RecurringScheduleTests {
                 == "DigestJob monthly 1 08:00")
         #expect(Recurring.monthly(on: 28, hour: 0, minute: 30, TickJob()).key == "TickJob monthly 28 00:30")
         #expect(Recurring.everyMinute(RenamedJob()).key == "LegacyName everyMinute")
+        #expect(Recurring.daily(hour: 3, TickJob()).key == "TickJob daily 03:00")
+        #expect(Recurring.daily(hour: 3, minute: 5, TickJob()).key == "TickJob daily 03:05")
+        #expect(Recurring.daily(hour: 23, minute: 30, RenamedJob()).key == "LegacyName daily 23:30")
         let days: [Recurring.Weekday] = [
             .monday, .tuesday, .wednesday, .thursday, .friday, .saturday, .sunday,
         ]
@@ -284,6 +340,42 @@ struct RecurringScheduleTests {
         #endif
     }
 
+    @Test("a daily hour outside 0–23 traps, naming the job and the hour")
+    func dailyHourOutOfRangeTraps() async throws {
+        let high = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
+            _ = Recurring.daily(hour: 24, TickJob())
+        }
+        let low = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
+            _ = Recurring.daily(hour: -1, RenamedJob())
+        }
+        #if DEBUG
+            let highErr = String(decoding: try #require(high).standardErrorContent, as: UTF8.self)
+            #expect(highErr.contains("Recurring.daily for TickJob: hour must be 0–23, got 24"))
+            let lowErr = String(decoding: try #require(low).standardErrorContent, as: UTF8.self)
+            #expect(lowErr.contains("Recurring.daily for LegacyName: hour must be 0–23, got -1"))
+        #else
+            _ = (high, low)
+        #endif
+    }
+
+    @Test("a daily minute outside 0–59 traps, naming the job and the minute")
+    func dailyMinuteOutOfRangeTraps() async throws {
+        let high = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
+            _ = Recurring.daily(hour: 3, minute: 60, TickJob())
+        }
+        let low = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
+            _ = Recurring.daily(hour: 3, minute: -1, TickJob())
+        }
+        #if DEBUG
+            let highErr = String(decoding: try #require(high).standardErrorContent, as: UTF8.self)
+            #expect(highErr.contains("Recurring.daily for TickJob: minute must be 0–59, got 60"))
+            let lowErr = String(decoding: try #require(low).standardErrorContent, as: UTF8.self)
+            #expect(lowErr.contains("Recurring.daily for TickJob: minute must be 0–59, got -1"))
+        #else
+            _ = (high, low)
+        #endif
+    }
+
     // MARK: Registry and boot
 
     @Test("two schedules with the same key are refused at boot, naming the key and both entries")
@@ -332,6 +424,35 @@ struct RecurringScheduleTests {
                 .monthly(on: 1, hour: 8, DigestJob(frequency: "monthly")),
             ]
             try await app.asyncBoot()
+        }
+    }
+
+    @Test("a daily schedule boots beside a weekly one for the same job type")
+    func dailyBootsBesideOtherCadences() async throws {
+        try await withApp { app in
+            app.cumulus.queue.recurring = [
+                .daily(hour: 3, DigestJob(frequency: "daily")),
+                .weekly(on: .monday, hour: 3, DigestJob(frequency: "weekly")),
+                .daily(hour: 3, minute: 30, DigestJob(frequency: "later")),
+            ]
+            try await app.asyncBoot()
+        }
+    }
+
+    @Test("two daily schedules with the same job type and time are refused at boot")
+    func duplicateDailyIsRefusedAtBoot() async throws {
+        try await withApp { app in
+            app.cumulus.queue.recurring = [
+                .daily(hour: 3, DigestJob(frequency: "a")),
+                .daily(hour: 3, minute: 0, DigestJob(frequency: "b")),
+            ]
+            let error = try await #require(throws: QueueError.self) { try await app.asyncBoot() }
+            let type = String(reflecting: DigestJob.self)
+            #expect(
+                error
+                    == .duplicateSchedule(
+                        key: "DigestJob daily 03:00", first: "recurring[0] \(type)",
+                        second: "recurring[1] \(type)"))
         }
     }
 

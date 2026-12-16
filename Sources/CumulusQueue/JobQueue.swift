@@ -78,6 +78,7 @@ public struct JobQueue: Sendable {
     /// ```swift
     /// app.cumulus.queue.recurring = [
     ///     .everyMinute(PublishScheduledPostsJob()),
+    ///     .daily(hour: 3, SyncStripeSubscriptionJob()),
     ///     .weekly(on: .monday, hour: 8, SendDigestsJob(frequency: .weekly)),
     ///     .monthly(on: 1, hour: 8, SendDigestsJob(frequency: .monthly)),
     /// ]
