@@ -1054,3 +1054,19 @@ unread streamed body.
   (decision 10); 0069 is asked to collect a JSON body on an upload route
   as it collects a URL-encoded one (up to 1 MiB). **#464** declares
   `.acceptingBody(upTo: "16mb")` on its route.
+
+## Amendment (2026-12-16): the reveal target is a plain wrapper
+
+The sample under "Showing a new token once" and decision 11 put `data-turbo-temporary` on `TokenRevealed`'s root element, which is also the `token_reveal` stream target. Turbo removes every `[data-turbo-temporary]` element before it caches a page. After a Back navigation, Turbo restores the cached copy without a request, and that copy has no `token_reveal` element. The next create's `.replace("token_reveal", …)` then has no target: the secret is created and never shown, with no error. The #462 review reproduced this with vendored Turbo 8.0.23 (nwwatson/prose-swift#38).
+
+The corrected markup keeps the stream target as a plain wrapper and marks the box inside it:
+
+```html
+<div id="token_reveal">
+  <div data-turbo-temporary data-controller="clipboard" data-clipboard-text-value={ raw }>
+    …the secret and the Copy button…
+  </div>
+</div>
+```
+
+Decision 11 stands as written: the element showing the secret is still kept out of Turbo's cache. Anything reusing the mechanism (#469's signing secret) uses this shape. The original text above is unchanged.
