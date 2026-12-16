@@ -6,6 +6,7 @@ import Foundation
 /// ```swift
 /// app.cumulus.queue.recurring = [
 ///     .everyMinute(PublishScheduledPostsJob()),
+///     .daily(hour: 3, SyncStripeSubscriptionJob()),
 ///     .weekly(on: .monday, hour: 8, SendDigestsJob(frequency: .weekly)),
 ///     .monthly(on: 1, hour: 8, SendDigestsJob(frequency: .monthly)),
 /// ]
@@ -54,6 +55,7 @@ public struct Recurring: Sendable {
     /// When a schedule ticks, in UTC.
     package enum Cadence: Sendable, Hashable {
         case everyMinute
+        case daily(hour: Int, minute: Int)
         case weekly(Weekday, hour: Int, minute: Int)
         case monthly(day: Int, hour: Int, minute: Int)
     }
@@ -79,6 +81,20 @@ public struct Recurring: Sendable {
     /// Rails analogue: `schedule: every minute` in `config/recurring.yml`.
     public static func everyMinute(_ job: some Job) -> Recurring {
         Recurring(cadence: .everyMinute, job: job)
+    }
+
+    /// Enqueues `job` once a day, at `hour`:`minute` UTC.
+    ///
+    /// ```swift
+    /// .daily(hour: 3, SyncStripeSubscriptionJob())
+    /// ```
+    ///
+    /// An `hour` outside 0–23 or a `minute` outside 0–59 is a programmer
+    /// error and traps, naming the job and the value. Rails analogue:
+    /// `schedule: every day at 3am` in `config/recurring.yml`.
+    public static func daily(hour: Int, minute: Int = 0, _ job: some Job) -> Recurring {
+        validate("daily", type(of: job), hour: hour, minute: minute)
+        return Recurring(cadence: .daily(hour: hour, minute: minute), job: job)
     }
 
     /// Enqueues `job` once a week, on `day` at `hour`:`minute` UTC.
@@ -125,7 +141,7 @@ public struct Recurring: Sendable {
 
     /// The `_id` of this schedule's `cumulus_recurring` document: the job's
     /// stored name and the cadence, as `SendDigestsJob everyMinute`,
-    /// `SendDigestsJob weekly mon 08:00` or `SendDigestsJob monthly 1 08:00`.
+    /// `SendDigestsJob daily 03:00`, `SendDigestsJob weekly mon 08:00` or `SendDigestsJob monthly 1 08:00`.
     /// The job's arguments are not part of it. Stored, so its format must
     /// not change without a reason.
     package var key: String {
@@ -133,6 +149,8 @@ public struct Recurring: Sendable {
         switch cadence {
         case .everyMinute:
             return "\(name) everyMinute"
+        case .daily(let hour, let minute):
+            return "\(name) daily \(Self.clock(hour, minute))"
         case .weekly(let day, let hour, let minute):
             return "\(name) weekly \(day.abbreviation) \(Self.clock(hour, minute))"
         case .monthly(let day, let hour, let minute):
@@ -149,6 +167,7 @@ public struct Recurring: Sendable {
     // MARK: Ticks
 
     private static let minute: TimeInterval = 60
+    private static let day: TimeInterval = 86_400
     private static let week: TimeInterval = 7 * 86_400
     /// 1970-01-05 00:00 UTC, the first Monday after the epoch, in seconds.
     private static let firstMonday: TimeInterval = 4 * 86_400
@@ -166,6 +185,10 @@ public struct Recurring: Sendable {
         switch cadence {
         case .everyMinute:
             return Date(timeIntervalSince1970: (seconds / Self.minute).rounded(.down) * Self.minute)
+        case .daily(let hour, let minute):
+            let anchor = TimeInterval(hour * 3_600 + minute * 60)
+            let days = ((seconds - anchor) / Self.day).rounded(.down)
+            return Date(timeIntervalSince1970: anchor + days * Self.day)
         case .weekly(let day, let hour, let minute):
             let anchor =
                 Self.firstMonday + TimeInterval(day.daysAfterMonday * 86_400 + hour * 3_600 + minute * 60)
@@ -187,6 +210,8 @@ public struct Recurring: Sendable {
         switch cadence {
         case .everyMinute:
             return latest.addingTimeInterval(Self.minute)
+        case .daily:
+            return latest.addingTimeInterval(Self.day)
         case .weekly:
             return latest.addingTimeInterval(Self.week)
         case .monthly(let day, let hour, let minute):

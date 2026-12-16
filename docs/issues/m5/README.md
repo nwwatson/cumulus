@@ -428,7 +428,7 @@ Already folded into the facts above and into the drafts:
 - [x] #434 (07-design-sanitizer-attachments-and-embeds) — `/design-api` → ADR 0075 accepted
 - [ ] #480 (54-odm-date-bucketed-and-distinct-counts) — `/design-api` (extends 0013); ADR 0076 accepted, build next
 - [ ] #482 (56-core-off-site-redirect-outcome) — `/design-api` (extends 0027); ADR 0077 accepted, build next
-- [ ] #435 (08-queue-daily-recurring)
+- [x] #435 (08-queue-daily-recurring)
 - [ ] #481 (55-queue-public-delayed-enqueue) — addendum to ADR 0040 §11
 - [ ] #476 (49-port-retire-the-importer) — any time
 - [ ] #444 (17-port-categories-admin-and-tag-picker)
