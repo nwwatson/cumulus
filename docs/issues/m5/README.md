@@ -436,8 +436,8 @@ Already folded into the facts above and into the drafts:
 - [ ] #444 (17-port-categories-admin-and-tag-picker)
 - [x] #445 (18-port-pages-admin) — nwwatson/prose-swift#39
 - [ ] #446 (19-port-navigation-items)
-- [ ] #451 (24-port-editor-layout-preview-and-drawer)
-- [ ] #251 — mobile admin sidebar (closed by 24's PR)
+- [x] #451 (24-port-editor-layout-preview-and-drawer) — nwwatson/prose-swift#48
+- [x] #251 — mobile admin sidebar (closed by 24's PR) — nwwatson/prose-swift#48
 - [ ] #452 (25-port-x-and-youtube-embeds)
 - [x] #453 (26-port-post-visibility-and-paywall) — nwwatson/prose-swift#47
 - [x] #454 (27-port-page-view-tracking) — nwwatson/prose-swift#43
