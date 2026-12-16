@@ -19,7 +19,10 @@ import MongoKitten
 /// built from. A KeyPath that is not a stored field (a computed property, a
 /// path into an array element or through an optional) is a programmer error
 /// and traps (ADR 0013 §2). A debug build prints a message naming the model
-/// first; a release build stops without one (ADR 0021).
+/// first; a release build stops without one (ADR 0021). So does a KeyPath to
+/// an ``EncryptedString`` field, in a condition, sort, update, index or
+/// validation rule alike: a random-nonce ciphertext matches nothing (ADR 0073
+/// decision 6).
 public struct Condition<M: Model>: Sendable, CustomStringConvertible {
     /// The filter fragment this condition contributes, as Mongo reads it.
     package let document: Document
@@ -38,6 +41,12 @@ public struct Condition<M: Model>: Sendable, CustomStringConvertible {
         guard let path = M.fieldPath(keyPath) else {
             preconditionFailure(
                 "\(M.self) has no stored field for \(keyPath); paths into array elements and through optionals are not queryable (ADR 0013 §2)"
+            )
+        }
+        let valueType = type(of: keyPath).valueType
+        if valueType == EncryptedString.self || valueType == EncryptedString?.self {
+            preconditionFailure(
+                "\(M.self).\(path.string) is an EncryptedString: it cannot be queried, sorted, updated, indexed or validated by KeyPath — a random-nonce ciphertext matches nothing. Encrypted fields are written only by create and save (ADR 0073 decision 6)"
             )
         }
         return path.string

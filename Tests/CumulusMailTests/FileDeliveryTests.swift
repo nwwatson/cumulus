@@ -305,6 +305,20 @@ struct FileDeliveryTests {
         }
     }
 
+    @Test("metadata and tracking are not written")
+    func metadataAndTrackingAreNotWritten() {
+        let plain = linkMail(html: "<p>Hi</p>", text: "Hi\n", subject: "Hello", listUnsubscribe: nil)
+        var marked = plain
+        marked.metadata = ["newsletter_id": "marker-370"]
+        marked.tracking = [.opens, .clicks]
+        let from = EmailAddress("news@example.com")
+        let expected = FileDelivery.compose(plain, from: from, date: Self.instant, boundary: "BOUNDARY")
+        let eml = FileDelivery.compose(marked, from: from, date: Self.instant, boundary: "BOUNDARY")
+        #expect(eml == expected)
+        #expect(!eml.contains("marker-370"))
+        #expect(!eml.contains("newsletter_id"))
+    }
+
     @Test("the whole message, pinned")
     func wholeMessage() {
         let mail = linkMail(
