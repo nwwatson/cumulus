@@ -107,9 +107,14 @@ extension MultipartBody {
     /// no `name`, a part whose headers pass ``headerLimit`` (a file part's
     /// `name` included), a text part that is not UTF-8, more than
     /// ``partLimit`` parts, or a body that does not end with its closing
-    /// delimiter (an optional CRLF after it, nothing else). An error from
-    /// `chunks` itself (a client that went away) is rethrown. Whatever it
-    /// throws, the spool files it made are removed first.
+    /// delimiter (an optional CRLF after it, nothing else). A client that
+    /// goes away does not make `chunks` throw: Vapor ends the stream cleanly
+    /// (`HTTPServerRequestDecoder.channelInactive`), so the end check below
+    /// refuses the body as ``FormError/unreadable``, and that check is the
+    /// only thing between a dropped connection and a half-written file
+    /// reaching an action. An error `chunks` does throw (Vapor forwards a
+    /// channel error through `errorCaught`) is rethrown. Whatever it throws,
+    /// the spool files it made are removed first.
     ///
     /// MultipartKit's parser reports no truncation and keeps its state
     /// private, and it ignores everything after the first closing
@@ -126,9 +131,11 @@ extension MultipartBody {
     /// right byte; while a part's headers are not yet known to be complete,
     /// a slice also ends at the first byte past the limit.
     ///
-    /// In memory it costs at most 1 MiB of text parts and file-part names
-    /// and types, plus 16 KiB of header bytes for the part being read, plus
-    /// Vapor's buffered chunks (high-water mark 20).
+    /// In memory it costs at most 1 MiB of text parts and file-part names and
+    /// types, plus 16 KiB of header bytes for the part being read, plus Vapor's
+    /// buffered chunks (high-water mark 20), plus the reader's own copies of
+    /// the chunk it is handling: a few times that one chunk's size, whatever
+    /// the route's limit, freed before the next chunk is read.
     package static func read<Chunks: AsyncSequence>(
         _ chunks: Chunks, boundary: String, limit: Int, spoolDirectory: String
     ) async throws -> MultipartBody where Chunks.Element == ByteBuffer {
@@ -187,6 +194,9 @@ enum ParseEvent {
 /// internal, not private, so the tests can count what one slice logs.
 final class EventLog {
     private var events: [ParseEvent] = []
+
+    /// The event list's allocated capacity, for the tests.
+    var capacity: Int { events.capacity }
 
     /// Records what `parser` reports from now on.
     func listen(to parser: MultipartParser) {
@@ -343,6 +353,9 @@ private struct Reader {
 
     /// Starts the current part, once: checks its name and decides whether
     /// it is a file part (a `filename` parameter, empty or not) or text.
+    /// Vapor reads a `filename*=` parameter (RFC 5987) into `filename`,
+    /// undecoded, so a part with only that one is a file part whose name is
+    /// the raw value.
     private mutating func begin() throws {
         guard name == nil else { return }
         partCount += 1

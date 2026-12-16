@@ -22,12 +22,15 @@ import Foundation
 /// bodies; anywhere else `req.form` answers 415 to one. An empty file input
 /// (`filename=""`, zero bytes) is `nil` for `UploadedFile?` and
 /// ``FormError/missing(field:)`` for a required field; a text part sent for
-/// this field is ``FormError/invalid(field:)``.
+/// this field is ``FormError/invalid(field:)``, except that a blank one is
+/// `nil` for `UploadedFile?`, as a blank value is.
 public struct UploadedFile: Decodable, Sendable {
     /// The client's filename, for display only: everything up to the last
     /// `/` or `\` dropped, NUL and control characters removed, cut to 255
-    /// bytes of UTF-8, and `upload` when nothing is left. It never names a
-    /// file on disk.
+    /// bytes of UTF-8, and `upload` when nothing is left or what is left is
+    /// exactly `.` or `..`. It never names a file on disk. A `filename*=`
+    /// parameter (RFC 5987) is not decoded: its raw value is the name.
+    /// Browsers do not send one in a form.
     public let filename: String
 
     /// The part's `Content-Type` as the client sent it, or `nil`. Never
@@ -58,7 +61,9 @@ public struct UploadedFile: Decodable, Sendable {
                 debugDescription: "Only a multipart file part is an UploadedFile."))
     }
 
-    /// The display name for a client's `filename` (ADR 0069 decision 5).
+    /// The display name for a client's `filename` (ADR 0069 decision 5):
+    /// `upload` when the finished name is empty, `.` or `..`, so `a/..` and
+    /// a `.` NUL `.` are `upload` too.
     ///
     /// Scans Unicode scalars, not `Character`s: `"\r\n"` is one `Character`,
     /// and a combining mark would hide the scalar before it.
@@ -75,7 +80,8 @@ public struct UploadedFile: Decodable, Sendable {
             name.append(scalar)
             bytes += length
         }
-        return name.isEmpty ? "upload" : String(name)
+        let finished = String(name)
+        return ["", ".", ".."].contains(finished) ? "upload" : finished
     }
 
     /// C0 controls (NUL included), DEL and C1 controls.
