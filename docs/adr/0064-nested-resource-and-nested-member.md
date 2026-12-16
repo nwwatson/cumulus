@@ -177,6 +177,12 @@ GET     /admin/posts/:slug/post_versions/:id               PostVersionsControlle
 POST    /admin/posts/:slug/post_versions/:id/restore       PostVersionsController (App/admin_posts_routes.swift:31)  …  String, ObjectId
 ```
 
+*Amended 2026-12-16 (#514): a `NestedResource` with `show` adds this row:*
+
+```
+GET     /admin/posts/:slug/dashboard                       PostDashboardController#show      …  String
+```
+
 ## Rails analogue and divergence
 
 Rails: `resources :x do resource :y; resources :z do member { post :w } end end`,
@@ -225,6 +231,11 @@ a literal string; writes return `FormOutcome`) and adds two:
    and the rest are added, as labelled optional arguments, when a port
    pulls them. It has no placeholder of its own, so `param:` does not
    exist.
+
+   *Amended 2026-12-16 (#514): `show` is added, pulled by #456: `show:`
+   between `create:` and `destroy:`, `(Request, Q) -> any
+   AsyncResponseEncodable`, at `GET <parent base>/:<parent param>/<name>`;
+   `path(_:)` asserts that any of the three is declared.*
 3. **`NestedMember<C, Q, P>`: one custom write on a member of a
    `NestedResources<_, Q, P>`.** `NestedMember(of: parent, post: segment,
    action)`, where `action` is `(Request, Q, P) -> FormOutcome`. It serves

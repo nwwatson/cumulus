@@ -1,12 +1,13 @@
 import Vapor
 
 /// A thing there is one of per member of a ``Resources``, such as a reader's
-/// love on a post: `create` and `destroy` routes under the parent's member
-/// path, and their path helper.
+/// love on a post: `create`, `show` and `destroy` routes under the parent's
+/// member path, and their path helper.
 ///
 /// Rails analogue:
 /// `resources :posts do resource :love, only: [:create, :destroy] end`,
-/// with `post_love_path(post)`.
+/// with `post_love_path(post)`; a read page is
+/// `resource :dashboard, only: [:show]`, with `post_dashboard_path(post)`.
 ///
 /// ```swift
 /// static let posts = Resources(param: "slug", index: PostsController.index, show: PostsController.show)
@@ -15,16 +16,20 @@ import Vapor
 ///     create: LovesController.create,
 ///     destroy: LovesController.destroy)
 /// Routes.love.path(post.slug)  // "/posts/<slug>/love"
+/// static let dashboard = NestedResource("dashboard", under: posts, show: DashboardController.show)
 /// ```
 ///
-/// It serves `POST` (create) and `DELETE` (destroy) at
-/// `<parent base>/:<parent param>/<name>` (ADR 0064 decision 2). Both actions
-/// take the parent's value, `(Request, Q) -> any WriteResponse` (a
-/// ``FormOutcome``, or a ``JSONResponse``, ADR 0070); a value that does
-/// not parse is a 404 before any filter runs. The URL has no placeholder of
-/// its own, so there is no `param:`. The name is written out because Cumulus
-/// has no singularizer (ADR 0027 decision 1); it is literal and a `/` in it
-/// makes more than one segment.
+/// It serves `POST` (create), `GET` (show) and `DELETE` (destroy) at
+/// `<parent base>/:<parent param>/<name>` (ADR 0064 decision 2). Every action
+/// takes the parent's value: `show` is `(Request, Q) -> any
+/// AsyncResponseEncodable` (an action declared `-> some
+/// AsyncResponseEncodable` is accepted) and needs no form token; `create` and
+/// `destroy` are `(Request, Q) -> any WriteResponse` (a ``FormOutcome``, or a
+/// ``JSONResponse``, ADR 0070). A value that does not parse is a 404 before
+/// any filter runs. The URL has no placeholder of its own, so there is no
+/// `param:`. The name is written out because Cumulus has no singularizer
+/// (ADR 0027 decision 1); it is literal and a `/` in it makes more than one
+/// segment.
 ///
 /// A browser form reaches `destroy` with a POST whose URL-encoded body has
 /// `_method=delete` (ADR 0027 decision 2). Both writes check the form token
@@ -32,8 +37,8 @@ import Vapor
 /// those of the group the route is listed in, not the parent's: list it
 /// beside the parent.
 ///
-/// Only `create` and `destroy` exist; the other actions are added when a
-/// port needs them.
+/// `new`, `edit` and `update` do not exist; they are added when a port needs
+/// them (ADR 0064 decision 2).
 public struct NestedResource<C: Controller, Q: LosslessStringConvertible & Sendable>: RouteContent {
     /// The parent's base: its namespace's segments, then its own.
     let base: [String]
@@ -42,18 +47,20 @@ public struct NestedResource<C: Controller, Q: LosslessStringConvertible & Senda
     /// The literal segments after the parent's value.
     let name: [String]
     let create: (@Sendable (Request, Q) async throws -> Response)?
+    let show: (@Sendable (Request, Q) async throws -> Response)?
     let destroy: (@Sendable (Request, Q) async throws -> Response)?
     let file: String
     let line: Int
 
     /// Serves, under `<parent>/:<parent param>/<name>`: `create` at `POST`,
-    /// `destroy` at `DELETE`. Leave an action out and its route does not
-    /// exist. `name` is literal. `file` and `line` locate the declaration in
-    /// `app.cumulus.routeTable`.
+    /// `show` at `GET`, `destroy` at `DELETE`. Leave an action out and its
+    /// route does not exist. `name` is literal. `file` and `line` locate the
+    /// declaration in `app.cumulus.routeTable`.
     public init<Parent: Controller>(
         _ name: String,
         under parent: Resources<Parent, Q>,
         create: (@Sendable (C) -> @Sendable (Request, Q) async throws -> any WriteResponse)? = nil,
+        show: (@Sendable (C) -> @Sendable (Request, Q) async throws -> any AsyncResponseEncodable)? = nil,
         destroy: (@Sendable (C) -> @Sendable (Request, Q) async throws -> any WriteResponse)? = nil,
         file: String = #fileID, line: Int = #line
     ) {
@@ -62,6 +69,7 @@ public struct NestedResource<C: Controller, Q: LosslessStringConvertible & Senda
         self.parentParam = parent.param
         self.name = name.split(separator: "/").map(String.init)
         self.create = create.map { RouteHandler.bind($0, to: controller) }
+        self.show = show.map { RouteHandler.bind($0, to: controller) }
         self.destroy = destroy.map { RouteHandler.bind($0, to: controller) }
         self.file = file
         self.line = line
@@ -71,7 +79,8 @@ public struct NestedResource<C: Controller, Q: LosslessStringConvertible & Senda
     /// `/posts/hello-world/love`. Rails analogue: `post_love_path(post)`. In
     /// debug builds, asserts that an action is served there.
     public func path(_ parent: Q) -> RoutePath {
-        assert(create != nil || destroy != nil, "\(C.self) has no action in this NestedResource")
+        assert(
+            create != nil || show != nil || destroy != nil, "\(C.self) has no action in this NestedResource")
         return RoutePath.joining(base + [RoutePath.encodeSegment(parent.description)] + name)
     }
 
@@ -100,6 +109,7 @@ public struct NestedResource<C: Controller, Q: LosslessStringConvertible & Senda
         let destroyHandler = member(destroy)
         let post = MethodOverride.handler(create: createHandler, destroy: destroyHandler)
         if createHandler != nil { add(.POST, "create", post) }
+        if let showHandler = member(show) { add(.GET, "show", showHandler) }
         if let destroyHandler { add(.DELETE, "destroy", destroyHandler) }
         if createHandler == nil && destroyHandler != nil { add(.POST, nil, post) }
     }

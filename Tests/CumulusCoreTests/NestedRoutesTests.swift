@@ -85,6 +85,32 @@ struct StarsController: Controller {
     }
 }
 
+/// A show-only singular resource under an `Int`-keyed parent.
+struct PostDashboardController: Controller {
+    func show(_ req: Request, draftID: Int) async throws -> String {
+        req.adminLog("dashboard \(draftID)")
+        return "dashboard \(draftID)"
+    }
+}
+
+/// A singular resource with all three actions.
+struct BookmarksController: Controller {
+    func create(_ req: Request, slug: String) async throws -> FormOutcome {
+        req.adminLog("bookmark \(slug)")
+        return .redirect(to: NestedRoutes.posts.path(slug))
+    }
+
+    func show(_ req: Request, slug: String) async throws -> String {
+        req.adminLog("bookmarked \(slug)")
+        return "bookmarked \(slug)"
+    }
+
+    func destroy(_ req: Request, slug: String) async throws -> FormOutcome {
+        req.adminLog("unbookmark \(slug)")
+        return .redirect(to: NestedRoutes.posts.path(slug))
+    }
+}
+
 // MARK: Tables
 
 /// The shape of Prose's loves, comments and post versions (ADR 0064).
@@ -140,6 +166,21 @@ private enum EdgeNestedRoutes: RouteDefinition {
         like
         star
         restoreNow
+    }
+}
+
+private enum SingularShowRoutes: RouteDefinition {
+    static let dashboard = NestedResource(
+        "dashboard", under: NestedRoutes.drafts, show: PostDashboardController.show)
+    static let bookmark = NestedResource(
+        "bookmark", under: NestedRoutes.posts, create: BookmarksController.create,
+        show: BookmarksController.show, destroy: BookmarksController.destroy)
+
+    static var body: some RouteContent {
+        CumulusCore.Group(before: Note("A")) {
+            dashboard
+            bookmark
+        }
     }
 }
 
@@ -408,6 +449,87 @@ struct NestedRoutesTests {
                 method, "/admin/drafts/4/my/star", headers: browser.headers,
                 afterResponse: { response in #expect(response.status == .seeOther) })
             #expect(log.all == [method == .POST ? "star 4" : "unstar 4"])
+        }
+    }
+
+    @Test("a show-only singular resource serves GET with the parent's value, and has a path")
+    func nestedSingularShowAlone() async throws {
+        #expect(SingularShowRoutes.dashboard.path(4).description == "/admin/drafts/4/dashboard")
+        try await withAdminRoutes(SingularShowRoutes.self) { app, log in
+            try await app.testing().test(
+                .GET, "/admin/drafts/4/dashboard",
+                afterResponse: { response in
+                    #expect(response.status == .ok)
+                    #expect(response.body.string == "dashboard 4")
+                })
+            #expect(log.all == ["A", "dashboard 4"])
+            try await app.testing().test(
+                .GET, "/admin/drafts/x/dashboard",
+                afterResponse: { response in #expect(response.status == .notFound) })
+            #expect(log.all == ["A", "dashboard 4"])
+
+            let browser = try await formTokenBrowser(app.testing())
+            for method in [HTTPMethod.POST, .DELETE] {
+                try await app.testing().test(
+                    method, "/admin/drafts/4/dashboard", headers: browser.headers,
+                    afterResponse: { response in #expect(response.status == .notFound) })
+            }
+            try await app.testing().test(
+                .POST, "/admin/drafts/4/dashboard",
+                headers: formTokenHeaders(browser, contentType: "application/x-www-form-urlencoded"),
+                body: ByteBuffer(string: "_method=delete"),
+                afterResponse: { response in #expect(response.status == .notFound) })
+            #expect(log.all == ["A", "dashboard 4"])
+            #expect(
+                app.routes.all.map(\.description).filter { $0.hasSuffix("/dashboard") }
+                    == ["GET /admin/drafts/:id/dashboard"])
+        }
+    }
+
+    @Test("the table lists show between create and destroy, and it checks no form token")
+    func nestedSingularShowRows() async throws {
+        try await withAdminRoutes(SingularShowRoutes.self) { app, _ in
+            let rows = app.cumulus.routeTable.map { entry in
+                "\(entry.method.rawValue) \(entry.path) \(entry.controller) \(entry.action ?? "-")"
+                    + " \(entry.parameter ?? "-") \(entry.checksFormToken)"
+            }
+            #expect(
+                rows == [
+                    "GET /admin/drafts/:id/dashboard PostDashboardController show Int false",
+                    "POST /posts/:slug/bookmark BookmarksController create String true",
+                    "GET /posts/:slug/bookmark BookmarksController show String false",
+                    "DELETE /posts/:slug/bookmark BookmarksController destroy String true",
+                ])
+        }
+    }
+
+    @Test("show combines with create and destroy")
+    func nestedSingularShowWithWrites() async throws {
+        #expect(SingularShowRoutes.bookmark.path("a b").description == "/posts/a%20b/bookmark")
+        try await withAdminRoutes(SingularShowRoutes.self) { app, log in
+            try await app.testing().test(
+                .GET, "/posts/first/bookmark",
+                afterResponse: { response in
+                    #expect(response.status == .ok)
+                    #expect(response.body.string == "bookmarked first")
+                })
+
+            let browser = try await formTokenBrowser(app.testing())
+            for method in [HTTPMethod.POST, .DELETE] {
+                try await app.testing().test(
+                    method, "/posts/first/bookmark", headers: browser.headers,
+                    afterResponse: { response in #expect(response.status == .seeOther) })
+            }
+            try await app.testing().test(
+                .POST, "/posts/first/bookmark",
+                headers: formTokenHeaders(browser, contentType: "application/x-www-form-urlencoded"),
+                body: ByteBuffer(string: "_method=delete"),
+                afterResponse: { response in #expect(response.status == .seeOther) })
+            #expect(
+                log.all == [
+                    "A", "bookmarked first", "A", "bookmark first", "A", "unbookmark first", "A",
+                    "unbookmark first",
+                ])
         }
     }
 

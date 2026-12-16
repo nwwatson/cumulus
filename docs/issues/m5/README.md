@@ -460,6 +460,7 @@ Already folded into the facts above and into the drafts:
 - [x] #443 (16-view-sanitizer-attachments-and-embeds)
 - [ ] #496 — prose-swift: PostSanitizerTests and README keep tables; `.post` names its attachment kinds (follow-up from #443)
 - [x] #455 (28-port-traffic-and-growth-dashboards) — nwwatson/prose-swift#45
+- [x] #514 — Gap: `NestedResource` gains `show` (ADR 0064 decision 2), found planning #456 (before 29)
 - [ ] #456 (29-port-admin-dashboard-and-post-dashboard)
 
 **Wave 3: ports pulled by wave 2.**
@@ -539,7 +540,7 @@ draft with `depends_on` got a `## Blocked By` section. Bodies say
 | 26 | #453 | — |
 | 27 | #454 | — |
 | 28 | #455 | #454, #480 |
-| 29 | #456 | #454, #455, #480 |
+| 29 | #456 | #454, #455, #480, #514 |
 | 30 | #457 | #441 |
 | 31 | #458 | #457, #440, #447 |
 | 32 | #459 | #458, #453, #482 |
