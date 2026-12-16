@@ -1,0 +1,4 @@
+# Agent memory indexes are append-only lists that nearly every branch adds a
+# line to. The built-in union driver keeps both sides' lines instead of
+# conflicting. A line edited on both branches is kept twice.
+.claude/agent-memory/*/MEMORY.md merge=union
