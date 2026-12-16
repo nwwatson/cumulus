@@ -435,4 +435,5 @@ ADR 0031.
 2026-12-16 addendum: #476 deleted the importer, the `prose:export` script
 and prose-swift's `Tests/AppTests/Fixtures/prose-export/`. The fixture run
 above is history. `ProseExportRoundTripTests` stays, but it stays skipped
-unless an export is restored from git history.
+unless an export is restored from git history. The earlier sentence about
+running the test if M5 imports real content no longer applies (#476).

@@ -106,9 +106,9 @@ Epic #22's checklist was compared against three surveys on 2026-12-15.
   labels, setup and sessions.
 - Jobs: publish scheduled posts, newsletters (send and scheduled), post
   notifications and digests.
-- The importer (#122) carries six models only: identities, categories,
+- The importer (#122) carried six models only: identities, categories,
   tags, site setting, pages and posts, with original blobs copied to
-  `public/uploads/`.
+  `public/uploads/`. #476 deleted it.
 - Post bodies are a `<textarea>` of sanitized HTML. Images are
   `/uploads/…` paths with no upload path and no variants.
 - `compose.yaml` is the deploy, with no TLS proxy or backups.

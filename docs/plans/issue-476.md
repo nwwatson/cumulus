@@ -367,3 +367,32 @@ depends on four importer symbols across 19 files and one whole-document
 test must be rebuilt on fixtures; with six sessions editing the same
 README, `configure.swift`, `SiteSetting.swift` and test-support files,
 the rebase is the real cost. The label says `complexity:low`.
+
+## Amendment 1 (2026-12-16): review fixes
+
+The review of prose-swift#41 and cumulus#501 found one blocking item and five should-fix items, plus nits. The owner approved fixing all of them. These are comment, text and test-fixture edits only; app behaviour does not change.
+
+### prose-swift (`../prose-swift-476`, branch `issue-476-retire-importer`)
+1. **Blocking: `app/models/Page.swift:18`.** The `bodyPlain` comment says only the seeds build pages. #39's `app/models/Page+Write.swift` computes it on create and save (around line 94). Say so: `Page+Write` computes it from the body on every save, and seeded pages keep the value they were written with. Wrap the comment to 110 columns.
+2. **`app/models/Post+Write.swift:135`.** "as the M1 export's `toc` does": reword to describe the behaviour without the export (for example "as Prose's `toc` does"; check what the sentence compares against first).
+3. **Seed strings that promise an import.** The issue's scope allows removing importer references from seeds.
+   - `app/seeds/DevData.swift:6`: the comment saying the real import is M5.
+   - `app/seeds/DevPosts.swift:43`: the post text saying real content arrives with the import at cutover. Reword it so it promises nothing.
+   - `app/seeds/DevVersions.swift:20`: the same.
+   Before editing, grep `Tests`, `bin` and `script` for the exact strings and update any test that pins them. Keep slugs, titles and counts unchanged; `SeedsTests` and `bin/demo-m1` depend on them.
+4. **`app/models/Identity.swift:9–10`.** "when setup or an admin creates a user": only `Admin.SetupController` calls `Identity(staffNamed:)`. Say "when setup creates the first admin".
+5. **Feed/sitemap test: restore the `<lastmod>` truncation pin.** In the rebuilt byte-for-byte test in `Tests/AppTests/FeedsControllerTests.swift`, give the fixture post an `updatedAt` with sub-second `.999` (for example `…:26.999Z`). The expected `<lastmod>` stays at the whole second, which proves truncation rather than rounding. Change only the fixture date; the expected strings should not need to change. If they do, stop and report.
+6. **Nits.**
+   - Rewrap `app/filters/LoadAdminSite.swift:13` to 110 columns.
+   - `Tests/AppTests/Support/SiteTestDatabase.swift` header: replace "M1 has no delete API" with a true statement (the ODM has no collection drop, so tests use the one `db.mongo` escape hatch).
+
+### cumulus (this worktree, branch `issue-476-retire-prose-importer`)
+7. **`docs/security/html-sanitizer-audit.md:426–427`.** Extend the 2026-12-16 addendum by one clause: the earlier sentence about running the test if M5 imports real content no longer applies (#476).
+8. **`Tests/CumulusViewTests/Sanitizer/ProseExportRoundTripTests.swift:7–10`.** The doc comment: say the export script was deleted by #476 (prose-swift), so the test runs only against an export produced from git history. No code change.
+9. **`docs/issues/m5/README.md:109`.** Put "The importer (#122) carries six models only" in the past tense and note that #476 deleted it.
+
+### Verification (the orchestrator runs these)
+- `swift format lint` on changed prose-swift files.
+- prose-swift `bin/check` and `bin/demo-m1` (seed text changed).
+- cumulus `bin/check` (a test file's doc comment changed).
+- Each through `run-gated.sh` on a private Mongo.
