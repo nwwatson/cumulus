@@ -1,7 +1,8 @@
 # M5 expansion — ledger
 
 Produced by `/expand-milestone 5` (draft mode) on 2026-12-15. Epic #21 (M4)
-closed on 2026-12-16 after #404's demo. Nothing is filed yet. Files in this
+closed on 2026-12-16 after #404's demo. Filed 2026-12-15 as #428–#483 (see
+the filing record). Files in this
 directory with a YAML `title:` header are drafts; this file is the ledger
 that `file` mode updates.
 
@@ -295,62 +296,62 @@ are not reused).
 
 | Draft | Title | complexity | area | kind | needs-adr | depends on |
 |---|---|---|---|---|---|---|
-| 01-design-attachments-storage-and-variants | Design: attachments, storage and image variants | high | core, view, odm | api-design | **yes** | — |
-| 02-design-json-and-bearer-auth | Design: JSON responses, JSON bodies and bearer-token auth | high | core | api-design | **yes** | — |
-| 03-design-turbo-streams-over-websocket | Design: Turbo Streams over WebSocket (broadcasts) | high | core, view | api-design | **yes** | — |
-| 04-design-webhook-signature-verification | Design: inbound webhook signature verification | high | core | api-design | **yes** | — |
-| 05-design-encrypted-fields | Design: encrypted fields | high | odm | api-design | **yes** | — |
-| 06-design-streaming-http | Design: streaming outbound HTTP (SSE) | high | core | api-design | **yes** | — |
-| 07-design-sanitizer-attachments-and-embeds | Design: sanitizer for attachments and embeds | high | view | api-design | **yes** | — |
-| 08-queue-daily-recurring | Queue: `.daily` recurring cadence | low | queue | feature |  | — |
-| 09-core-multipart-forms | Core: multipart form decoding and file fields (per the ADR from draft 01; closes #230) | high | core | feature |  | 01 |
-| 10-core-attachments-and-storage | Core/ODM: attachments and the storage service (per the ADR from draft 01) | high | core, odm | feature |  | 01, 09 |
-| 11-risk-image-variants-with-vips | Risk: image variants with libvips in the container (Linux, timing, memory, WebP, failure modes) | high | view | risk |  | 01, 10 |
-| 12-core-json-and-bearer-auth | Core: JSON responses, JSON bodies, bearer-token auth and rate limiting (per the ADR from draft 02) | high | core | feature |  | 02 |
-| 13-core-websocket-turbo-streams | Core/View: Turbo Stream broadcasts over WebSocket (per the ADR from draft 03) | high | core, view | feature |  | 03 |
-| 14-core-webhook-signature-verification | Core: inbound webhook signature verification — Stripe HMAC and SendGrid ECDSA (per the ADR from draft 04) | high | core | feature |  | 04 |
-| 15-odm-encrypted-fields | ODM: encrypted fields for stored secrets (per the ADR from draft 05) | high | odm | feature |  | 05 |
-| 16-view-sanitizer-attachments-and-embeds | View: sanitizer preset for attachments and embeds, plus the M5 writer re-audit (per the ADR from draft 07) | high | view | feature |  | 07 |
-| 17-port-categories-admin-and-tag-picker | Port: categories admin and the post form's tag picker | medium | port | feature |  | — |
-| 18-port-pages-admin | Port: pages admin — list, write, autosave, publish and delete static pages | medium | port | feature |  | — |
-| 19-port-navigation-items | Port: navigation items — header, footer and social links, with their admin (move and reorder) | medium | port | feature |  | — |
-| 20-port-site-settings-admin | Port: site settings admin — name, appearance, typography, crawlers, OG image, currency and AI models | high | port | feature |  | 10 |
-| 21-port-newsletter-settings-and-email-branding | Port: newsletter settings — email branding, header logo, preheader, footer and social links | medium | port | feature |  | 10 |
-| 22-port-admin-profile-and-avatar | Port: admin profile — name, handle, Markdown bio, links and an avatar with square variants | medium | port | feature |  | 10, 11 |
-| 23-port-featured-image-upload-and-variants | Port: featured image upload and its responsive WebP variants (post page, OG, related posts, digest) | high | port | feature |  | 10, 11 |
-| 24-port-editor-layout-preview-and-drawer | Port: the full-screen editor layout — top bar, settings drawer (pin, tabs), post preview — and the mobile admin sidebar (#251) | medium | port | feature |  | — |
-| 25-port-x-and-youtube-embeds | Port: X and YouTube paste embeds — oEmbed lookup, stored embeds, and inserting them into a post body | medium | port | feature |  | — |
-| 26-port-post-visibility-and-paywall | Port: post visibility and the paywall — choose it in the admin, gate the page for members and staff, and stop the RSS and search leaks | high | port | feature |  | — |
-| 27-port-page-view-tracking | Port: page-view tracking — record each post view with a hashed IP, referrer source and UTM tags | medium | port | feature |  | — |
-| 28-port-traffic-and-growth-dashboards | Port: traffic and growth dashboards — views by day, sources, referrers, UTM, subscriber growth by month | medium | port | feature |  | 27, 54 |
-| 29-port-admin-dashboard-and-post-dashboard | Port: admin dashboard (stat cards, sparklines, top posts) and the per-post dashboard | medium | port | feature |  | 27, 28, 54 |
-| 30-design-stripe-integration | Design: Stripe integration — raw HTTP through Vapor's Client or a Swift Stripe library, with a pinned API version | high | port | api-design |  | 14 |
-| 31-port-membership-tiers-and-stripe-sync | Port: membership tiers admin, the Stripe product/price sync job, and its `membership_tiers` broadcast | high | port | feature |  | 30, 13, 20 |
-| 32-port-public-memberships-checkout-and-portal | Port: public memberships — pricing page, Stripe Checkout, success page and the billing portal | high | port | feature |  | 31, 26, 56 |
-| 33-port-stripe-webhook-and-daily-sync | Port: the Stripe webhook, `StripeWebhookJob`'s four events, and the daily `SyncStripeSubscriptionJob` | high | port | feature |  | 14, 08, 32 |
-| 34-port-memberships-admin-comps-and-revenue | Port: memberships admin (list, show, cancel), complimentary memberships, and the revenue dashboard | medium | port | feature |  | 31, 28 |
-| 35-port-api-tokens-admin | Port: API tokens — the `ApiToken` model and its admin page, with the raw token shown once and never stored or put in a cookie | high | port | feature |  | — |
-| 36-port-rest-api-v1 | Port: REST API v1 — posts (with publish, schedule, unpublish), categories, tags, site and assets, with bearer tokens, pagination headers, a 60/min rate limit and JSON errors | high | port | feature |  | 12, 35, 10, 57 |
-| 37-port-mcp-endpoint | Port: the MCP endpoint — stateless Streamable HTTP at /mcp with Prose's 14 tools, on the API's bearer tokens | high | port | feature |  | 35, 36, 23, 57 |
-| 38-port-passkeys | Port: passkeys — register and remove in the admin, and discoverable-credential sign-in on the admin sign-in page | high | port | feature |  | 12 |
-| 39-port-ai-chat | Port: AI chat per post — Anthropic Messages API streamed over the `chat_<id>` broadcast | high | port | feature |  | 06, 13, 20 |
-| 40-port-ai-featured-images | Port: AI featured images — suggest a prompt, generate with Imagen or gpt-image, broadcast on `post_<id>_ai_image` | high | port | feature |  | 39, 23 |
-| 41-port-sendgrid-event-webhook-and-newsletter-analytics | Port: SendGrid event webhook (ECDSA-verified) and newsletter open/click/bounce analytics | high | port | feature |  | 14, #370 |
-| 42-port-outgoing-webhooks | Port: outgoing webhooks — 9 events, HMAC-signed deliveries, SSRF guard with IP pinning, auto-disable | high | port | feature |  | 15 |
-| 43-port-exports | Port: exports — Markdown ZIP and JSON backups built by ExportJob, broadcast on `exports`, streamed to admins | high | port | feature |  | 10, 13 |
-| 44-port-reader-handles | Port: reader handles — handle rules, PATCH /handle and the availability check | low | port | feature |  | 12 |
-| 45-port-reading-list | Port: reading list — bookmarks in localStorage or the account, JSON endpoints and the import on sign-in | medium | port | feature |  | 12 |
-| 46-port-activitypub-actor-and-inbox | Port: ActivityPub actor, webfinger, collections and the HTTP-signed inbox (follows, likes, replies) | high | port | feature |  | 12, 15, 20, 42 |
-| 47-port-activitypub-post-federation | Port: ActivityPub post federation — Create/Update/Delete fan-out with a 2-minute coalesced Update | high | port | feature |  | 46, 55 |
-| 48-port-comment-replies-and-reply-mail | Port: comment replies, `notify_on_reply` and the reply mail, with a working, moderated unsubscribe | medium | port | feature |  | — |
-| 49-port-retire-the-importer | Port: retire the Prose importer and the Rails export script — there is no production data to move | low | port | chore |  | — |
-| 51-port-production-deploy | Port: production deploy for prose-swift — TLS proxy, host allow-list, secrets, storage, Mongo backups and a restore drill | high | port | feature |  | 10, 03, #388 |
-| 52-port-parity-inventory | Port: a parity inventory — every Prose route, job, mailer and screen mapped to prose-swift or a recorded drop | medium | port | chore |  | 51 |
-| 53-m5-demo-first-production-deploy | M5 demo: prose-swift's first production deploy, with every kept integration live — Rails Prose retired | high | port | chore |  | 51, 52 |
-| 54-odm-date-bucketed-and-distinct-counts | ODM: count per UTC day or month, and distinct counts per group — the second aggregation shape ADR 0013 §9 deferred | medium | odm | feature | **yes** | — |
-| 55-queue-public-delayed-enqueue | Queue: public delayed enqueue — `enqueue(_:at:)` for ActivityPub's coalesced Update | medium | queue | gap |  | — |
-| 56-core-off-site-redirect-outcome | Core: an off-site 303 from a form action — `FormOutcome.redirect(toExternal:)` for Stripe Checkout | medium | core | gap | **yes** | — |
-| 57-port-writers-edit-only-their-own-posts | Port: writers edit only their own posts — one post rule for the admin, the REST API and MCP | medium | port | feature |  | — |
+| #428 (01) | Design: attachments, storage and image variants | high | core, view, odm | api-design | **yes** | — |
+| #429 (02) | Design: JSON responses, JSON bodies and bearer-token auth | high | core | api-design | **yes** | — |
+| #430 (03) | Design: Turbo Streams over WebSocket (broadcasts) | high | core, view | api-design | **yes** | — |
+| #431 (04) | Design: inbound webhook signature verification | high | core | api-design | **yes** | — |
+| #432 (05) | Design: encrypted fields | high | odm | api-design | **yes** | — |
+| #433 (06) | Design: streaming outbound HTTP (SSE) | high | core | api-design | **yes** | — |
+| #434 (07) | Design: sanitizer for attachments and embeds | high | view | api-design | **yes** | — |
+| #435 (08) | Queue: `.daily` recurring cadence | low | queue | feature |  | — |
+| #436 (09) | Core: multipart form decoding and file fields (per the ADR from draft 01; closes #230) | high | core | feature |  | 01 |
+| #437 (10) | Core/ODM: attachments and the storage service (per the ADR from draft 01) | high | core, odm | feature |  | 01, 09 |
+| #438 (11) | Risk: image variants with libvips in the container (Linux, timing, memory, WebP, failure modes) | high | view | risk |  | 01, 10 |
+| #439 (12) | Core: JSON responses, JSON bodies, bearer-token auth and rate limiting (per the ADR from draft 02) | high | core | feature |  | 02 |
+| #440 (13) | Core/View: Turbo Stream broadcasts over WebSocket (per the ADR from draft 03) | high | core, view | feature |  | 03 |
+| #441 (14) | Core: inbound webhook signature verification — Stripe HMAC and SendGrid ECDSA (per the ADR from draft 04) | high | core | feature |  | 04 |
+| #442 (15) | ODM: encrypted fields for stored secrets (per the ADR from draft 05) | high | odm | feature |  | 05 |
+| #443 (16) | View: sanitizer preset for attachments and embeds, plus the M5 writer re-audit (per the ADR from draft 07) | high | view | feature |  | 07 |
+| #444 (17) | Port: categories admin and the post form's tag picker | medium | port | feature |  | — |
+| #445 (18) | Port: pages admin — list, write, autosave, publish and delete static pages | medium | port | feature |  | — |
+| #446 (19) | Port: navigation items — header, footer and social links, with their admin (move and reorder) | medium | port | feature |  | — |
+| #447 (20) | Port: site settings admin — name, appearance, typography, crawlers, OG image, currency and AI models | high | port | feature |  | 10 |
+| #448 (21) | Port: newsletter settings — email branding, header logo, preheader, footer and social links | medium | port | feature |  | 10 |
+| #449 (22) | Port: admin profile — name, handle, Markdown bio, links and an avatar with square variants | medium | port | feature |  | 10, 11 |
+| #450 (23) | Port: featured image upload and its responsive WebP variants (post page, OG, related posts, digest) | high | port | feature |  | 10, 11 |
+| #451 (24) | Port: the full-screen editor layout — top bar, settings drawer (pin, tabs), post preview — and the mobile admin sidebar (#251) | medium | port | feature |  | — |
+| #452 (25) | Port: X and YouTube paste embeds — oEmbed lookup, stored embeds, and inserting them into a post body | medium | port | feature |  | — |
+| #453 (26) | Port: post visibility and the paywall — choose it in the admin, gate the page for members and staff, and stop the RSS and search leaks | high | port | feature |  | — |
+| #454 (27) | Port: page-view tracking — record each post view with a hashed IP, referrer source and UTM tags | medium | port | feature |  | — |
+| #455 (28) | Port: traffic and growth dashboards — views by day, sources, referrers, UTM, subscriber growth by month | medium | port | feature |  | 27, 54 |
+| #456 (29) | Port: admin dashboard (stat cards, sparklines, top posts) and the per-post dashboard | medium | port | feature |  | 27, 28, 54 |
+| #457 (30) | Design: Stripe integration — raw HTTP through Vapor's Client or a Swift Stripe library, with a pinned API version | high | port | api-design |  | 14 |
+| #458 (31) | Port: membership tiers admin, the Stripe product/price sync job, and its `membership_tiers` broadcast | high | port | feature |  | 30, 13, 20 |
+| #459 (32) | Port: public memberships — pricing page, Stripe Checkout, success page and the billing portal | high | port | feature |  | 31, 26, 56 |
+| #460 (33) | Port: the Stripe webhook, `StripeWebhookJob`'s four events, and the daily `SyncStripeSubscriptionJob` | high | port | feature |  | 14, 08, 32 |
+| #461 (34) | Port: memberships admin (list, show, cancel), complimentary memberships, and the revenue dashboard | medium | port | feature |  | 31, 28 |
+| #462 (35) | Port: API tokens — the `ApiToken` model and its admin page, with the raw token shown once and never stored or put in a cookie | high | port | feature |  | — |
+| #463 (36) | Port: REST API v1 — posts (with publish, schedule, unpublish), categories, tags, site and assets, with bearer tokens, pagination headers, a 60/min rate limit and JSON errors | high | port | feature |  | 12, 35, 10, 57 |
+| #464 (37) | Port: the MCP endpoint — stateless Streamable HTTP at /mcp with Prose's 14 tools, on the API's bearer tokens | high | port | feature |  | 35, 36, 23, 57 |
+| #465 (38) | Port: passkeys — register and remove in the admin, and discoverable-credential sign-in on the admin sign-in page | high | port | feature |  | 12 |
+| #466 (39) | Port: AI chat per post — Anthropic Messages API streamed over the `chat_<id>` broadcast | high | port | feature |  | 06, 13, 20 |
+| #467 (40) | Port: AI featured images — suggest a prompt, generate with Imagen or gpt-image, broadcast on `post_<id>_ai_image` | high | port | feature |  | 39, 23 |
+| #468 (41) | Port: SendGrid event webhook (ECDSA-verified) and newsletter open/click/bounce analytics | high | port | feature |  | 14, #370 |
+| #469 (42) | Port: outgoing webhooks — 9 events, HMAC-signed deliveries, SSRF guard with IP pinning, auto-disable | high | port | feature |  | 15 |
+| #470 (43) | Port: exports — Markdown ZIP and JSON backups built by ExportJob, broadcast on `exports`, streamed to admins | high | port | feature |  | 10, 13 |
+| #471 (44) | Port: reader handles — handle rules, PATCH /handle and the availability check | low | port | feature |  | 12 |
+| #472 (45) | Port: reading list — bookmarks in localStorage or the account, JSON endpoints and the import on sign-in | medium | port | feature |  | 12 |
+| #473 (46) | Port: ActivityPub actor, webfinger, collections and the HTTP-signed inbox (follows, likes, replies) | high | port | feature |  | 12, 15, 20, 42 |
+| #474 (47) | Port: ActivityPub post federation — Create/Update/Delete fan-out with a 2-minute coalesced Update | high | port | feature |  | 46, 55 |
+| #475 (48) | Port: comment replies, `notify_on_reply` and the reply mail, with a working, moderated unsubscribe | medium | port | feature |  | — |
+| #476 (49) | Port: retire the Prose importer and the Rails export script — there is no production data to move | low | port | chore |  | — |
+| #477 (51) | Port: production deploy for prose-swift — TLS proxy, host allow-list, secrets, storage, Mongo backups and a restore drill | high | port | feature |  | 10, 03, #388 |
+| #478 (52) | Port: a parity inventory — every Prose route, job, mailer and screen mapped to prose-swift or a recorded drop | medium | port | chore |  | 51 |
+| #479 (53) | M5 demo: prose-swift's first production deploy, with every kept integration live — Rails Prose retired | high | port | chore |  | 51, 52 |
+| #480 (54) | ODM: count per UTC day or month, and distinct counts per group — the second aggregation shape ADR 0013 §9 deferred | medium | odm | feature | **yes** | — |
+| #481 (55) | Queue: public delayed enqueue — `enqueue(_:at:)` for ActivityPub's coalesced Update | medium | queue | gap |  | — |
+| #482 (56) | Core: an off-site 303 from a form action — `FormOutcome.redirect(toExternal:)` for Stripe Checkout | medium | core | gap | **yes** | — |
+| #483 (57) | Port: writers edit only their own posts — one post rule for the admin, the REST API and MCP | medium | port | feature |  | — |
 
 **Counts:**
 - 56 drafts: 35 high, 18 medium, 3 low.
@@ -398,78 +399,154 @@ Already folded into the facts above and into the drafts:
 - [x] Owner decisions 1–5 recorded in this ledger (2026-12-15; nothing dropped)
 - [x] The `es` locale: out; English only (2026-12-15)
 **Wave 1: no dependencies; start together.** These are the designs, the two small gaps and the ports that need no new framework.
-- [ ] 01-design-attachments-storage-and-variants — `/design-api`
-- [ ] 02-design-json-and-bearer-auth — `/design-api` (includes the shared rate limiter)
-- [ ] 03-design-turbo-streams-over-websocket — `/design-api` (SSE or WebSocket; broker)
-- [ ] 04-design-webhook-signature-verification — `/design-api`
-- [ ] 05-design-encrypted-fields — `/design-api` (per-record secrets for 42 and 46; not settings keys, decision 5)
-- [ ] 06-design-streaming-http — `/design-api` (may end "app code, not framework")
-- [ ] 07-design-sanitizer-attachments-and-embeds — `/design-api`
-- [ ] 54-odm-date-bucketed-and-distinct-counts — `/design-api` (extends 0013)
-- [ ] 56-core-off-site-redirect-outcome — `/design-api` (extends 0027)
-- [ ] 08-queue-daily-recurring
-- [ ] 55-queue-public-delayed-enqueue — addendum to ADR 0040 §11
-- [ ] 49-port-retire-the-importer — any time
-- [ ] 17-port-categories-admin-and-tag-picker
-- [ ] 18-port-pages-admin
-- [ ] 19-port-navigation-items
-- [ ] 24-port-editor-layout-preview-and-drawer
+- [ ] #428 (01-design-attachments-storage-and-variants) — `/design-api`
+- [ ] #429 (02-design-json-and-bearer-auth) — `/design-api` (includes the shared rate limiter)
+- [ ] #430 (03-design-turbo-streams-over-websocket) — `/design-api` (SSE or WebSocket; broker)
+- [ ] #431 (04-design-webhook-signature-verification) — `/design-api`
+- [ ] #432 (05-design-encrypted-fields) — `/design-api` (per-record secrets for 42 and 46; not settings keys, decision 5)
+- [ ] #433 (06-design-streaming-http) — `/design-api` (may end "app code, not framework")
+- [ ] #434 (07-design-sanitizer-attachments-and-embeds) — `/design-api`
+- [ ] #480 (54-odm-date-bucketed-and-distinct-counts) — `/design-api` (extends 0013)
+- [ ] #482 (56-core-off-site-redirect-outcome) — `/design-api` (extends 0027)
+- [ ] #435 (08-queue-daily-recurring)
+- [ ] #481 (55-queue-public-delayed-enqueue) — addendum to ADR 0040 §11
+- [ ] #476 (49-port-retire-the-importer) — any time
+- [ ] #444 (17-port-categories-admin-and-tag-picker)
+- [ ] #445 (18-port-pages-admin)
+- [ ] #446 (19-port-navigation-items)
+- [ ] #451 (24-port-editor-layout-preview-and-drawer)
 - [ ] #251 — mobile admin sidebar (closed by 24's PR)
-- [ ] 25-port-x-and-youtube-embeds
-- [ ] 26-port-post-visibility-and-paywall
-- [ ] 27-port-page-view-tracking
-- [ ] 35-port-api-tokens-admin
-- [ ] 57-port-writers-edit-only-their-own-posts (before 36, 37)
-- [ ] 48-port-comment-replies-and-reply-mail
+- [ ] #452 (25-port-x-and-youtube-embeds)
+- [ ] #453 (26-port-post-visibility-and-paywall)
+- [ ] #454 (27-port-page-view-tracking)
+- [ ] #462 (35-port-api-tokens-admin)
+- [ ] #483 (57-port-writers-edit-only-their-own-posts) (before 36, 37)
+- [ ] #475 (48-port-comment-replies-and-reply-mail)
 
 **Wave 2: framework builds, as each ADR lands.**
-- [ ] 09-core-multipart-forms
+- [ ] #436 (09-core-multipart-forms)
 - [ ] #230 — `_method` from multipart bodies (closed by 09)
-- [ ] 10-core-attachments-and-storage
-- [ ] 11-risk-image-variants-with-vips
-- [ ] 12-core-json-and-bearer-auth
-- [ ] 13-core-websocket-turbo-streams
-- [ ] 14-core-webhook-signature-verification
-- [ ] 15-odm-encrypted-fields
-- [ ] 16-view-sanitizer-attachments-and-embeds
-- [ ] 28-port-traffic-and-growth-dashboards
-- [ ] 29-port-admin-dashboard-and-post-dashboard
+- [ ] #437 (10-core-attachments-and-storage)
+- [ ] #438 (11-risk-image-variants-with-vips)
+- [ ] #439 (12-core-json-and-bearer-auth)
+- [ ] #440 (13-core-websocket-turbo-streams)
+- [ ] #441 (14-core-webhook-signature-verification)
+- [ ] #442 (15-odm-encrypted-fields)
+- [ ] #443 (16-view-sanitizer-attachments-and-embeds)
+- [ ] #455 (28-port-traffic-and-growth-dashboards)
+- [ ] #456 (29-port-admin-dashboard-and-post-dashboard)
 
 **Wave 3: ports pulled by wave 2.**
-- [ ] 20-port-site-settings-admin
-- [ ] 21-port-newsletter-settings-and-email-branding
-- [ ] 22-port-admin-profile-and-avatar
-- [ ] 23-port-featured-image-upload-and-variants
+- [ ] #447 (20-port-site-settings-admin)
+- [ ] #448 (21-port-newsletter-settings-and-email-branding)
+- [ ] #449 (22-port-admin-profile-and-avatar)
+- [ ] #450 (23-port-featured-image-upload-and-variants)
 - [ ] #255 — the Lexxy editor (after 10, 16, 25)
-- [ ] 36-port-rest-api-v1
-- [ ] 38-port-passkeys
-- [ ] 44-port-reader-handles
-- [ ] 45-port-reading-list
+- [ ] #463 (36-port-rest-api-v1)
+- [ ] #465 (38-port-passkeys)
+- [ ] #471 (44-port-reader-handles)
+- [ ] #472 (45-port-reading-list)
 
 **Wave 4: money.**
-- [ ] 30-design-stripe-integration
-- [ ] 31-port-membership-tiers-and-stripe-sync
-- [ ] 32-port-public-memberships-checkout-and-portal
-- [ ] 33-port-stripe-webhook-and-daily-sync
-- [ ] 34-port-memberships-admin-comps-and-revenue
+- [ ] #457 (30-design-stripe-integration)
+- [ ] #458 (31-port-membership-tiers-and-stripe-sync)
+- [ ] #459 (32-port-public-memberships-checkout-and-portal)
+- [ ] #460 (33-port-stripe-webhook-and-daily-sync)
+- [ ] #461 (34-port-memberships-admin-comps-and-revenue)
 
 **Wave 5: integrations.**
-- [ ] 37-port-mcp-endpoint
-- [ ] 39-port-ai-chat
-- [ ] 40-port-ai-featured-images
+- [ ] #464 (37-port-mcp-endpoint)
+- [ ] #466 (39-port-ai-chat)
+- [ ] #467 (40-port-ai-featured-images)
 - [ ] #370 — Mail custom metadata (before 41)
-- [ ] 41-port-sendgrid-event-webhook-and-newsletter-analytics
-- [ ] 42-port-outgoing-webhooks
-- [ ] 43-port-exports
-- [ ] 46-port-activitypub-actor-and-inbox
-- [ ] 47-port-activitypub-post-federation
+- [ ] #468 (41-port-sendgrid-event-webhook-and-newsletter-analytics)
+- [ ] #469 (42-port-outgoing-webhooks)
+- [ ] #470 (43-port-exports)
+- [ ] #473 (46-port-activitypub-actor-and-inbox)
+- [ ] #474 (47-port-activitypub-post-federation)
 
 **Wave 6: production.**
 - [ ] #346 — MongoKitten upstream report (any time)
 - [ ] #254 — `parameterize`: triage into or out of M5
 - [ ] #388 — fresh database answers 500 (blocks 51)
-- [ ] 51-port-production-deploy
-- [ ] 52-port-parity-inventory
-- [ ] 53-m5-demo-first-production-deploy — run the milestone demo
+- [ ] #477 (51-port-production-deploy)
+- [ ] #478 (52-port-parity-inventory)
+- [ ] #479 (53-m5-demo-first-production-deploy) — run the milestone demo
 - [ ] Tick epic #22 and close it
 - [ ] Next: PRD §5 has no M6. After the first production deploy, decide what the ladder becomes (a PLAN.md update)
+
+## Filing record
+
+Filed 2026-12-15 by `/expand-milestone 5 file`, from the drafts at
+`2bdfbe9` (PR #427). Each body is the draft's body unchanged, with the
+frontmatter labels and the `M5 — The long tail` milestone applied. Each
+draft with `depends_on` got a `## Blocked By` section. Bodies say
+"draft NN"; this table maps those numbers to issues.
+
+| Draft | Issue | Blocked by |
+|---|---|---|
+| 01 | #428 | — |
+| 02 | #429 | — |
+| 03 | #430 | — |
+| 04 | #431 | — |
+| 05 | #432 | — |
+| 06 | #433 | — |
+| 07 | #434 | — |
+| 08 | #435 | — |
+| 09 | #436 | #428 |
+| 10 | #437 | #428, #436 |
+| 11 | #438 | #428, #437 |
+| 12 | #439 | #429 |
+| 13 | #440 | #430 |
+| 14 | #441 | #431 |
+| 15 | #442 | #432 |
+| 16 | #443 | #434 |
+| 17 | #444 | — |
+| 18 | #445 | — |
+| 19 | #446 | — |
+| 20 | #447 | #437 |
+| 21 | #448 | #437 |
+| 22 | #449 | #437, #438 |
+| 23 | #450 | #437, #438 |
+| 24 | #451 | — |
+| 25 | #452 | — |
+| 26 | #453 | — |
+| 27 | #454 | — |
+| 28 | #455 | #454, #480 |
+| 29 | #456 | #454, #455, #480 |
+| 30 | #457 | #441 |
+| 31 | #458 | #457, #440, #447 |
+| 32 | #459 | #458, #453, #482 |
+| 33 | #460 | #441, #435, #459 |
+| 34 | #461 | #458, #455 |
+| 35 | #462 | — |
+| 36 | #463 | #439, #462, #437, #483 |
+| 37 | #464 | #462, #463, #450, #483 |
+| 38 | #465 | #439 |
+| 39 | #466 | #433, #440, #447 |
+| 40 | #467 | #466, #450 |
+| 41 | #468 | #441, #370 |
+| 42 | #469 | #442 |
+| 43 | #470 | #437, #440 |
+| 44 | #471 | #439 |
+| 45 | #472 | #439 |
+| 46 | #473 | #439, #442, #447, #469 |
+| 47 | #474 | #473, #481 |
+| 48 | #475 | — |
+| 49 | #476 | — |
+| 51 | #477 | #437, #430, #388 |
+| 52 | #478 | #477 |
+| 53 | #479 | #477, #478 |
+| 54 | #480 | — |
+| 55 | #481 | — |
+| 56 | #482 | — |
+| 57 | #483 | — |
+
+Draft 50 was deleted before filing (no real Prose content exists), so it
+has no issue.
+
+**Epic #22** was rewritten: its Tasks section groups every seed line with
+the issues that cover it (#428–#483 and the carried-in #230, #251, #255,
+#254, #346, #370, #388).
+
+Re-running `file` must not re-create these.
