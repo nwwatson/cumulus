@@ -457,7 +457,7 @@ Already folded into the facts above and into the drafts:
 - [x] #442 (15-odm-encrypted-fields) — `EncryptedString` + `configureEncryption()` (ADR 0073)
 - [x] #443 (16-view-sanitizer-attachments-and-embeds)
 - [ ] #496 — prose-swift: PostSanitizerTests and README keep tables; `.post` names its attachment kinds (follow-up from #443)
-- [ ] #455 (28-port-traffic-and-growth-dashboards)
+- [x] #455 (28-port-traffic-and-growth-dashboards) — nwwatson/prose-swift#45
 - [ ] #456 (29-port-admin-dashboard-and-post-dashboard)
 
 **Wave 3: ports pulled by wave 2.**
