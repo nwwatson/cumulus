@@ -11,6 +11,8 @@
 /// - only allowlisted attributes, double-quoted, with `&`, `<`, `>`, `"`
 ///   escaped; under the comment policy every `a` starts with the fixed
 ///   `rel` and `target`;
+/// - `<action-text-attachment …>` only with attachment kinds, followed at
+///   once by its end tag (ADR 0075 decision 2);
 /// - nothing else: no comments, doctypes, raw-text or foreign elements.
 ///
 /// It is canonical, so a second pass over the output writes the same bytes
@@ -18,6 +20,8 @@
 struct SanitizerSerializer {
     let policy: SanitizerPolicy
     let embeds: [(host: [UInt8], pathPrefix: [UInt8])]
+    /// Usable attachment kind names (ADR 0075); empty keeps no attachment.
+    let attachments: Set<[UInt8]>
     let maximumDepth: Int
     let maximumBytes: Int
 
@@ -30,11 +34,12 @@ struct SanitizerSerializer {
     private var truncated = false
 
     init(
-        policy: SanitizerPolicy, embeds: [(host: [UInt8], pathPrefix: [UInt8])], maximumDepth: Int,
-        maximumBytes: Int
+        policy: SanitizerPolicy, embeds: [(host: [UInt8], pathPrefix: [UInt8])], attachments: Set<[UInt8]>,
+        maximumDepth: Int, maximumBytes: Int
     ) {
         self.policy = policy
         self.embeds = embeds
+        self.attachments = attachments
         self.maximumDepth = maximumDepth
         self.maximumBytes = maximumBytes
     }
@@ -42,10 +47,11 @@ struct SanitizerSerializer {
     /// Runs the pass over `html`.
     static func run(
         _ html: String, policy: SanitizerPolicy, embeds: [(host: [UInt8], pathPrefix: [UInt8])],
-        maximumDepth: Int, maximumBytes: Int
+        attachments: Set<[UInt8]> = [], maximumDepth: Int, maximumBytes: Int
     ) -> (output: [UInt8], removals: [HTMLSanitizer.Removal]) {
         var pass = SanitizerSerializer(
-            policy: policy, embeds: embeds, maximumDepth: maximumDepth, maximumBytes: maximumBytes)
+            policy: policy, embeds: embeds, attachments: attachments, maximumDepth: maximumDepth,
+            maximumBytes: maximumBytes)
         pass.process(html)
         return (pass.output, pass.removals)
     }
@@ -153,6 +159,31 @@ struct SanitizerSerializer {
             }
             output += element
             return true
+        case .attachment where attachments.isEmpty:
+            // No kinds: exactly `.strip`, as before ADR 0075 (I3).
+            removals.append(.init(kind: .element(Self.string(name))))
+            return true
+        case .attachment:
+            // The element owns its content whether it is kept or dropped:
+            // everything to the matching end tag goes, unreported (I3, I9).
+            // `/>` does not close it.
+            defer { skipNested(name, isForeign: false, tokenizer: &tokenizer) }
+            guard openElements.count < maximumDepth,
+                let parsed = SanitizerAttachment.parse(attributes, kinds: attachments)
+            else {
+                removals.append(.init(kind: .element(Self.string(name))))
+                return true
+            }
+            var element: [UInt8] = [lessThan]
+            element += name
+            element += serializedAttributes(
+                attributes, on: name, omitting: parsed.id == nil ? nil : SanitizerAttachment.urlName)
+            element += Array("></action-text-attachment>".utf8)
+            guard output.count + element.count + closingBytes <= maximumBytes else {
+                return false
+            }
+            output += element
+            return true
         case .dropRawText:
             removals.append(.init(kind: .element(Self.string(name))))
             tokenizer.skipRawText(endingAt: name)
@@ -220,17 +251,19 @@ struct SanitizerSerializer {
     /// The kept attributes, each as ` name="value"`. The first occurrence of
     /// a name wins before it is validated (the HTML tokenizer's rule). Under
     /// the comment policy an `a` starts with the fixed `rel` and `target`
-    /// (ADR 0065 decision 3), whatever the input held.
-    private mutating func serializedAttributes(_ attributes: [HTMLAttribute], on element: [UInt8])
-        -> [UInt8]
-    {
+    /// (ADR 0065 decision 3), whatever the input held. An attribute named
+    /// `omitting` is dropped and reported (`url` on a referenced
+    /// attachment, ADR 0075 decision 2).
+    private mutating func serializedAttributes(
+        _ attributes: [HTMLAttribute], on element: [UInt8], omitting omitted: [UInt8]? = nil
+    ) -> [UInt8] {
         var written: [UInt8] = []
         if policy == .comment, element == Self.aName {
             written = Self.commentLinkAttributes
         }
         var seen = Set<[UInt8]>()
         for attribute in attributes {
-            guard seen.insert(attribute.name).inserted,
+            guard seen.insert(attribute.name).inserted, attribute.name != omitted,
                 let rule = SanitizerAllowlist.rule(forAttribute: attribute.name, on: element, policy: policy)
             else {
                 reportAttribute(attribute.name, on: element)
@@ -251,6 +284,14 @@ struct SanitizerSerializer {
                 kept = lowered == Self.lazyValue || lowered == Self.eagerValue ? lowered : nil
             case .headingID:
                 kept = SanitizerAllowlist.isHeadingID(value) ? value : nil
+            case .span:
+                kept = SanitizerAllowlist.isSpan(value) ? value : nil
+            case .reference:
+                kept = value  // checked by `SanitizerAttachment.parse` before we got here
+            case .contentType:
+                kept = SanitizerAttachment.validContentType(value)
+            case .presentation:
+                kept = value == SanitizerAttachment.galleryValue ? value : nil
             case .booleanAttribute:
                 kept = []
             case .allowList:
@@ -310,14 +351,16 @@ struct SanitizerSerializer {
 
     /// Attribute values: U+0000 removed; CR (only reachable as `&#13;`)
     /// becomes LF, since a raw CR would be folded on the next parse.
-    private static func withoutNULAndCR(_ value: [UInt8]) -> [UInt8] {
+    static func withoutNULAndCR(_ value: [UInt8]) -> [UInt8] {
         guard value.contains(where: { $0 == 0 || $0 == 0x0D }) else { return value }
         return value.compactMap { byte in
             byte == 0 ? nil : (byte == 0x0D ? 0x0A : byte)
         }
     }
 
-    private static func appendEscapedAttributeValue(_ value: [UInt8], to output: inout [UInt8]) {
+    /// Escapes `&`, `<`, `>` and `"` for a double-quoted attribute value.
+    /// Shared with `RichText.editorHTML`.
+    static func appendEscapedAttributeValue(_ value: [UInt8], to output: inout [UInt8]) {
         for byte in value {
             switch byte {
             case UInt8(ascii: "&"): output += ampEscape

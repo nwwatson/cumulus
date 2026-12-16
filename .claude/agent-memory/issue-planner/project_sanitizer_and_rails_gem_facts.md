@@ -75,3 +75,32 @@ byte-sensitive parsing to a runtime target. Related:
   `align`/`rowspan`/`colspan`; `<aside data-kind>` with `.parseAsides`;
   `<span data-attributes>` for inline attributes; headings carry no `id`.
 - prose-rails is a git checkout now (cite its commit, not only a sha256).
+
+## Attachments and tables (planned 2026-12-16, #443 / ADR 0075)
+
+- **An ADR's stored-HTML sample can contradict its own rule.** 0075's
+  ".post stores" sample reorders attributes although decision 2 says source
+  order; its `RichText.Attachment` sketch omits `filename`/`byteSize` that
+  decision 2 and ADR 0069's `Attachment(rebuiltFrom:)` need. Plan against
+  the rule, list each reading in the PR body.
+- **Widening the rich-text list moves pinned things outside the obvious
+  goldens:** `keptElementNames` is pinned to Rails' 43 + 2 by `railsTags`
+  (add a sibling list instead), `HTMLSanitizerTests` has a stripped-element
+  argument list, `CanonicalGrammarChecker.isName` admits only `a-z1-6`, the
+  property floors' measured figures are quoted in the audit doc, and
+  `tools/review/sanitizer-oracle/oracle.py` has its own allowlist copy.
+  Grep corpus inputs for the element: of 9 table-bearing lines only 4
+  changed (the rest sit inside dropped `<math>`).
+- A kept `iframe`'s content is dropped without a removal (`matchingIframe`
+  pins `removals == []`); "emitted empty, as an iframe is" inherits that.
+- `HTMLTokenizer.position` is readable, so a second reader (RichText) can
+  copy untouched bytes by range; do not normalize newlines when
+  pass-through must be byte-identical.
+- ADR 0031 carries "extended by"/"(done: …)" pointer notes for later ADRs;
+  that is the one edit an accepted ADR takes.
+- prose-swift pins sanitizer removals (`PostSanitizerTests`): a framework
+  allowlist change breaks it on its next cumulus bump — name it, don't fix
+  it from the framework issue.
+- Probed on 6.4.4 only: a method of a `Sendable` struct converts to an
+  `@escaping @Sendable` closure parameter; enum cases take defaulted
+  associated values.

@@ -427,7 +427,7 @@ Already folded into the facts above and into the drafts:
 - [x] #432 (05-design-encrypted-fields) — `/design-api` (per-record secrets for 42 and 46; not settings keys, decision 5) → ADR 0073 accepted
 - [x] #433 (06-design-streaming-http) — `/design-api` (may end "app code, not framework") → ADR 0074 accepted
 - [x] #434 (07-design-sanitizer-attachments-and-embeds) — `/design-api` → ADR 0075 accepted
-- [ ] #480 (54-odm-date-bucketed-and-distinct-counts) — `/design-api` (extends 0013); ADR 0076 accepted, build next
+- [x] #480 (54-odm-date-bucketed-and-distinct-counts) — ADR 0076 accepted; built
 - [ ] #482 (56-core-off-site-redirect-outcome) — `/design-api` (extends 0027); ADR 0077 accepted, build next
 - [x] #435 (08-queue-daily-recurring)
 - [ ] #481 (55-queue-public-delayed-enqueue) — addendum to ADR 0040 §11
@@ -455,7 +455,8 @@ Already folded into the facts above and into the drafts:
 - [ ] #440 (13-core-websocket-turbo-streams)
 - [ ] #441 (14-core-webhook-signature-verification)
 - [ ] #442 (15-odm-encrypted-fields)
-- [ ] #443 (16-view-sanitizer-attachments-and-embeds)
+- [x] #443 (16-view-sanitizer-attachments-and-embeds)
+- [ ] #496 — prose-swift: PostSanitizerTests and README keep tables; `.post` names its attachment kinds (follow-up from #443)
 - [ ] #455 (28-port-traffic-and-growth-dashboards)
 - [ ] #456 (29-port-admin-dashboard-and-post-dashboard)
 

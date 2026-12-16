@@ -24,6 +24,21 @@ enum SanitizerPolicy: Sendable {
 /// `docs/security/html-sanitizer-audit.md` ("The comment preset" for the
 /// second). Adding to either is a change to an accepted decision: it needs
 /// an `extends 0031` record.
+///
+/// ADR 0075 (extends 0031, #443) added, to the rich-text policy only:
+///
+/// - the table elements `table thead tbody tfoot tr th td caption`
+///   (`tableElementNames`), with `colspan` and `rowspan` on `th` and `td`
+///   (1 to 4 digits, at most 1000); `colgroup` and `col` stay stripped;
+/// - `<action-text-attachment>` (`attachmentElementName`), kept only by a
+///   sanitizer whose `attachments` set is non-empty, emitted empty, with
+///   its own attribute table (`attachmentAttributes`: `sgid content-type url
+///   caption alt filename filesize width height presentation`) and none of
+///   the global attributes; `url` only on a remote image (no `sgid`);
+///   `content-type` may be `image/*` (ADR 0075's amendment of 2026-12-16).
+///
+/// `class` stays global (ADR 0075 decision 8). `style`, every `data-*`,
+/// `srcset`, `sizes` and `decoding` stay dropped.
 enum SanitizerAllowlist {
     /// Elements kept with their content: Rails' default safelist plus
     /// `figure` and `figcaption` (45 names).
@@ -32,6 +47,16 @@ enum SanitizerAllowlist {
         "dfn", "div", "dl", "dt", "em", "figcaption", "figure", "h1", "h2", "h3", "h4", "h5", "h6", "hr",
         "i", "img", "ins", "kbd", "li", "mark", "ol", "p", "pre", "samp", "small", "span", "strong", "sub",
         "sup", "time", "tt", "ul", "var",
+    ]
+
+    /// Table structure, kept by the rich-text policy only (ADR 0075 decision
+    /// 8, owner 2026-12-15). Kept apart from `keptElementNames`, which stays
+    /// Rails' default list plus `figure` and `figcaption`. `colgroup` and
+    /// `col` are not listed: they carry only Lexxy's `style` widths, so they
+    /// are stripped. Nothing enforces table context: a stray `<td>` is
+    /// written as it came.
+    static let tableElementNames: [String] = [
+        "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption",
     ]
 
     /// Kept elements that have no end tag.
@@ -54,6 +79,11 @@ enum SanitizerAllowlist {
         case keep(isVoid: Bool)
         /// `iframe`: kept only when its `src` matches an `Embed`.
         case iframe
+        /// `action-text-attachment` (ADR 0075 decision 2): with no
+        /// attachment kinds, `.strip`; otherwise kept empty when its
+        /// reference is usable, else dropped, its content discarded either
+        /// way.
+        case attachment
         /// Remove the tag and its raw text up to the end tag.
         case dropRawText
         /// `plaintext`: remove everything to the end of input.
@@ -79,7 +109,11 @@ enum SanitizerAllowlist {
         for name in keptElementNames {
             rules[Array(name.utf8)] = .keep(isVoid: voidElementNames.contains(name))
         }
+        for name in tableElementNames {
+            rules[Array(name.utf8)] = .keep(isVoid: false)
+        }
         rules[Array("iframe".utf8)] = .iframe
+        rules[attachmentElementName] = .attachment
         return rules
     }()
 
@@ -127,6 +161,18 @@ enum SanitizerAllowlist {
         /// `iframe src`: checked against the embeds before the element is
         /// kept, then written as it is.
         case embedSource
+        /// `sgid` on `action-text-attachment`: `<kind>:<id>`, checked by
+        /// `SanitizerAttachment` before the element is kept, then written as
+        /// it is.
+        case reference
+        /// `content-type` on `action-text-attachment`: checked by
+        /// `SanitizerAttachment`, written ASCII-lowercased.
+        case contentType
+        /// `presentation` on `action-text-attachment`: exactly `gallery`.
+        case presentation
+        /// `colspan` and `rowspan`: 1 to 4 ASCII digits whose value is at
+        /// most 1000, written as given (ADR 0075 decision 8).
+        case span
         /// `rel` and `target` on a comment `a`: written by the serializer
         /// with this value, never copied. An input value equal to it after
         /// ASCII lowercasing is not reported (ADR 0065 decision 3).
@@ -151,20 +197,38 @@ enum SanitizerAllowlist {
         "h2": ["id": .headingID],
         "h3": ["id": .headingID],
         "h4": ["id": .headingID],
+        "th": ["colspan": .span, "rowspan": .span],
+        "td": ["colspan": .span, "rowspan": .span],
         "iframe": [
             "src": .embedSource, "width": .digits, "height": .digits, "frameborder": .digits,
             "allowfullscreen": .booleanAttribute, "loading": .loading, "allow": .allowList,
         ],
     ]
 
+    /// The kept attachment element's name (ADR 0075 decision 2).
+    static let attachmentElementName = Array("action-text-attachment".utf8)
+
+    /// The attributes a kept `<action-text-attachment>` may keep (ADR 0075
+    /// decision 2). Its own table: `globalAttributeNames` do not apply.
+    /// `url` is written only on a remote image (no `sgid`).
+    static let attachmentAttributes: [String: AttributeRule] = [
+        "sgid": .reference, "content-type": .contentType, "url": .url(schemes: SanitizerURL.imageSchemes),
+        "caption": .text, "alt": .text, "filename": .text, "filesize": .digits, "width": .digits,
+        "height": .digits, "presentation": .presentation,
+    ]
+
     static func rule(forAttribute name: [UInt8], on element: [UInt8], policy: SanitizerPolicy)
         -> AttributeRule?
     {
         switch policy {
+        case .richText where element == attachmentElementName: attachmentAttributeRules[name]
         case .richText: attributeRules[element]?[name] ?? globalAttributeRules[name]
         case .comment: commentAttributeRules[element]?[name] ?? commentGlobalAttributeRules[name]
         }
     }
+
+    private static let attachmentAttributeRules: [[UInt8]: AttributeRule] = Dictionary(
+        uniqueKeysWithValues: attachmentAttributes.map { (Array($0.key.utf8), $0.value) })
 
     private static let globalAttributeRules: [[UInt8]: AttributeRule] = Dictionary(
         uniqueKeysWithValues: globalAttributeNames.map { (Array($0.utf8), AttributeRule.text) })
@@ -225,6 +289,18 @@ enum SanitizerAllowlist {
         "accelerometer", "autoplay", "clipboard-write", "encrypted-media", "gyroscope",
         "picture-in-picture", "web-share",
     ].map { Array($0.utf8) }
+
+    /// ADR 0075 decision 8: `colspan` and `rowspan` are 1 to 4 ASCII digits
+    /// whose value is at most 1000.
+    static func isSpan(_ value: [UInt8]) -> Bool {
+        guard (1...4).contains(value.count) else { return false }
+        var number = 0
+        for byte in value {
+            guard (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte) else { return false }
+            number = number * 10 + Int(byte - UInt8(ascii: "0"))
+        }
+        return number <= 1000
+    }
 
     /// Decision 3: what Prose's `TocExtractor#generate_id` produces.
     static func isHeadingID(_ value: [UInt8]) -> Bool {

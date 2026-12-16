@@ -74,4 +74,5 @@
 - [Increment probes](cumulus-increment-probes.md) — #392 (ADR 0066 `.increment`) no Blocking; review from a running gate log, double-increment arm unpinned, no GitHub milestones.
 - [Autosave JSON outcome probes](cumulus-autosave-json-outcome-probes.md) — #403 (ADR 0063 d6 `json:` twin + prose-swift autosave): framework clean; copied `preventSubmit` kills the kept Save button, stale slug siblings after replaceState.
 - [API token port probes](cumulus-api-token-port-probes.md) — #462 (prose-swift #38) two Blocking: `data-turbo-temporary` on a stream target dies after Back; static Turbo + headless Chrome probe recipe.
+- [Sanitizer attachment probes](cumulus-sanitizer-attachment-probes.md) — #494 (#443, ADR 0075) no Blocking; two-commit standalone swiftc differential for "preset unchanged", RichText invariants, unreported swallowed content.
 - [Fresh-db default probes](cumulus-fresh-db-default-probes.md) — #388 (prose-swift #37 + ledger #491) no Blocking; caller grep, master's 500 pin as counterfactual, two-PR `Closes` merge-order trap, M5 gate throttle + per-issue Mongo port.

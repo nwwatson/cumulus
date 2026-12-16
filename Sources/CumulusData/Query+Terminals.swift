@@ -1,3 +1,4 @@
+import Foundation
 import MongoKitten
 
 extension Query {
@@ -107,6 +108,206 @@ extension Query {
         return Dictionary(rows.map { ($0._id, $0.count) }, uniquingKeysWith: +)
     }
 
+    /// How many matching documents fall in each UTC day or month of the date
+    /// field `keyPath`, oldest first, in one `$match`/`$group`/`$sort`
+    /// aggregation (ADR 0076 §1–5). Rails analogue:
+    /// `relation.group("DATE(created_at)").order(...).count` (`.day`) and
+    /// `group("strftime('%Y-%m', created_at)").order(...).count` (`.month`).
+    ///
+    /// ```swift
+    /// let byDay = try await PostView.where(\.createdAt >= since)
+    ///     .count(groupedBy: \.createdAt, per: .day, on: db)
+    ///     .filled(from: since, through: now)
+    /// ```
+    ///
+    /// Only the filter applies — `sort`, `skip` and `limit` are ignored — and
+    /// it is the pipeline's first `$match`, so it uses the model's indexes. A
+    /// blank text search returns an empty result and sends nothing. Buckets
+    /// are UTC (`$dateTrunc` with `timezone: "UTC"`); a day or month no
+    /// document fell in is absent until ``DateBucketCounts/filled(from:through:)``
+    /// adds it. A document whose date is missing is in no bucket. The
+    /// pipeline is `[{$match: filter}, {$group: {_id: {$dateTrunc: {date:
+    /// "$path", unit, timezone: "UTC"}}, count: {$sum: 1}}}, {$match: {_id:
+    /// {$ne: null}}}, {$sort: {_id: 1}}]`.
+    ///
+    /// `$dateTrunc` needs MongoDB 5.0 or later. A value that is not a date
+    /// stored in the field makes the server fail the query; the driver's error
+    /// is thrown.
+    public func count(groupedBy keyPath: KeyPath<M, Date>, per unit: DateBucketUnit, on db: Database)
+        async throws -> DateBucketCounts
+    {
+        try await count(groupedByDateAt: Condition<M>.path(keyPath), per: unit, on: db)
+    }
+
+    /// `count(groupedBy:per:on:)` on an optional date field: a document whose
+    /// date is `nil` or missing is in no bucket — there is never a `nil`
+    /// bucket. Everything else is as for a `Date` field, pipeline included.
+    /// Rails analogue: `group("DATE(confirmed_at)").count`, minus the `nil`
+    /// group Rails would return.
+    ///
+    /// ```swift
+    /// let growth = try await Subscriber.confirmed
+    ///     .count(groupedBy: \.confirmedAt, per: .month, on: db)
+    /// ```
+    ///
+    /// `$dateTrunc` needs MongoDB 5.0 or later. A value that is not a date
+    /// stored in the field makes the server fail the query; the driver's error
+    /// is thrown.
+    public func count(groupedBy keyPath: KeyPath<M, Date?>, per unit: DateBucketUnit, on db: Database)
+        async throws -> DateBucketCounts
+    {
+        try await count(groupedByDateAt: Condition<M>.path(keyPath), per: unit, on: db)
+    }
+
+    /// How many distinct values of `keyPath` the matching documents hold, in
+    /// one `$match`/`$group`/`$count` aggregation (ADR 0076 §6). `nil`, an
+    /// explicit `null` and a missing field are not values. Only the filter
+    /// applies — `sort`, `skip` and `limit` are ignored; a blank text search
+    /// returns 0 and sends nothing. Rails analogue:
+    /// `relation.distinct.count(:ip_hash)`.
+    ///
+    /// ```swift
+    /// let uniqueViewers = try await PostView.where(\.createdAt >= since).countDistinct(\.ipHash, on: db)
+    /// ```
+    ///
+    /// The pipeline is `[{$match: filter}, {$group: {_id: "$path"}},
+    /// {$match: {_id: {$ne: null}}}, {$count: "count"}]`.
+    public func countDistinct<V>(_ keyPath: KeyPath<M, V>, on db: Database) async throws -> Int {
+        guard !isKnownEmpty else { return 0 }
+        let path = Condition<M>.path(keyPath)
+        let rows = try await db.mongo[M.collection].buildAggregate {
+            Match(where: filter)
+            Group(distinctGroupStage(path))
+            Match(where: nonNullIDStage())
+            Count(to: "count")
+        }.decode(CountRow.self).drain()
+        // `$count` emits no row at all when nothing reaches it.
+        return rows.first?.count ?? 0
+    }
+
+    /// How many distinct values of `keyPath` the matching documents hold per
+    /// value of `groupKey` (ADR 0076 §6). A value repeated within one group
+    /// counts once; the same value in two groups counts in each. `nil`, an
+    /// explicit `null` and a missing field are not values, so a group whose
+    /// documents hold none has no key. Only the filter applies — `sort`,
+    /// `skip` and `limit` are ignored; a blank text search returns `[:]` and
+    /// sends nothing. Rails analogue:
+    /// `relation.group(:post_id).distinct.count(:ip_hash)`.
+    ///
+    /// ```swift
+    /// let viewers = try await PostView.where(\.createdAt >= since)
+    ///     .countDistinct(\.ipHash, groupedBy: \.postID, on: db)  // [ObjectID: Int]
+    /// ```
+    ///
+    /// The pipeline is `[{$match: filter}, {$group: {_id: {k: "$groupPath",
+    /// v: "$path"}}}, {$match: {"_id.v": {$ne: null}}}, {$group: {_id:
+    /// "$_id.k", count: {$sum: 1}}}]`.
+    public func countDistinct<V, K: Hashable & Decodable>(
+        _ keyPath: KeyPath<M, V>, groupedBy groupKey: KeyPath<M, K>, on db: Database
+    ) async throws -> [K: Int] {
+        guard !isKnownEmpty else { return [:] }
+        let (path, groupPath) = (Condition<M>.path(keyPath), Condition<M>.path(groupKey))
+        let rows = try await db.mongo[M.collection].buildAggregate {
+            Match(where: filter)
+            Group(distinctPairGroupStage(path, groupedBy: groupPath))
+            Match(where: nonNullPairValueStage())
+            Group(pairCountGroupStage())
+        }.decode(GroupRow<K>.self).drain()
+        return Dictionary(rows.map { ($0._id, $0.count) }, uniquingKeysWith: +)
+    }
+
+    /// The pipeline `count(groupedBy:per:on:)` sends:
+    /// `[{$match: filter}, {$group: {_id: {$dateTrunc: {date: "$path", unit:
+    /// "day"|"month", timezone: "UTC"}}, count: {$sum: 1}}}, {$match: {_id:
+    /// {$ne: null}}}, {$sort: {_id: 1}}]`.
+    package func dateBucketPipeline<V>(for keyPath: KeyPath<M, V>, per unit: DateBucketUnit) -> [Document] {
+        [
+            ["$match": filter],
+            ["$group": dateBucketGroupStage(Condition<M>.path(keyPath), per: unit)],
+            ["$match": nonNullIDStage()],
+            ["$sort": ["_id": Int32(1)] as Document],
+        ]
+    }
+
+    /// The pipeline `countDistinct(_:on:)` sends: `[{$match: filter},
+    /// {$group: {_id: "$path"}}, {$match: {_id: {$ne: null}}}, {$count:
+    /// "count"}]`.
+    package func distinctCountPipeline<V>(_ keyPath: KeyPath<M, V>) -> [Document] {
+        [
+            ["$match": filter],
+            ["$group": distinctGroupStage(Condition<M>.path(keyPath))],
+            ["$match": nonNullIDStage()],
+            ["$count": "count"],
+        ]
+    }
+
+    /// The pipeline `countDistinct(_:groupedBy:on:)` sends: `[{$match:
+    /// filter}, {$group: {_id: {k: "$groupPath", v: "$path"}}}, {$match:
+    /// {"_id.v": {$ne: null}}}, {$group: {_id: "$_id.k", count: {$sum:
+    /// 1}}}]`.
+    package func distinctCountPipeline<V, K>(_ keyPath: KeyPath<M, V>, groupedBy groupKey: KeyPath<M, K>)
+        -> [Document]
+    {
+        [
+            ["$match": filter],
+            [
+                "$group": distinctPairGroupStage(
+                    Condition<M>.path(keyPath), groupedBy: Condition<M>.path(groupKey))
+            ],
+            ["$match": nonNullPairValueStage()],
+            ["$group": pairCountGroupStage()],
+        ]
+    }
+
+    /// Both date overloads: the pipeline `dateBucketPipeline(for:per:)` shows,
+    /// rows in the server's order.
+    private func count(groupedByDateAt path: String, per unit: DateBucketUnit, on db: Database)
+        async throws -> DateBucketCounts
+    {
+        guard !isKnownEmpty else { return DateBucketCounts(unit: unit, counts: []) }
+        let rows = try await db.mongo[M.collection].buildAggregate {
+            Match(where: filter)
+            Group(dateBucketGroupStage(path, per: unit))
+            Match(where: nonNullIDStage())
+            Sort(by: "_id", direction: .ascending)
+        }.decode(DateBucketRow.self).drain()
+        return DateBucketCounts(unit: unit, counts: rows.map { (start: $0._id, count: $0.count) })
+    }
+
+    /// `{_id: {$dateTrunc: {date: "$path", unit, timezone: "UTC"}}, count:
+    /// {$sum: 1}}`, shared by the terminal and `dateBucketPipeline(for:per:)`.
+    private func dateBucketGroupStage(_ path: String, per unit: DateBucketUnit) -> Document {
+        let truncate: Document = [
+            "date": "$" + path, "unit": DateBucketCounts.pipelineUnit(unit), "timezone": "UTC",
+        ]
+        return ["_id": ["$dateTrunc": truncate] as Document, "count": ["$sum": Int32(1)] as Document]
+    }
+
+    /// `{_id: "$path"}`: one row per distinct value.
+    private func distinctGroupStage(_ path: String) -> Document {
+        ["_id": "$" + path]
+    }
+
+    /// `{_id: {k: "$groupPath", v: "$path"}}`: one row per distinct pair.
+    private func distinctPairGroupStage(_ path: String, groupedBy groupPath: String) -> Document {
+        ["_id": ["k": "$" + groupPath, "v": "$" + path] as Document]
+    }
+
+    /// `{_id: "$_id.k", count: {$sum: 1}}`: the distinct pairs per group.
+    private func pairCountGroupStage() -> Document {
+        ["_id": "$_id.k", "count": ["$sum": Int32(1)] as Document]
+    }
+
+    /// `{_id: {$ne: null}}`: drops the group of a `nil` or missing value.
+    private func nonNullIDStage() -> Document {
+        ["_id": ["$ne": Null()] as Document]
+    }
+
+    /// `{"_id.v": {$ne: null}}`: drops pairs whose value is `nil` or missing.
+    private func nonNullPairValueStage() -> Document {
+        ["_id.v": ["$ne": Null()] as Document]
+    }
+
     /// The pipeline `count(groupedBy:on:)` sends: `[{$match: filter},
     /// {$group: {_id: "$path", count: {$sum: 1}}}]`.
     package func groupPipeline<V>(for keyPath: KeyPath<M, V>) -> [Document] {
@@ -133,5 +334,16 @@ extension Query {
 /// One `$group` result row.
 private struct GroupRow<V: Decodable>: Decodable {
     let _id: V
+    let count: Int
+}
+
+/// One row of `count(groupedBy:per:on:)`: a bucket's start and its count.
+private struct DateBucketRow: Decodable {
+    let _id: Date
+    let count: Int
+}
+
+/// The one row `$count` emits.
+private struct CountRow: Decodable {
     let count: Int
 }
