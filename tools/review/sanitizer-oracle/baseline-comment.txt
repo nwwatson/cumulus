@@ -7,3 +7,7 @@
 #        sanitized with HTMLSanitizer.comment
 links-checked=10444
 parsed=40666 outputs-with-findings=0
+# re-run 2026-12-16 for #443 on master e898a5e plus the #443 working tree
+# (HTMLSanitizer.comment is unchanged): same input, same result
+# links-checked=10444
+# parsed=40666 outputs-with-findings=0

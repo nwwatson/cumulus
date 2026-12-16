@@ -452,7 +452,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #440 (13-core-websocket-turbo-streams)
 - [ ] #441 (14-core-webhook-signature-verification)
 - [ ] #442 (15-odm-encrypted-fields)
-- [ ] #443 (16-view-sanitizer-attachments-and-embeds)
+- [x] #443 (16-view-sanitizer-attachments-and-embeds)
 - [ ] #455 (28-port-traffic-and-growth-dashboards)
 - [ ] #456 (29-port-admin-dashboard-and-post-dashboard)
 
