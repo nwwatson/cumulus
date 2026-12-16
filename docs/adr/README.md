@@ -83,3 +83,4 @@ sessions append here before implementation begins.
 - [0076 — Counts per UTC day or month, and distinct counts: two more fixed-shape aggregation terminals](0076-date-bucketed-and-distinct-counts.md)
 - [0077 — `FormOutcome.redirect(toExternal:)`: an off-site 303 from a form action, on a form Turbo does not drive](0077-off-site-redirect-outcome.md)
 - [0078 — `Mail.metadata` and `Mail.tracking`: provider-echoed key/value pairs and per-mail open/click tracking](0078-mail-metadata-and-tracking.md)
+- [0080 — Public delayed enqueue: `enqueue(_:at:)` with an absolute `Date`](0080-public-delayed-enqueue.md)

@@ -81,5 +81,6 @@
 - [Sanitizer attachment probes](cumulus-sanitizer-attachment-probes.md) — #494 (#443, ADR 0075) no Blocking; two-commit standalone swiftc differential for "preset unchanged", RichText invariants, unreported swallowed content.
 - [Fresh-db default probes](cumulus-fresh-db-default-probes.md) — #388 (prose-swift #37 + ledger #491) no Blocking; caller grep, master's 500 pin as counterfactual, two-PR `Closes` merge-order trap, M5 gate throttle + per-issue Mongo port.
 - [SSE broadcast probes](cumulus-sse-broadcast-probes.md) — #503 (#440, ADR 0071) code clean, one process Blocking (hand reconnect check not done); no socket in any stream test, unpinned 15 s wiring, token not route-bound.
+- [Delayed enqueue probes](cumulus-delayed-enqueue-probes.md) — #505 (#481, ADR 0080 `enqueue(_:at:)`) one Blocking: "ahead of waiting jobs" vs the claim sort; in-job delay unpinned; parallel ADR numbers.
 - [Page-view port probes](cumulus-page-view-port-probes.md) — #454 (prose-swift #43) no Blocking; write placed before `async let` awaits, per-view cascade loop pulls `deleteAll`, app re-reads SECRET_KEY_BASE, hop hashed as text.
 - [Post ownership port probes](cumulus-post-ownership-port-probes.md) — #483 (prose-swift #42) no Blocking; one all-sites mutant, dead private Mongo = skipped pass, gh check for "siblings cite this" claims.
