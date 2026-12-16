@@ -634,3 +634,11 @@ prose-swift already has (signed link with GET page and POST, claimed
 once-only notification, mailer with two parts, job); no framework work,
 with the footer change and the shared-file conflicts as the only places it
 can spread.
+
+## Amendment 1 — review fixes (prose-swift#40 review, approved by the owner 2026-12-16)
+
+The review found nothing blocking; these three should-fix items are in scope. Nits stay out.
+
+1. **Release the claim when the job drops a no-longer-approved reply.** Today approve → reject (before the job runs) → approve sends no mail ever: the first approve claims `replyNotifiedAt`, the job drops the mail because the reply is rejected, and the second approve finds the claim taken. Fix: when `CommentReplyNotificationJob` drops the mail *because the reply is not approved or is deleted*, it releases the claim with a conditional `updateAll` (`id == reply`, `approved == false`, set `replyNotifiedAt = nil`), so a later approve claims again and mails once. Only that drop reason releases; the parent-side refusals (notify off, parent deleted, own reply, no confirmed subscriber) keep the claim, since a re-approve would be refused the same way. Update the doc comments in `Comment+Notifiable.swift` (claim lifecycle) and the job. Document the residual race (a re-approve landing between the job's read and the release) in the doc comment rather than closing it. Test in `CommentRepliesTests` (or `AdminCommentsTests`): approve → reject → `performEnqueued` → approve → `performEnqueued` sends exactly one mail; plus a deleted reply's drop does not mail on a later approve (deleted replies cannot be re-approved into a mail).
+2. **Re-run the gate on the merged master.** The branch now merges prose-swift master (#38, #39 and others; merge commit e988e39). Fix any exact-pin list that the merge makes wrong (write-route list, registered-job names) and run `bin/check`.
+3. **Job-level tests for the parent-side re-checks.** Add tests where the trigger enqueues (all conditions true) and then, before `performEnqueued`, (a) the parent is soft-deleted, and (b) the parent's subscriber unsubscribes or is unconfirmed if not already covered — each sends nothing. Also a job-level test for "own reply" only if reachable (the parent's identity cannot change, so skip and say so if not).
