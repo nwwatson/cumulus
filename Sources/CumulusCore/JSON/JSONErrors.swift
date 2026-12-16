@@ -43,6 +43,7 @@ public struct JSONErrorBody: Codable, Sendable, Equatable {
 /// | any other `DecodingError` | 400 | "The request body could not be read." |
 /// | `ModelNotFound<Post>` | 404 | "Post not found" |
 /// | `ValidationFailed<M>` | 422 | the full messages as one sentence ("A, B, and C") |
+/// | `AttachmentRefused` | 422 | "The file must be a JPEG, PNG, GIF or WebP image" (or the pixel limit's) |
 /// | any other `AbortError` (`Abort`) | its status | its `reason` |
 /// | anything else | 500 | "Internal server error", in every environment |
 ///

@@ -8,7 +8,8 @@ import Foundation
 /// reaches a Draft only through a field declared `UploadedFile`, and a text
 /// field can never receive one. Its bytes are not readable from app code;
 /// they wait in a spool file that the request removes when it ends, unless
-/// storage (#437) has taken them.
+/// `req.attachments.store(_:accepting:)` or `attach(_:to:of:save:)` has
+/// moved it into storage.
 ///
 /// ```swift
 /// struct ProfileDraft: Decodable, Sendable {
@@ -38,7 +39,7 @@ public struct UploadedFile: Decodable, Sendable {
 
     /// The spool file holding the bytes: a random name inside the upload
     /// spool directory, sharing nothing with ``filename``. Removed when the
-    /// request ends; storage (#437) moves it out first.
+    /// request ends; `req.attachments.store` moves it out first.
     package let spoolPath: String
 
     package init(filename: String, declaredContentType: String?, byteCount: Int, spoolPath: String) {

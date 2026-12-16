@@ -1,0 +1,366 @@
+import Foundation
+import Vapor
+
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
+
+/// Disk storage for attachments (ADR 0069 decisions 2, 7, 8 and 9; ADR 0082
+/// decisions 1, 2 and 7): `req.attachments` in an action,
+/// `app.cumulus.attachments` in `configure` and in a job.
+///
+/// Rails analogue: `ActiveStorage::Blob` with the Disk service, and
+/// `ActiveStorage::Blob.create_and_upload!`. Where it differs: there is one
+/// service, Disk, and no `blobs` collection; a public file is sniffed and
+/// must be a raster image; a private file has a type of its own
+/// (``PrivateAttachment``) and no URL; and attaching to a model is the
+/// explicit `attach(_:to:of:save:)` call (CumulusData), not a callback.
+///
+/// ```swift
+/// // configure.swift
+/// try app.cumulus.attachments.configure(
+///     root: app.directory.workingDirectory + "storage/", variants: ImageVariant.self)
+///
+/// // an API action
+/// let image = try await req.attachments.store(upload, accepting: .images)
+///
+/// // a job
+/// export.file = try await job.application.cumulus.attachments.storePrivate(
+///     data, filename: "export.zip", contentType: .zip)
+/// ```
+///
+/// Every failed directory create, write or rename removes what the call
+/// made and throws ``AttachmentError/writeFailed(path:reason:)``: no
+/// partial file is ever under `public/` or `private/`. Directories are made
+/// mode `0700` and files `0600`. The file calls are direct POSIX calls on
+/// the calling task, as the multipart reader's are: storing a large `Data`
+/// blocks one thread for the write.
+public struct AttachmentStore: Sendable {
+    /// The application whose storage this is.
+    public let application: Application
+
+    /// The request `download` streams through; `nil` for
+    /// `app.cumulus.attachments`.
+    package let request: Request?
+
+    package init(application: Application, request: Request?) {
+        self.application = application
+        self.request = request
+    }
+
+    // MARK: Configuration
+
+    /// Points storage at `root`, an absolute directory (Rails' Disk service
+    /// `root:`), with no variants registered.
+    ///
+    /// See ``configure(root:variants:)``.
+    public func configure(root: String) throws {
+        try configure(root: root, transforms: [])
+    }
+
+    /// Points storage at `root`, an absolute directory, and registers
+    /// `variants`, the only image sizes `/uploads/` will serve.
+    ///
+    /// Rails analogue: `config.active_storage.service = :local` with
+    /// `root: Rails.root.join("storage")` in `storage.yml`. Call it in
+    /// `configure`, before `FileMiddleware` and before `routes(_:)`:
+    ///
+    /// ```swift
+    /// try app.cumulus.attachments.configure(
+    ///     root: app.directory.workingDirectory + "storage/", variants: ImageVariant.self)
+    /// app.middleware.use(FileMiddleware(publicDirectory: …))
+    /// ```
+    ///
+    /// It mounts the `/uploads/` middleware and the boot check once, and
+    /// moves the upload spool to `<root>tmp/uploads/`, so a stored upload is
+    /// a rename on one filesystem. It creates nothing: `store` makes what it
+    /// needs, and outside development and testing the boot check makes the
+    /// root's directories and refuses to boot when it cannot write there
+    /// (``AttachmentError/rootNotWritable(root:reason:)``). A second call
+    /// replaces the root and the variant set. Throws
+    /// ``AttachmentError/rootNotAbsolute(root:)`` for a relative root.
+    public func configure<V: AttachmentVariant>(root: String, variants: V.Type) throws {
+        try configure(root: root, transforms: Set(V.allCases.map(\.transform)))
+    }
+
+    private func configure(root: String, transforms: Set<ImageTransform>) throws {
+        guard root.hasPrefix("/") else { throw AttachmentError.rootNotAbsolute(root: root) }
+        let layout = DiskLayout(root: root.hasSuffix("/") ? root : root + "/")
+        application.storage[AttachmentConfigurationKey.self] = AttachmentConfiguration(
+            layout: layout, transforms: transforms)
+        application.cumulus.uploadSpoolDirectory = layout.spoolDirectory
+        if application.storage[AttachmentMiddlewareInstalledKey.self] != true {
+            application.storage[AttachmentMiddlewareInstalledKey.self] = true
+            application.middleware.use(AttachmentMiddleware())
+        }
+        AttachmentBootHandler.installOnce(on: application)
+    }
+
+    /// The configured layout and variant set, or `nil` before `configure`.
+    var configuration: AttachmentConfiguration? {
+        application.storage[AttachmentConfigurationKey.self]
+    }
+
+    private func layout() throws -> DiskLayout {
+        guard let configuration else { throw AttachmentError.notConfigured }
+        return configuration.layout
+    }
+
+    // MARK: Storing
+
+    /// Stores an uploaded file as a public image, moving its spool file into
+    /// place, or throws ``AttachmentRefused`` and stores nothing.
+    ///
+    /// Rails analogue: `ActiveStorage::Blob.create_and_upload!(io:
+    /// upload)`. The type is sniffed from the bytes (``AcceptedTypes/images``):
+    /// the client's filename and declared type play no part, and more than
+    /// 40 megapixels is refused before anything is written. A model field is
+    /// usually set through `attach(_:to:of:save:)` instead, which turns a
+    /// refusal into a field error.
+    public func store(_ file: UploadedFile, accepting: AcceptedTypes) async throws -> Attachment {
+        let layout = try layout()
+        let sniffed = try ImageSniffer.sniff(atPath: file.spoolPath)
+        return try place(spool: file.spoolPath, filename: file.filename, sniffed: sniffed, in: layout)
+    }
+
+    /// Stores `bytes` as a public image, or throws ``AttachmentRefused`` and
+    /// stores nothing; for bytes that did not come from a form (the API's
+    /// base64 body, a job, a seed). No `Request` is needed.
+    ///
+    /// Rails analogue: `ActiveStorage::Blob.create_and_upload!(io:
+    /// StringIO.new(bytes), filename:)`. `filename` is for display only.
+    public func store(_ bytes: Data, filename: String, accepting: AcceptedTypes) async throws -> Attachment {
+        let layout = try layout()
+        let spool = try write(bytes, into: layout)
+        do {
+            let sniffed = try ImageSniffer.sniff(atPath: spool)
+            return try place(
+                spool: spool, filename: UploadedFile.displayName(filename), sniffed: sniffed, in: layout)
+        } catch {
+            unlink(spool)
+            throw error
+        }
+    }
+
+    /// Stores `bytes` as a private file with the type the app names, never
+    /// sniffed. It has no URL: it is read only through ``download(_:)``.
+    /// No `Request` is needed.
+    ///
+    /// Rails analogue: `export.file.attach(io:, filename:, content_type:)`
+    /// on a blob only `send_blob_stream` ever serves.
+    public func storePrivate(_ bytes: Data, filename: String, contentType: HTTPMediaType) async throws
+        -> PrivateAttachment
+    {
+        let layout = try layout()
+        let spool = try write(bytes, into: layout)
+        do {
+            return try placePrivate(
+                spool: spool, filename: UploadedFile.displayName(filename), contentType: contentType,
+                in: layout)
+        } catch {
+            unlink(spool)
+            throw error
+        }
+    }
+
+    /// Stores the file at `path`, which must be under the root's
+    /// `tmp/uploads/`, as a private file by renaming it into place: what
+    /// ``storePrivate(_:filename:contentType:)`` does after writing its
+    /// bytes, without holding them. For the framework's own large-file
+    /// tests.
+    package func storePrivate(movingFileAt path: String, filename: String, contentType: HTTPMediaType) throws
+        -> PrivateAttachment
+    {
+        try placePrivate(spool: path, filename: filename, contentType: contentType, in: try layout())
+    }
+
+    // MARK: Reading
+
+    /// Whether `attachment`'s original is in public storage: false for a
+    /// key nothing was stored under, for a private file's key, and before
+    /// `configure`. Rails analogue: `blob.service.exist?(blob.key)`. A
+    /// rich-text body checks a rebuilt attachment with this before it
+    /// renders the image (ADR 0075).
+    public func exists(_ attachment: Attachment) async -> Bool {
+        guard let configuration else { return false }
+        return Self.isRegularFile(configuration.layout.publicOriginal(attachment.key, attachment.contentType))
+    }
+
+    /// Streams a private file to the browser as a download, without reading
+    /// it into memory: its stored type, `X-Content-Type-Options: nosniff`,
+    /// `Content-Disposition: attachment; filename="…"` and
+    /// `Cache-Control: private, no-store`.
+    ///
+    /// Rails analogue: `send_blob_stream(file, disposition: :attachment)`.
+    /// The route's filters are the only gate, as `require_admin` is in
+    /// Rails. The filename is cut to 64 characters of ASCII letters, digits
+    /// and `. _ - + @`, every other character `_`, `download` when empty.
+    /// A file not on disk is a 404. Throws
+    /// ``AttachmentError/downloadOutsideRequest`` on
+    /// `app.cumulus.attachments`.
+    public func download(_ file: PrivateAttachment) async throws -> Response {
+        guard let request else { throw AttachmentError.downloadOutsideRequest }
+        let path = try layout().privateOriginal(file.key)
+        guard Self.isRegularFile(path) else { throw Abort(.notFound) }
+        let response = try await request.fileio.asyncStreamFile(at: path, mediaType: file.contentType)
+        response.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
+        response.headers.replaceOrAdd(
+            name: .contentDisposition, value: "attachment; filename=\"\(Self.headerFilename(file.filename))\""
+        )
+        response.headers.replaceOrAdd(name: .cacheControl, value: "private, no-store")
+        return response
+    }
+
+    /// ADR 0045 decision 1's character rule: ASCII letters, digits and
+    /// `. _ - + @` kept, every other scalar `_`, cut to 64 characters,
+    /// `download` when empty.
+    static func headerFilename(_ filename: String) -> String {
+        var name = String.UnicodeScalarView()
+        for scalar in filename.unicodeScalars.prefix(64) {
+            switch scalar {
+            case "A"..."Z", "a"..."z", "0"..."9", ".", "_", "-", "+", "@": name.append(scalar)
+            default: name.append("_")
+            }
+        }
+        return name.isEmpty ? "download" : String(name)
+    }
+
+    // MARK: Purging
+
+    /// Removes a public image and every variant of it; `nil` does nothing.
+    ///
+    /// Rails analogue: `purge_later`, done inline: removing one directory is
+    /// a few `unlink`s. A failure is logged at `warning`, never thrown: the
+    /// document is already saved, and a leftover directory is an orphan,
+    /// not corruption. Call it after `delete(on:)` reports a removal.
+    public func purge(_ attachment: Attachment?) async {
+        guard let attachment, let configuration else { return }
+        remove(configuration.layout.publicDirectory(for: attachment.key))
+    }
+
+    /// Removes a private file; `nil` does nothing. See ``purge(_:)-(Attachment?)``.
+    public func purge(_ attachment: PrivateAttachment?) async {
+        guard let attachment, let configuration else { return }
+        remove(configuration.layout.privateDirectory(for: attachment.key))
+    }
+
+    private func remove(_ directory: String) {
+        guard FileManager.default.fileExists(atPath: directory) else { return }
+        do {
+            try FileManager.default.removeItem(atPath: directory)
+        } catch {
+            logger.warning("An attachment directory could not be removed: \(directory) (\(error))")
+        }
+    }
+
+    private var logger: Logger { request?.logger ?? application.logger }
+
+    // MARK: Disk
+
+    /// Moves a sniffed spool file to `public/…/<key>/original.<ext>`.
+    private func place(spool: String, filename: String, sniffed: ImageSniffer.Sniffed, in layout: DiskLayout)
+        throws -> Attachment
+    {
+        let key = AttachmentKey.random()
+        let directory = layout.publicDirectory(for: key)
+        let destination = layout.publicOriginal(key, sniffed.type)
+        let byteSize = try Self.move(spool, to: destination, making: directory)
+        return Attachment(key: key, filename: filename, contentType: sniffed.type, byteSize: byteSize)
+    }
+
+    /// Moves a spool file to `private/…/<key>/original`.
+    private func placePrivate(
+        spool: String, filename: String, contentType: HTTPMediaType, in layout: DiskLayout
+    )
+        throws -> PrivateAttachment
+    {
+        let key = AttachmentKey.random()
+        let byteSize = try Self.move(
+            spool, to: layout.privateOriginal(key), making: layout.privateDirectory(for: key))
+        return PrivateAttachment(key: key, filename: filename, contentType: contentType, byteSize: byteSize)
+    }
+
+    /// Makes `directory` (a new key's, so it does not exist yet) with its
+    /// missing parents, renames `spool` into it as `destination`, and
+    /// returns the file's size. On a failure the key's directory is removed
+    /// and ``AttachmentError/writeFailed(path:reason:)`` thrown; the shard
+    /// directories stay, as `purge` leaves them.
+    private static func move(_ spool: String, to destination: String, making directory: String) throws -> Int
+    {
+        try makeDirectories(directory)
+        guard rename(spool, destination) == 0 else {
+            let reason = String(cString: strerror(errno))
+            rmdir(directory)
+            throw AttachmentError.writeFailed(path: destination, reason: reason)
+        }
+        var status = stat()
+        guard stat(destination, &status) == 0 else {
+            let reason = String(cString: strerror(errno))
+            try? FileManager.default.removeItem(atPath: directory)
+            throw AttachmentError.writeFailed(path: destination, reason: reason)
+        }
+        return Int(status.st_size)
+    }
+
+    /// Writes `bytes` to a new random file in the spool, created exclusively
+    /// with mode `0600`, and returns its path.
+    private func write(_ bytes: Data, into layout: DiskLayout) throws -> String {
+        try Self.makeDirectories(layout.spoolDirectory)
+        let path = layout.spoolDirectory + AttachmentKey.random().description
+        let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else {
+            throw AttachmentError.writeFailed(path: path, reason: String(cString: strerror(errno)))
+        }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: false)
+        do {
+            try handle.write(contentsOf: bytes)
+            try handle.close()
+        } catch {
+            try? handle.close()
+            unlink(path)
+            throw AttachmentError.writeFailed(path: path, reason: "\(error)")
+        }
+        return path
+    }
+
+    /// `mkdir -p` with mode `0700`: every missing directory of the absolute
+    /// `directory`, the root's own missing parents included. An existing
+    /// directory is fine; anything else (a regular file in the way, a
+    /// read-only mount) is ``AttachmentError/writeFailed(path:reason:)``.
+    static func makeDirectories(_ directory: String) throws {
+        var path = ""
+        for component in directory.split(separator: "/", omittingEmptySubsequences: true) {
+            path += "/" + component
+            if mkdir(path, 0o700) == 0 { continue }
+            let code = errno
+            var status = stat()
+            if code == EEXIST, stat(path, &status) == 0, (status.st_mode & S_IFMT) == S_IFDIR { continue }
+            throw AttachmentError.writeFailed(path: path, reason: String(cString: strerror(code)))
+        }
+    }
+
+    /// Whether `path` is a regular file (not a directory, not missing).
+    static func isRegularFile(_ path: String) -> Bool {
+        var status = stat()
+        return stat(path, &status) == 0 && (status.st_mode & S_IFMT) == S_IFREG
+    }
+}
+
+/// What `configure` recorded.
+struct AttachmentConfiguration: Sendable {
+    var layout: DiskLayout
+    /// The registered variant transforms.
+    var transforms: Set<ImageTransform>
+}
+
+private struct AttachmentConfigurationKey: StorageKey {
+    typealias Value = AttachmentConfiguration
+}
+
+private struct AttachmentMiddlewareInstalledKey: StorageKey {
+    typealias Value = Bool
+}

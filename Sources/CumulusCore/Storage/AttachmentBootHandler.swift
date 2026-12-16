@@ -1,0 +1,131 @@
+import Foundation
+import Vapor
+
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
+
+/// Storage's boot checks (ADR 0069 decision 4, ADR 0082 decision 11, the
+/// ADR 0042 decision 4 pattern), installed once by
+/// `app.cumulus.attachments.configure(root:)` or by `routes(_:)` for a table
+/// with an upload route, whichever runs first.
+///
+/// Outside development and testing, and not for `App assets build` (the
+/// image's build stage has no volume, as `AssetBootHandler` exempts it):
+///
+/// - with storage configured, the root's `public/`, `private/` and
+///   `tmp/uploads/` are made and a probe file is written and removed in
+///   `tmp/uploads/`, or boot throws
+///   ``AttachmentError/rootNotWritable(root:reason:)``. A write, not
+///   `access(2)`, which answers yes for root on a read-only mount;
+/// - with an upload route and no storage, boot throws
+///   ``AttachmentError/uploadRouteWithoutStorage(method:path:environment:)``.
+///
+/// In every environment, when the command is `serve` (or none), the spool
+/// `tmp/uploads/` is emptied of what a crash left. Only then: Vapor boots
+/// before it dispatches a command, so `App routes` beside a live server on
+/// the same volume would otherwise delete the spool files of requests in
+/// flight.
+///
+/// Only the sync `didBoot` is implemented: the async default forwards to it,
+/// and `VaporTesting`'s `app.testing()` calls only the sync path.
+struct AttachmentBootHandler: LifecycleHandler {
+    func didBoot(_ application: Application) throws {
+        let environment = application.environment
+        let configuration = application.cumulus.attachments.configuration
+        if environment != .development, environment != .testing,
+            !AssetBootHandler.isAssetsCommand(environment.arguments)
+        {
+            if let configuration {
+                try Self.checkWritable(configuration.layout)
+            } else if let route = application.storage[FirstUploadRouteKey.self] {
+                throw AttachmentError.uploadRouteWithoutStorage(
+                    method: route.method, path: route.path, environment: environment.name)
+            }
+        }
+        if let configuration, Self.isServeCommand(environment.arguments) {
+            Self.sweep(configuration.layout.spoolDirectory, logger: application.logger)
+        }
+    }
+
+    /// Installs the handler once per application.
+    static func installOnce(on application: Application) {
+        guard application.storage[AttachmentBootHandlerInstalledKey.self] != true else { return }
+        application.storage[AttachmentBootHandlerInstalledKey.self] = true
+        application.lifecycle.use(AttachmentBootHandler())
+    }
+
+    /// Remembers the first upload route `routes(_:)` registered (a hidden
+    /// `_method` POST included) and installs the handler, so an app that
+    /// never configures storage is refused at boot outside development and
+    /// testing. Checking at boot makes the order of the two calls in
+    /// `configure` irrelevant.
+    static func recordUploadRoute(method: String, path: String, on application: Application) {
+        if application.storage[FirstUploadRouteKey.self] == nil {
+            application.storage[FirstUploadRouteKey.self] = UploadRouteRecord(method: method, path: path)
+        }
+        installOnce(on: application)
+    }
+
+    /// Whether `arguments` (executable first) run `serve`, or no command at
+    /// all, which Vapor runs as `serve`.
+    static func isServeCommand(_ arguments: [String]) -> Bool {
+        guard let command = arguments.dropFirst().first else { return true }
+        return command == "serve" || command.hasPrefix("-")
+    }
+
+    /// Makes the root's three directories and writes and removes a probe
+    /// file in the spool.
+    static func checkWritable(_ layout: DiskLayout) throws {
+        do {
+            for directory in [layout.publicDirectory, layout.privateDirectory, layout.spoolDirectory] {
+                try AttachmentStore.makeDirectories(directory)
+            }
+        } catch AttachmentError.writeFailed(let path, let reason) {
+            throw AttachmentError.rootNotWritable(root: layout.root, reason: "\(path): \(reason)")
+        }
+        let probe = layout.spoolDirectory + "boot-probe-" + AttachmentKey.random().description
+        let descriptor = open(probe, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else {
+            throw AttachmentError.rootNotWritable(
+                root: layout.root, reason: "\(probe): \(String(cString: strerror(errno)))")
+        }
+        let written = [UInt8(ascii: "x")].withUnsafeBytes { pwrite(descriptor, $0.baseAddress!, 1, 0) }
+        let failure = written == 1 ? nil : String(cString: strerror(errno))
+        close(descriptor)
+        unlink(probe)
+        if let failure {
+            throw AttachmentError.rootNotWritable(root: layout.root, reason: "\(probe): \(failure)")
+        }
+    }
+
+    /// Removes everything in `spool`; a missing spool is nothing to do.
+    static func sweep(_ spool: String, logger: Logger) {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: spool) else { return }
+        for name in names {
+            do {
+                try FileManager.default.removeItem(atPath: spool + name)
+            } catch {
+                logger.warning("An upload spool file could not be removed: \(spool + name) (\(error))")
+            }
+        }
+    }
+}
+
+/// An upload route's method and display path.
+struct UploadRouteRecord: Sendable {
+    var method: String
+    var path: String
+}
+
+private struct FirstUploadRouteKey: StorageKey {
+    typealias Value = UploadRouteRecord
+}
+
+private struct AttachmentBootHandlerInstalledKey: StorageKey {
+    typealias Value = Bool
+}

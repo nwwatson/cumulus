@@ -47,7 +47,11 @@ extension Application.Cumulus {
     ///
     /// Outside development and testing, the app then refuses to boot unless
     /// ``baseURL`` was set (ADR 0042 decision 4): see
-    /// ``BaseURLError/notSet(environment:)``.
+    /// ``BaseURLError/notSet(environment:)``. A table with an upload route
+    /// is likewise refused at boot there unless
+    /// `app.cumulus.attachments.configure(root:)` was called, before or
+    /// after this: see
+    /// ``AttachmentError/uploadRouteWithoutStorage(method:path:environment:)``.
     public func routes<R: RouteDefinition>(_ table: R.Type) throws {
         var registrar = RouteRegistrar()
         R.body.collect(into: &registrar)
@@ -111,6 +115,13 @@ extension Application.Cumulus {
         }
         application.storage[RouteTableKey.self] = entries
         application.storage[HiddenRoutesKey.self] = hidden
+        // An upload route needs attachment storage outside development and
+        // testing (ADR 0082 decision 11); checked at boot, so `configure`
+        // may set storage before or after this call.
+        if let upload = registrar.routes.first(where: { $0.uploadLimit != nil }) {
+            AttachmentBootHandler.recordUploadRoute(
+                method: upload.method.rawValue, path: upload.path, on: application)
+        }
         // Vapor registers its stock `routes` command in `Application.init`;
         // this runs later, from `configure`, and replaces it. `use` is a
         // dictionary set, so a second `routes(_:)` call is harmless. This
