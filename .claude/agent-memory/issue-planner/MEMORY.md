@@ -68,3 +68,4 @@
 - [Attachment storage facts](project_attachment_storage_facts.md) — Swift Testing `Attachment` clash, FileIO needs a Request, #437/#438 split, boot-sweep hazard (#437); #438: noble libvips 8.15.1, thumbnail `--height` trap, fake-vips seam, assets boot exemption.
 - [Port taxonomy and picker facts](project_port_taxonomy_and_picker_facts.md) — id arrays render in stored order, repeated-name test helper limit, `<template>` compiles, JS lib imports, RequireAdmin, ADR numbers (#444).
 - [Port navigation facts](project_port_navigation_facts.md) — #446: stale "no arrays" form doc, reorder endpoint needs no gap, public-layout RequestLocal sites, ObjectId ties only per second; RequireAdmin came from #444.
+- [Port outbound HTTP facts](project_port_outbound_http_facts.md) — AHC via `import Vapor` vs product, dnsOverride, ENCRYPTION_KEY fallout, autosave header, Rails commit facts (#469).
