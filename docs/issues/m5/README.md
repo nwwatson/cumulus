@@ -268,6 +268,26 @@ Standing risks pulled in because this is their milestone (PLAN.md, PRD §6):
   regression suite. PLAN.md's sentence is updated by 49;
 - MongoKitten's bus factor (#346).
 
+### Design decisions (recorded 2026-12-15, ADRs 0069–0077)
+
+`/design-api` ran for the nine `needs-adr` issues; the owner accepted every
+recommendation:
+
+- Encrypted fields use a separate `ENCRYPTION_KEY`, not one derived from
+  `SECRET_KEY_BASE` (ADR 0073).
+- Date-bucketed charts fill empty days with zero; Prose's gaps are a defect
+  (ADR 0076).
+- The SendGrid webhook does not deduplicate on `sg_event_id`; the replay
+  exposure is accepted (ADR 0072).
+- The `uploads` volume moves to `/app/storage`; uploads cap at 10 MiB and
+  images at 40 megapixels (ADR 0069).
+- The admin avatar is the WebP variant; the digest mails WebP originals as
+  PNG (ADR 0069).
+- Post bodies keep tables and `class`; the body container gets
+  `contain: paint` (ADR 0075).
+- Broadcasts go over server-sent events, not WebSocket (ADR 0071), and
+  streaming HTTP is app code (ADR 0074).
+
 ## Phasing
 
 Six tracks, each closing on something demonstrable. Tracks B–E run in
@@ -399,15 +419,15 @@ Already folded into the facts above and into the drafts:
 - [x] Owner decisions 1–5 recorded in this ledger (2026-12-15; nothing dropped)
 - [x] The `es` locale: out; English only (2026-12-15)
 **Wave 1: no dependencies; start together.** These are the designs, the two small gaps and the ports that need no new framework.
-- [ ] #428 (01-design-attachments-storage-and-variants) — `/design-api`
-- [ ] #429 (02-design-json-and-bearer-auth) — `/design-api` (includes the shared rate limiter)
-- [ ] #430 (03-design-turbo-streams-over-websocket) — `/design-api` (SSE or WebSocket; broker)
-- [ ] #431 (04-design-webhook-signature-verification) — `/design-api`
-- [ ] #432 (05-design-encrypted-fields) — `/design-api` (per-record secrets for 42 and 46; not settings keys, decision 5)
-- [ ] #433 (06-design-streaming-http) — `/design-api` (may end "app code, not framework")
-- [ ] #434 (07-design-sanitizer-attachments-and-embeds) — `/design-api`
-- [ ] #480 (54-odm-date-bucketed-and-distinct-counts) — `/design-api` (extends 0013)
-- [ ] #482 (56-core-off-site-redirect-outcome) — `/design-api` (extends 0027)
+- [x] #428 (01-design-attachments-storage-and-variants) — `/design-api` → ADR 0069 accepted
+- [x] #429 (02-design-json-and-bearer-auth) — `/design-api` (includes the shared rate limiter) → ADR 0070 accepted
+- [x] #430 (03-design-turbo-streams-over-websocket) — `/design-api` (SSE or WebSocket; broker) → ADR 0071 accepted
+- [x] #431 (04-design-webhook-signature-verification) — `/design-api` → ADR 0072 accepted
+- [x] #432 (05-design-encrypted-fields) — `/design-api` (per-record secrets for 42 and 46; not settings keys, decision 5) → ADR 0073 accepted
+- [x] #433 (06-design-streaming-http) — `/design-api` (may end "app code, not framework") → ADR 0074 accepted
+- [x] #434 (07-design-sanitizer-attachments-and-embeds) — `/design-api` → ADR 0075 accepted
+- [ ] #480 (54-odm-date-bucketed-and-distinct-counts) — `/design-api` (extends 0013); ADR 0076 accepted, build next
+- [ ] #482 (56-core-off-site-redirect-outcome) — `/design-api` (extends 0027); ADR 0077 accepted, build next
 - [ ] #435 (08-queue-daily-recurring)
 - [ ] #481 (55-queue-public-delayed-enqueue) — addendum to ADR 0040 §11
 - [ ] #476 (49-port-retire-the-importer) — any time
@@ -501,15 +521,15 @@ draft with `depends_on` got a `## Blocked By` section. Bodies say
 | 14 | #441 | #431 |
 | 15 | #442 | #432 |
 | 16 | #443 | #434 |
-| 17 | #444 | — |
+| 17 | #444 | #439 (ADR 0070/0076) |
 | 18 | #445 | — |
-| 19 | #446 | — |
+| 19 | #446 | #439 (ADR 0070/0076) |
 | 20 | #447 | #437 |
 | 21 | #448 | #437 |
 | 22 | #449 | #437, #438 |
 | 23 | #450 | #437, #438 |
 | 24 | #451 | — |
-| 25 | #452 | — |
+| 25 | #452 | #439 (ADR 0070/0076) |
 | 26 | #453 | — |
 | 27 | #454 | — |
 | 28 | #455 | #454, #480 |
@@ -518,7 +538,7 @@ draft with `depends_on` got a `## Blocked By` section. Bodies say
 | 31 | #458 | #457, #440, #447 |
 | 32 | #459 | #458, #453, #482 |
 | 33 | #460 | #441, #435, #459 |
-| 34 | #461 | #458, #455 |
+| 34 | #461 | #458, #455, #480 (ADR 0070/0076) |
 | 35 | #462 | — |
 | 36 | #463 | #439, #462, #437, #483 |
 | 37 | #464 | #462, #463, #450, #483 |
