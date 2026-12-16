@@ -753,3 +753,184 @@ framework work and no new API, but it touches the hottest public route,
 needs three kinds of test setup (pure, in-memory, live-server) plus a
 real-database failure injection, and changes seed pins that several
 concurrent sessions also move.
+
+## Amendment: review fixes (2026-12-16)
+
+The review of prose-swift#43 (branch `issue-454-page-views` at `62087b5`,
+worktree `/Users/nwwatson/Projects/full-stack-vapor/prose-swift-454`, which
+now includes prose-swift master through #39) found nothing blocking. The
+owner wants the non-blocking findings fixed on the same branch and PR. This
+section is appended; nothing above is rewritten. Where it disagrees with
+the text above, this section wins. Line numbers are from `62087b5`; find
+each site by its content before editing.
+
+### Files
+
+- `app/controllers/PostsController.swift` — fix 1.
+- `app/models/Post+Destroy.swift` — fix 2 (comment only).
+- `app/helpers/ViewerHash.swift` — fix 3 (comment only).
+- `app/helpers/ClientIP.swift` — fix 4.
+- `app/models/PostView.swift` — nit A (blank referrer).
+- `Tests/AppTests/PostViewsTests.swift` — tests for fix 1, fix 4 and nit A.
+- `Tests/AppTests/ClientIPTests.swift` — tests for fix 4.
+
+No other file. No test database helper changes (nit B, below).
+
+### Order
+
+**Fix 1: a page that fails must store no view.** In `show`
+(`PostsController.swift`, about lines 98-107) `PostView.record` runs
+before the six `async let` reads are awaited: `author`, `category`,
+`related`, `previous` and `next` are awaited inside the `render(...)`
+argument list, after the insert. A read that throws there (a live post
+whose author document is missing: `Identity.find` throws `ModelNotFound`,
+a 404) has already stored a view, and the comment above the call says the
+opposite.
+
+- Await every `async let` into a `let` first, in the order the arguments
+  use them (`author`, `category`, `related`, `previous`, `next`; `tags` is
+  already awaited as `tagsByID`), then call
+  `await PostView.record(post: post, request: request)`, then
+  `return render(PostsShow(...))` with the plain values. `render` does not
+  throw and does no I/O, so nothing after the insert can fail the page.
+- Rewrite the comment: the view is recorded only after every read of the
+  page has succeeded; a 404 or any read that throws records nothing; a
+  failed write is logged and the page still answers.
+- No change to what is rendered. Do not move the reads out of `async let`
+  (they stay concurrent).
+- Test, in `PostViewsTests`: "a post page that fails stores no view" — a
+  live post whose `authorID` is a fresh `ObjectID()` with no `Identity`
+  stored; GET `/posts/<slug>` answers 404 and `PostView.count == 0`. Run
+  it against the unfixed controller first and see it fail (count 1); say
+  so in the PR.
+
+**Fix 2: the view sweep, comment only.** `Post.destroy(on:)`
+(`Post+Destroy.swift`, about lines 45-47) deletes views one round trip
+each. Cumulus has no query-wide delete; that is filed as cumulus #506
+(`needs-adr`). Put `// TODO(#506): one query-wide delete.` directly above
+the `PostView` loop, and add one sentence to the function's doc comment: a
+popular post has many views, each deleted in its own round trip until
+cumulus #506 lands. No behaviour change, no new test. Leave the comment
+and love loops as they are (same pattern, but not this review's finding;
+#506 will sweep them together).
+
+**Fix 3: the secret, comment only.** `ViewerHash.key(for:environment:)`
+(`ViewerHash.swift`, about lines 42-50) reads `SECRET_KEY_BASE` itself.
+The framework API is filed as cumulus #507 (`needs-adr`). Add
+`TODO(#507): take the key from Cumulus once it can derive one for an app.`
+to the type's doc comment paragraph that begins "Cumulus gives an app no
+key", and name #507 there. No behaviour change, no new test. Note in the
+doc comment that the switch will change the derived key, and so every
+hash, unless #507's derivation is given this file's `info` string; that is
+#507's decision.
+
+**Fix 4: one reader, one address text.** `ClientIP.resolve`
+(`ClientIP.swift`, about lines 28-30) returns the forwarded hop exactly as
+the header spelled it, so `2001:DB8::1` and `2001:db8:0:0:0:0:0:1`, or
+`::ffff:203.0.113.7` and `203.0.113.7`, are one reader with two hashes.
+
+- Add `static func canonical(_ address: String) -> String?`:
+  1. `guard let text = (try? SocketAddress(ipAddress: address, port:
+     0))?.ipAddress else { return nil }`. NIOCore parses with `inet_pton`
+     and prints with `inet_ntop` (`NIOCore/SocketAddresses.swift`, the
+     `ipAddress` property), so no new dependency and no per-platform
+     import; the file already imports NIOCore.
+  2. If `text` starts with `::ffff:` and the remainder is a dotted quad
+     (the file's private `ipv4(_:)`), return the remainder.
+  3. Else return `text`.
+
+  Probed on macOS through `inet_pton`/`inet_ntop` directly, which is what
+  NIO calls: `2001:DB8::1` and `2001:db8:0:0:0:0:0:1` both print
+  `2001:db8::1`; `0:0:0:0:0:0:0:1` prints `::1`; `::ffff:203.0.113.7` and
+  `::FFFF:CB00:7107` both print `::ffff:203.0.113.7`; `010.0.0.1` prints
+  `10.0.0.1` on macOS. Linux is unprobed: glibc prints the same IPv6
+  forms, but its `inet_pton` refuses `010.0.0.1`. Do not pin a
+  leading-zero IPv4 case in a test.
+- In `resolve`: the hop is accepted when `canonical(last)` is non-nil and
+  that canonical text is returned. Every return of the peer becomes
+  `canonical(peer) ?? peer`: the peer text already comes from `inet_ntop`,
+  but an IPv4 client on a dual-stack listener arrives as
+  `::ffff:a.b.c.d`, which must hash as `a.b.c.d`. Decide trust on the peer
+  as today (`isTrustedProxy` already handles the mapped form); only the
+  returned text changes. A nil peer still returns nil.
+- Update the doc comments: what `resolve` returns is canonical text
+  (IPv4 dotted; IPv6 lowercase and compressed; IPv4-mapped IPv6 as IPv4).
+  The `TODO(#439)` stays; ADR 0070 normalises the mapped form too.
+- Tests, in `ClientIPTests` (pure):
+  - trusted peer `10.0.0.2`, hop `2001:DB8::1` and hop
+    `2001:db8:0:0:0:0:0:1` → both `2001:db8::1`;
+  - hop `::ffff:203.0.113.7` and hop `::FFFF:CB00:7107` → `203.0.113.7`,
+    equal to hop `203.0.113.7`;
+  - peer path: public peer `::ffff:203.0.113.50` → `203.0.113.50`; trusted
+    peer `::ffff:10.0.0.2` with no header → `10.0.0.2`; trusted peer
+    `::ffff:10.0.0.2` with hop `198.51.100.7` → `198.51.100.7`;
+  - `canonical("unknown")`, `canonical("")` and `canonical("1.2.3")` are
+    nil; an unusable hop still falls back to the (canonical) peer.
+  - Existing rows that expect an IPv6 hop or peer back verbatim: check
+    each still holds (lowercase compressed inputs are already canonical);
+    change an expectation only where the input was not canonical, and say
+    which in the PR.
+- Test, in `PostViewsTests`, extending the live-server address test
+  ("the client address is hashed, never stored…"): views sent with
+  `X-Forwarded-For: 2001:DB8::1` and `2001:db8:0:0:0:0:0:1` share an
+  `ipHash`; views sent with `::ffff:203.0.113.9` and `203.0.113.9` share
+  one. Keep the existing "no stored field contains the address" check and
+  add the canonical forms to the strings it looks for.
+- Existing hashes: nothing is in production, and the seeds hash dotted
+  IPv4 text that is already canonical, so `DevViews` and the seed pins do
+  not move. Confirm with `SeedsTests`.
+
+**Nit A: a whitespace-only referrer.** `PostView.init(post:request:…)`
+(`PostView.swift`, about lines 64-71) stores the `Referer` header as sent,
+so a header of spaces is stored as spaces while `ReferrerParser` already
+calls it `direct`. Store nil when the header is blank (empty after
+trimming whitespace and newlines); a non-blank referrer is still stored
+as sent, cut to 2,000. Rails stores the blanks; this is a fourth small fix
+under owner decision 2, noted in the property's doc comment. Test in
+`PostViewsTests`: GET with `Referer: "   "` → `referrer == nil`,
+`source == .direct`, `referrerDomain == nil`. If Vapor or the HTTP parser
+strips a whitespace-only header value before the app sees it, the request
+test cannot tell the difference: then build the `PostView` from a
+hand-made `Request` in the test, or drop the request test and say why.
+
+**Nit B: `post_views` rows left in other suites' databases: left as is.**
+Only three places read `PostView` in tests, and each already drops it:
+`PostViewsTests` (its own database), `SeedsTests.withSeededApp`, and
+`PostsTestDatabase.withApp` (for `PostsControllerTests`). Every other
+suite that requests a post page (comments, loves, admin posts, taxonomy,
+feeds) leaves a few small documents per run in its own database and
+asserts nothing about that collection, so no count can be affected. Adding
+`PostView.self` to their `dropping:` lists would touch five or more
+support files that the concurrent port sessions also edit, for no test's
+benefit. Rule for later: a suite that starts asserting on `post_views`
+adds `PostView.self` to its own drop list in the same change. State this
+in the PR body.
+
+### Verification
+
+1. `git fetch && git merge origin/master` (or rebase, as the branch has
+   been doing) before starting; #476 (retire the importer, prose-swift
+   PR #41) is open and removes `ProseImporter`, which `PostViewsTests` and
+   `PostsTestDatabase` borrow `models` from. If it has merged, use what
+   replaced it.
+2. `swift format` the touched files; `bin/check` with MongoDB up, the
+   whole suite.
+3. `ClientIPTests` in a `swift:6.2-noble` container on its native
+   filesystem: this is the proof that glibc prints the same canonical
+   IPv6 and mapped forms. If a row differs on Linux, stop and report the
+   difference; do not weaken the test to pass.
+4. Push to the same PR; add a "Review fixes" paragraph to its body: the
+   four fixes, the two nits (one fixed, one left with its reason),
+   cumulus #506 and #507, and both gate results.
+
+### Not in this amendment
+
+- No query-wide delete and no framework key API: those are cumulus #506
+  and #507, each behind an ADR.
+- No change to which peers are trusted, and no walk past the last
+  forwarded hop (that is `req.clientIP`, #439).
+- No rehash or migration of stored views.
+- No change to `Session`'s recorded address.
+
+Complexity of the amendment: low — two comment-only edits, one reorder,
+one small pure function, and tests.
