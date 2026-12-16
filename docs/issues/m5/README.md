@@ -439,7 +439,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #451 (24-port-editor-layout-preview-and-drawer)
 - [ ] #251 — mobile admin sidebar (closed by 24's PR)
 - [ ] #452 (25-port-x-and-youtube-embeds)
-- [ ] #453 (26-port-post-visibility-and-paywall)
+- [x] #453 (26-port-post-visibility-and-paywall) — nwwatson/prose-swift#47
 - [x] #454 (27-port-page-view-tracking) — nwwatson/prose-swift#43
 - [x] #462 (35-port-api-tokens-admin) — nwwatson/prose-swift#38; `Cache-Control: no-store` waived by the owner, moved to #487
 - [ ] #487 — Gap: a write action's Turbo Stream answer cannot carry `Cache-Control: no-store` (found in #462)
