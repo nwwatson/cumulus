@@ -606,3 +606,56 @@ a lock-guarded broker with back-pressure, a cross-target shutdown order
 that registration order can silently break, and about twenty tests of
 which several need deterministic concurrency without sleeps, on two
 platforms.
+
+## Amendment · 2026-12-16: review fixes (PR #503 review)
+
+The owner chose "Check and fix". This build re-run makes only these changes:
+
+1. **Closed-peer check over a real socket** (review Should Fix 1). Add one
+   test to `Tests/CumulusQueueTests/QueueBroadcastTests.swift`, which already
+   has `withServingApps` binding an ephemeral port; or to a CumulusCore test,
+   if a real-port helper exists there. The test:
+   - sets a short `streams.keepaliveInterval` (e.g. 50 ms);
+   - opens `GET <path>?s=<token>` over a raw socket (NIO `ClientBootstrap`
+     only if NIO is already reachable from that test target; otherwise
+     `URLSession`/Foundation streams on 127.0.0.1);
+   - reads the `retry: 2000` preamble;
+   - closes the socket;
+   - waits, with a bounded deadline, for `subscriberCount == 0`.
+   Keep the stub-writer test as is.
+   Do not add a dependency: if neither NIO nor Foundation can do this from an
+   existing test target, stop and report.
+2. **Pin the keepalive** (Should Fix 2):
+   - assert `ServerSentEvents.defaultKeepaliveInterval == .seconds(15)`;
+   - add a route-level test that sets `app.cumulus.streams.keepaliveInterval`
+     to a few ms and sees a `:` comment in the body of a real subscription.
+3. **Bind the token to its route** (Should Fix 3). Derive the token purpose
+   from the route's path: `"cumulus turbo stream " + path`. The signing
+   (`subscription(to:on:)`) and the verifying (the `Broadcasts` handler) both
+   use the route's own path. A token signed for one `Broadcasts` route then
+   fails at another with 403. This adds no public API.
+   - Add a case to `tamperedStreamNameRefused`, or a new test, with two
+     `Broadcasts` routes in different namespaces: a token from route A is
+     refused at route B.
+   - Update the doc comment.
+4. **Nits:**
+   - `StreamRecording`/`record()` with no names: make it a precondition
+     failure, matching `subscription(to:)`;
+   - fix the doc wording in `Broadcasts.swift:30-33` ("until one keepalive
+     interval after the browser leaves");
+   - add a comment on the lazy broker's lock in `Streams.swift:109-117`.
+5. **Scratch app for the by-hand reconnect check** (review Blocking 1).
+   - Generate with `cumulus new --path <scratchpad>/reconnect440`, pointing
+     at this checkout.
+   - Add one page that renders `<TurboStreamSource>` for a stream and a
+     target `<div id="tick">`.
+   - Add a GET route that broadcasts `.replace("tick", text: <timestamp>)`
+     to it.
+   - Build it.
+   - Do not commit the scratch app.
+   - Report how to serve it, its port, and the two URLs.
+   The orchestrator drives the browser, restarts the server, and records the
+   result in the PR.
+
+Out of scope here: anything else from the review's Nits list, and any public
+API change.
