@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# The M4 demo (cumulus #404, epic #21): comments and loves without full page
+# loads, autosave, moderation and a version restore, from prose-swift's
+# production image under its own compose.yaml, on a clean volume with seeds.
+#
+# The browser half cannot be scripted from a shell: "without full page loads"
+# is shown in a real browser (README.md, "The browser steps"). So this script
+# has subcommands, and the run interleaves them with the browser steps:
+#
+#   demo up            steps 1-3: build, deploy from a clean volume, seed,
+#                      create the admin; leaves the stack running
+#   demo mongo <js>    prints <js> and its output, run in the app's database
+#   demo logs <since>  the app's log since an RFC 3339 time, one line each
+#   demo down          `compose down -v` and `docker rmi` of the built image
+#
+# Standard output is the transcript. NOT part of bin/check: it needs a Docker
+# daemon and a browser.
+#
+# It never builds or writes inside a checkout. prose-swift is `git archive`d
+# from PROSE_REPO at PROSE_M4, cumulus from this repository at CUMULUS_M4,
+# into the state directory, and every compile happens inside `docker build`.
+#
+# Knobs (env vars, all optional):
+#   PROSE_REPO   a prose-swift clone (default: prose-swift beside the main
+#                cumulus checkout)
+#   PROSE_M4     the prose-swift commit (default 47ead56)
+#   CUMULUS_M4   the cumulus commit to build against (default 3881fff)
+#   DEMO_PORT    host port, bound to 127.0.0.1 (default 8404)
+#   DEMO_STATE   the state directory (default ${TMPDIR:-/tmp}/cumulus-404-demo);
+#                mode 700, outside both repositories
+#   DEMO_REUSE_IMAGES=1  reuse a cumulus-404-m4 image that exists
+#
+# Secrets. SECRET_KEY_BASE and the admin password are generated per run and
+# kept in mode-600 files in DEMO_STATE; neither is printed. Production refuses
+# to boot without SENDGRID_API_KEY and MAIL_FROM (prose-swift configureMail),
+# so the override passes a generated placeholder key that SendGrid rejects:
+# no mail leaves the machine, and the subscribe step's confirmation job is
+# expected to fail at SendGrid (recorded, not asserted). The person at the
+# browser signs in with the password read from "$DEMO_STATE/admin-password".
+#
+# Portable to macOS's bash 3.2 (no timeout(1), no sed -i).
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+REPO="$(git rev-parse --show-toplevel)"
+
+STATE="${DEMO_STATE:-${TMPDIR:-/tmp}/cumulus-404-demo}"
+STATE="${STATE%/}"
+PROSE_REPO="${PROSE_REPO:-$(cd "$(git rev-parse --git-common-dir)/../.." && pwd)/prose-swift}"
+PROSE_M4="${PROSE_M4:-47ead56}"
+CUMULUS_M4="${CUMULUS_M4:-3881fff}"
+PORT="${DEMO_PORT:-8404}"
+REUSE="${DEMO_REUSE_IMAGES:-0}"
+IMAGE="cumulus-404-m4"
+DB="prose_swift_production"
+BASE="http://localhost:$PORT"
+
+fail() {
+  printf 'FAIL: %s\n' "$*" >&2
+  exit 1
+}
+
+# compose.yaml interpolates these on every command, not only `up`.
+compose() {
+  SECRET_KEY_BASE="$(cat "$STATE/secret-key-base")" \
+    SENDGRID_API_KEY="$(cat "$STATE/sendgrid-placeholder")" \
+    MAIL_FROM="Prose Demo <demo@example.com>" \
+    docker compose -p "$(cat "$STATE/project")" -f "$STATE/prose/compose.yaml" \
+    -f "$STATE/override.yaml" "$@"
+}
+
+# emit: stdout, refused when it holds a secret the run made.
+emit() {
+  tmp="$STATE/out.$$"
+  cat >"$tmp"
+  if [ -f "$STATE/patterns" ] && grep -qFf "$STATE/patterns" "$tmp"; then
+    rm -f "$tmp"
+    fail "output held a secret; not printed"
+  fi
+  cat "$tmp"
+  rm -f "$tmp"
+}
+
+mq() { compose exec -T mongo mongosh --quiet "$DB" --eval "$1" | tr -d '\r'; }
+
+cmd_up() {
+  for tool in docker curl git openssl tar sed grep; do
+    command -v "$tool" >/dev/null 2>&1 || fail "$tool not found on PATH"
+  done
+  [ ! -e "$STATE/project" ] || fail "$STATE already holds a run; 'demo down' first"
+  case "$STATE/" in "$REPO"/* | *"/prose-swift"*/) fail "DEMO_STATE must be outside both repositories" ;; esac
+  if curl -s -o /dev/null "$BASE/" 2>/dev/null; then fail "port $PORT is in use (set DEMO_PORT)"; fi
+  mkdir -p "$STATE/prose" "$STATE/cumulus"
+  chmod 700 "$STATE"
+  echo "cumulus-404-demo-$$" >"$STATE/project"
+  openssl rand -hex 64 >"$STATE/secret-key-base"
+  echo "Aa1-$(openssl rand -hex 12)" >"$STATE/admin-password"
+  echo "SG.placeholder-$(openssl rand -hex 16)" >"$STATE/sendgrid-placeholder"
+  cat "$STATE/secret-key-base" "$STATE/admin-password" >"$STATE/patterns"
+  # The sources keep their modes in the image (COPY), and the app runs as
+  # uid 1000: extract them world-readable, not under this script's umask.
+  (
+    umask 022
+    git -C "$PROSE_REPO" archive "$PROSE_M4" | tar -x -C "$STATE/prose"
+    git -C "$REPO" archive "$CUMULUS_M4" | tar -x -C "$STATE/cumulus"
+  )
+  {
+    echo "services:"
+    echo "  app:"
+    echo "    image: $IMAGE"
+    echo "    ports: !override"
+    echo "      - \"127.0.0.1:$PORT:8080\""
+    echo "    environment:"
+    echo "      APP_URL: $BASE"
+    echo "      LOG_LEVEL: info"
+  } >"$STATE/override.yaml"
+
+  {
+    echo "== cumulus #404 M4 demo =="
+    echo
+    echo "== step 1: header and build =="
+    echo "date (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "host: $(uname -sm)"
+    echo "docker server: $(docker version --format '{{.Server.Version}} ({{.Server.Os}}/{{.Server.Arch}})')"
+    echo "docker compose: $(docker compose version --short)"
+    echo "prose-swift $(git -C "$PROSE_REPO" log -1 --date=short --format='%h %ad %s' "$PROSE_M4")"
+    echo "cumulus     $(git -C "$REPO" log -1 --date=short --format='%h %ad %s' "$CUMULUS_M4")"
+    echo "compose project: $(cat "$STATE/project"); database: $DB; app: 127.0.0.1:$PORT; APP_URL: $BASE"
+    echo "SENDGRID_API_KEY: a generated placeholder (no mail leaves the machine); MAIL_FROM: Prose Demo <demo@example.com>"
+    echo "tailwindcss in the image: $(sed -n 's/^ARG TAILWINDCSS_VERSION=//p' "$STATE/prose/Dockerfile") (the Dockerfile downloads and checks it)"
+    if [ "$REUSE" = 1 ] && docker image inspect "$IMAGE" >/dev/null 2>&1; then
+      echo "$IMAGE: reused (DEMO_REUSE_IMAGES=1)"
+    else
+      SECONDS=0
+      docker build --progress=plain --build-context "cumulus=$STATE/cumulus" -t "$IMAGE" "$STATE/prose" \
+        >"$STATE/build.log" 2>&1 || {
+        tail -40 "$STATE/build.log" >&2
+        fail "docker build failed"
+      }
+      echo "$IMAGE: built in ${SECONDS}s"
+    fi
+    echo "$IMAGE image size: $(docker image inspect "$IMAGE" --format '{{.Size}}') bytes"
+    echo "-- the built stylesheet (Tailwind v4 ran in the build)"
+    docker run --rm --entrypoint sh "$IMAGE" -c \
+      'for f in public/assets/*.css; do printf "%s %s bytes: " "$f" "$(wc -c < "$f")"; head -c 40 "$f"; echo; done'
+
+    echo
+    echo "== step 2: deploy from a clean volume, then seed =="
+    echo "-- volumes of the project before up: $(docker volume ls -q --filter "label=com.docker.compose.project=$(cat "$STATE/project")" | wc -l | tr -d ' ')"
+    echo '$ docker compose up -d --no-build --wait --wait-timeout 300'
+    set +e
+    compose up -d --no-build --wait --wait-timeout 300 >"$STATE/up.log" 2>&1
+    status=$?
+    set -e
+    grep -E 'Healthy|rror' "$STATE/up.log" | sed 's/^ */   /' | sort -u || true
+    echo "[exit status $status]"
+    [ "$status" = 0 ] || fail "compose up exited $status"
+    compose ps --format '{{.Service}}  {{.State}}  {{.Health}}'
+    echo '$ docker compose exec -T app ./App db seed --allow-production'
+    compose exec -T app ./App db seed --allow-production 2>&1 | sed 's/^/   /'
+    echo "-- seeded counts"
+    mq 'for (const c of ["posts","comments","loves","post_versions","identities","users"]) print("   " + c + ": " + db[c].countDocuments({}))'
+
+    echo
+    echo "== step 3: the admin =="
+    jar="$STATE/jar"
+    body="$STATE/body"
+    tok() { sed -n 's/.*name="authenticity_token" value="\([^"]*\)".*/\1/p' "$body" | head -1; }
+    code=$(curl -s -c "$jar" -b "$jar" -o "$body" -w '%{http_code}' "$BASE/admin/setup/new")
+    echo "GET /admin/setup/new -> $code"
+    code=$(curl -s -c "$jar" -b "$jar" -o "$body" -w '%{http_code}' \
+      --data-urlencode "authenticity_token=$(tok)" --data-urlencode "displayName=Demo Admin" \
+      --data-urlencode "email=demo-admin@example.com" \
+      --data-urlencode "password=$(cat "$STATE/admin-password")" \
+      --data-urlencode "passwordConfirmation=$(cat "$STATE/admin-password")" "$BASE/admin/setup")
+    echo "POST /admin/setup displayName=Demo Admin email=demo-admin@example.com password=<password> -> $code"
+    [ "$code" = 303 ] || fail "admin setup answered $code"
+    code=$(curl -s -o "$body" -w '%{http_code}' "$BASE/posts/welcome-to-the-swift-port")
+    echo "GET /posts/welcome-to-the-swift-port (anonymous) -> $code"
+    echo "stack is up; the browser steps follow (README.md)"
+  } | emit
+}
+
+cmd_mongo() {
+  [ -n "${1:-}" ] || fail "usage: demo mongo <js>"
+  { printf '$ mongosh %s --eval %s\n' "$DB" "'$1'"; mq "$1" | sed 's/^/   /'; } | emit
+}
+
+cmd_logs() {
+  [ -n "${1:-}" ] || fail "usage: demo logs <since>"
+  compose logs --no-log-prefix --since "$1" app 2>&1 | grep -v ' GET /up ' | sed 's/^/   /' | emit
+}
+
+cmd_down() {
+  [ -f "$STATE/project" ] || fail "no run in $STATE"
+  compose down -v >/dev/null 2>&1 || fail "compose down failed; $STATE kept"
+  [ "$REUSE" = 1 ] || docker rmi "$IMAGE" >/dev/null 2>&1 || true
+  rm -rf "$STATE"
+  echo "stack removed; volumes removed; $STATE removed"
+}
+
+case "${1:-}" in
+  up) cmd_up ;;
+  mongo) shift; cmd_mongo "$@" ;;
+  logs) shift; cmd_logs "$@" ;;
+  down) cmd_down ;;
+  -h | --help | "") sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' ;;
+  *) fail "unknown subcommand '$1'" ;;
+esac
