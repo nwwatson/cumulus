@@ -108,6 +108,15 @@ extension Application.Cumulus {
         /// test) gets it on first use.
         var broker: StreamBroker {
             if let broker = application.storage[StreamBrokerKey.self] { return broker }
+            // The lazy path. A queue or job test that never ran `routes(_:)`
+            // may reach the broker from two tasks at once (a job broadcasting
+            // while the test records); without this lock each could create
+            // its own broker and one task's subscribers would never hear the
+            // other's broadcasts. The check is repeated under the lock so
+            // exactly one broker is stored. Storage's own lock guards each
+            // read and write, not this check-then-store. Once stored, the
+            // broker never changes, so every later call returns from the
+            // read above without taking this lock.
             return application.locks.lock(for: StreamBrokerKey.self).withLock {
                 if let broker = application.storage[StreamBrokerKey.self] { return broker }
                 let broker = StreamBroker()

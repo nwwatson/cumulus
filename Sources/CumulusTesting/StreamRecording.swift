@@ -21,7 +21,11 @@ extension Application.Cumulus.Streams {
     ///
     /// A recording never falls behind and is never dropped. It stops when
     /// the application shuts down.
+    ///
+    /// An empty list is a programming error and traps, as it does for
+    /// `Broadcasts.subscription(to:on:)`.
     public func record(_ names: StreamName...) -> StreamRecording {
+        precondition(!names.isEmpty, "a stream recording needs at least one StreamName")
         let recording = StreamRecording()
         _ = subscribe(to: names, sink: { recording.append($0) })
         return recording

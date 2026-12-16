@@ -62,7 +62,15 @@ extension SignedMessage {
     /// ``lifetime`` is under one second, or when the expiry does not fit in
     /// 64 bits.
     public func sign(with secrets: Application.Cumulus.Secrets, now: Date = .now) throws -> String {
-        precondition(!Self.purpose.isEmpty, SignedMessageMessages.emptyPurpose(Self.self))
+        try sign(with: secrets, purpose: Self.purpose, now: now)
+    }
+
+    /// ``sign(with:now:)`` under `purpose` instead of ``purpose``: for a
+    /// framework token whose purpose depends on where it is used, such as a
+    /// `Broadcasts` route's path. `purpose` must come from the app's code,
+    /// never from a request.
+    func sign(with secrets: Application.Cumulus.Secrets, purpose: String, now: Date) throws -> String {
+        precondition(!purpose.isEmpty, SignedMessageMessages.emptyPurpose(Self.self))
         precondition(Self.lifetime >= .seconds(1), SignedMessageMessages.shortLifetime(Self.self))
         guard case .ready(_, _, let messages) = secrets.state else {
             throw SecretsError.notConfigured(feature: "SignedMessage")
@@ -74,7 +82,7 @@ extension SignedMessage {
         // Encoding a Codable struct of Codable fields into JSON only fails for
         // values JSON cannot hold (such as a non-finite Double); that throws.
         let body = try JSONEncoder().encode(SignedEnvelope(m: self, exp: exp))
-        let mac = HMAC<SHA256>.authenticationCode(for: body, using: messages.key(for: Self.purpose))
+        let mac = HMAC<SHA256>.authenticationCode(for: body, using: messages.key(for: purpose))
         return Base64URL.encode(body) + "." + Base64URL.encode(mac)
     }
 }
@@ -92,7 +100,13 @@ extension Application.Cumulus.Secrets {
     /// Traps, as a programming error, when `M.purpose` is empty; nothing in
     /// `token` can make it trap.
     public func verify<M: SignedMessage>(_ token: String, as type: M.Type, now: Date = .now) -> M? {
-        precondition(!M.purpose.isEmpty, SignedMessageMessages.emptyPurpose(M.self))
+        verify(token, as: type, purpose: M.purpose, now: now)
+    }
+
+    /// ``verify(_:as:now:)`` under `purpose` instead of `M.purpose`, the
+    /// counterpart of `SignedMessage.sign(with:purpose:now:)`.
+    func verify<M: SignedMessage>(_ token: String, as type: M.Type, purpose: String, now: Date) -> M? {
+        precondition(!purpose.isEmpty, SignedMessageMessages.emptyPurpose(M.self))
         guard case .ready(_, _, let messages) = state,
             let dot = token.lastIndex(of: "."),
             let body = Base64URL.decode(token[..<dot]),
@@ -101,7 +115,7 @@ extension Application.Cumulus.Secrets {
             // isValidAuthenticationCode. MAC bytes are never compared with
             // `==`. A MAC of the wrong length answers false; it does not trap.
             HMAC<SHA256>.isValidAuthenticationCode(
-                mac, authenticating: body, using: messages.key(for: M.purpose)),
+                mac, authenticating: body, using: messages.key(for: purpose)),
             // Only now, with the MAC verified, is any JSON parsed.
             let envelope = try? JSONDecoder().decode(SignedEnvelope<M>.self, from: Data(body)),
             now.timeIntervalSince1970 < Double(envelope.exp)
@@ -113,8 +127,10 @@ extension Application.Cumulus.Secrets {
 /// The signing keys for ``SignedMessage`` tokens, one per purpose, derived
 /// from `SECRET_KEY_BASE` on first use and cached.
 ///
-/// The cache is keyed by `M.purpose` only, never by anything read from a
-/// token, so it holds at most one key per ``SignedMessage`` type in the app.
+/// The cache is keyed by purpose only, never by anything read from a token
+/// or a request, so it holds at most one key per ``SignedMessage`` type in
+/// the app, plus one per `Broadcasts` route (whose tokens' purpose is the
+/// route's path, fixed in the route table).
 /// It keeps the secret itself in memory for the life of the app, because
 /// purposes are not known at boot; never log or describe it.
 final class MessageKeys: Sendable {

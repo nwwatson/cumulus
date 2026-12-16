@@ -8,8 +8,9 @@ import Vapor
 /// Rails analogue: the Action Cable mount and `Turbo::StreamsChannel`. The
 /// divergence: it is an ordinary `GET` in the route table, so the group's
 /// before filters run first, as for any page; then the signed name list in
-/// `s` is verified, and a missing, altered, expired or wrong-purpose token
-/// answers 403 before any stream opens.
+/// `s` is verified, and a missing, altered or expired token, or one signed
+/// for another purpose or another `Broadcasts` route, answers 403 before any
+/// stream opens.
 ///
 /// ```swift
 /// static let admin = Namespace("admin")
@@ -29,8 +30,9 @@ import Vapor
 ///
 /// The response is `text/event-stream`: a `retry: 2000` preamble, one event
 /// per broadcast, and a keepalive comment every 15 s. It stays open until
-/// the browser leaves, the subscriber falls 1,000 messages behind, or the app
-/// shuts down; `EventSource` then reconnects by itself.
+/// the first write after the browser leaves (at most one keepalive interval
+/// later), until the subscriber falls 1,000 messages behind, or until the
+/// app shuts down; `EventSource` then reconnects by itself.
 public struct Broadcasts: RouteContent {
     let segments: [String]
     let file: String
@@ -46,7 +48,9 @@ public struct Broadcasts: RouteContent {
 
     /// A subscription to `names`, signed for a day, that a page renders
     /// with `<TurboStreamSource subscription={ … } />`. One subscription
-    /// hears every name in it, so a page needs one connection.
+    /// hears every name in it, so a page needs one connection. It opens only
+    /// at this route: its signature is bound to this route's path, so
+    /// another `Broadcasts` route answers it 403.
     ///
     /// Rails analogue: the signed stream name `turbo_stream_from` writes.
     /// Sign only names the viewer may hear: the page's own filters and
@@ -65,9 +69,15 @@ public struct Broadcasts: RouteContent {
     public func subscription(to names: [StreamName], on request: Request) throws -> StreamSubscription {
         precondition(!names.isEmpty, "a stream subscription needs at least one StreamName")
         let token = try StreamSubscriptionToken(names: names.map(\.name))
-            .sign(with: request.application.cumulus.secrets)
+            .sign(with: request.application.cumulus.secrets, for: self)
         // The token's alphabet is `A–Z a–z 0–9 - _ .`: no escaping (ADR 0041).
-        return StreamSubscription(path: RoutePath.joining(segments).description + "?s=" + token)
+        return StreamSubscription(path: path + "?s=" + token)
+    }
+
+    /// The route's path, `/admin/streams`: where the stream is served, and
+    /// what its tokens' purpose is derived from.
+    var path: String {
+        RoutePath.joining(segments).description
     }
 
     public func collect(into registrar: inout RouteRegistrar) {
@@ -77,15 +87,16 @@ public struct Broadcasts: RouteContent {
                 pattern: segments.joined(separator: "/"),
                 controller: "Broadcasts", action: nil, file: file, line: line,
                 filters: registrar.filters, parameter: nil, constraint: nil,
-                handler: RouteHandler.collection(filters: registrar.filters, action: Self.subscribe)))
+                handler: RouteHandler.collection(
+                    filters: registrar.filters, action: { [self] in try await subscribe($0) })))
     }
 
-    /// Verifies `s`, then answers the stream. The subscriber is registered
-    /// inside the body, so a response whose body never starts leaves none
-    /// behind.
-    static func subscribe(_ req: Request) async throws -> Response {
+    /// Verifies that `s` was signed for this route, then answers the stream.
+    /// The subscriber is registered inside the body, so a response whose
+    /// body never starts leaves none behind.
+    func subscribe(_ req: Request) async throws -> Response {
         guard let token = req.query[String.self, at: "s"],
-            let signed = req.application.cumulus.secrets.verify(token, as: StreamSubscriptionToken.self)
+            let signed = req.application.cumulus.secrets.verify(token, for: self)
         else { throw Abort(.forbidden) }
         let names = Set(signed.names.filter { !$0.isEmpty }.map(StreamName.init))
         guard !names.isEmpty else { throw Abort(.forbidden) }

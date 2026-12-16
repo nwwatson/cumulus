@@ -50,6 +50,9 @@ private enum BroadcastRoutes: RouteDefinition {
     static let live = Namespace("live")
     static let streams = Broadcasts("streams", in: live)
     static let guarded = Broadcasts("guarded", in: live)
+    /// The same last segment under another namespace: its tokens must not
+    /// open `/live/streams`.
+    static let elsewhere = Broadcasts("streams", in: Namespace("other"))
     static let page = Get("page", StreamPageController.show)
 
     static var body: some RouteContent {
@@ -58,6 +61,7 @@ private enum BroadcastRoutes: RouteDefinition {
         Group(before: RefuseStreams()) {
             guarded
         }
+        elsewhere
     }
 }
 
@@ -88,9 +92,11 @@ private func withStreamApp(_ test: (Application) async throws -> Void) async thr
     try await withCookieApp(routes: BroadcastRoutes.self, test)
 }
 
-/// A signed `s` value for `names`.
-private func token(_ app: Application, _ names: [String], now: Date = .now) throws -> String {
-    try StreamSubscriptionToken(names: names).sign(with: app.cumulus.secrets, now: now)
+/// A signed `s` value for `names`, for `route` (by default `/live/streams`).
+private func token(
+    _ app: Application, _ names: [String], for route: Broadcasts = BroadcastRoutes.streams, now: Date = .now
+) throws -> String {
+    try StreamSubscriptionToken(names: names).sign(with: app.cumulus.secrets, for: route, now: now)
 }
 
 /// What an in-memory stream request answered.
@@ -179,8 +185,10 @@ struct BroadcastsTests {
             #expect(page.body.hasPrefix(prefix))
             #expect(page.body.hasSuffix(suffix))
             let token = String(page.body.dropFirst(prefix.count).dropLast(suffix.count))
-            let signed = app.cumulus.secrets.verify(token, as: StreamSubscriptionToken.self)
+            let signed = app.cumulus.secrets.verify(token, for: BroadcastRoutes.streams)
             #expect(signed?.names == ["alpha", "beta"])
+            // Bound to its route: the same token does not verify for another.
+            #expect(app.cumulus.secrets.verify(token, for: BroadcastRoutes.elsewhere) == nil)
         }
     }
 
@@ -214,6 +222,55 @@ struct BroadcastsTests {
             #expect(response.headers.first(name: "Content-Type") != "text/event-stream")
             #expect(app.cumulus.streams.subscriberCount == 0)
         }
+    }
+
+    @Test("a token signed for one Broadcasts route answers 403 at another, and opens its own")
+    func tokenIsBoundToItsRoute() async throws {
+        try await withStreamApp { app in
+            let other = try token(app, ["alpha"], for: BroadcastRoutes.elsewhere)
+            let live = try token(app, ["alpha"])
+            let responses = try await openStreams(app, ["/other/streams?s=" + other]) {
+                app.cumulus.streams.broadcast(to: .alpha, .append("a", text: "elsewhere"))
+            }
+            #expect(responses[0].status == .ok)
+            #expect(try responses[0].parsed.streams().map(\.html) == ["elsewhere"])
+            // `openStreams` closed the streams, so a token wrongly accepted
+            // below answers 200 and ends at once instead of hanging the test.
+            #expect(try await streamRequest(app, "/live/streams?s=" + other).status == .forbidden)
+            #expect(try await streamRequest(app, "/other/streams?s=" + live).status == .forbidden)
+            #expect(app.cumulus.streams.subscriberCount == 0)
+        }
+    }
+
+    @Test("the keepalive is 15 s by default, and streams.keepaliveInterval reaches the route's stream")
+    func keepaliveIntervalReachesStream() async throws {
+        #expect(ServerSentEvents.defaultKeepaliveInterval == .seconds(15))
+        try await withStreamApp { app in
+            #expect(app.cumulus.streams.keepaliveInterval == .seconds(15))
+            app.cumulus.streams.keepaliveInterval = .milliseconds(5)
+            let responses = try await openStreams(app, ["/live/streams?s=" + (try token(app, ["alpha"]))]) {
+                // The in-memory body is read only once the stream ends, so
+                // there is nothing to poll: wait out twenty intervals.
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            #expect(responses[0].status == .ok)
+            #expect(responses[0].parsed.comments >= 1)
+            #expect(responses[0].body.contains("\n\n:\n\n"))
+        }
+    }
+
+    @Test("record() with no names traps, as subscription(to:) does")
+    func recordWithNoNamesTraps() async throws {
+        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
+            let app = try await Application.make(.testing)
+            _ = app.cumulus.streams.record()
+        }
+        #if DEBUG
+            let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
+            #expect(stderr.contains("a stream recording needs at least one StreamName"))
+        #else
+            _ = result
+        #endif
     }
 
     @Test("the group's refusing filter answers first, and nothing subscribes")
@@ -352,9 +409,9 @@ struct BroadcastsTests {
     func routeTableRow() async throws {
         try await withStreamApp { app in
             let rows = app.cumulus.routeTable.filter { $0.controller == "Broadcasts" }
-            #expect(rows.map(\.path) == ["/live/streams", "/live/guarded"])
+            #expect(rows.map(\.path) == ["/live/streams", "/live/guarded", "/other/streams"])
             #expect(rows.allSatisfy { $0.method == .GET && $0.action == nil && $0.parameter == nil })
-            #expect(rows.map(\.filters) == [[], ["RefuseStreams"]])
+            #expect(rows.map(\.filters) == [[], ["RefuseStreams"], []])
             #expect(rows.allSatisfy { $0.file == "CumulusCoreTests/BroadcastsTests.swift" })
         }
     }

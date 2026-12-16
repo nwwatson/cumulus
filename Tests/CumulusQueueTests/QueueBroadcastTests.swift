@@ -9,6 +9,10 @@ import VaporTesting
 
 @testable import CumulusQueue
 
+#if canImport(Glibc)
+    import Glibc
+#endif
+
 // Broadcasts sent from jobs (#440, ADR 0071): the shutdown order with a
 // queue, the in-process limit and the test recording. Mongo-backed, each
 // case in its own scratch database.
@@ -75,6 +79,70 @@ private enum QueueStreamRoutes: RouteDefinition {
     }
 }
 
+/// A blocking TCP client on 127.0.0.1 for one stream request. POSIX sockets
+/// only: the test target takes no NIO dependency (as `OneShotServer` in
+/// CumulusCLITests). Every read gives up after `timeout`.
+private struct RawClient: Sendable {
+    struct SocketError: Error, CustomStringConvertible {
+        let description: String
+    }
+
+    let descriptor: Int32
+
+    init(port: Int, timeout: Duration = .seconds(5)) throws {
+        #if canImport(Glibc)
+            let stream = Int32(SOCK_STREAM.rawValue)
+        #else
+            let stream = SOCK_STREAM
+        #endif
+        let fd = socket(AF_INET, stream, 0)
+        guard fd >= 0 else { throw SocketError(description: "socket failed") }
+        var wait = timeval(tv_sec: Int(timeout.components.seconds), tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = UInt32(0x7F00_0001).bigEndian
+        address.sin_port = UInt16(port).bigEndian
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard connected == 0 else {
+            _ = Foundation.close(fd)
+            throw SocketError(description: "connect to 127.0.0.1:\(port) failed")
+        }
+        descriptor = fd
+    }
+
+    func send(_ text: String) throws {
+        let bytes = Array(text.utf8)
+        guard write(descriptor, bytes, bytes.count) == bytes.count else {
+            throw SocketError(description: "short write")
+        }
+    }
+
+    /// Reads until what arrived contains `marker`, and returns all of it.
+    func read(until marker: String) throws -> String {
+        var received = Data()
+        var chunk = [UInt8](repeating: 0, count: 4096)
+        while !String(decoding: received, as: UTF8.self).contains(marker) {
+            let count = Foundation.read(descriptor, &chunk, chunk.count)
+            guard count > 0 else {
+                throw SocketError(
+                    description: "no \(marker.debugDescription) before EOF or timeout; got "
+                        + String(decoding: received, as: UTF8.self).debugDescription)
+            }
+            received.append(contentsOf: chunk[0..<count])
+        }
+        return String(decoding: received, as: UTF8.self)
+    }
+
+    func close() {
+        _ = Foundation.close(descriptor)
+    }
+}
+
 @Suite(
     "Queue broadcasts",
     .enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await TestDatabase.isReachable() },
@@ -121,6 +189,47 @@ struct QueueBroadcastTests {
             let done = #"<turbo-stream action="append" target="log"><template>done</template></turbo-stream>"#
             #expect(log.entries == [done, "end"])
             #expect(app.cumulus.streams.subscriberCount == 0)
+        }
+    }
+
+    /// The real-socket half of `closedSubscriberUnsubscribes`
+    /// (ServerSentEventsTests pins the body's handling of a failed write):
+    /// a served app, a raw client that reads the preamble and closes its
+    /// socket, and the subscriber gone within a bounded wait. With a 50 ms
+    /// keepalive, the first keepalive write after the close fails.
+    @Test("a client that closes its socket is unsubscribed by the next keepalive write")
+    func closedSocketUnsubscribes() async throws {
+        try await withServingApps(
+            jobs: [],
+            configure: { app in
+                try app.cumulus.secrets.configure()
+                try app.cumulus.routes(QueueStreamRoutes.self)
+                app.cumulus.streams.keepaliveInterval = .milliseconds(50)
+            }
+        ) { apps, _ in
+            let app = apps[0].app
+            try await app.startup()
+            let port = try #require(app.http.server.shared.localAddress?.port)
+            let path = try QueueStreamRoutes.streams.subscription(
+                to: StreamName(newToken()), on: Request(application: app, on: app.eventLoopGroup.next())
+            ).path
+
+            let client = try RawClient(port: port)
+            var closed = false
+            defer { if !closed { client.close() } }
+            try client.send("GET \(path) HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept: text/event-stream\r\n\r\n")
+            let head = try client.read(until: "retry: 2000\n\n")
+            #expect(head.hasPrefix("HTTP/1.1 200 OK\r\n"))
+            #expect(head.lowercased().contains("content-type: text/event-stream\r\n"))
+            // The body subscribes before it writes the preamble.
+            #expect(app.cumulus.streams.subscriberCount == 1)
+
+            client.close()
+            closed = true
+
+            try await eventually(within: .seconds(5), "the closed client is unsubscribed") {
+                app.cumulus.streams.subscriberCount == 0
+            }
         }
     }
 

@@ -710,3 +710,8 @@ any decision above.
   cannot answer a request after `asyncShutdown()`. It calls
   `streams.close()` directly instead. All sixteen test names in "The tests
   #440 adds" still exist.
+- **Each token is tied to its route** (from #440's review). The purpose of a
+  subscription token is `"cumulus turbo stream " + route path`, not the bare
+  string decision 6 names. A token signed by one `Broadcasts` route answers
+  403 at another, so a route's filters can't be skipped by presenting the
+  token at a route with weaker ones. This adds no public API.
