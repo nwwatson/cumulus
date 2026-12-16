@@ -86,3 +86,4 @@ sessions append here before implementation begins.
 - [0079 — Multipart upload spellings: `TestBrowser.multipart(fields:files:)`, `RouteEntry.uploadLimit`, `acceptingUploads` on four route values](0079-multipart-upload-spellings.md)
 - [0080 — Public delayed enqueue: `enqueue(_:at:)` with an absolute `Date`](0080-public-delayed-enqueue.md)
 - [0081 — JSON API spellings: `RouteEntry.bodyLimit` and `errorFormat`, the `acceptingBody` refusals, no `_method`, `TrustedProxiesError`, redirects in a JSON group](0081-json-api-spellings.md)
+- [0083 — Stripe is app code: raw HTTP through Vapor's Client, pinned to one API version, keys from the environment](0083-stripe-integration-is-app-code.md)

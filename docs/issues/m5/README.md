@@ -395,7 +395,7 @@ Already folded into the facts above and into the drafts:
 - **Revenue.** `revenue_by_month` is never rendered, so 34 doesn't port it.
 - **Packages, checked with `gh` on 2026-12-15:**
   - **stripe-kit:** maintained, but it pins `Stripe-Version 2022-11-15`.
-    30 recommends raw HTTP pinned to `2026-08-26.dahlia`.
+    30 chose raw HTTP pinned to `2026-11-18.endive` (ADR 0083).
   - **The official MCP swift-sdk:** 1.0.0-rc.2, with a stateless HTTP
     transport. 37 starts with a spike.
   - **swift-webauthn:** beta. 1.0.0-beta.3+ needs Swift tools 6.3, and
@@ -476,7 +476,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #472 (45-port-reading-list)
 
 **Wave 4: money.**
-- [ ] #457 (30-design-stripe-integration)
+- [x] #457 (30-design-stripe-integration) — ADR 0083; nwwatson/prose-swift#55
 - [ ] #458 (31-port-membership-tiers-and-stripe-sync)
 - [ ] #459 (32-port-public-memberships-checkout-and-portal)
 - [ ] #460 (33-port-stripe-webhook-and-daily-sync)
