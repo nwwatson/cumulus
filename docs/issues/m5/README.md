@@ -484,7 +484,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #466 (39-port-ai-chat)
 - [ ] #467 (40-port-ai-featured-images)
 - [x] #370 — Mail custom metadata (before 41)
-- [ ] #468 (41-port-sendgrid-event-webhook-and-newsletter-analytics)
+- [x] #468 (41-port-sendgrid-event-webhook-and-newsletter-analytics) — nwwatson/prose-swift#46; SendGrid console check pending the owner
 - [ ] #469 (42-port-outgoing-webhooks)
 - [ ] #470 (43-port-exports)
 - [ ] #473 (46-port-activitypub-actor-and-inbox)
