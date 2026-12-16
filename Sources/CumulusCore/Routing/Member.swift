@@ -39,6 +39,8 @@ public struct Member<C: Controller, P: LosslessStringConvertible & Sendable>: Ro
     let action: @Sendable (Request, P) async throws -> Response
     let file: String
     let line: Int
+    /// Set by ``acceptingUploads(upTo:)``.
+    var uploadLimit: Int?
 
     /// Serves `action` at `POST <parent>/:<param>/<segment>`. `segment` is
     /// literal; a `/` in it makes more than one segment
@@ -65,16 +67,44 @@ public struct Member<C: Controller, P: LosslessStringConvertible & Sendable>: Ro
         RoutePath.joining(base + [RoutePath.encodeSegment(value.description)] + suffix)
     }
 
+    /// Accepts `multipart/form-data` bodies of up to `limit` on this member POST
+    /// (ADR 0069 decision 4, ADR 0079): a file input reaches the action as an
+    /// ``UploadedFile`` field of its Draft. Every other route keeps the 1 MiB
+    /// form limit and answers a multipart body with a 415.
+    ///
+    /// ```swift
+    /// static let importSubscribers = Member(
+    ///     of: newsletters, post: "import", NewslettersController.importSubscribers
+    /// ).acceptingUploads(upTo: "10mb")
+    /// ```
+    ///
+    /// The body is read whole before the form token, the param, the filters
+    /// and the action. File parts are spooled to `storage/tmp/uploads/` and
+    /// removed when the request ends; text parts are kept in memory, 1 MiB
+    /// together at most. So an unauthenticated
+    /// request costs at most `limit` in disk writes and 1 MiB plus one chunk
+    /// of memory. A body over `limit` is a 413 before any filter runs. A
+    /// URL-encoded or JSON body is still collected up to 1 MiB.
+    ///
+    /// Rails analogue: none in Rails itself, which parses multipart on every
+    /// route; the limit is nginx's `client_max_body_size` for one location.
+    public func acceptingUploads(upTo limit: ByteCount) -> Self {
+        var copy = self
+        copy.uploadLimit = limit.value
+        return copy
+    }
+
     public func collect(into registrar: inout RouteRegistrar) {
         let segments: [PendingRoute.Segment] =
             base.map { .constant($0) } + [.parameter(param)] + suffix.map { .constant($0) }
-        registrar.routes.append(
-            PendingRoute(
-                method: .POST, segments: segments, expectedPlaceholders: 1,
-                pattern: String(PendingRoute.display(segments).dropFirst()),
-                controller: String(describing: C.self), action: nil, file: file, line: line,
-                filters: registrar.filters, parameter: String(describing: P.self), constraint: nil,
-                handler: RouteHandler.member(
-                    placeholder: param, constraint: nil, filters: registrar.filters, action: action)))
+        var route = PendingRoute(
+            method: .POST, segments: segments, expectedPlaceholders: 1,
+            pattern: String(PendingRoute.display(segments).dropFirst()),
+            controller: String(describing: C.self), action: nil, file: file, line: line,
+            filters: registrar.filters, parameter: String(describing: P.self), constraint: nil,
+            handler: RouteHandler.member(
+                placeholder: param, constraint: nil, filters: registrar.filters, action: action))
+        route.uploadLimit = uploadLimit
+        registrar.routes.append(route)
     }
 }

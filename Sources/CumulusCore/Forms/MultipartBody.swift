@@ -1,0 +1,355 @@
+import Foundation
+import Vapor
+
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
+
+/// A `multipart/form-data` body an upload route has read (ADR 0069
+/// decisions 4 and 5): its text parts in order, its file parts by name, and
+/// every spool file it made.
+///
+/// Read once, before the form token, `_method`, the filters and the action;
+/// `req.form`, ``FormToken`` and ``MethodOverride`` all read this value, so
+/// the three cannot disagree about what was sent.
+package struct MultipartBody: Sendable {
+    /// What a file part under one name was.
+    package enum FileField: Sendable {
+        /// A file, spooled to disk.
+        case file(UploadedFile)
+        /// A file input left empty: `filename=""` and no bytes. No spool
+        /// file exists for it.
+        case emptyInput
+    }
+
+    /// The text parts, in the order sent; a repeated name appears again.
+    package fileprivate(set) var textParts: [(name: String, value: String)] = []
+
+    /// The file parts by name; a repeated name keeps the last.
+    package fileprivate(set) var files: [String: FileField] = [:]
+
+    /// Every spool file this body created, a replaced repeated file's
+    /// included, so ``removeSpoolFiles()`` misses none.
+    package fileprivate(set) var spoolPaths: [String] = []
+
+    /// The most parts one body may have. Within a 10 MiB limit a hostile body
+    /// could otherwise name about 100,000 tiny file parts, one spool file
+    /// each. Not in ADR 0069; an internal bound (#436).
+    static let partLimit = 1_000
+
+    /// The value of the last text part named `name`, or `nil` when there is
+    /// none, as a URL-encoded form's last repeated value wins.
+    package func lastText(named name: String) -> String? {
+        textParts.last { $0.name == name }?.value
+    }
+
+    /// Removes every spool file this body made. Storage (#437) moves a file
+    /// out first; a file already gone is not an error.
+    package func removeSpoolFiles() {
+        for path in spoolPaths {
+            try? FileManager.default.removeItem(atPath: path)
+        }
+    }
+
+    /// The text parts as one URL-encoded form: every byte of each name and
+    /// value percent-encoded except RFC 3986's unreserved characters, so the
+    /// URL-encoded decoder applies exactly its own rules to them.
+    var urlEncodedText: String {
+        textParts.map { Self.percentEncode($0.name) + "=" + Self.percentEncode($0.value) }.joined(
+            separator: "&")
+    }
+
+    private static func percentEncode(_ text: String) -> String {
+        let hex = Array("0123456789ABCDEF".utf8)
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(text.utf8.count)
+        for byte in text.utf8 {
+            switch byte {
+            case UInt8(ascii: "A")...UInt8(ascii: "Z"), UInt8(ascii: "a")...UInt8(ascii: "z"),
+                UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "-"), UInt8(ascii: "."),
+                UInt8(ascii: "_"),
+                UInt8(ascii: "~"):
+                bytes.append(byte)
+            default:
+                bytes += [UInt8(ascii: "%"), hex[Int(byte >> 4)], hex[Int(byte & 0x0F)]]
+            }
+        }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+}
+
+// MARK: Reading
+
+extension MultipartBody {
+    /// Reads `chunks`, a `multipart/form-data` body delimited by `boundary`,
+    /// spooling each file part to a new file in `spoolDirectory` as it
+    /// arrives and keeping text parts in memory.
+    ///
+    /// Throws `Abort(.payloadTooLarge)` at the first byte past `limit`, or
+    /// when the text parts' names and values together pass 1 MiB
+    /// (`formBodyLimit`). Throws ``FormError/unreadable`` for an empty
+    /// boundary (before MultipartKit's parser, whose `init` traps on one, is
+    /// made), a parser syntax error, a part with no `Content-Disposition` or
+    /// no `name`, a text part that is not UTF-8, more than ``partLimit``
+    /// parts, or a body that does not end with its closing delimiter (an
+    /// optional CRLF after it, nothing else). An error from `chunks` itself
+    /// (a client that went away) is rethrown. Whatever it throws, the spool
+    /// files it made are removed first.
+    ///
+    /// MultipartKit's parser reports no truncation and keeps its state
+    /// private, and it ignores everything after the first closing
+    /// delimiter. So the end check is this reader's own: the last thing the
+    /// parser reported must be a completed part, the first
+    /// `\r\n--<boundary>--` in the body must be its end (an optional CRLF
+    /// after it, nothing else), and the bytes fed must end with it.
+    package static func read<Chunks: AsyncSequence>(
+        _ chunks: Chunks, boundary: String, limit: Int, spoolDirectory: String
+    ) async throws -> MultipartBody where Chunks.Element == ByteBuffer {
+        guard !boundary.isEmpty else { throw FormError.unreadable }
+        var reader = Reader(
+            limit: limit, spoolDirectory: spoolDirectory, closing: Array("--\(boundary)--".utf8))
+        do {
+            // The parser is a non-`Sendable` class with synchronous
+            // callbacks: it and the log live in this one function, and the
+            // callbacks only record. The events are applied after `execute`
+            // returns, so at most one chunk is held.
+            let parser = MultipartParser(boundary: boundary)
+            let log = EventLog()
+            parser.onHeader = { log.events.append(.header($0, $1)) }
+            parser.onBody = { log.events.append(.body($0)) }
+            parser.onPartComplete = { log.events.append(.complete) }
+            for try await chunk in chunks {
+                try reader.count(chunk)
+                do {
+                    try parser.execute(chunk)
+                } catch {
+                    throw FormError.unreadable
+                }
+                let events = log.events
+                log.events.removeAll(keepingCapacity: true)
+                for event in events { try reader.apply(event) }
+            }
+            try reader.finish()
+            return reader.body
+        } catch {
+            reader.abandon()
+            throw error
+        }
+    }
+}
+
+/// What the parser reported while it ran over one chunk.
+private enum ParseEvent {
+    case header(String, String)
+    case body(ByteBuffer)
+    case complete
+}
+
+/// The parser's callbacks write here. Never leaves ``MultipartBody/read``.
+private final class EventLog {
+    var events: [ParseEvent] = []
+}
+
+/// The reader's state between chunks.
+private struct Reader {
+    let limit: Int
+    let spoolDirectory: String
+    /// `--<boundary>--`.
+    let closing: [UInt8]
+    /// `\r\n--<boundary>-`: where the parser stops reading parts.
+    let close: [UInt8]
+
+    var body = MultipartBody()
+    /// Bytes fed so far.
+    var total = 0
+    /// The text parts' names and values so far.
+    var textBytes = 0
+    /// The last bytes fed, enough for the closing delimiter and a CRLF.
+    var tail: [UInt8] = []
+    /// Whether the parser's last report was a completed part.
+    var lastWasCompletion = false
+    /// The offset just past the first ``close``, once seen.
+    var closedAt: Int?
+    /// The last bytes of the previous chunk, so ``close`` is found across
+    /// a chunk boundary.
+    var carry: [UInt8] = []
+    var partCount = 0
+
+    // The part being read. `name` is nil until its first body byte or its
+    // completion, when its headers are known to be complete.
+    var headers = HTTPHeaders()
+    var name: String?
+    var filename: String?
+    var text: [UInt8] = []
+    var handle: FileHandle?
+    var spoolPath: String?
+    var fileBytes = 0
+
+    init(limit: Int, spoolDirectory: String, closing: [UInt8]) {
+        self.limit = limit
+        self.spoolDirectory = spoolDirectory
+        self.closing = closing
+        self.close = Array("\r\n".utf8) + closing.dropLast()
+    }
+
+    /// Counts `chunk` against the limit, before the parser sees it, and
+    /// keeps the tail.
+    mutating func count(_ chunk: ByteBuffer) throws {
+        let start = total
+        total += chunk.readableBytes
+        guard total <= limit else { throw Abort(.payloadTooLarge) }
+        if closedAt == nil {
+            let bytes = carry + chunk.readableBytesView
+            if let found = bytes.firstRange(of: close) {
+                closedAt = start - carry.count + found.upperBound
+            } else {
+                carry = Array(bytes.suffix(close.count - 1))
+            }
+        }
+        let keep = closing.count + 2
+        tail += chunk.readableBytesView.suffix(keep)
+        if tail.count > keep { tail.removeFirst(tail.count - keep) }
+    }
+
+    mutating func apply(_ event: ParseEvent) throws {
+        switch event {
+        case .header(let field, let value):
+            lastWasCompletion = false
+            headers.add(name: field, value: value)
+        case .body(let slice):
+            lastWasCompletion = false
+            try begin()
+            try write(slice)
+        case .complete:
+            lastWasCompletion = true
+            try begin()
+            try complete()
+        }
+    }
+
+    /// Starts the current part, once: checks its name and decides whether
+    /// it is a file part (a `filename` parameter, empty or not) or text.
+    private mutating func begin() throws {
+        guard name == nil else { return }
+        partCount += 1
+        guard partCount <= MultipartBody.partLimit,
+            let disposition = headers.contentDisposition, let found = disposition.name, !found.isEmpty
+        else { throw FormError.unreadable }
+        name = found
+        filename = disposition.filename
+        if filename == nil { try addText(found.utf8.count) }
+    }
+
+    private mutating func addText(_ count: Int) throws {
+        textBytes += count
+        guard textBytes <= formBodyLimit else { throw Abort(.payloadTooLarge) }
+    }
+
+    private mutating func write(_ slice: ByteBuffer) throws {
+        guard filename != nil else {
+            try addText(slice.readableBytes)
+            text += slice.readableBytesView
+            return
+        }
+        if handle == nil { try createSpoolFile() }
+        try slice.withUnsafeReadableBytes { try handle?.write(contentsOf: $0) }
+        fileBytes += slice.readableBytes
+    }
+
+    private mutating func complete() throws {
+        guard let name else { return }
+        if let filename {
+            if handle == nil {
+                guard !filename.isEmpty else {
+                    body.files[name] = .emptyInput
+                    return reset()
+                }
+                // A named file with no bytes is a real, empty file.
+                try createSpoolFile()
+            }
+            try handle?.close()
+            handle = nil
+            body.files[name] = .file(
+                UploadedFile(
+                    filename: UploadedFile.displayName(filename),
+                    declaredContentType: headers.first(name: .contentType), byteCount: fileBytes,
+                    spoolPath: spoolPath ?? ""))
+        } else {
+            guard let value = String(validating: text, as: UTF8.self) else { throw FormError.unreadable }
+            body.textParts.append((name, value))
+        }
+        reset()
+    }
+
+    private mutating func reset() {
+        headers = HTTPHeaders()
+        name = nil
+        filename = nil
+        text = []
+        handle = nil
+        spoolPath = nil
+        fileBytes = 0
+    }
+
+    /// A new spool file: a random 32-hex-digit name, created exclusively
+    /// with mode 0600, in a directory made with its parents if missing. The
+    /// client's filename plays no part.
+    private mutating func createSpoolFile() throws {
+        try FileManager.default.createDirectory(atPath: spoolDirectory, withIntermediateDirectories: true)
+        var generator = SystemRandomNumberGenerator()
+        let random = (0..<16).map { _ in String(UInt8.random(in: .min ... .max, using: &generator), radix: 16)
+        }
+        .map { $0.count == 1 ? "0" + $0 : $0 }.joined()
+        let path = spoolDirectory.hasSuffix("/") ? spoolDirectory + random : spoolDirectory + "/" + random
+        let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else {
+            throw Abort(.internalServerError, reason: "An upload could not be written.")
+        }
+        body.spoolPaths.append(path)
+        spoolPath = path
+        handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+    }
+
+    /// The end of the stream: the last report must be a completed part, the
+    /// first closing delimiter must end the body, and the bytes must end
+    /// with it and at most a CRLF.
+    func finish() throws {
+        let crlf = Array("\r\n".utf8)
+        guard lastWasCompletion, let closedAt, [1, 3].contains(total - closedAt),
+            tail.ends(with: closing) || tail.ends(with: closing + crlf)
+        else { throw FormError.unreadable }
+    }
+
+    /// Closes any open spool file and removes every one made.
+    func abandon() {
+        try? handle?.close()
+        body.removeSpoolFiles()
+    }
+}
+
+extension Array where Element == UInt8 {
+    fileprivate func ends(with suffix: [UInt8]) -> Bool {
+        count >= suffix.count && Array(self[(count - suffix.count)...]) == suffix
+    }
+}
+
+// MARK: The request
+
+/// Where an upload route keeps the body it read.
+private struct MultipartBodyKey: StorageKey {
+    typealias Value = MultipartBody
+}
+
+extension Request {
+    /// The `multipart/form-data` body an upload route read before the form
+    /// token, `_method`, the filters and the action ran; `nil` on every
+    /// other route and for every other content type.
+    package internal(set) var multipartBody: MultipartBody? {
+        get { storage[MultipartBodyKey.self] }
+        set { storage[MultipartBodyKey.self] = newValue }
+    }
+}

@@ -1,5 +1,7 @@
+import CumulusCore
 import CumulusTesting
 import CumulusView
+import Foundation
 import Testing
 import Vapor
 
@@ -122,5 +124,64 @@ struct TestBrowserTests {
         let tags = RenderContext(csrfToken: token).csrfMetaTags.value
         browser.absorb([:], body: ByteBuffer(string: "<head>\n" + tags + "\n</head>"))
         #expect(Array(browser.formToken?.utf8 ?? "".utf8) == Array(token.utf8))
+    }
+
+    @Test("multipart headers carry the cookies and the boundary, and no X-CSRF-Token")
+    func multipartHeaders() throws {
+        var browser = TestBrowser()
+        browser.absorb(
+            setCookies("form_token=a.b; Path=/", "flash=f; Path=/"),
+            body: ByteBuffer(string: #"<meta name="csrf-token" content="tok">"#))
+        let form = browser.multipart(fields: ["name": "Ada"])
+        #expect(form.headers[.cookie] == browser.headers[.cookie])
+        #expect(form.headers[.init("X-CSRF-Token")].isEmpty)
+        let contentType = try #require(form.headers.contentType)
+        #expect(contentType.type == "multipart" && contentType.subType == "form-data")
+        let boundary = try #require(contentType.parameters["boundary"])
+        #expect(!boundary.isEmpty)
+        #expect(String(buffer: form.body).hasSuffix("--\(boundary)--\r\n"))
+        // Two forms never share a boundary.
+        #expect(browser.multipart().headers.contentType?.parameters["boundary"] != boundary)
+    }
+
+    /// Read back through the reader `req.form` uses on an upload route.
+    @Test("a multipart body reads back as its fields, its files and the token field")
+    func multipartReadsBack() async throws {
+        var browser = TestBrowser()
+        browser.absorb(
+            setCookies("form_token=a.b; Path=/"),
+            body: ByteBuffer(string: #"<meta name="csrf-token" content="tok">"#))
+        let png = (0..<300).map { UInt8(truncatingIfNeeded: $0 * 7) }
+        let form = browser.multipart(
+            fields: ["featured": "0", "featured": "1", "body": "a\r\nb", "odd\"name": "x"],
+            files: [
+                "avatar": .init(filename: "ada.png", contentType: "image/png", bytes: png),
+                "empty": .init(filename: "", contentType: nil, bytes: []),
+            ])
+        let boundary = try #require(form.headers.contentType?.parameters["boundary"])
+        try await withSpoolDirectory { spool in
+            let body = try await MultipartBody.read(
+                chunkStream([form.body]), boundary: boundary, limit: 1_000_000, spoolDirectory: spool)
+            defer { body.removeSpoolFiles() }
+            #expect(
+                body.textParts.map(\.name) == [
+                    "featured", "featured", "body", "odd%22name", "authenticity_token",
+                ])
+            #expect(body.textParts.map(\.value) == ["0", "1", "a\r\nb", "x", "tok"])
+            guard case .file(let avatar) = body.files["avatar"], case .emptyInput = body.files["empty"] else {
+                Issue.record("expected a file and an empty input")
+                return
+            }
+            #expect(avatar.filename == "ada.png")
+            #expect(avatar.declaredContentType == "image/png")
+            #expect(Array(try Data(contentsOf: URL(fileURLWithPath: avatar.spoolPath))) == png)
+        }
+    }
+
+    @Test("a browser with no token sends no token field")
+    func multipartWithoutToken() {
+        let form = TestBrowser().multipart(fields: ["name": "Ada"])
+        #expect(!String(buffer: form.body).contains("authenticity_token"))
+        #expect(form.headers[.cookie].isEmpty)
     }
 }

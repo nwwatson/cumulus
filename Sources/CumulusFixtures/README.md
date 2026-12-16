@@ -17,7 +17,7 @@ engine ships so its own test suite has something real to boot.
     One field of each kind a form carries: text, two textareas, an enum,
     an optional date, an optional note id and two `Bool`s. No indexes, so
     it is not in `app.cumulus.models`.
-- **Three controllers**, registered through `Routes`
+- **Four controllers**, registered through `Routes`
   (`Sources/CumulusFixtures/Routes.swift`, ADR 0010):
   - `PagesController`
     (`Sources/CumulusFixtures/Controllers/PagesController.swift`), a
@@ -36,14 +36,25 @@ engine ships so its own test suite has something real to boot.
     a 303 otherwise (#394, ADR 0063), or 422 with the submitted values
     (#211, ADR 0027). `edit` returns the concrete
     `Rendered<RemindersEdit>` because of #194.
+  - `ProfilesController`
+    (`Sources/CumulusFixtures/Controllers/ProfilesController.swift`), the
+    file upload (#436, ADR 0069 decisions 4 and 5): `edit` renders a
+    `multipart/form-data` form with `_method=patch` and a file input, and
+    `update` decodes a `Draft` with an `UploadedFile?` and redirects to the
+    edit page with a notice naming the file and its size. No model and no
+    storage: the file is spooled and removed with the request. `edit`
+    returns the concrete `Rendered<ProfilesEdit>` because of #194.
 - **One route table** — `Routes` (`Sources/CumulusFixtures/Routes.swift`),
   an `enum Routes: RouteDefinition` (ADR 0010) with `Root(PagesController.home)`
   and `Resources(param: "title", show: NotesController.show)` — `GET /` and
   `GET /notes/:title` — in one `Group(before: LoadSiteContext())`, and
   `Resources(edit: RemindersController.edit, update: RemindersController.update)`
-  — `GET /reminders/:id/edit`, `PATCH` and `PUT /reminders/:id` — in a
-  `Group(before: StartFormToken())` (#211, ADR 0029 decision 7). The values
-  are also the path helpers.
+  — `GET /reminders/:id/edit`, `PATCH` and `PUT /reminders/:id` — and
+  `Resource("profile", edit: ProfilesController.edit, update: ProfilesController.update).acceptingUploads(upTo: "2mb")`
+  — `GET /profile/edit`, `PATCH` and `PUT /profile`, its writes upload
+  routes (#436) — in a `Group(before: StartFormToken())` (#211, ADR 0029
+  decision 7): eight rows in `routeTable`. The values are also the path
+  helpers.
 - **One request local and one filter** — `Current.site`
   (`Sources/CumulusFixtures/Current.swift`) and `LoadSiteContext`
   (`Sources/CumulusFixtures/Filters/LoadSiteContext.swift`), read by the
@@ -60,8 +71,10 @@ engine ships so its own test suite has something real to boot.
   `views/components/reminder_form.html`, compiled to `ReminderForm`, the
   `<form id="reminder_form">` itself, which the edit page renders and
   `update` streams (#394).
-- **Two pages** — `views/pages/home.html`, compiled to `PagesHome`, which
-  uses both the layout and the `Greeting` component; and
+- **Three pages** — `views/pages/home.html`, compiled to `PagesHome`, which
+  uses both the layout and the `Greeting` component;
+  `views/profiles/edit.html`, compiled to `ProfilesEdit`, a whole document
+  with the flash notice and the upload form (#436); and
   `views/reminders/edit.html`, compiled to `RemindersEdit`, a whole document
   with no `@layout` whose `<head>` writes `{ context.csrfMetaTags }` and
   whose `<ReminderForm>` writes `{ context.csrfTokenField }` and `_method`
@@ -105,7 +118,9 @@ tests keep running on machines without MongoDB, and registers `Note` in
 `app.cumulus.models` so `db prepare` knows its index (#106). It calls
 `app.cumulus.secrets.configure()` before the routes (#211): `routes(_:)`
 refuses the reminder form's non-GET route without it, and in testing it
-uses a fixed key and reads no environment variable.
+uses a fixed key and reads no environment variable. It points the upload
+spool directory at a fresh directory under the system temp dir (#436), so
+no test writes `storage/` into the repository.
 
 The fixture is ahead of the `cumulus new` template here: the template has
 no form yet. #213 (scaffold) generates the first one.

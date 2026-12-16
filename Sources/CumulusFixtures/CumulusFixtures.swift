@@ -35,6 +35,13 @@ public enum CumulusFixtures {
         // Signed cookies and the form token (ADR 0029): `routes(_:)` refuses a
         // non-GET route without them. In testing it uses a fixed key.
         try app.cumulus.secrets.configure()
+        // The profile form's file parts spool here (#436), a fresh directory
+        // under the system temp dir, so no test writes `storage/` into the
+        // repository.
+        app.cumulus.uploadSpoolDirectory =
+            FileManager.default.temporaryDirectory
+            .appendingPathComponent("cumulus-fixture-uploads-\(UUID().uuidString)", isDirectory: true).path
+            + "/"
         try app.cumulus.routes(Routes.self)
     }
 }

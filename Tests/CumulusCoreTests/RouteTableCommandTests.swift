@@ -46,6 +46,41 @@ struct OneClickUnsubscribesController: Controller {
     }
 }
 
+/// A profile form with a file input (ADR 0069 decision 4): its writes are
+/// upload routes. Concrete return types, as above (#194).
+struct UploadProfilesController: Controller {
+    func edit(_ req: Request, id: String) async throws -> Rendered<FormTokenPage> {
+        render(FormTokenPage())
+    }
+
+    func update(_ req: Request, id: String) async throws -> FormOutcome {
+        .redirect(to: UploadTableRoutes.profiles.path(id))
+    }
+
+    func destroy(_ req: Request, id: String) async throws -> FormOutcome {
+        .redirect(to: UploadTableRoutes.profiles.path(id))
+    }
+
+    func create(_ req: Request) async throws -> FormOutcome {
+        .redirect(to: UploadTableRoutes.profiles.path("1"))
+    }
+}
+
+/// Upload routes beside a skipped one, for the `uploads:` mark.
+enum UploadTableRoutes: RouteDefinition {
+    static let profiles = Resources(
+        create: UploadProfilesController.create, edit: UploadProfilesController.edit,
+        update: UploadProfilesController.update, destroy: UploadProfilesController.destroy
+    ).acceptingUploads(upTo: "10mb")
+
+    static var body: some RouteContent {
+        profiles
+        CumulusCore.Group(formToken: .skip) {
+            PostRoute("api/assets", UploadProfilesController.create).acceptingUploads(upTo: "512kb")
+        }
+    }
+}
+
 /// `Vapor.Routes` makes a bare `Routes` ambiguous in this file.
 enum SkippedResourceRoutes: RouteDefinition {
     static let unsubscribe = Resource(
@@ -66,12 +101,13 @@ struct RouteTableCommandTests {
     private static func entry(
         _ path: String, _ controller: String, method: HTTPMethod = .GET, action: String? = nil, line: Int = 0,
         filters: [String] = ["LoadSiteContext"], parameter: String? = nil, constraint: String? = nil,
-        checksFormToken: Bool? = nil
+        checksFormToken: Bool? = nil, uploadLimit: Int? = nil
     ) -> RouteEntry {
         RouteEntry(
             method: method, path: path, controller: controller, action: action,
             file: "App/routes.swift", line: line, filters: filters, parameter: parameter,
-            constraint: constraint, checksFormToken: checksFormToken ?? (method != .GET))
+            constraint: constraint, checksFormToken: checksFormToken ?? (method != .GET),
+            uploadLimit: uploadLimit)
     }
 
     private static let prose: [RouteEntry] = [
@@ -202,6 +238,54 @@ struct RouteTableCommandTests {
             context.application = app
             try await app.asyncCommands.commands["routes"]!.run(using: &context)
             #expect(console.lines == expected)
+        }
+    }
+
+    @Test("marks an upload route with its limit, after formToken: .skip")
+    func marksUploadRoutes() {
+        let lines = RouteTableFormat.lines([
+            Self.entry(
+                "/admin/posts/:slug", "PostsController", method: .PATCH, action: "update",
+                filters: ["RequireAdmin"], parameter: "String", uploadLimit: 10_485_760),
+            Self.entry(
+                "/api/assets", "AssetsController", method: .POST, line: 4, filters: ["Bearer"],
+                checksFormToken: false, uploadLimit: 524_288),
+            Self.entry(
+                "/odd", "OddController", method: .POST, action: "create", filters: [], uploadLimit: 1_000),
+        ])
+        #expect(
+            lines == [
+                "PATCH  /admin/posts/:slug  PostsController#update                 RequireAdmin, uploads: 10mb               String",
+                "POST   /api/assets         AssetsController (App/routes.swift:4)  Bearer, formToken: .skip, uploads: 512kb",
+                "POST   /odd                OddController#create                   uploads: 1000",
+            ])
+        #expect(RouteTableFormat.byteCount(1_048_576) == "1mb")
+        #expect(RouteTableFormat.byteCount(1_536_000) == "1500kb")
+        #expect(RouteTableFormat.byteCount(2_048) == "2kb")
+        #expect(RouteTableFormat.byteCount(1_025) == "1025")
+    }
+
+    /// Registers real upload routes: their POST, PATCH and PUT rows carry
+    /// the limit, GET and DELETE rows of the same resource do not.
+    @Test("an upload resource's write rows carry the limit, its GET and DELETE rows none")
+    func uploadResourceRows() async throws {
+        try await withApp { app in
+            try app.cumulus.secrets.configure()
+            try app.cumulus.routes(UploadTableRoutes.self)
+            let limits = app.cumulus.routeTable.map {
+                "\($0.method.rawValue) \($0.path) \($0.uploadLimit ?? 0)"
+            }
+            #expect(
+                limits == [
+                    "POST /upload_profiles 10485760", "GET /upload_profiles/:id/edit 0",
+                    "PATCH /upload_profiles/:id 10485760", "PUT /upload_profiles/:id 10485760",
+                    "DELETE /upload_profiles/:id 0", "POST /api/assets 524288",
+                ])
+            let lines = RouteTableFormat.lines(app.cumulus.routeTable)
+            #expect(lines.map { $0.contains("uploads:") } == [true, false, true, true, false, true])
+            #expect(lines[0].hasSuffix("  uploads: 10mb"))
+            #expect(lines[2].contains("uploads: 10mb"))
+            #expect(lines[5].hasSuffix("formToken: .skip, uploads: 512kb"))
         }
     }
 

@@ -11,7 +11,8 @@ import Vapor
 /// stands in), filters, and the param check (`String`, or `String, .slug`
 /// when constrained). A non-GET row whose form-token check is off ends its
 /// filters cell with `formToken: .skip`, spelled as the source spells it
-/// (ADR 0033 decision 7).
+/// (ADR 0033 decision 7), and an upload route's row then ends it with its
+/// limit, `uploads: 10mb` (ADR 0079 decision 2).
 enum RouteTableFormat {
     static func lines(_ entries: [RouteEntry]) -> [String] {
         guard !entries.isEmpty else { return ["no routes registered"] }
@@ -24,7 +25,9 @@ enum RouteTableFormat {
                     entry.constraint.map { "\(parameter), .\($0)" } ?? parameter
                 } ?? ""
             let skipsFormToken = entry.method != .GET && !entry.checksFormToken
-            let filters = entry.filters + (skipsFormToken ? ["formToken: .skip"] : [])
+            let filters =
+                entry.filters + (skipsFormToken ? ["formToken: .skip"] : [])
+                + (entry.uploadLimit.map { ["uploads: \(byteCount($0))"] } ?? [])
             return [entry.method.rawValue, entry.path, action, filters.joined(separator: ", "), param]
         }
         let widths = (0..<5).map { column in rows.map { $0[column].count }.max() ?? 0 }
@@ -34,6 +37,14 @@ enum RouteTableFormat {
             }.joined(separator: "  ")
             return String(line.reversed().drop { $0 == " " }.reversed())
         }
+    }
+
+    /// `10mb` or `512kb` when `bytes` is a whole number of MiB or KiB, as
+    /// `ByteCount`'s literals spell it; the byte count otherwise.
+    static func byteCount(_ bytes: Int) -> String {
+        if bytes > 0, bytes % 1_048_576 == 0 { return "\(bytes / 1_048_576)mb" }
+        if bytes > 0, bytes % 1_024 == 0 { return "\(bytes / 1_024)kb" }
+        return String(bytes)
     }
 }
 
@@ -46,7 +57,7 @@ struct RouteTableCommand: AsyncCommand {
     }
 
     let help =
-        "Print the application's route table: method, path, controller#action or declaration site, filters (and formToken: .skip), param check."
+        "Print the application's route table: method, path, controller#action or declaration site, filters (and formToken: .skip, uploads: <limit>), param check."
 
     func run(using context: CommandContext, signature: Signature) async throws {
         for line in RouteTableFormat.lines(context.application.cumulus.routeTable) {

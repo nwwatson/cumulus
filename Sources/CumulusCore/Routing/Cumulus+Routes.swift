@@ -12,15 +12,20 @@ extension Application.Cumulus {
     /// try app.cumulus.routes(Routes.self)
     /// ```
     ///
-    /// A POST, PATCH or PUT route accepts a body of up to 1 MB — or
+    /// A POST, PATCH or PUT route accepts a body of up to 1 MiB — or
     /// `app.routes.defaultMaxBodySize`, if that is larger when this runs —
     /// so a long article fits; more is Vapor's 413. Other methods keep
     /// Vapor's default (16 KB). Raise `defaultMaxBodySize` before this call
-    /// for it to count.
+    /// for it to count. A route declared with `acceptingUploads(upTo:)`
+    /// instead streams its body and reads it whole before anything else:
+    /// `multipart/form-data` up to its declared limit, file parts spooled to
+    /// disk, and any other body collected as above, never past that limit
+    /// (ADR 0069 decision 4). Multipart anywhere else is `req.form`'s 415.
     ///
-    /// Every route that is not GET checks the form token first — before
-    /// `_method` is read, before the param is parsed and before any filter —
-    /// unless it is inside `Group(formToken: .skip)`. A request whose
+    /// Every route that is not GET checks the form token first — after an
+    /// upload route has read its body, before `_method` is read, before the
+    /// param is parsed and before any filter — unless it is inside
+    /// `Group(formToken: .skip)`. A request whose
     /// `authenticity_token` field or `X-CSRF-Token` header does not equal its
     /// signed `form_token` cookie gets a fixed 422 page and the action does
     /// not run (Rails' `protect_from_forgery`; ADR 0029 decision 7, ADR 0032
@@ -45,8 +50,8 @@ extension Application.Cumulus {
         if secrets.state == nil, let write = registrar.routes.first(where: { $0.method != .GET }) {
             throw RouteError.secretsNotConfigured(method: write.method.rawValue, path: write.path)
         }
-        let formBody = HTTPBodyStreamStrategy.collect(
-            maxSize: ByteCount(value: max(formBodyLimit, application.routes.defaultMaxBodySize.value)))
+        let collectLimit = max(formBodyLimit, application.routes.defaultMaxBodySize.value)
+        let formBody = HTTPBodyStreamStrategy.collect(maxSize: ByteCount(value: collectLimit))
         for route in registrar.routes {
             let components: [PathComponent] = route.segments.map {
                 switch $0 {
@@ -63,7 +68,13 @@ extension Application.Cumulus {
             // `cumulus routes` cannot disagree with what runs.
             let checksFormToken = route.method != .GET && route.checksFormToken
             let handler = checksFormToken ? FormToken.guarding(route.handler) : route.handler
-            application.on(route.method, components, body: body, use: handler)
+            if let limit = route.uploadLimit {
+                application.on(
+                    route.method, components, body: .stream,
+                    use: UploadBody.reading(limit: limit, collectLimit: collectLimit, then: handler))
+            } else {
+                application.on(route.method, components, body: body, use: handler)
+            }
             guard route.listed else {
                 hidden.append((route.method, route.path))
                 continue
@@ -75,7 +86,7 @@ extension Application.Cumulus {
                     file: route.file, line: route.line,
                     filters: route.filters.map { String(describing: type(of: $0)) },
                     parameter: route.parameter, constraint: route.constraint?.description,
-                    checksFormToken: checksFormToken))
+                    checksFormToken: checksFormToken, uploadLimit: route.uploadLimit))
         }
         application.storage[RouteTableKey.self] = entries
         application.storage[HiddenRoutesKey.self] = hidden
@@ -100,12 +111,19 @@ extension Application.Cumulus {
     }
 }
 
-/// The smallest body a POST, PATCH or PUT route accepts: 1 MB, nginx's
+/// The smallest body a POST, PATCH or PUT route accepts: 1 MiB, nginx's
 /// default `client_max_body_size` and so the limit most Rails apps run
 /// behind (ADR 0027 decision 3). URL-encoding roughly doubles HTML, so a
 /// 300 KB article fits. GET and DELETE keep Vapor's 16 KB: the body is
 /// collected before any filter runs, so an unauthenticated request can make
 /// the server buffer this much.
+///
+/// An upload route (`acceptingUploads(upTo:)`, ADR 0069 decision 4) keeps
+/// this as the cap on its text parts together, and on any body that is not
+/// multipart; its file parts go to disk up to the route's own limit. So an
+/// unauthenticated request to an upload route costs at most that limit in
+/// disk writes, removed when the request ends, and this much memory plus
+/// one chunk; the body is read before the form token and the filters.
 let formBodyLimit = 1_048_576
 
 private struct RouteTableKey: StorageKey {

@@ -92,6 +92,10 @@ struct PendingRoute: Sendable {
     /// Whether the route must sit inside `Group(formToken: .skip)`: true
     /// only for ``PostRoute``, whose action may answer 200 (ADR 0044).
     var requiresSkippedFormToken = false
+    /// The body limit in bytes of a POST, PATCH or PUT route declared with
+    /// `acceptingUploads(upTo:)`; such a route streams its body (ADR 0069
+    /// decision 4). `nil` for every other route.
+    var uploadLimit: Int?
 
     /// The display path: `/`, `/posts/:slug`.
     var path: String { Self.display(segments) }

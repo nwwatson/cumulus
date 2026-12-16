@@ -49,6 +49,14 @@ public struct RouteEntry: Sendable, Hashable {
     /// `skip_forgery_protection`.
     public let checksFormToken: Bool
 
+    /// The body limit in bytes of a route declared with
+    /// `acceptingUploads(upTo:)`, which reads `multipart/form-data` (ADR
+    /// 0069 decision 4, ADR 0079); `nil` for every other route, which keeps
+    /// the 1 MiB form limit. `cumulus routes` marks such a row with
+    /// `uploads: 10mb`. No Rails analogue: `rails routes` shows no body
+    /// limit.
+    public let uploadLimit: Int?
+
     // `HTTPMethod` is `Equatable` but not `Hashable`; it hashes by its raw
     // value.
     public func hash(into hasher: inout Hasher) {
@@ -62,5 +70,6 @@ public struct RouteEntry: Sendable, Hashable {
         hasher.combine(parameter)
         hasher.combine(constraint)
         hasher.combine(checksFormToken)
+        hasher.combine(uploadLimit)
     }
 }

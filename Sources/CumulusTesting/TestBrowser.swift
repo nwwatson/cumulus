@@ -41,6 +41,21 @@ import Vapor
 /// }
 /// ```
 ///
+/// A form with a file input (`enctype="multipart/form-data"`, on a route
+/// declared with `acceptingUploads(upTo:)`) is sent with ``multipart(fields:files:)``,
+/// which builds the body and its headers, the token in the body's
+/// `authenticity_token` field as a browser with JavaScript off sends it
+/// (ADR 0069 decision 11, ADR 0079):
+///
+/// ```swift
+/// let form = browser.multipart(
+///     fields: ["_method": "patch", "name": "Ada"],
+///     files: ["avatar": .init(filename: "ada.png", contentType: "image/png", bytes: png)])
+/// try await app.testing().test(.POST, "profile", headers: form.headers, body: form.body) { res in
+///     #expect(res.status == .seeOther)
+/// }
+/// ```
+///
 /// It sends no requests, so it needs neither `VaporTesting` nor `Testing`.
 /// The token comes from the page's `<meta name="csrf-token">`, never from
 /// the cookie: a layout that forgets `{ context.csrfMetaTags }` fails the
@@ -80,13 +95,7 @@ public struct TestBrowser: Sendable {
     /// cookie, names sorted, and `X-CSRF-Token` once a token is known.
     /// Empty when there is neither.
     public var headers: HTTPHeaders {
-        var headers = HTTPHeaders()
-        if !cookies.isEmpty {
-            headers.add(
-                name: .cookie,
-                value: cookies.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(
-                    separator: "; "))
-        }
+        var headers = cookieHeaders
         if let formToken {
             headers.add(name: "X-CSRF-Token", value: formToken)
         }
@@ -104,6 +113,101 @@ public struct TestBrowser: Sendable {
     public var turboStreamHeaders: HTTPHeaders {
         var headers = headers
         headers.add(name: .accept, value: "text/vnd.turbo-stream.html, text/html, application/xhtml+xml")
+        return headers
+    }
+
+    /// One `Cookie` header holding every cookie, names sorted, or none.
+    private var cookieHeaders: HTTPHeaders {
+        var headers = HTTPHeaders()
+        if !cookies.isEmpty {
+            headers.add(
+                name: .cookie,
+                value: cookies.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(
+                    separator: "; "))
+        }
+        return headers
+    }
+
+    /// A file for ``TestBrowser/multipart(fields:files:)``: its bytes, the
+    /// filename the browser reports and the content type it declares.
+    public struct Upload: Sendable {
+        /// The filename as the browser sends it; the server keeps it for
+        /// display only.
+        public var filename: String
+        /// The declared `Content-Type`, or `nil` to send the part without
+        /// one.
+        public var contentType: String?
+        /// The file's bytes.
+        public var bytes: [UInt8]
+
+        /// A file named `filename`, declared as `contentType`, holding `bytes`.
+        public init(filename: String, contentType: String?, bytes: [UInt8]) {
+            self.filename = filename
+            self.contentType = contentType
+            self.bytes = bytes
+        }
+    }
+
+    /// The headers and body a browser with JavaScript off sends when it
+    /// submits an `enctype="multipart/form-data"` form (ADR 0069 decision
+    /// 11, ADR 0079): ``cookies`` in one `Cookie` header,
+    /// `Content-Type: multipart/form-data; boundary=…`, and a body holding
+    /// `fields`, then `files`, then `authenticity_token` once a token is
+    /// known. There is no `X-CSRF-Token` header, so the form token passes on
+    /// its field; add ``formToken`` as that header yourself to send what
+    /// Turbo sends.
+    ///
+    /// `KeyValuePairs` keeps the order and allows a repeated name, as a
+    /// form does (the hidden `0`, then the checkbox's `1`). A `"`, CR or LF
+    /// in a name or filename is percent-encoded, as browsers do. The body is
+    /// built with MultipartKit's `MultipartSerializer`.
+    ///
+    /// Rails analogue: `fixture_file_upload` in an integration test's
+    /// `params:`. Here the test sends the request itself, as with
+    /// ``headers``.
+    public func multipart(
+        fields: KeyValuePairs<String, String> = [:], files: KeyValuePairs<String, Upload> = [:]
+    ) -> (headers: HTTPHeaders, body: ByteBuffer) {
+        var parts = fields.map { name, value in
+            MultipartPart(headers: Self.partHeaders(name: name), body: ByteBuffer(string: value))
+        }
+        parts += files.map { name, upload in
+            MultipartPart(
+                headers: Self.partHeaders(
+                    name: name, filename: upload.filename, contentType: upload.contentType),
+                body: ByteBuffer(bytes: upload.bytes))
+        }
+        if let formToken {
+            parts.append(
+                MultipartPart(headers: Self.partHeaders(name: "authenticity_token"), body: formToken))
+        }
+        var generator = SystemRandomNumberGenerator()
+        let boundary =
+            "CumulusTestBrowser" + String(generator.next(), radix: 16) + String(generator.next(), radix: 16)
+        var body = ByteBuffer()
+        // `serialize(parts:boundary:into:)` is declared `throws` but only
+        // writes into the buffer (multipart-kit 4.7.1).
+        try? MultipartSerializer().serialize(parts: parts, boundary: boundary, into: &body)
+        var headers = cookieHeaders
+        headers.add(name: .contentType, value: "multipart/form-data; boundary=\(boundary)")
+        return (headers, body)
+    }
+
+    /// One part's `Content-Disposition`, and its `Content-Type` for a file.
+    private static func partHeaders(name: String, filename: String? = nil, contentType: String? = nil)
+        -> HTTPHeaders
+    {
+        func quoted(_ value: String) -> String {
+            "\""
+                + value.replacingOccurrences(of: "\"", with: "%22").replacingOccurrences(
+                    of: "\r", with: "%0D"
+                )
+                .replacingOccurrences(of: "\n", with: "%0A") + "\""
+        }
+        var disposition = "form-data; name=" + quoted(name)
+        if let filename { disposition += "; filename=" + quoted(filename) }
+        var headers: HTTPHeaders = ["Content-Disposition": disposition]
+        if let contentType { headers.add(name: .contentType, value: contentType) }
         return headers
     }
 

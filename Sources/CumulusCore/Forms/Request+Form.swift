@@ -1,8 +1,8 @@
 import Vapor
 
 extension Request {
-    /// Decodes the request's URL-encoded form into `type`, a flat
-    /// `Decodable` "Draft" that lists exactly the fields a form may set.
+    /// Decodes the request's form into `type`, a flat `Decodable` "Draft"
+    /// that lists exactly the fields a form may set.
     ///
     /// Rails analogue: `params.require(:post).permit(:title, :body, …)`.
     /// Where it differs (ADR 0027 decision 3): the permitted list is a type,
@@ -20,10 +20,14 @@ extension Request {
     ///
     /// The rules:
     ///
-    /// - Only `application/x-www-form-urlencoded` is read (any `charset`
-    ///   parameter is ignored). Anything else, a wildcard such as `*/*`
-    ///   or `application/*`, or no content type, is
-    ///   ``FormError/unsupportedContentType``, a 415. Multipart waits for M5.
+    /// - `application/x-www-form-urlencoded` is read on every route (any
+    ///   `charset` parameter is ignored). `multipart/form-data` is read only
+    ///   on a route declared with `acceptingUploads(upTo:)`, which has
+    ///   already read it (ADR 0069 decisions 4 and 5); its text parts follow
+    ///   every rule below, and a file part decodes only into an
+    ///   ``UploadedFile`` field. Multipart on any other route, any other
+    ///   type, a wildcard such as `*/*` or `multipart/*`, or no content type
+    ///   is ``FormError/unsupportedContentType``, a 415.
     /// - A blank value is `nil` for an optional field only. A blank required
     ///   `String` stays `""`.
     /// - An absent `Bool` is `false`; for a repeated field the last value
@@ -44,10 +48,19 @@ extension Request {
     ///   400 thrown before the Draft exists, so no model is ever partly
     ///   applied.
     ///
+    /// - A file part for a field that is not `UploadedFile`, or a text part
+    ///   for one that is, is ``FormError/invalid(field:)``. An empty file
+    ///   input is `nil` for `UploadedFile?` and
+    ///   ``FormError/missing(field:)`` for a required `UploadedFile`. A
+    ///   URL-encoded body has no files: the same `nil` or missing.
+    ///
     /// The Draft must be flat: no nested `post[title]` keys and no arrays.
     /// Routes registered through `app.cumulus.routes(_:)` accept a POST,
-    /// PATCH or PUT body of up to 1 MB.
+    /// PATCH or PUT body of up to 1 MiB; an upload route accepts a multipart
+    /// body up to its declared limit, file parts spooled to disk and text
+    /// parts capped at 1 MiB together.
     public func form<T: Decodable>(_ type: T.Type) throws(FormError) -> T {
+        if let multipartBody { return try FormDecoder.decode(type, from: multipartBody) }
         guard hasURLEncodedForm else { throw .unsupportedContentType }
         return try FormDecoder.decode(type, fromURLEncoded: body.string ?? "")
     }
@@ -63,5 +76,23 @@ extension Request {
         let form = HTTPMediaType.urlEncodedForm
         return found.type.caseInsensitiveCompare(form.type) == .orderedSame
             && found.subType.caseInsensitiveCompare(form.subType) == .orderedSame
+    }
+
+    /// Whether the content type is exactly `multipart/form-data`, ignoring
+    /// case and parameters; `multipart/*` and `*/*` are not. An upload
+    /// route reads such a body; no other route does.
+    var hasMultipartForm: Bool {
+        guard let found = headers.contentType else { return false }
+        let form = HTTPMediaType.formData
+        return found.type.caseInsensitiveCompare(form.type) == .orderedSame
+            && found.subType.caseInsensitiveCompare(form.subType) == .orderedSame
+    }
+
+    /// The content type's `boundary` parameter, its name matched without
+    /// case (`HTTPMediaType.parameters` is case-sensitive), or `nil`. May be
+    /// empty: the caller refuses that.
+    var multipartBoundary: String? {
+        guard let parameters = headers.contentType?.parameters else { return nil }
+        return parameters.sorted { $0.key < $1.key }.first { $0.key.lowercased() == "boundary" }?.value
     }
 }
