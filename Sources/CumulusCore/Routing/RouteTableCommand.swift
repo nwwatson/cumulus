@@ -27,11 +27,13 @@ enum RouteTableFormat {
                     entry.constraint.map { "\(parameter), .\($0)" } ?? parameter
                 } ?? ""
             let skipsFormToken = entry.method != .GET && !entry.checksFormToken
-            let filters =
-                entry.filters + (skipsFormToken ? ["formToken: .skip"] : [])
-                + (entry.errorFormat == .json ? ["errors: .json"] : [])
-                + (entry.bodyLimit.map { ["body: \(byteCount($0))"] } ?? [])
-                + (entry.uploadLimit.map { ["uploads: \(byteCount($0))"] } ?? [])
+            // Statements, not one `+` chain: Swift 6.2 cannot type-check
+            // the chain in reasonable time.
+            var filters = entry.filters
+            if skipsFormToken { filters.append("formToken: .skip") }
+            if entry.errorFormat == .json { filters.append("errors: .json") }
+            if let limit = entry.bodyLimit { filters.append("body: \(byteCount(limit))") }
+            if let limit = entry.uploadLimit { filters.append("uploads: \(byteCount(limit))") }
             return [entry.method.rawValue, entry.path, action, filters.joined(separator: ", "), param]
         }
         let widths = (0..<5).map { column in rows.map { $0[column].count }.max() ?? 0 }
