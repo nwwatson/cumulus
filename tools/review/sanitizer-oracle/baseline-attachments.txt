@@ -1,0 +1,9 @@
+# tools/review/sanitizer-oracle baseline, attachments preset (--preset attachments)
+# 2026-12-16, #443 (ADR 0075), on master e898a5e plus the #443 working tree
+# html5lib 1.1, Python 3.14.0 venv
+# input: 87 attachment corpus entries + 624 corpus entries + 20,000 generated inputs
+#        + 20,000 generated inputs from the attachment fragment list (seed 0x165A417153),
+#        sanitized with SanitizerFixtures.post: HTMLSanitizer(embeds: [youTube],
+#        attachments: [blob, .remoteImage, x_post, youtube_video])
+attachments-checked=5649
+parsed=40711 outputs-with-findings=0

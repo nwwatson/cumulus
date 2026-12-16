@@ -68,7 +68,9 @@ struct HTMLSanitizerTests {
 
     @Test(
         "other elements lose their tag and keep their content",
-        arguments: ["u", "s", "table", "td", "form", "button", "custom-el", "image", "html", "body", "q"])
+        arguments: [
+            "u", "s", "colgroup", "video", "form", "button", "custom-el", "image", "html", "body", "q",
+        ])
     func stripped(name: String) {
         expectSanitized("a<\(name) class=\"x\">b</\(name)>c", "abc")
         #expect(Self.plain.removals(in: "<\(name) class=x>b</\(name)>") == [Removal(kind: .element(name))])
@@ -76,11 +78,80 @@ struct HTMLSanitizerTests {
 
     @Test("the kept list shares nothing with the elements that switch tokenizer state")
     func noStateSwitchingElementIsKept() {
-        let switching: Set<String> = [
-            "script", "style", "title", "textarea", "xmp", "iframe", "noembed", "noframes", "noscript",
-            "plaintext",
-        ]
-        #expect(switching.isDisjoint(with: SanitizerAllowlist.keptElementNames))
+        #expect(Self.stateSwitching.isDisjoint(with: SanitizerAllowlist.keptElementNames))
+        #expect(Self.stateSwitching.isDisjoint(with: SanitizerAllowlist.tableElementNames))
+    }
+
+    static let stateSwitching: Set<String> = [
+        "script", "style", "title", "textarea", "xmp", "iframe", "noembed", "noframes", "noscript",
+        "plaintext",
+    ]
+
+    // MARK: - Tables (ADR 0075 decision 8)
+
+    @Test("every table element round-trips", arguments: SanitizerAllowlist.tableElementNames)
+    func tableElement(name: String) {
+        expectSanitized(
+            "<\(name) class=\"c\" title=\"t\" lang=\"en\">text</\(name)>",
+            "<\(name) class=\"c\" title=\"t\" lang=\"en\">text</\(name)>")
+        #expect(Self.plain.removals(in: "<\(name)>x</\(name)>") == [])
+        #expect(HTMLSanitizer.comment.removals(in: "<\(name)>x</\(name)>") == [Removal(kind: .element(name))])
+    }
+
+    @Test("the table list is ADR 0075's eight names, apart from the 45")
+    func tableCount() {
+        #expect(
+            SanitizerAllowlist.tableElementNames == [
+                "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption",
+            ])
+        #expect(
+            Set(SanitizerAllowlist.tableElementNames).isDisjoint(with: SanitizerAllowlist.keptElementNames))
+        #expect(SanitizerAllowlist.keptElementNames.count == 45)
+    }
+
+    @Test(
+        "colspan and rowspan take 1 to 4 digits, at most 1000, on th and td only",
+        arguments: [
+            ("1", true), ("1000", true), ("0999", true), ("2", true), ("1001", false), ("99999", false),
+            ("00001", false), ("2x", false), ("", false), (" 2", false), ("-1", false),
+        ])
+    func spans(value: String, kept: Bool) {
+        for cell in ["th", "td"] {
+            for name in ["colspan", "rowspan"] {
+                let input = "<\(cell) \(name)=\"\(value)\">x</\(cell)>"
+                expectSanitized(input, kept ? input : "<\(cell)>x</\(cell)>")
+                #expect(
+                    Self.plain.removals(in: input)
+                        == (kept ? [] : [Removal(kind: .attribute(element: cell, name: name))]))
+            }
+        }
+        for element in ["table", "tr", "p"] {
+            expectSanitized(
+                "<\(element) colspan=\"2\" rowspan=\"2\">x</\(element)>", "<\(element)>x</\(element)>")
+        }
+    }
+
+    @Test("T13: table attributes outside the list are dropped; colgroup and col are stripped")
+    func tableAttributes() {
+        expectSanitized(
+            "<table background=\"javascript:alert(1)\" style=\"background:url(x)\"><tr><td style=\"color:red\" "
+                + "onmouseover=\"alert(1)\">a</td></tr></table>",
+            "<table><tr><td>a</td></tr></table>")
+        expectSanitized(
+            "<table><colgroup><col style=\"width: 92px;\"><col></colgroup><tr><td>a</td></tr></table>",
+            "<table><tr><td>a</td></tr></table>")
+        #expect(
+            Self.plain.removals(in: "<table background=\"x\" style=\"y\"><td style=\"z\" onmouseover=\"w\">")
+                == [
+                    Removal(kind: .attribute(element: "table", name: "background")),
+                    Removal(kind: .attribute(element: "table", name: "style")),
+                    Removal(kind: .attribute(element: "td", name: "style")),
+                    Removal(kind: .attribute(element: "td", name: "onmouseover")),
+                ])
+        #expect(
+            Self.plain.removals(in: "<colgroup><col style=\"x\"></colgroup>") == [
+                Removal(kind: .element("colgroup")), Removal(kind: .element("col")),
+            ])
     }
 
     // MARK: - Attributes
@@ -229,11 +300,27 @@ struct HTMLSanitizerTests {
             "https://www.youtube.com.evil.com/embed/abc", "https://www.youtube.com/EMBED/abc",
             " https://www.youtube.com/embed/abc", "https://www.youtube.com/embed/a%62c",
             "https://www.youtube.com/embed/abc\u{0}", "//www.youtube.com/embed/abc", "javascript:x",
+            // ADR 0075 T8
+            "https://www.youtube-nocookie.com/embed/x", "https://www.youtube.com/embed/..%2Fx",
         ])
     func refusedIframe(src: String) {
         expectSanitized("a<iframe src=\"\(src)\">b</iframe>c", "ac", embeds: [Self.youTube])
         #expect(
             Self.post.removals(in: "<iframe src=\"\(src)\"></iframe>") == [Removal(kind: .element("iframe"))])
+    }
+
+    @Test("T8: srcdoc, sandbox and name are dropped from a kept iframe")
+    func keptIframeLosesSrcdoc() {
+        let src = "<iframe src=\"https://www.youtube.com/embed/abc\""
+        let input =
+            src + " srcdoc=\"<script>alert(1)</script>\" sandbox=\"allow-scripts\" name=\"x\"></iframe>"
+        expectSanitized(input, src + "></iframe>", embeds: [Self.youTube])
+        #expect(
+            Self.post.removals(in: input) == [
+                Removal(kind: .attribute(element: "iframe", name: "srcdoc")),
+                Removal(kind: .attribute(element: "iframe", name: "sandbox")),
+                Removal(kind: .attribute(element: "iframe", name: "name")),
+            ])
     }
 
     @Test("ids of 1 and 64 bytes match; the src may be written with references")

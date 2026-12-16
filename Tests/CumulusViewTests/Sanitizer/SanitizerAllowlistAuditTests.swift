@@ -37,13 +37,14 @@ struct SanitizerAllowlistAuditTests {
     // MARK: - Ours
 
     static var ourElements: Set<String> {
-        Set(SanitizerAllowlist.keptElementNames).union(["iframe"])
+        Set(SanitizerAllowlist.keptElementNames).union(SanitizerAllowlist.tableElementNames)
+            .union(["iframe", "action-text-attachment"])
     }
 
     static var ourAttributes: Set<String> {
         SanitizerAllowlist.elementAttributes.values.reduce(Set(SanitizerAllowlist.globalAttributeNames)) {
             $0.union($1.keys)
-        }
+        }.union(SanitizerAllowlist.attachmentAttributes.keys)
     }
 
     static var ourSchemes: Set<String> {
@@ -55,36 +56,39 @@ struct SanitizerAllowlistAuditTests {
     // MARK: - Recorded differences
 
     /// In Prose's effective tag list, not in ours.
-    static let elementsProseHasAndWeDropped: [String: String] = [
-        "action-text-attachment":
-            "ADR 0031 decision 2: the M1 export unwraps attachments and nothing in M2 emits one; M5 brings it back"
-    ]
+    /// Empty since ADR 0075 kept `action-text-attachment` (with attachment
+    /// kinds).
+    static let elementsProseHasAndWeDropped: [String: String] = [:]
 
     /// In ours, not in Prose's effective tag list.
-    static let elementsWeAddedOverProse: [String: String] = [:]
+    static let elementsWeAddedOverProse: [String: String] = Dictionary(
+        uniqueKeysWithValues: SanitizerAllowlist.tableElementNames.map {
+            (
+                $0,
+                "ADR 0075 decision 8 (owner, 2026-12-15): tables are kept; production Prose strips them "
+                    + "because its initializer overwrites Lexxy's widening"
+            )
+        })
 
     /// In Prose's effective attribute list, not in ours.
     static let attributesProseHasAndWeDropped: [String: String] = [
-        "abbr": "decision 2: Rails' global list; no Prose body uses <td abbr>",
+        "abbr":
+            "decision 2: Rails' global list; td is kept since ADR 0075, but abbr still is not (no Prose body uses <td abbr>)",
         "name": "decision 2: DOM clobbering; old <a name> anchors lose their name",
         "xml:lang": "decision 2: Rails' global list; lang covers it",
-        "sgid": "decision 2: action-text-attachment attribute; the element is not allowed",
-        "content-type": "decision 2: action-text-attachment attribute; the element is not allowed",
-        "url": "decision 2: action-text-attachment attribute; the element is not allowed",
-        "filename": "decision 2: action-text-attachment attribute; the element is not allowed",
-        "filesize": "decision 2: action-text-attachment attribute; the element is not allowed",
-        "previewable": "decision 2: action-text-attachment attribute; the element is not allowed",
-        "presentation": "decision 2: action-text-attachment attribute; the element is not allowed",
-        "caption": "decision 2: action-text-attachment attribute; the element is not allowed",
+        "previewable":
+            "ADR 0075 decision 2: an editor hint; editorHTML writes it back for Lexxy, the stored element drops it",
         "content":
-            "decision 2: action-text-attachment attribute (serialized HTML); the element is not allowed",
+            "ADR 0075 decision 1 and T3: serialized HTML inside an attribute; the expansion re-derives it",
     ]
 
     /// In ours, not in Prose's initializer list.
     static let attributesWeAddedOverProse: [String: String] = [
         "id":
             "decision 3: Prose adds id in posts/show.html.erb's second sanitize, not the initializer; "
-            + "ours keeps it only on h2-h4 and only TocExtractor's pattern"
+            + "ours keeps it only on h2-h4 and only TocExtractor's pattern",
+        "colspan": "ADR 0075 decision 8: on th and td, digits, at most 1000",
+        "rowspan": "ADR 0075 decision 8: on th and td, digits, at most 1000",
     ]
 
     /// Lexxy 0.9.32's server-side additions (`lexxy.sanitization`) that we do
@@ -94,18 +98,23 @@ struct SanitizerAllowlistAuditTests {
         "audio": "not in ADR 0031's list",
         "source": "not in ADR 0031's list (child of video/audio)",
         "embed": "decision 2: dropped with its content (plugin content is not text)",
-        "table":
-            "planned loss: tables lose their tags and keep their text; adding them needs an extends-0031 ADR",
-        "tbody": "planned loss with table",
-        "tr": "planned loss with table",
-        "th": "planned loss with table",
-        "td": "planned loss with table",
         "controls": "with video/audio",
         "poster": "with video",
         "data-language": "decision 2: every data-* attribute is dropped; code blocks lose their language",
         "style": "decision 2: CSS is a second language to sanitize; highlight colours are lost",
         "value": "planned loss: <li value> numbering is lost",
         "start": "planned loss: <ol start> numbering is lost",
+    ]
+
+    /// Attributes in Action Text's `ATTRIBUTES` or Lexxy's
+    /// `[client-attachment-attributes]` that a kept `<action-text-attachment>`
+    /// does not keep (ADR 0075 decision 2).
+    static let attachmentAttributesDropped: [String: String] = [
+        "href": "decision 2 and T5: the element is never a URL sink; always dropped",
+        "previewable": "decision 2: an editor hint, written back by RichText.editorHTML",
+        "content": "decisions 1 and 2, T3: serialized HTML; the expansion re-derives it",
+        "data-sgid": "decision 2: every data-* is dropped; sgid is the reference",
+        "data-direct-upload-id": "decision 2: every data-* is dropped; an upload's transient id",
     ]
 
     /// Lexxy 0.9.32's client-side DOMPurify attributes we do not keep.
@@ -185,6 +194,41 @@ struct SanitizerAllowlistAuditTests {
         }
         for attribute in try Self.list("lexxy-0.9.32", "client-forbid-attributes") {
             #expect(!Self.ourAttributes.contains(attribute), "\(attribute)")
+        }
+    }
+
+    @Test("each attachment attribute of Action Text and Lexxy is kept on the element or recorded as dropped")
+    func attachmentAttributeSubset() throws {
+        let ours = Set(SanitizerAllowlist.attachmentAttributes.keys)
+        let actionText = try Self.list("actiontext-8.1.3.1", "added-attributes")
+        #expect(actionText.count == 12)
+        for attribute in actionText {
+            #expect(
+                ours.contains(attribute) || Self.attachmentAttributesDropped[attribute] != nil, "\(attribute)"
+            )
+        }
+        // `alt` (Lexxy's) is the only name kept beyond Action Text's list.
+        #expect(ours.subtracting(actionText) == ["alt"])
+        // `url` is kept, but only on a remote image (no sgid).
+        #expect(SanitizerAllowlist.attachmentAttributes["url"] == .url(schemes: SanitizerURL.imageSchemes))
+        let lexxy = try Self.list("lexxy-0.9.32", "client-attachment-attributes")
+        #expect(lexxy.count == 14)
+        for attribute in lexxy {
+            #expect(
+                ours.contains(attribute) || Self.attachmentAttributesDropped[attribute] != nil, "\(attribute)"
+            )
+        }
+        #expect(
+            Set(Self.attachmentAttributesDropped.keys).isSubset(of: actionText.union(lexxy)),
+            "a recorded drop that neither list has")
+        #expect(Set(Self.attachmentAttributesDropped.keys).isDisjoint(with: ours))
+        // The global attributes do not apply to the element.
+        for name in SanitizerAllowlist.globalAttributeNames {
+            #expect(
+                SanitizerAllowlist.rule(
+                    forAttribute: Array(name.utf8), on: SanitizerAllowlist.attachmentElementName,
+                    policy: .richText)
+                    == nil, "\(name)")
         }
     }
 
