@@ -14,7 +14,7 @@ struct FormErrorTests {
         arguments: [
             (
                 FormError.unsupportedContentType, HTTPStatus.unsupportedMediaType,
-                "Form requests must be application/x-www-form-urlencoded."
+                "Form requests must be application/x-www-form-urlencoded, or multipart/form-data on a route that accepts uploads."
             ),
             (.unreadable, .badRequest, "The form body could not be read."),
             (.missing(field: "title"), .badRequest, "The form field 'title' is missing."),

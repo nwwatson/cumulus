@@ -80,32 +80,41 @@ struct FixtureAppTests {
 
     /// Five rows since #211 added the reminder form's `edit` and `update`
     /// (`update` answers PATCH and PUT), in their own group behind
-    /// `StartFormToken`; six since #440 added the broadcast stream route to
-    /// that group.
-    @Test("the route table is the fixture's six routes")
-    func theRouteTableIsTheFixturesSixRoutes() async throws {
+    /// `StartFormToken`; eight since #436 added the profile upload form's
+    /// `edit` and `update` beside them, its writes upload routes; nine since
+    /// #440 added the broadcast stream route to that group.
+    @Test("the route table is the fixture's nine routes")
+    func theRouteTableIsTheFixturesNineRoutes() async throws {
         try await withApp(configure: CumulusFixtures.configure) { app in
             let table = app.cumulus.routeTable
-            #expect(table.map(\.method) == [.GET, .GET, .GET, .PATCH, .PUT, .GET])
+            #expect(table.map(\.method) == [.GET, .GET, .GET, .PATCH, .PUT, .GET, .PATCH, .PUT, .GET])
             #expect(
                 table.map(\.path) == [
                     "/", "/notes/:title", "/reminders/:id/edit", "/reminders/:id", "/reminders/:id",
-                    "/live/streams",
+                    "/profile/edit", "/profile", "/profile", "/live/streams",
                 ])
             #expect(
                 table.map(\.controller) == [
                     "PagesController", "NotesController", "RemindersController", "RemindersController",
-                    "RemindersController", "Broadcasts",
+                    "RemindersController", "ProfilesController", "ProfilesController", "ProfilesController",
+                    "Broadcasts",
                 ])
-            #expect(table.map(\.action) == [nil, "show", "edit", "update", "update", nil])
-            #expect(table.map(\.parameter) == [nil, "String", "String", "String", "String", nil])
-            #expect(table.map(\.constraint) == [nil, nil, nil, nil, nil, nil])
+            #expect(
+                table.map(\.action) == [
+                    nil, "show", "edit", "update", "update", "edit", "update", "update", nil,
+                ])
+            #expect(
+                table.map(\.parameter) == [nil, "String", "String", "String", "String", nil, nil, nil, nil])
+            #expect(table.map(\.constraint) == [nil, nil, nil, nil, nil, nil, nil, nil, nil])
             #expect(
                 table.map(\.filters) == [
                     ["LoadSiteContext"], ["LoadSiteContext"], ["StartFormToken"], ["StartFormToken"],
-                    ["StartFormToken"], ["StartFormToken"],
+                    ["StartFormToken"], ["StartFormToken"], ["StartFormToken"], ["StartFormToken"],
+                    ["StartFormToken"],
                 ])
-            #expect(table.map(\.checksFormToken) == [false, false, false, true, true, false])
+            #expect(
+                table.map(\.checksFormToken) == [false, false, false, true, true, false, true, true, false])
+            #expect(table.map(\.uploadLimit) == [nil, nil, nil, nil, nil, nil, 2_097_152, 2_097_152, nil])
             #expect(table.allSatisfy { $0.file == "CumulusFixtures/Routes.swift" })
         }
     }
@@ -116,6 +125,8 @@ struct FixtureAppTests {
         #expect(Routes.notes.path("Ada Lovelace").description == "/notes/Ada%20Lovelace")
         #expect(Routes.reminders.path("abc").description == "/reminders/abc")
         #expect(Routes.reminders.editPath("abc").description == "/reminders/abc/edit")
+        #expect(Routes.profile.path().description == "/profile")
+        #expect(Routes.profile.editPath().description == "/profile/edit")
     }
 
     @Test(

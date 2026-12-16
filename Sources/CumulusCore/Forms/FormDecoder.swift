@@ -20,18 +20,29 @@ import Vapor
 ///   array) is decoded from Vapor's `superDecoder`, rewrapped, so a string
 ///   inside it is normalized too.
 ///
+/// A multipart body (ADR 0069 decision 5) goes through the same path: its
+/// text parts are re-encoded as one URL-encoded form, so every rule above is
+/// the same code, and its file parts travel beside it. Only a top-level
+/// ``UploadedFile`` field reads a file part; a file part under any other
+/// field, or a text value under an `UploadedFile` field, is a type mismatch.
+///
 /// `package` so CumulusTesting's `RenderedForm.decode` calls this same
 /// function (ADR 0028 decision 2).
 package enum FormDecoder {
-    /// Decodes `body` — the URL-encoded form, as sent — as a `T`.
+    /// Decodes `body` — the URL-encoded form, as sent — as a `T`, with
+    /// `files` the file parts a multipart body carried beside it (none for a
+    /// URL-encoded body).
     ///
     /// Every failure is a ``FormError``; no underlying error, whose text can
     /// echo the submitted input, escapes.
-    package static func decode<T: Decodable>(_: T.Type, fromURLEncoded body: String) throws(FormError) -> T {
+    package static func decode<T: Decodable>(
+        _: T.Type, fromURLEncoded body: String, files: [String: MultipartBody.FileField] = [:]
+    ) throws(FormError) -> T {
         let decoder = URLEncodedFormDecoder(
             configuration: .init(dateDecodingStrategy: .custom(Self.datetimeLocal)))
         do {
-            return try decoder.decode(Envelope<T>.self, from: body).value
+            let userInfo: [CodingUserInfoKey: any Sendable] = files.isEmpty ? [:] : [filesKey: files]
+            return try decoder.decode(Envelope<T>.self, from: body, userInfo: userInfo).value
         } catch let error as DecodingError {
             throw Self.formError(for: error)
         } catch {
@@ -39,6 +50,15 @@ package enum FormDecoder {
             throw .unreadable
         }
     }
+
+    /// Decodes a multipart `body` an upload route read as a `T`, under the
+    /// same rules as a URL-encoded one.
+    package static func decode<T: Decodable>(_: T.Type, from body: MultipartBody) throws(FormError) -> T {
+        try decode(T.self, fromURLEncoded: body.urlEncodedText, files: body.files)
+    }
+
+    /// Where the file parts ride into the forwarding decoder.
+    fileprivate static let filesKey = CodingUserInfoKey(rawValue: "cumulus.formFiles")!
 
     /// The field a `DecodingError` names, as the Draft's own property name:
     /// only the first element of the coding path, so nothing beneath it —
@@ -181,7 +201,8 @@ private struct Envelope<T: Decodable>: Decodable {
     let value: T
 
     init(from decoder: any Decoder) throws {
-        value = try T(from: Wrapped(base: decoder))
+        let files = decoder.userInfo[FormDecoder.filesKey] as? [String: MultipartBody.FileField] ?? [:]
+        value = try T(from: Wrapped(base: decoder, files: files))
     }
 }
 
@@ -189,12 +210,15 @@ private struct Envelope<T: Decodable>: Decodable {
 /// a string reached through a nested struct or an array is normalized too.
 private struct Wrapped: Decoder {
     let base: any Decoder
+    /// The multipart file parts, by name: set only on the Draft's own
+    /// decoder, so only a top-level field can read one.
+    var files: [String: MultipartBody.FileField] = [:]
 
     var codingPath: [any CodingKey] { base.codingPath }
     var userInfo: [CodingUserInfoKey: Any] { base.userInfo }
 
     func container<Key: CodingKey>(keyedBy type: Key.Type) throws -> KeyedDecodingContainer<Key> {
-        KeyedDecodingContainer(Keyed(base: try base.container(keyedBy: type)))
+        KeyedDecodingContainer(Keyed(base: try base.container(keyedBy: type), files: files))
     }
 
     func unkeyedContainer() throws -> any UnkeyedDecodingContainer {
@@ -214,22 +238,32 @@ private func isScalar<T>(_: T.Type) -> Bool {
 
 private struct Keyed<Key: CodingKey>: KeyedDecodingContainerProtocol {
     let base: KeyedDecodingContainer<Key>
+    /// The multipart file parts, by name; empty below the top level.
+    var files: [String: MultipartBody.FileField] = [:]
 
     var codingPath: [any CodingKey] { base.codingPath }
     var allKeys: [Key] { base.allKeys }
 
-    func contains(_ key: Key) -> Bool { base.contains(key) }
+    func contains(_ key: Key) -> Bool { base.contains(key) || files[key.stringValue] != nil }
 
     /// A blank value is nil. The synthesized `decodeIfPresent` asks this, so
     /// only an optional field reads a blank as nil; a required field calls
-    /// `decode` directly.
+    /// `decode` directly. An empty file input is nil too; a file sent under
+    /// the same name as a text value is not, so `decode` refuses the pair.
     func decodeNil(forKey key: Key) throws -> Bool {
+        if let file = files[key.stringValue] {
+            guard !base.contains(key), case .emptyInput = file else { return false }
+            return true
+        }
         if try base.decodeNil(forKey: key) { return true }
         return (try? base.decode(String.self, forKey: key)) == ""
     }
 
     /// Witnesses every `decode` requirement, as Vapor's own container does.
     func decode<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> T {
+        if T.self == UploadedFile.self || files[key.stringValue] != nil {
+            return try decodeFile(T.self, forKey: key)
+        }
         do {
             return try decodeValue(
                 T.self, codingPath: codingPath + [key], string: { try base.decode(String.self, forKey: key) },
@@ -242,6 +276,27 @@ private struct Keyed<Key: CodingKey>: KeyedDecodingContainerProtocol {
             // input: replaced, so the field is still named.
             throw DecodingError.dataCorrupted(
                 .init(codingPath: codingPath + [key], debugDescription: "The value could not be read."))
+        }
+    }
+
+    /// An ``UploadedFile`` field, or any field a file part was sent under
+    /// (ADR 0069 decision 5): a file reads only into `UploadedFile`, and an
+    /// `UploadedFile` only from a file, never from text.
+    private func decodeFile<T: Decodable>(_: T.Type, forKey key: Key) throws -> T {
+        let path = codingPath + [key]
+        let mismatch = DecodingError.typeMismatch(
+            T.self, .init(codingPath: path, debugDescription: "A file part and a text field do not mix."))
+        guard T.self == UploadedFile.self, !base.contains(key) else { throw mismatch }
+        switch files[key.stringValue] {
+        case .file(let file)?:
+            guard let value = file as? T else { throw mismatch }
+            return value
+        case .emptyInput?:
+            throw DecodingError.valueNotFound(
+                T.self, .init(codingPath: path, debugDescription: "The file input was left empty."))
+        case nil:
+            throw DecodingError.keyNotFound(
+                key, .init(codingPath: codingPath, debugDescription: "No file was sent."))
         }
     }
 

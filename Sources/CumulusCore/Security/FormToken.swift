@@ -6,7 +6,8 @@ import Vapor
 ///
 /// Rails analogue: `protect_from_forgery with: :exception`, with
 /// `public/422.html` as the answer. A request passes when the
-/// `authenticity_token` field of its URL-encoded body, or its
+/// `authenticity_token` field of its URL-encoded body (or of the multipart
+/// body an upload route read first, ADR 0069 decision 5), or its
 /// `X-CSRF-Token` header, equals the verified value of the signed
 /// `form_token` cookie it carries (Rails' `any_authenticity_token_valid?`).
 /// Anything else is a 422 and the route's handler never runs.
@@ -32,13 +33,17 @@ enum FormToken {
     }
 
     /// The tokens `req` submits: the `authenticity_token` field of a
-    /// URL-encoded body, and the `X-CSRF-Token` header. The query string and
-    /// other kinds of body never count. A body that does not decode means
-    /// "no field", not a 400: the check answers 422, and a request that
-    /// passes on its header meets `req.form`'s own error later.
+    /// URL-encoded body, or the last such text part of a multipart body an
+    /// upload route has read, and the `X-CSRF-Token` header. The query
+    /// string, other kinds of body, a file part, and multipart on a route
+    /// that does not accept uploads never count. A body that does not decode
+    /// means "no field", not a 400: the check answers 422, and a request
+    /// that passes on its header meets `req.form`'s own error later.
     static func submitted(by req: Request) -> (field: String?, header: String?) {
         var field: String?
-        if req.hasURLEncodedForm, req.body.data != nil {
+        if let multipart = req.multipartBody {
+            field = multipart.lastText(named: fieldName)
+        } else if req.hasURLEncodedForm, req.body.data != nil {
             field = (try? req.content.decode(Field.self, as: .urlEncodedForm))?.token
         }
         return (field, req.headers.first(name: headerName))

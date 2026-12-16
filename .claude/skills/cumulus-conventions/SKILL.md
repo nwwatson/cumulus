@@ -675,6 +675,15 @@ private key).
   `_method` field: `patch`, `put` or `delete`, in a URL-encoded body only.
   The router reads it before any filter runs. Unknown value: 400. Action
   not declared, or no `_method` where there is no `create`: 404.
+- File uploads (ADR 0069, ADR 0079; Rails' `params[:post][:image]`): only a
+  route declared with `.acceptingUploads(upTo: "10mb")` (on `Resources`,
+  `Resource`, `PostRoute` or `Member`) reads `multipart/form-data`; its
+  POST/PATCH/PUT body is read and file parts spooled before the token,
+  `_method` and filters, so `_method` and `authenticity_token` work in a
+  multipart form there. The Draft declares `var avatar: UploadedFile?`
+  (`filename` is display-only); everything else is the URL-encoded rules.
+  Multipart on any other route is a 415. In app tests,
+  `browser.multipart(fields:files:)` builds the headers and body.
 - RESTful resources over ad-hoc `Get`s; custom actions are a smell —
   prefer a new resource (Rails doctrine holds here).
 - Mass assignment is impossible: forms decode into generated `Draft` structs,

@@ -1,0 +1,20 @@
+@template()
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Edit profile</title>
+    { context.csrfMetaTags }
+  </head>
+  <body>
+    @if let notice = context.flash.notice {
+      <p id="notice">{ notice }</p>
+    }
+    <form id="profile_form" action={ Routes.profile.path() } method="post" enctype="multipart/form-data">
+      { context.csrfTokenField }
+      <input type="hidden" name="_method" value="patch">
+      <input type="text" name="name">
+      <input type="file" name="avatar">
+      <button>Save</button>
+    </form>
+  </body>
+</html>

@@ -103,8 +103,11 @@ struct MethodOverrideTests {
             status: .notFound),
         .init(
             name: "JSON", contentType: "application/json", body: #"{"_method":"delete"}"#, status: .notFound),
+        // `AdminRoutes` does not accept uploads, so a multipart `_method` is
+        // never read there (#230 is fixed on upload routes only; see
+        // `MultipartRequestTests.multipartMethodOverride`).
         .init(
-            name: "multipart", contentType: OverrideCase.multipart,
+            name: "multipart on a plain route", contentType: OverrideCase.multipart,
             body: "--x\r\nContent-Disposition: form-data; name=\"_method\"\r\n\r\ndelete\r\n--x--\r\n",
             status: .notFound),
         .init(name: "no content type", contentType: nil, body: "_method=delete", status: .notFound),

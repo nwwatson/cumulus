@@ -7,7 +7,9 @@ import Vapor
 /// runs middleware, so the choice is made inside the POST handler instead.
 /// The form-token check wraps that handler, so it runs before `_method` is
 /// read: a POST with no valid token is a 422 whatever `_method` says (ADR
-/// 0029 decision 7).
+/// 0029 decision 7). On an upload route the body was read before both, so
+/// `_method` in a multipart form is found without any file part in memory
+/// (ADR 0069 decision 5, #230).
 enum MethodOverride {
     /// What a POST's `_method` field asks for.
     enum Choice: Equatable {
@@ -26,13 +28,24 @@ enum MethodOverride {
         let _method: String?
     }
 
-    /// Reads `_method` from a URL-encoded body. The query string, headers
-    /// and other kinds of body never count. Vapor has already collected the
-    /// body by the time a handler runs.
+    /// Reads `_method` from a URL-encoded body, or from the text parts of a
+    /// multipart body an upload route has read (the last one wins; a file
+    /// part named `_method` is `.unknown`). The query string, headers, other
+    /// kinds of body, and multipart on a route that does not accept uploads
+    /// never count. The body has been read by the time a handler runs.
     static func choice(for req: Request) -> Choice {
+        if let multipart = req.multipartBody {
+            if multipart.files["_method"] != nil { return .unknown }
+            return choice(of: multipart.lastText(named: "_method"))
+        }
         guard req.hasURLEncodedForm, req.body.data != nil else { return .absent }
         guard let field = try? req.content.decode(Field.self, as: .urlEncodedForm) else { return .unreadable }
-        return switch field._method?.lowercased() {
+        return choice(of: field._method)
+    }
+
+    /// What one `_method` value, or its absence, asks for.
+    private static func choice(of value: String?) -> Choice {
+        switch value?.lowercased() {
         case nil: .absent
         case "patch", "put": .update
         case "delete": .destroy

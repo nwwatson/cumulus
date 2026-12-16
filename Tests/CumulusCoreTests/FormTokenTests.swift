@@ -53,6 +53,9 @@ struct FormTokenInternalsTests {
             collectedBody: body.map { ByteBuffer(string: $0) }, on: app.eventLoopGroup.next())
     }
 
+    /// The multipart row is a request no upload route has parsed, as on a
+    /// plain route: its field is not read (ADR 0069 decision 5). An upload
+    /// route's parsed field is `MultipartRequestTests.multipartFormTokenField`.
     @Test(
         "the field is read from a URL-encoded body only, and an unreadable body is no field",
         arguments: [

@@ -15,8 +15,9 @@ import Vapor
 /// Routes.session.newPath()  // "/session/new" — new_session_path
 /// ```
 ///
-/// A POST whose URL-encoded body has `_method` reaches `update` (`patch`,
-/// `put`) or `destroy` (`delete`); without one it reaches `create`.
+/// A POST whose form body has `_method` reaches `update` (`patch`, `put`)
+/// or `destroy` (`delete`); without one it reaches `create`. The body is
+/// URL-encoded, or multipart after ``acceptingUploads(upTo:)``.
 public struct Resource<C: Controller>: RouteContent {
     /// The namespace's segments, then the name's.
     let base: [String]
@@ -28,6 +29,8 @@ public struct Resource<C: Controller>: RouteContent {
     let destroy: RouteHandler.Handler?
     let file: String
     let line: Int
+    /// Set by ``acceptingUploads(upTo:)``.
+    var uploadLimit: Int?
 
     /// Serves, under `/<name>`: `new` at `GET /new`, `create` at `POST`,
     /// `show` at `GET`, `edit` at `GET /edit`, `update` at `PATCH` and `PUT`,
@@ -80,6 +83,38 @@ public struct Resource<C: Controller>: RouteContent {
         return RoutePath.joining(base + ["edit"])
     }
 
+    /// Accepts `multipart/form-data` bodies of up to `limit` on this
+    /// resource's POST, PATCH and PUT routes, the `_method` POST included,
+    /// never on GET or DELETE (ADR 0069 decision 4, ADR 0079): a file input
+    /// reaches the action as an ``UploadedFile`` field of its Draft. Every
+    /// other route keeps the 1 MiB form limit and answers a multipart body
+    /// with a 415.
+    ///
+    /// ```swift
+    /// static let profile = Resource(
+    ///     "profile", in: admin, edit: Admin.ProfilesController.edit,
+    ///     update: Admin.ProfilesController.update
+    /// ).acceptingUploads(upTo: "10mb")
+    /// ```
+    ///
+    /// The body is read whole before the form token, `_method`, the filters
+    /// and the action. File parts are spooled to `storage/tmp/uploads/` and
+    /// removed when the request ends; text parts are kept in memory, 1 MiB
+    /// together at most. So an unauthenticated request costs at most
+    /// `limit` in disk writes. In memory it costs at most 1 MiB of text
+    /// parts and file-part names and types, plus 16 KiB of header bytes for
+    /// the part being read, plus Vapor's buffered chunks (high-water mark
+    /// 20). A body over `limit` is a 413 before any filter runs. A
+    /// URL-encoded or JSON body is still collected up to 1 MiB.
+    ///
+    /// Rails analogue: none in Rails itself, which parses multipart on every
+    /// route; the limit is nginx's `client_max_body_size` for one location.
+    public func acceptingUploads(upTo limit: ByteCount) -> Self {
+        var copy = self
+        copy.uploadLimit = limit.value
+        return copy
+    }
+
     public func collect(into registrar: inout RouteRegistrar) {
         let filters = registrar.filters
         func filtered(_ action: RouteHandler.Handler?) -> RouteHandler.Handler? {
@@ -90,12 +125,13 @@ public struct Resource<C: Controller>: RouteContent {
         ) {
             guard let handler else { return }
             let segments = base + suffix
-            registrar.routes.append(
-                PendingRoute(
-                    method: method, segments: segments.map { .constant($0) }, expectedPlaceholders: 0,
-                    pattern: segments.joined(separator: "/"), controller: String(describing: C.self),
-                    action: role, file: file, line: line, filters: filters, parameter: nil, constraint: nil,
-                    listed: role != nil, handler: handler))
+            var route = PendingRoute(
+                method: method, segments: segments.map { .constant($0) }, expectedPlaceholders: 0,
+                pattern: segments.joined(separator: "/"), controller: String(describing: C.self),
+                action: role, file: file, line: line, filters: filters, parameter: nil, constraint: nil,
+                listed: role != nil, handler: handler)
+            route.uploadLimit = [.POST, .PATCH, .PUT].contains(method) ? uploadLimit : nil
+            registrar.routes.append(route)
         }
 
         let post: RouteHandler.Handler? =

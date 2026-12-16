@@ -25,9 +25,10 @@ import Vapor
 /// reaches `edit` with `"new"` (ADR 0037); Rails gets there by fall-through.
 ///
 /// `create`, `update` and `destroy` must return ``FormOutcome``. A browser
-/// form can only POST, so a POST to the member path whose URL-encoded body
-/// has `_method` reaches `update` (`patch`, `put`) or `destroy` (`delete`),
-/// behind the same filters (ADR 0027 decision 2).
+/// form can only POST, so a POST to the member path whose form body has
+/// `_method` reaches `update` (`patch`, `put`) or `destroy` (`delete`),
+/// behind the same filters (ADR 0027 decision 2). The body is URL-encoded,
+/// or multipart after ``acceptingUploads(upTo:)``.
 public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>: RouteContent {
     /// The namespace's segments, then the controller's.
     let base: [String]
@@ -41,6 +42,8 @@ public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>:
     let destroy: (@Sendable (Request, P) async throws -> Response)?
     let file: String
     let line: Int
+    /// Set by ``acceptingUploads(upTo:)``.
+    var uploadLimit: Int?
 
     /// Serves, under `/<segment>`: `index` at `GET`, `new` at `GET /new`,
     /// `create` at `POST`, `show` at `GET /:<param>`, `edit` at
@@ -123,6 +126,38 @@ public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>:
         return RoutePath.joining(base + [RoutePath.encodeSegment(value.description), "edit"])
     }
 
+    /// Accepts `multipart/form-data` bodies of up to `limit` on this
+    /// resource's POST, PATCH and PUT routes, the `_method` POST included,
+    /// never on GET or DELETE (ADR 0069 decision 4, ADR 0079): a file input
+    /// reaches the action as an ``UploadedFile`` field of its Draft. Every
+    /// other route keeps the 1 MiB form limit and answers a multipart body
+    /// with a 415.
+    ///
+    /// ```swift
+    /// static let adminPosts = Resources(
+    ///     in: admin, param: "slug", edit: Admin.PostsController.edit,
+    ///     update: Admin.PostsController.update
+    /// ).acceptingUploads(upTo: "10mb")
+    /// ```
+    ///
+    /// The body is read whole before the form token, `_method`, the filters
+    /// and the action. File parts are spooled to `storage/tmp/uploads/` and
+    /// removed when the request ends; text parts are kept in memory, 1 MiB
+    /// together at most. So an unauthenticated request costs at most
+    /// `limit` in disk writes. In memory it costs at most 1 MiB of text
+    /// parts and file-part names and types, plus 16 KiB of header bytes for
+    /// the part being read, plus Vapor's buffered chunks (high-water mark
+    /// 20). A body over `limit` is a 413 before any filter runs. A
+    /// URL-encoded or JSON body is still collected up to 1 MiB.
+    ///
+    /// Rails analogue: none in Rails itself, which parses multipart on every
+    /// route; the limit is nginx's `client_max_body_size` for one location.
+    public func acceptingUploads(upTo limit: ByteCount) -> Self {
+        var copy = self
+        copy.uploadLimit = limit.value
+        return copy
+    }
+
     public func collect(into registrar: inout RouteRegistrar) {
         let filters = registrar.filters
         func collection(_ action: RouteHandler.Handler?) -> RouteHandler.Handler? {
@@ -142,13 +177,14 @@ public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>:
             guard let handler else { return }
             let segments = base.map { .constant($0) } + suffix
             let isMember = suffix.contains(.parameter(param))
-            registrar.routes.append(
-                PendingRoute(
-                    method: method, segments: segments, expectedPlaceholders: isMember ? 1 : 0,
-                    pattern: String(PendingRoute.display(segments).dropFirst()),
-                    controller: String(describing: C.self), action: role, file: file, line: line,
-                    filters: filters, parameter: isMember ? String(describing: P.self) : nil,
-                    constraint: nil, listed: role != nil, handler: handler))
+            var route = PendingRoute(
+                method: method, segments: segments, expectedPlaceholders: isMember ? 1 : 0,
+                pattern: String(PendingRoute.display(segments).dropFirst()),
+                controller: String(describing: C.self), action: role, file: file, line: line,
+                filters: filters, parameter: isMember ? String(describing: P.self) : nil,
+                constraint: nil, listed: role != nil, handler: handler)
+            route.uploadLimit = [.POST, .PATCH, .PUT].contains(method) ? uploadLimit : nil
+            registrar.routes.append(route)
         }
 
         add(.GET, [], "index", collection(index))

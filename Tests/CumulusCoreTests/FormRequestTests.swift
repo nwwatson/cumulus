@@ -119,8 +119,11 @@ struct FormRequestTests {
         }
     }
 
+    /// `/users` does not accept uploads, so multipart is a 415 there like
+    /// any other type (ADR 0069 decision 5); `MultipartRequestTests` covers
+    /// upload routes.
     @Test(
-        "any other content type is a 415",
+        "any other content type, multipart on a plain route included, is a 415",
         arguments: [
             "multipart/form-data; boundary=x", "application/json", "*/*", "application/*", nil,
         ] as [String?])
