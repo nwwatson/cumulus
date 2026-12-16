@@ -403,3 +403,22 @@ and `runRecurring(at:)` needed no change.
 low — one enum case, one constructor and three switch arms in a single
 file whose other callers are cadence-agnostic, with the design already
 reserved by ADR 0040; the bulk of the diff is tests.
+
+## Amendment — review fixes (PR #488 review, 2026-12-16)
+
+The review found no blocking issues. The owner approved fixing the non-blocking findings in the same PR:
+
+1. `docs/issues/m5/README.md:59-60`: the Queue paragraph still says `Recurring` has
+   "no `.daily`". Reword it so it says `.daily` landed with #435 (cadences:
+   `everyMinute`, `daily`, `weekly`, `monthly`). Leave the delayed-enqueue sentences
+   unchanged.
+2. `docs/issues/m5/README.md`: after the `#481` line, add an unticked box for the
+   follow-up: `.claude/skills/cumulus-conventions/SKILL.md`'s cadence list should name
+   `.daily`, to be folded into #481, which edits the same paragraph.
+3. `Sources/CumulusQueue/Recurring.swift` `key` doc comment: rewrap the example list so
+   that no line is longer than the surrounding ones. Change only the wording's line
+   breaks.
+4. Commit the planner and reviewer agent-memory notes under `.claude/agent-memory/`
+   (an orchestrator step).
+5. In the PR body, change "daily beside weekly/monthly boots" to "daily beside weekly
+   boots" (an orchestrator step).

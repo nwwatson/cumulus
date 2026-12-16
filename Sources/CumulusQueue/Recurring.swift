@@ -141,7 +141,8 @@ public struct Recurring: Sendable {
 
     /// The `_id` of this schedule's `cumulus_recurring` document: the job's
     /// stored name and the cadence, as `SendDigestsJob everyMinute`,
-    /// `SendDigestsJob daily 03:00`, `SendDigestsJob weekly mon 08:00` or `SendDigestsJob monthly 1 08:00`.
+    /// `SendDigestsJob daily 03:00`, `SendDigestsJob weekly mon 08:00` or
+    /// `SendDigestsJob monthly 1 08:00`.
     /// The job's arguments are not part of it. Stored, so its format must
     /// not change without a reason.
     package var key: String {

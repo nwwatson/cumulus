@@ -56,10 +56,11 @@ Epic #22's checklist was compared against three surveys on 2026-12-15.
 - **Turbo Streams:** `TurboStream` (ADR 0063) is `Sendable`, but its
   render is `package` and needs a request-built `RenderContext`. There is
   no WebSocket code (ADR 0063 §8).
-- **Queue:** `Recurring` has `everyMinute`, `weekly` and `monthly`, but
-  no `.daily`, which ADR 0040 :299 reserved for "M5's Stripe sync".
-  Delayed enqueue is `package` only. ActivityPub's 2-minute coalescing
-  delay is its only consumer (ADR 0040 :39), so it becomes public (55).
+- **Queue:** `Recurring` has `everyMinute`, `daily`, `weekly` and
+  `monthly`; `.daily` landed with #435 (ADR 0040 :299 reserved it for
+  "M5's Stripe sync"). Delayed enqueue is `package` only. ActivityPub's
+  2-minute coalescing delay is its only consumer (ADR 0040 :39), so it
+  becomes public (55).
 - **Signing:** `SignedMessage` and `Secrets` (HKDF per purpose) exist.
   There are no encrypted fields. Prose encrypts with Active Record
   encryption:
@@ -430,6 +431,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #482 (56-core-off-site-redirect-outcome) — `/design-api` (extends 0027); ADR 0077 accepted, build next
 - [x] #435 (08-queue-daily-recurring)
 - [ ] #481 (55-queue-public-delayed-enqueue) — addendum to ADR 0040 §11
+- [ ] Follow-up to #435, fold into #481 (same paragraph): `.claude/skills/cumulus-conventions/SKILL.md`'s cadence list should name `.daily`
 - [ ] #476 (49-port-retire-the-importer) — any time
 - [ ] #444 (17-port-categories-admin-and-tag-picker)
 - [ ] #445 (18-port-pages-admin)
