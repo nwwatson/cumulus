@@ -490,7 +490,7 @@ Already folded into the facts above and into the drafts:
 **Wave 6: production.**
 - [ ] #346 — MongoKitten upstream report (any time)
 - [ ] #254 — `parameterize`: triage into or out of M5
-- [ ] #388 — fresh database answers 500 (blocks 51)
+- [x] #388 — fresh database answers 500 (blocks 51) (prose-swift#37; app-only, no framework gap: public pages fall back to the unsaved default settings)
 - [ ] #477 (51-port-production-deploy)
 - [ ] #478 (52-port-parity-inventory)
 - [ ] #479 (53-m5-demo-first-production-deploy) — run the milestone demo
