@@ -1,4 +1,5 @@
 - [Cumulus review workflow](cumulus-review-workflow.md) — worktree + issue criteria + report-only; scratch-test loop; PR-body follow-ups check; agent-memory in PRs expected; never nit an accepted ADR.
+- [Comment replies port probes](cumulus-comment-replies-port-probes.md) — #475 (prose-swift #40) no Blocking; claim spent when the job refuses, canonical base64url check, generated-Swift read for "mail unchanged".
 - [Golden review verification](golden-review-verification.md) — prefix-strip diff for format churn; companion-move normalised diff + R100 check (#73/#75); over-broad "no Name*" AC reading; PENDING contract; wording-only reword sed-diff (#96 clean).
 - [Lexer fragile areas](cumulus-lexer-fragile-areas.md) — SwiftSourceScanner brace-hiders to probe; silent truncation is the failure mode; isNumber over-reaches Swift identifier-head; exhaustive scalar head-probe recipe.
 - [Position arithmetic](cumulus-position-arithmetic.md) — the recurring defect: positions recomposed by character count after an earlier stage trimmed the payload.
@@ -80,5 +81,5 @@
 - [API token port probes](cumulus-api-token-port-probes.md) — #462 (prose-swift #38) two Blocking: `data-turbo-temporary` on a stream target dies after Back; static Turbo + headless Chrome probe recipe.
 - [Sanitizer attachment probes](cumulus-sanitizer-attachment-probes.md) — #494 (#443, ADR 0075) no Blocking; two-commit standalone swiftc differential for "preset unchanged", RichText invariants, unreported swallowed content.
 - [Fresh-db default probes](cumulus-fresh-db-default-probes.md) — #388 (prose-swift #37 + ledger #491) no Blocking; caller grep, master's 500 pin as counterfactual, two-PR `Closes` merge-order trap, M5 gate throttle + per-issue Mongo port.
-- [Comment replies port probes](cumulus-comment-replies-port-probes.md) — #475 (prose-swift #40) no Blocking; claim spent when the job refuses, canonical base64url check, generated-Swift read for "mail unchanged".
+- [Page-view port probes](cumulus-page-view-port-probes.md) — #454 (prose-swift #43) no Blocking; write placed before `async let` awaits, per-view cascade loop pulls `deleteAll`, app re-reads SECRET_KEY_BASE, hop hashed as text.
 - [Post ownership port probes](cumulus-post-ownership-port-probes.md) — #483 (prose-swift #42) no Blocking; one all-sites mutant, dead private Mongo = skipped pass, gh check for "siblings cite this" claims.
