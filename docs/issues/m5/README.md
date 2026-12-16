@@ -440,7 +440,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #251 — mobile admin sidebar (closed by 24's PR)
 - [ ] #452 (25-port-x-and-youtube-embeds)
 - [ ] #453 (26-port-post-visibility-and-paywall)
-- [ ] #454 (27-port-page-view-tracking)
+- [x] #454 (27-port-page-view-tracking) — nwwatson/prose-swift#43
 - [ ] #462 (35-port-api-tokens-admin)
 - [ ] #483 (57-port-writers-edit-only-their-own-posts) (before 36, 37)
 - [ ] #475 (48-port-comment-replies-and-reply-mail)
