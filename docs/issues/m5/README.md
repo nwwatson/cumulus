@@ -430,8 +430,8 @@ Already folded into the facts above and into the drafts:
 - [x] #480 (54-odm-date-bucketed-and-distinct-counts) — ADR 0076 accepted; built
 - [ ] #482 (56-core-off-site-redirect-outcome) — `/design-api` (extends 0027); ADR 0077 accepted, build next
 - [x] #435 (08-queue-daily-recurring)
-- [ ] #481 (55-queue-public-delayed-enqueue) — addendum to ADR 0040 §11
-- [ ] Follow-up to #435, fold into #481 (same paragraph): `.claude/skills/cumulus-conventions/SKILL.md`'s cadence list should name `.daily`
+- [x] #481 (55-queue-public-delayed-enqueue) — addendum to ADR 0040 §11; ADR 0080
+- [x] Follow-up to #435, fold into #481 (same paragraph): `.claude/skills/cumulus-conventions/SKILL.md`'s cadence list should name `.daily`
 - [ ] #476 (49-port-retire-the-importer) — any time
 - [ ] #444 (17-port-categories-admin-and-tag-picker)
 - [ ] #445 (18-port-pages-admin)

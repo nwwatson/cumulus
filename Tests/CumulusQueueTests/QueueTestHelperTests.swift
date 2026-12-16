@@ -82,6 +82,39 @@ private struct ImpatientJob: Job {
     .timeLimit(.minutes(1))
 )
 struct QueueTestHelperTests {
+    // MARK: Delayed enqueue (ADR 0080)
+
+    @Test("enqueued lists a job enqueued for later, with its instant stored")
+    func enqueuedListsADelayedJob() async throws {
+        try await withQueue(jobs: [RecordingJob.self]) { app, db async throws in
+            let due = Date().addingTimeInterval(120)
+            let job = RecordingJob(token: newToken())
+            try await app.cumulus.queue.enqueue(job, at: due)
+
+            #expect(try await app.cumulus.queue.enqueued(RecordingJob.self) == [job])
+            let stored = try await storedJob(named: "RecordingJob", db)
+            #expect(stored.availableAt == due.snappedToBSONMillisecond)
+        }
+    }
+
+    @Test("performEnqueued leaves a delayed job until a drain at or after its instant")
+    func performEnqueuedLeavesADelayedJobUntilItsInstant() async throws {
+        try await withQueue(jobs: [RecordingJob.self]) { app, db async throws in
+            let job = RecordingJob(token: newToken())
+            try await app.cumulus.queue.enqueue(job, at: Date().addingTimeInterval(120))
+            let due = try #require(try await storedJob(named: "RecordingJob", db).availableAt)
+
+            try await app.cumulus.queue.performEnqueued()
+            try await app.cumulus.queue.performEnqueued(at: due.addingTimeInterval(-0.001))
+            #expect(runs(job.token).isEmpty)
+            #expect(try await app.cumulus.queue.enqueued(RecordingJob.self) == [job])
+
+            try await app.cumulus.queue.performEnqueued(at: due)
+            #expect(runs(job.token).map(\.now) == [due])
+            #expect(try await JobRecord.count(on: db) == 0)
+        }
+    }
+
     // MARK: reset() (ADR 0049)
 
     @Test("reset deletes every job, whatever its state, and every schedule's record")
