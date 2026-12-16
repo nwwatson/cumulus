@@ -62,3 +62,4 @@
 - [Response header gap](project_response_header_gap.md) — write actions cannot set a response header (FormOutcome, filters, PostRoute all closed; #462 no-store); prose-swift log capture, shared lines that conflict across parallel port sessions, no System sidebar section.
 - [Port request-tracking facts](project_port_request_tracking_facts.md) — no app-facing derived key on Secrets, in-memory requests have no peer (`.running(port: 0)`), strict URLComponents = Ruby URI.parse, four seeded-line pins, fixed-ObjectID seeds, SchemaTests is JSON-LD (#454).
 - [Port analytics facts](project_port_analytics_facts.md) — Rails `published` ≠ live, top-posts counts unsubscribed, no command counter, no server-side top-N, filled series vs empty states, M5 gate script (#455).
+- [Port visibility facts](project_port_visibility_facts.md) — who counts as a reader, session-less feed group, which test DB signs readers in, Draft-field fallout (#453).
