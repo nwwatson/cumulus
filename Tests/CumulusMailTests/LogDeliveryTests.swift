@@ -38,4 +38,20 @@ struct LogDeliveryTests {
             #expect(!record.message.contains("<html>"))
         }
     }
+
+    @Test("neither metadata nor tracking is logged")
+    func logDeliveryLogsNeitherMetadataNorTracking() async throws {
+        let logs = LogRecorder()
+        try await withBareMailApp(logger: Self.logger(logs)) { app in
+            var mail = greeting()
+            mail.metadata = ["newsletter_id": "marker-370"]
+            mail.tracking = [.opens, .clicks]
+            try await mail.deliverNow(on: app.cumulus.mail)
+        }
+        #expect(!logs.records.isEmpty)
+        for record in logs.records {
+            #expect(!record.message.contains("marker-370"))
+            #expect(!record.message.contains("newsletter_id"))
+        }
+    }
 }
