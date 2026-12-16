@@ -428,7 +428,7 @@ Already folded into the facts above and into the drafts:
 - [x] #433 (06-design-streaming-http) — `/design-api` (may end "app code, not framework") → ADR 0074 accepted
 - [x] #434 (07-design-sanitizer-attachments-and-embeds) — `/design-api` → ADR 0075 accepted
 - [x] #480 (54-odm-date-bucketed-and-distinct-counts) — ADR 0076 accepted; built
-- [ ] #482 (56-core-off-site-redirect-outcome) — `/design-api` (extends 0027); ADR 0077 accepted, build next
+- [x] #482 (56-core-off-site-redirect-outcome) — ADR 0077 accepted; built
 - [x] #435 (08-queue-daily-recurring)
 - [x] #481 (55-queue-public-delayed-enqueue) — addendum to ADR 0040 §11; ADR 0080
 - [x] Follow-up to #435, fold into #481 (same paragraph): `.claude/skills/cumulus-conventions/SKILL.md`'s cadence list should name `.daily`

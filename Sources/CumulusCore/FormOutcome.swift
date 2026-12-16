@@ -7,20 +7,23 @@ import Vapor
 /// twin for a client that asks for JSON.
 ///
 /// Rails analogue: `redirect_to …, status: :see_other`,
+/// `redirect_to url, allow_other_host: true`,
 /// `render :new, status: :unprocessable_entity`, and a `respond_to` block
 /// answering `format.turbo_stream` or `format.json`, and `format.html`.
 /// Write actions must return this type, so returning a plain page does not
 /// compile: Turbo treats a 200 page answering a form as an error (ADR 0027
 /// decision 4).
 ///
-/// | Outcome | Turbo Stream request | Other requests |
-/// |---|---|---|
-/// | ``redirect(to:notice:alert:)`` | 303 | 303 |
-/// | ``invalid(_:)`` | 422 page | 422 page |
-/// | ``stream(_:orRedirect:notice:alert:)`` | 200 stream | 303 |
+/// | Outcome | Turbo Stream request | Other requests | JSON-preferring request |
+/// |---|---|---|---|
+/// | ``redirect(to:notice:alert:)`` | 303 | 303 | 303, or 200 `json:` if given |
+/// | ``redirect(toExternal:)`` | 303, plus a `warning` log | 303 | 303 |
+/// | ``invalid(_:)`` | 422 page | 422 page | 422 page, or 422 `json:` if given |
+/// | ``stream(_:orRedirect:notice:alert:)`` | 200 stream | 303 | 303 |
 ///
-/// (ADR 0063 decision 3.) With `json:`, a request whose `Accept` ranks
-/// `application/json` above `text/html` gets the value instead: 200 for
+/// (ADR 0063 decision 3, ADR 0077 decision 5.) With `json:`, a request
+/// whose `Accept` ranks `application/json` above `text/html` gets the
+/// value instead: 200 for
 /// ``redirect(to:notice:alert:json:)``, 422 for ``invalid(_:json:)``
 /// (ADR 0063 decision 6).
 ///
@@ -37,6 +40,7 @@ public struct FormOutcome: AsyncResponseEncodable, Sendable {
         case redirect(RoutePath)
         case invalid(@Sendable (Request) async throws -> Response)
         case stream([TurboStream], RoutePath)
+        case external(URL)
     }
 
     private let kind: Kind
@@ -91,6 +95,64 @@ public struct FormOutcome: AsyncResponseEncodable, Sendable {
         var outcome = redirect(to: path, notice: notice, alert: alert)
         outcome.json = Self.encoder(json, status: .ok)
         return outcome
+    }
+
+    /// Sends the browser to `url`, on another site, with a 303. Rails
+    /// analogue: `redirect_to url, allow_other_host: true`
+    /// (with `status: :see_other`).
+    ///
+    /// Throws ``OffSiteRedirectRefused`` unless `url`'s scheme, compared
+    /// without case, is `http` or `https` (``OffSiteRedirectRefused/Reason/scheme``;
+    /// a relative or scheme-relative reference has no scheme) and it has a
+    /// non-empty host (``OffSiteRedirectRefused/Reason/noHost``). The check
+    /// runs here, when the action builds the outcome, so the action can
+    /// catch it; uncaught, it is a 500. The `Location` header is
+    /// `url.absoluteString`, query and fragment kept, not resolved against
+    /// the request.
+    ///
+    /// **The URL is one the app built, or one a server the app called
+    /// returned** (such as Stripe's Checkout session URL). Never pass a
+    /// value from the request: that is an open redirect. A `URL` decoded by
+    /// `req.form` is request input too; taking `URL` rather than `String`
+    /// only makes the conversion visible.
+    ///
+    /// The form that posts here must follow two rules (ADR 0077 decision 2):
+    ///
+    /// - It carries `data-turbo="false"`. Turbo 8 cannot follow a form's
+    ///   303 to another origin: the button does nothing and the console
+    ///   shows `TypeError: Failed to fetch`. Without Turbo the browser posts
+    ///   natively and follows the 303. When a Turbo submission reaches this
+    ///   outcome anyway, it still answers 303 and the server logs a warning
+    ///   naming the fix (without the URL).
+    /// - It writes `{ context.csrfTokenField }`: without Turbo there is no
+    ///   `X-CSRF-Token` header, so the form token check reads the field.
+    ///
+    /// There are no `notice:`/`alert:` (the other site does not read the
+    /// flash; `req.flash` is left alone) and no JSON twin: a request that
+    /// prefers JSON gets the same 303. A GET action redirects off-site with
+    /// Vapor's `req.redirect(to:)` instead. ADR 0077.
+    ///
+    /// ```swift
+    /// func checkout(_ req: Request) async throws -> FormOutcome {
+    ///     let session = try await req.stripe.createCheckoutSession(…)
+    ///     return try .redirect(toExternal: session.url)
+    /// }
+    /// ```
+    ///
+    /// ```html
+    /// <form method="post" action={ Routes.membershipsCheckout.path() } data-turbo="false">
+    ///   { context.csrfTokenField }
+    ///   <button>Subscribe</button>
+    /// </form>
+    /// ```
+    public static func redirect(toExternal url: URL) throws(OffSiteRedirectRefused) -> FormOutcome {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+            throw OffSiteRedirectRefused(url: url, reason: .scheme)
+        }
+        guard let host = url.host, !host.isEmpty else {
+            throw OffSiteRedirectRefused(url: url, reason: .noHost)
+        }
+        return FormOutcome(kind: .external(url), notice: nil, alert: nil)
     }
 
     /// Shows `page` with a 422, whatever status `render` was given. Rails
@@ -169,6 +231,9 @@ public struct FormOutcome: AsyncResponseEncodable, Sendable {
     }
 
     public func encodeResponse(for request: Request) async throws -> Response {
+        // The off-site redirect has no JSON twin, so it is answered before
+        // `json` is consulted (ADR 0077 decision 5).
+        if case .external(let url) = kind { return externalRedirect(to: url, for: request) }
         if let json, !ErrorPagesMiddleware.prefersHTML(request.headers.accept) {
             return try json(request)
         }
@@ -182,7 +247,22 @@ public struct FormOutcome: AsyncResponseEncodable, Sendable {
         case .stream(let streams, let path):
             guard request.acceptsTurboStream else { return redirect(to: path, for: request) }
             return try streamResponse(streams, for: request)
+        case .external(let url):
+            return externalRedirect(to: url, for: request)
         }
+    }
+
+    /// The 303 to `url` on another site. `req.flash` is not touched. On a
+    /// Turbo submission it logs a warning naming the method and path only:
+    /// never the destination (a Checkout URL is a bearer link to the
+    /// session) nor the request's query (ADR 0077 decision 2).
+    private func externalRedirect(to url: URL, for request: Request) -> Response {
+        if request.acceptsTurboStream {
+            request.logger.warning(
+                "off-site redirect answered a Turbo form submission (\(request.method.rawValue) \(request.url.path)); Turbo cannot follow it, add data-turbo=\"false\" to the form"
+            )
+        }
+        return Response(status: .seeOther, headers: ["Location": url.absoluteString])
     }
 
     /// The 303 to `path`, writing `notice` and `alert` into `req.flash`.
@@ -211,4 +291,25 @@ public struct FormOutcome: AsyncResponseEncodable, Sendable {
         response.headers.contentType = .turboStream
         return response
     }
+}
+
+/// Why ``FormOutcome/redirect(toExternal:)`` refused a URL (ADR 0077
+/// decision 1). Rails analogue: `ActionController::Redirecting::UnsafeRedirectError`,
+/// raised by `redirect_to` for another host without `allow_other_host: true`.
+///
+/// Uncaught, it is an ordinary error: a 500.
+public struct OffSiteRedirectRefused: Error, Sendable, Equatable {
+    /// What was wrong with the URL.
+    public enum Reason: Sendable, Equatable {
+        /// The scheme is not `http` or `https` (compared without case), or
+        /// there is none: a relative or scheme-relative reference.
+        case scheme
+        /// The URL has no host, or an empty one.
+        case noHost
+    }
+
+    /// The refused URL.
+    public let url: URL
+    /// Why it was refused. A URL failing both checks reports ``Reason/scheme``.
+    public let reason: Reason
 }
