@@ -29,8 +29,8 @@ public struct EmailAddress: Codable, Sendable, Equatable {
 /// is a compile error), and it has no `from` (the sender is
 /// `app.cumulus.mail.defaultFrom`, filled in at delivery), no `cc`, no
 /// headers dictionary. ``metadata`` and ``tracking`` are instructions to the
-/// provider, not parts of the message (ADR 0078). A mailer is a plain struct whose methods return
-/// `Mail`, or `Mail?` to decline:
+/// provider, not parts of the message (ADR 0078). A mailer is a plain struct
+/// whose methods return `Mail`, or `Mail?` to decline:
 ///
 /// ```swift
 /// struct SubscriberMailer {
@@ -81,13 +81,19 @@ public struct Mail: Codable, Sendable, Equatable {
     /// those names collides; use names of your own, such as `newsletter_id`.
     /// Values are strings (an `ObjectID` goes in as its `hexString`). They
     /// are not a header, and only `SendGridDelivery` sends them: file and log
-    /// delivery ignore them. Nothing validates them (ADR 0078).
+    /// delivery ignore them. Cumulus does not validate the keys: keys
+    /// containing `.` or `$` queue and deliver unchanged. A key or value
+    /// containing a NUL character cannot be stored in a queued job, so
+    /// `deliverLater` throws when it enqueues the mail (ADR 0078).
     ///
     /// Rails analogue: sendgrid-ruby's `personalization.add_custom_arg`.
     public var metadata: [String: String]
 
     /// Which recipient actions the provider records for this mail. Empty by
     /// default; only `SendGridDelivery` acts on it.
+    ///
+    /// Rails analogue: none in Action Mailer; sendgrid-ruby's
+    /// `TrackingSettings`.
     public var tracking: MailTracking
 
     /// Renders `html` and `text` now, with the empty `RenderContext()`: no
@@ -139,8 +145,10 @@ public struct Mail: Codable, Sendable, Equatable {
 ///
 /// The raw values are stored with queued mail and must not change.
 public struct MailTracking: OptionSet, Codable, Sendable, Hashable {
+    /// The option bits. Stored with queued mail, so the values are fixed.
     public let rawValue: Int
 
+    /// Creates a set from its raw bits; prefer ``opens`` and ``clicks``.
     public init(rawValue: Int) {
         self.rawValue = rawValue
     }

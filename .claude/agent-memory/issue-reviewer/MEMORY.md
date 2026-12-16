@@ -73,3 +73,4 @@
 - [Post versions port probes](cumulus-post-versions-port-probes.md) — #397 (prose-swift #29 + #411) no Blocking; APFS-clone scratch recipe, CRLF grapheme trap in line split, AC misdescribes Prose schema, side-effect order in admin update.
 - [Increment probes](cumulus-increment-probes.md) — #392 (ADR 0066 `.increment`) no Blocking; review from a running gate log, double-increment arm unpinned, no GitHub milestones.
 - [Autosave JSON outcome probes](cumulus-autosave-json-outcome-probes.md) — #403 (ADR 0063 d6 `json:` twin + prose-swift autosave): framework clean; copied `preventSubmit` kills the kept Save button, stale slug siblings after replaceState.
+- [Mail metadata probes](cumulus-mail-metadata-probes.md) — #499 (#370, ADR 0078) no Blocking; odd-key queue probe (NUL key throws InvalidBSON at enqueue), Swift Testing cuts output at NUL, no Linux probe.

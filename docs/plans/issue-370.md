@@ -422,3 +422,15 @@ low — agreed with the label: two source files change in an obvious way
 was applied to a scratch copy and built clean under warnings-as-errors with
 all non-Mongo mail tests passing, and the only care needed is in the tests
 (the canonical-body pin and the pre-upgrade decode).
+
+## Review follow-up (build re-run, 2026-12-16)
+
+From the PR #499 review (no Blocking findings). The owner asked for all of these to be fixed.
+
+1. `Sources/CumulusMail/Mail.swift`, the `metadata` doc comment. Replace "Nothing validates them" with a precise statement: Cumulus does not validate the keys. Keys containing `.` or `$` queue and deliver unchanged. A key or value containing a NUL character cannot be stored in a queued job, so `deliverLater` throws when it enqueues the mail.
+2. `Mail.swift`: give `MailTracking.rawValue` and `init(rawValue:)` `///` doc comments.
+3. `Mail.swift`: add a Rails-analogue line to `tracking` ("Rails analogue: none in Action Mailer; sendgrid-ruby's `TrackingSettings`").
+4. `Mail.swift:31-32`: re-wrap the type doc comment's inserted sentence to the paragraph's width.
+5. `Tests/CumulusMailTests/SendGridDeliveryTests.swift:78`: remove the "Green before ADR 0078's change" history from the test comment; the PR body records it.
+6. Commit the planner's and reviewer's memory files under `.claude/agent-memory/`. Correct the planner's stale line on dotted/`$` BSON keys, which the review probed: they round-trip; a NUL key makes the insert fail.
+7. Run a Linux probe in `swift:6.2-noble` on the container's native filesystem: `swift build --build-tests`, then `swift test --filter CumulusMailTests` (Mongo-gated cases skip). It covers `emptyMailBodyIsUnchanged` on Linux Foundation's serialiser.

@@ -75,7 +75,6 @@ struct SendGridDeliveryTests {
     /// ADR 0078: the same keys and values at every level, and no `custom_args`.
     /// Not a byte comparison: `JSONEncoder`'s key order varies between two
     /// requests in one process, so the body is compared in sorted-key form.
-    /// Green before ADR 0078's change.
     @Test func emptyMailBodyIsUnchanged() async throws {
         try await withSendGrid { app, stub in
             try await greeting().deliverNow(on: app.cumulus.mail)
