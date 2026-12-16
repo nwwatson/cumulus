@@ -574,7 +574,10 @@ private key).
   `index`/`create`-only table annotates its type, since nothing names `P`);
   Rails' nested `resource :love, only: [:create, :destroy]` is
   `NestedResource("love", under: posts, create:, destroy:)` —
-  `(Request, Q) -> FormOutcome`, `path(parent)`; a `member { post :restore }`
+  `(Request, Q) -> FormOutcome`, `path(parent)`, and `show:` (between them)
+  is a GET returning a rendered page, `(Request, Q) -> some
+  AsyncResponseEncodable` (`NestedResource("dashboard", under: posts, show:
+  DashboardController.show)`); a `member { post :restore }`
   inside a nested `resources` is `NestedMember(of: postVersions, post:
   "restore", PostVersionsController.restore)` — `(Request, Q, P) ->
   FormOutcome`, `path(parent, value)`. One level of nesting only.

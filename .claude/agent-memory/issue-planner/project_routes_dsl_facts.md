@@ -118,3 +118,25 @@ sharpened the ADR/issue text; re-deriving them costs a container run.
   module-wide (grep before naming; `PostsController` is taken).
 - Issue labels can price in the ADR: `complexity:high` + `needs-adr` with
   the ADR already accepted planned out as medium.
+
+## Optional read actions are `any`, not `some` (#514, 2026-12-16)
+
+- **Only `Root`, `Get` and `PostRoute` keep a `some` + `any` initializer
+  pair** (required positional action). `Resources`, `Resource`,
+  `NestedResources` and `NestedResource` type every optional read action
+  `-> any AsyncResponseEncodable` with one initializer: an optional argument
+  defaulting to `nil` cannot be opaque. An issue body that says "`show` is
+  `-> some`" or "Resources keeps a some and an any initializer" is
+  describing the app's action, or is wrong; plan `any` and flag it.
+- **#194 is closed as a Dockerfile workaround**
+  (`-Xswiftc -no-whole-module-optimization` until the base image is
+  `swift:6.4`); the hang needs a generic opaque type (`Rendered<Page>`),
+  so route tests that return `String` are safe.
+- **ADR "provided for, added when a port pulls it" additions** need no
+  `/design-api`; record them as a dated `*Amended <date> (#N): …*` note in
+  the ADR (precedent: ADR 0040), and add a bare `- [ ] #N — Gap: …` line in
+  the milestone ledger beside the port that pulled it, plus the dependency
+  table row.
+- New singular/nested route cases go in a new private table in
+  `NestedRoutesTests.swift`; `DashboardController` exists only nested in
+  `CRUDRoutesTests.swift`.
