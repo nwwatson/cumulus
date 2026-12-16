@@ -452,7 +452,8 @@ Already folded into the facts above and into the drafts:
 - [ ] #502 — multipart reader follow-ups from the #490 review (after 09)
 - [ ] #437 (10-core-attachments-and-storage)
 - [ ] #438 (11-risk-image-variants-with-vips)
-- [ ] #439 (12-core-json-and-bearer-auth)
+- [x] #439 (12-core-json-and-bearer-auth) — ADR 0070 built; spellings in ADR 0081
+- [ ] prose-swift: `app/models/Session.swift:40` records `req.clientIP` instead of `req.remoteAddress?.ipAddress`, as `cumulus g auth` now does (follow-up from #439; issue not yet filed)
 - [x] #440 (13-core-websocket-turbo-streams)
 - [x] #441 (14-core-webhook-signature-verification)
 - [x] #442 (15-odm-encrypted-fields) — `EncryptedString` + `configureEncryption()` (ADR 0073)
