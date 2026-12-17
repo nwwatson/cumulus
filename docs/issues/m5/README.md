@@ -524,6 +524,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #477 (51-port-production-deploy)
 - [ ] #478 (52-port-parity-inventory)
 - [ ] #479 (53-m5-demo-first-production-deploy) — run the milestone demo
+- [x] #565 — docs-only fast path for bin/check
 - [ ] Tick epic #22 and close it
 - [ ] Next: PRD §5 has no M6. After the first production deploy, decide what the ladder becomes (a PLAN.md update)
 
