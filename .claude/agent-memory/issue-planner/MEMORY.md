@@ -78,3 +78,4 @@
 - [Port ActivityPub facts](project_port_activitypub_facts.md) — #473: RSA probed on macOS + Linux, OpenSSL byte-equal fixture, JSONResponse media type, negotiation cookie, RateLimit test bucket.
 - [URL parsing and Referer facts](project_url_parsing_and_referer_facts.md) — #548: strict vs lenient URLComponents, encodedHost, no Host in in-memory requests, Rails host rule.
 - [Port upload form facts](project_port_upload_form_facts.md) — #450: RenderedForm refuses multipart, storage owns /uploads/, shared autosave script, 413 vs 422, seeds and store.
+- [Port AI chat facts](project_port_ai_chat_facts.md) — #466: no TurboStream remove, no Current in broadcasts, package JobContext, Anthropic doc URLs, retired setting values.
