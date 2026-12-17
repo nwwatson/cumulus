@@ -91,6 +91,7 @@ struct TestScriptTests {
         let directory = try Self.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let stop = Mutex(false)
+        defer { stop.withLock { $0 = true } }
         for _ in 0..<8 {
             Thread.detachNewThread {
                 while !stop.withLock({ $0 }) {

@@ -18,12 +18,15 @@ import Foundation
 /// Writing to a temporary name and renaming in-process does not help either,
 /// since it is the same inode. A retry would have to live in the production
 /// spawn paths (`ChildProcess`, `ChildCommand`, `Tailwind`), which a test-only
-/// state does not justify.
+/// fault does not justify.
 ///
 /// So the bytes are written by a short-lived `/bin/sh` child: this process
 /// never holds a write descriptor on the inode, and no test thread can fork
 /// from the child. When `write` returns the inode has no writers and never
 /// gets one.
+///
+/// Input limits: `contents` travels as one argument, so a NUL character in it
+/// truncates the script, and Linux refuses a single argument over about 128 KB.
 package enum TestScript {
     /// Thrown when the writing child exits non-zero.
     package struct WriteFailed: Error, CustomStringConvertible {

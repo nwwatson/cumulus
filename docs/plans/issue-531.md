@@ -419,3 +419,7 @@ five; do not report "5 consecutive passes" unless five in a row passed.
 low — one 30-line helper, one small test file and mechanical call-site edits
 in seven test files, with no production change; the cost is in the Linux
 proof, not the code.
+
+## Amendment (2026-12-17, after review of PR #570)
+- `TestScriptTests` stress test: add `defer { stop.withLock { $0 = true } }` right after the stop `Mutex` is created, so a throw inside the 300-round loop cannot leave the eight spawner threads running for the rest of the process.
+- `TestScript` doc comment: state the input limits (a NUL in the contents truncates it; Linux refuses one argument over about 128 KB) and reword "which a test-only state does not justify" to "which a test-only fault does not justify".
