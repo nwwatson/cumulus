@@ -502,7 +502,8 @@ Already folded into the facts above and into the drafts:
 - [x] #468 (41-port-sendgrid-event-webhook-and-newsletter-analytics) — nwwatson/prose-swift#46; SendGrid console check pending the owner
 - [x] #469 (42-port-outgoing-webhooks) — nwwatson/prose-swift#54; request-bin check of a signed `ping` pending the owner
 - [ ] #470 (43-port-exports)
-- [ ] #473 (46-port-activitypub-actor-and-inbox)
+- [x] #473 (46-port-activitypub-actor-and-inbox) — nwwatson/prose-swift#61 (phase A of three; B and C follow); Mastodon manual check pending a public https host (#477)
+- [ ] #550 — Gap: routing cannot choose a route by request header (found by #473; interim app filter in prose-swift)
 - [ ] #474 (47-port-activitypub-post-federation)
 
 **Wave 6: production.**
