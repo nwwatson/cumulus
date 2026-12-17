@@ -477,7 +477,7 @@ Already folded into the facts above and into the drafts:
 - [x] #447 (20-port-site-settings-admin) — nwwatson/prose-swift#56
 - [ ] #539 — prose-swift: the admin toggle switch never updates `aria-checked` and has no accessible name (inherited from Prose; found reviewing #447)
 - [x] #543 — prose-swift builds on Swift 6.2 (nwwatson/prose-swift#58); `bin/demo-m1` runs again (found in #447)
-- [ ] prose-swift: `bin/demo-m1` with `PROSE_DEMO_PORT` other than 8080 fails its `/robots` check, because `compose.yaml` pins `APP_URL: http://localhost:8080` (found in #543; the default port works)
+- [x] prose-swift: `bin/demo-m1` with `PROSE_DEMO_PORT` other than 8080 failed its `/robots` check, because `compose.yaml` pins `APP_URL: http://localhost:8080` (found in #543) — fixed in nwwatson/prose-swift#58
 - [ ] prose-swift: the seeded inline image `/uploads/inline-diagram.png` has no owning issue; it stops serving once #450 moves storage above `FileMiddleware` (found in #447)
 - [x] #448 (21-port-newsletter-settings-and-email-branding)
 - [ ] #449 (22-port-admin-profile-and-avatar)
