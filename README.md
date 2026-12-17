@@ -23,3 +23,16 @@ production Rails app (Prose); nothing lands here that the port doesn't need.
 | CumulusMail | ActionMailer |
 | CumulusAssets | Propshaft + importmap-rails |
 | cumulus (CLI) | rails CLI + generators |
+
+## Image variants
+
+Registered attachment variants (ADR 0069, ADR 0084) are built on first request by the `vips`
+command-line tool, run as a child process; no library is linked.
+
+- **macOS:** `brew install vips`. Without it, development and tests still run: a variant URL
+  serves the original, and the tests that build real variants (`VariantPipelineTests`) skip
+  with "vips not found on PATH (brew install vips)". An app started from Xcode may not see
+  `/opt/homebrew/bin` on its `PATH`, and serves originals the same way.
+- **Deploy image:** add `libvips-tools` to the runtime stage
+  (`apt-get install -y --no-install-recommends libvips-tools` on `ubuntu:noble`, about 240 MB).
+  Outside development and testing an app with a variant set refuses to boot without it.

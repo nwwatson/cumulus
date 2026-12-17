@@ -1,0 +1,394 @@
+[m5-gate] 438 got slot 1
+# staged tree 1969d760b41b, 2026-12-17T00:59:06Z
+$ id; uname -m; swift --version; vips --version
+uid=1000(ubuntu) gid=1000(ubuntu) groups=1000(ubuntu)
+aarch64
+Swift version 6.2.4 (swift-6.2.4-RELEASE)
+vips-8.15.1
+$ timeout 3600 swift build --build-tests -j 3
+Build complete! (41.23s)
+[build exit status 0]
+$ swift test --skip-build --filter "Variant|Vips|Attachment|ImageSniffer"
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-17 00:59:51.508
+Test Suite 'Selected tests' passed at 2026-12-17 00:59:51.519
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.0 (0.0) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.2.4 (5ee435b15ad40ec)
+↳ Target Platform: aarch64-unknown-linux-gnu
+➜ Suite "Attachments in a job" skipped: "MongoDB unreachable at CUMULUS_TEST_MONGO_URL"
+➜ Suite "Attachment integration" skipped: "MongoDB unreachable at CUMULUS_TEST_MONGO_URL"
+◇ Suite "HTMLSanitizer grammar checker" started.
+◇ Suite "Attachment keys" started.
+◇ Suite "Attachment download" started.
+◇ Suite "HTMLSanitizer attachments" started.
+◇ Suite "Compile-fail fixtures" started.
+◇ Suite "Attachment boot" started.
+◇ Suite "HTMLSanitizer fidelity goldens" started.
+◇ Suite "vips command" started.
+◇ Suite "RichText" started.
+◇ Suite "Variant pipeline (real vips)" started.
+◇ Suite "Image sniffer" started.
+◇ Suite "HTMLSanitizer properties" started.
+◇ Suite "Attachment store" started.
+◇ Suite "Attachment variants" started.
+◇ Suite "Attachment serving" started.
+◇ Suite "Variant builder" started.
+➜ Test "a job stores a private file and an image with no request" skipped: "MongoDB unreachable at CUMULUS_TEST_MONGO_URL"
+➜ Test "a replaced file is removed only after the save; delete then purges the last one" skipped: "MongoDB unreachable at CUMULUS_TEST_MONGO_URL"
+➜ Test "a storage failure is a typed error, writes no document, and is the 500 page through a request" skipped: "MongoDB unreachable at CUMULUS_TEST_MONGO_URL"
+➜ Test "a save that fails validation keeps the old file and leaves no orphan of the new one" skipped: "MongoDB unreachable at CUMULUS_TEST_MONGO_URL"
+◇ Test "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test "Attachment(rebuiltFrom:) needs a key and one of the four types" started.
+◇ Test "an image type is its media type string, with a three- or four-letter extension" started.
+◇ Test "a private attachment stores its type as a string and compares by it" started.
+◇ Test "the attachment grammar accepts referenced elements, remote images and tables" started.
+◇ Test "the shards are the key's first two pairs of characters" started.
+➜ Test "Attachment? and PrivateAttachment? round-trip as four keys, and nil is queryable" skipped: "MongoDB unreachable at CUMULUS_TEST_MONGO_URL"
+◇ Test "an attachment is stored as exactly four keys and decodes back" started.
+◇ Test "keys are 32 lowercase hex characters, and nothing else is a key" started.
+◇ Test "a private file not on disk is a 404" started.
+◇ Test "a 64 MiB private file is streamed, not loaded" started.
+◇ Test "a download carries the stored type, nosniff, attachment with a safe filename, and no-store" started.
+◇ Test "content cannot smuggle markup: it is dropped and the element is otherwise kept" started.
+◇ Test "a 64-byte id is kept; a doubled sgid is decided by its first value" started.
+◇ Test "a reference that does not match drops the element, reported once" started.
+◇ Test "at the depth limit the element is dropped; at a small byte limit the output is a fixed point" started.
+◇ Test "the comment preset ignores attachments, tables and figures, exactly as before" started.
+◇ Test "without kinds the element is stripped and its text kept, as before" started.
+◇ Test "the element is emitted empty: its content goes, unreported when it is kept" started.
+◇ Test "only decision 2's attributes are kept, in source order, and every other one is reported" started.
+◇ Test "content-type is required and checked; presentation, filesize, width, height follow their rules" started.
+◇ Test "outside development and testing, an unwritable root or unconfigured uploads refuse to boot" started.
+◇ Test "srcset, sizes and decoding are never stored" started.
+◇ Test "the refusals name the setting and the fix" started.
+◇ Test "a remote image needs an allowed, non-empty url; url on a referenced element is dropped" started.
+◇ Test "a writable root boots in production, its three directories made; configure may follow routes" started.
+◇ Test "a PrivateAttachment has no url" started.
+◇ Test "the spool is swept at boot for serve, and not for routes" started.
+◇ Test "vips is the first regular, executable file of that name on PATH" started.
+◇ Test "limit: width, an unbounded height, never upscaled" started.
+◇ Test "outside development and testing, a registered variant set without a working vips refuses to boot" started.
+◇ Test "an invalid kind matches nothing" started.
+◇ Test "fill: both sides, cropped from the centre" started.
+◇ Test "the child's environment is exactly the four fixed keys" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:abc" content-type="IMAGE/PNG"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:" content-type="image/png"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="remote_image:abc" content-type="image/png"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="video:abc" content-type="image/png"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:abc"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:abc" content-type="application/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:abc" content-type="text/html; x"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test "Q= only for a WebP quality; the metadata option on every output type" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:a:b" content-type="image/png"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:abc" content-type="text/*"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" content-type="image/png"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:abc" url="/a.png" content-type="image/png"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment content-type="image/png"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment url="data:image/png,x" content-type="image/png"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment url="" content-type="image/png"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:abc" content-type="image/png" class="x"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:abc" content-type="image/png" title="x"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment url="javascript:x" content-type="image/png"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:abc" content-type="image/png"></action-text-attachment>" to "the attachment grammar accepts referenced elements, remote images and tables" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:abc" content-type="image/png" content="x"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:abc" content-type="image/png" href="/"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<p>a</p><action-text-attachment sgid="blob:abc" content-type="image/png"></action-text-attachment><p>b</p>" to "the attachment grammar accepts referenced elements, remote images and tables" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:abc" content-type="image/png" data-sgid="x"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:abc" content-type="image/png" previewable="true"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="x_post:6760a1f2c3d4e5f6a7b8c9d1" content-type="text/html"></action-text-attachment>" to "the attachment grammar accepts referenced elements, remote images and tables" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:abc" alt="" caption="a &amp; &lt;b&gt;" content-type="image/png" filename="a.png" filesize="1" width="2" height="3" presentation="gallery"></action-text-attachment>" to "the attachment grammar accepts referenced elements, remote images and tables" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:abc" content-type="image/png" presentation="x"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test "the type comes from the bytes: HTML named .png is not an image, a PNG named .txt is a PNG" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:abc" content-type="image/png" filesize="1e3"></action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment url="/a.png" content-type="image/png"></action-text-attachment>" to "the attachment grammar accepts referenced elements, remote images and tables" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:abc" content-type="image/png">x</action-text-attachment>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<action-text-attachment sgid="blob:abc" content-type="image/png">" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<div class="attachment-gallery attachment-gallery--1"><action-text-attachment sgid="blob:abc" content-type="image/png"></action-text-attachment></div>" to "the attachment grammar accepts referenced elements, remote images and tables" started.
+◇ Test "a header declaring more than 40 megapixels is refused, at store, with nothing written" started.
+◇ Test case passing 1 argument output → "<action-text-attachmentx sgid="blob:abc" content-type="image/png"></action-text-attachmentx>" to "the attachment grammar rejects what ADR 0075 decision 2 forbids" started.
+◇ Test case passing 1 argument output → "<table><tr><td colspan="2">x</td></tr></table>" to "the attachment grammar accepts referenced elements, remote images and tables" started.
+◇ Test "a truncated original is the 500 page and leaves only itself on disk" started.
+◇ Test case passing 1 argument output → "<action-text-attachment url="https://e.com/a.jpg" content-type="image/*"></action-text-attachment>" to "the attachment grammar accepts referenced elements, remote images and tables" started.
+◇ Test "the JPEG walk stops at a scan, an end of image or a bad length before any frame header" started.
+◇ Test "truncated headers and zero dimensions are not images" started.
+◇ Test "every Prose variant, from one 4000×3000 JPEG and the edge cases" started.
+◇ Test "markup inside script, style, textarea or plaintext is not an attachment" started.
+◇ Test "SVG, PDF, HEIC and an empty file are refused" started.
+◇ Test "T1: a forged reference whose closure returns nil leaves no byte of the element" started.
+◇ Test "the JPEG walk reads past 300 KB of metadata, and gives up after 256 markers" started.
+◇ Test "a variant carries no EXIF and no GPS; the original keeps them" started.
+◇ Test "a PNG's alpha survives into its WebP variant" started.
+◇ Test "the four test images sniff as their type and size" started.
+◇ Test "EXIF orientation 6 is applied: a 40×20 JPEG gives a 20×40 variant" started.
+◇ Test case passing 1 argument sgid → "export:3f9a1c2e4b5d6f708192a3b4c5d6e7f8" to "a reference that does not match drops the element, reported once" started.
+◇ Test case passing 1 argument sgid → "BAh7CEkiCGdpZAY6BkVUSSIsZ2lkOi8vcHJvc2UvQmxvYi8xBjsAVA==--9f2c" to "a reference that does not match drops the element, reported once" started.
+◇ Test case passing 1 argument sgid → "blob:" to "a reference that does not match drops the element, reported once" started.
+◇ Test case passing 1 argument sgid → "blob:a:b" to "a reference that does not match drops the element, reported once" started.
+◇ Test case passing 1 argument sgid → "Blob:abc" to "a reference that does not match drops the element, reported once" started.
+◇ Test case passing 1 argument sgid → "" to "a reference that does not match drops the element, reported once" started.
+◇ Test case passing 1 argument sgid → "remote_image:abc" to "a reference that does not match drops the element, reported once" started.
+◇ Test case passing 1 argument sgid → "video:abc" to "a reference that does not match drops the element, reported once" started.
+◇ Test case passing 1 argument sgid → ":abc" to "a reference that does not match drops the element, reported once" started.
+◇ Test case passing 1 argument sgid → "blob" to "a reference that does not match drops the element, reported once" started.
+◇ Test "without attachment kinds the cases with no attachment give the same golden" started.
+◇ Test case passing 1 argument sgid → "blob:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" to "a reference that does not match drops the element, reported once" started.
+◇ Test case passing 1 argument sgid → "blob:a.b" to "a reference that does not match drops the element, reported once" started.
+◇ Test case passing 1 argument sgid → "blob:a b" to "a reference that does not match drops the element, reported once" started.
+◇ Test "properties hold over 40,000 generated inputs under the attachment sanitizers, keeping attachments" started.
+◇ Test "the parse is strict" started.
+◇ Test "srcset joins each URL with the transform's width" started.
+◇ Test "the output extension follows the format, and mailSafe turns WebP into PNG" started.
+◇ Test "an application's store works with no request: a job's path" started.
+◇ Test "a /uploads/ path parses only in its one shape" started.
+◇ Test "url(_:) names the transform with the output extension" started.
+◇ Test "the spec names of ADR 0082's table, and their parse back" started.
+◇ Test "store writes each type to public/<k0k1>/<k2k3>/<key>/original.<ext>, 0600 in 0700 directories" started.
+◇ Test "purge removes the key's directory and leaves the shards; nil and a missing key do nothing" started.
+◇ Test "a refused store inside Group(errors: .json) answers 422 with the sentence" started.
+◇ Test "configure normalises the root and moves the upload spool under it" started.
+◇ Test "the download filename keeps ASCII letters, digits and . _ - + @, at most 64 of them" started.
+◇ Test "storage used before configure, or with a relative root, is a typed error" started.
+◇ Test "a root under a regular file is a typed write failure, and nothing is left in the spool" started.
+◇ Test "a refused store leaves no directory and no spool file" started.
+◇ Test "a failed build's log text is one line, whatever vips wrote" started.
+◇ Test "exists is true only for a stored public original" started.
+◇ Test "the child gets the four fixed variables and none of the server's" started.
+◇ Test "without vips, a registered variant not on disk serves the original in testing" started.
+◇ Test "eight concurrent requests for one variant build it once" started.
+◇ Test "a private file's key is never served from /uploads/" started.
+◇ Test "a failed build is the 500 page, leaves only the original, and the next request tries again" started.
+◇ Test "a well-formed spec outside the registered set is a 404; a registered one on disk is served" started.
+◇ Test "a /uploads/ path outside the grammar is a 404 that never reaches a file" started.
+◇ Test "at most N builds run at once" started.
+◇ Test "paths outside /uploads/ reach the next responder" started.
+◇ Test "a hung vips is killed at the timeout: 503, nothing left, and the server keeps answering" started.
+◇ Test "a vips that is gone after the first build is the 500 page, and a restored one builds" started.
+◇ Test "a served attachment has its stored type, nosniff, inline and a cache policy" started.
+◇ Test "a request that goes away does not cancel the build others wait on" started.
+◇ Test case passing 1 argument name → "Blob" to "an invalid kind matches nothing" started.
+◇ Test case passing 1 argument name → "" to "an invalid kind matches nothing" started.
+◇ Test case passing 1 argument name → "a:b" to "an invalid kind matches nothing" started.
+◇ Test case passing 1 argument name → "1blob" to "an invalid kind matches nothing" started.
+◇ Test case passing 1 argument name → "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" to "an invalid kind matches nothing" started.
+◇ Test case passing 1 argument name → "blob-x" to "an invalid kind matches nothing" started.
+✔ Test "an image type is its media type string, with a three- or four-letter extension" passed after 0.014 seconds.
+✔ Test "Attachment(rebuiltFrom:) needs a key and one of the four types" passed after 0.014 seconds.
+✔ Test "the shards are the key's first two pairs of characters" passed after 0.014 seconds.
+✔ Test "the attachment grammar accepts referenced elements, remote images and tables" with 8 test cases passed after 0.014 seconds.
+✔ Test "the attachment grammar rejects what ADR 0075 decision 2 forbids" with 26 test cases passed after 0.015 seconds.
+✔ Test "a private attachment stores its type as a string and compares by it" passed after 0.016 seconds.
+✔ Test "at the depth limit the element is dropped; at a small byte limit the output is a fixed point" passed after 0.016 seconds.
+✔ Test "a reference that does not match drops the element, reported once" with 13 test cases passed after 0.016 seconds.
+✔ Test "a 64-byte id is kept; a doubled sgid is decided by its first value" passed after 0.016 seconds.
+✔ Test "without kinds the element is stripped and its text kept, as before" passed after 0.016 seconds.
+◇ Test case passing 1 argument name → "headings" to "without attachment kinds the cases with no attachment give the same golden" started.
+◇ Test case passing 1 argument name → "lists" to "without attachment kinds the cases with no attachment give the same golden" started.
+◇ Test case passing 1 argument name → "code-block" to "without attachment kinds the cases with no attachment give the same golden" started.
+◇ Test case passing 1 argument name → "figure" to "without attachment kinds the cases with no attachment give the same golden" started.
+◇ Test case passing 1 argument name → "links" to "without attachment kinds the cases with no attachment give the same golden" started.
+◇ Test case passing 1 argument name → "inline-formatting" to "without attachment kinds the cases with no attachment give the same golden" started.
+◇ Test case passing 1 argument name → "table" to "without attachment kinds the cases with no attachment give the same golden" started.
+◇ Test case passing 1 argument name → "youtube" to "without attachment kinds the cases with no attachment give the same golden" started.
+◇ Test case passing 1 argument name → "x-oembed" to "without attachment kinds the cases with no attachment give the same golden" started.
+✔ Test "an attachment is stored as exactly four keys and decodes back" passed after 0.017 seconds.
+✔ Test "the element is emitted empty: its content goes, unreported when it is kept" passed after 0.017 seconds.
+✔ Test "srcset, sizes and decoding are never stored" passed after 0.017 seconds.
+✔ Test "the refusals name the setting and the fix" passed after 0.017 seconds.
+✔ Test "a remote image needs an allowed, non-empty url; url on a referenced element is dropped" passed after 0.017 seconds.
+✔ Test "content-type is required and checked; presentation, filesize, width, height follow their rules" passed after 0.017 seconds.
+✔ Test "the comment preset ignores attachments, tables and figures, exactly as before" passed after 0.017 seconds.
+◇ Test case passing 2 arguments transform → .limit(width: 768, format: CumulusCore.ImageTransform.Format.webp(quality: 80)), spec → "limit-w768-webp80" to "the spec names of ADR 0082's table, and their parse back" started.
+◇ Test case passing 2 arguments transform → .limit(width: 400, format: CumulusCore.ImageTransform.Format.original), spec → "limit-w400" to "the spec names of ADR 0082's table, and their parse back" started.
+✔ Test "only decision 2's attributes are kept, in source order, and every other one is reported" passed after 0.018 seconds.
+◇ Test case passing 2 arguments transform → .limit(width: 1072, format: CumulusCore.ImageTransform.Format.mailSafe), spec → "limit-w1072-mail" to "the spec names of ADR 0082's table, and their parse back" started.
+◇ Test case passing 2 arguments transform → .fill(width: 400, height: 225, format: CumulusCore.ImageTransform.Format.original), spec → "fill-400x225" to "the spec names of ADR 0082's table, and their parse back" started.
+◇ Test case passing 2 arguments transform → .fill(width: 96, height: 96, format: CumulusCore.ImageTransform.Format.webp(quality: 80)), spec → "fill-96x96-webp80" to "the spec names of ADR 0082's table, and their parse back" started.
+✔ Test "content cannot smuggle markup: it is dropped and the element is otherwise kept" passed after 0.018 seconds.
+◇ Test case passing 1 argument mode → fail to "a failed build is the 500 page, leaves only the original, and the next request tries again" started.
+◇ Test case passing 1 argument mode → die to "a failed build is the 500 page, leaves only the original, and the next request tries again" started.
+◇ Test case passing 1 argument mode → empty to "a failed build is the 500 page, leaves only the original, and the next request tries again" started.
+✔ Test "limit: width, an unbounded height, never upscaled" passed after 0.026 seconds.
+✔ Test "an invalid kind matches nothing" with 6 test cases passed after 0.026 seconds.
+✔ Test "fill: both sides, cropped from the centre" passed after 0.027 seconds.
+✔ Test "the child's environment is exactly the four fixed keys" passed after 0.027 seconds.
+✔ Test "Q= only for a WebP quality; the metadata option on every output type" passed after 0.027 seconds.
+✔ Test "markup inside script, style, textarea or plaintext is not an attachment" passed after 0.026 seconds.
+✔ Test "T1: a forged reference whose closure returns nil leaves no byte of the element" passed after 0.026 seconds.
+✔ Test "without attachment kinds the cases with no attachment give the same golden" with 9 test cases passed after 0.024 seconds.
+✔ Test "keys are 32 lowercase hex characters, and nothing else is a key" passed after 0.028 seconds.
+✔ Test "srcset joins each URL with the transform's width" passed after 0.020 seconds.
+✔ Test "the parse is strict" passed after 0.020 seconds.
+✔ Test "the output extension follows the format, and mailSafe turns WebP into PNG" passed after 0.020 seconds.
+✔ Test "a /uploads/ path parses only in its one shape" passed after 0.020 seconds.
+✔ Test "url(_:) names the transform with the output extension" passed after 0.020 seconds.
+✔ Test "the spec names of ADR 0082's table, and their parse back" with 5 test cases passed after 0.020 seconds.
+✔ Test "the download filename keeps ASCII letters, digits and . _ - + @, at most 64 of them" passed after 0.020 seconds.
+✔ Test "a failed build's log text is one line, whatever vips wrote" passed after 0.020 seconds.
+✔ Test "vips is the first regular, executable file of that name on PATH" passed after 0.028 seconds.
+✔ Test "SVG, PDF, HEIC and an empty file are refused" passed after 0.027 seconds.
+✔ Test "the JPEG walk reads past 300 KB of metadata, and gives up after 256 markers" passed after 0.027 seconds.
+✔ Suite "HTMLSanitizer grammar checker" passed after 0.033 seconds.
+✔ Suite "HTMLSanitizer attachments" passed after 0.033 seconds.
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=E97A63ED-B76B-4EC3-B9C9-3C8B9E19691E [Vapor] GET /download
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=C788F2DF-B37F-4E8E-B058-FB24D19EDEDF [Vapor] GET /download
+✔ Test "the JPEG walk stops at a scan, an end of image or a bad length before any frame header" passed after 0.034 seconds.
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=20E62F18-89B6-4EB2-B066-0A1C7B33E67F [Vapor] GET /uploads/9c426354421cee7fefb46e55bbef5804/limit-w100-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=AB48BBD5-8259-4130-92C4-711EDB2BF930 [Vapor] GET /uploads/fa3550d9efbc8a3bb63163acd1011d7b/original
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=DC719844-34E1-4F87-BE6B-0B50274C1271 [Vapor] GET /uploads/c0c855fcc1d083f15cfa7b5645064636/limit-w100-webp80.webp
+✔ Suite "vips command" passed after 0.045 seconds.
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=F5B01561-D592-446C-9327-E2393B417A69 [Vapor] GET /uploads/092e25082648efb42acfbfc701154488/fill-96x96-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=D6BE93C4-8A90-42B6-8AC1-C888DB573418 [Vapor] GET /uploads/f729f41e5effef65e9134d2a86dc82cd/limit-w100-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=8DF3F615-B279-4A07-81A9-BCFF65803508 [Vapor] GET /uploadsish
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=422AF0CF-A4BA-4989-9E38-1A0445853469 [Vapor] GET /uploads/6d8dcd65ceb22697951d3d48b3c32403/limit-w9999-webp80.webp
+✔ Suite "RichText" passed after 0.049 seconds.
+✔ Suite "HTMLSanitizer fidelity goldens" passed after 0.049 seconds.
+✔ Suite "Attachment keys" passed after 0.049 seconds.
+✔ Suite "Attachment variants" passed after 0.049 seconds.
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=41D999F5-D23E-4EE7-BBDF-6EAD4139779B [Vapor] POST /api/assets
+✔ Test "the four test images sniff as their type and size" passed after 0.047 seconds.
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=7CC5CF1A-8FB0-45DC-A31E-A292FAB23D9A [Vapor] GET /uploads/ad30e4dcb0ee04e4904ff2a51691412a/limit-w100-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=5F987145-5656-439D-A96C-43292791679C [Vapor] GET /uploads/ad30e4dcb0ee04e4904ff2a51691412a/limit-w100-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=27DD13FF-48F0-4F43-A7A2-BB5DA7045D93 [Vapor] GET /uploads/ad30e4dcb0ee04e4904ff2a51691412a/limit-w100-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=6B8AF7A3-F8A5-4A40-8375-B1D6D8018A84 [Vapor] GET /uploads/ad30e4dcb0ee04e4904ff2a51691412a/limit-w100-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=77D6A191-67C3-4839-A4A0-C586CB840847 [Vapor] GET /uploads/ad30e4dcb0ee04e4904ff2a51691412a/limit-w100-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=7B286665-D741-46A5-96F1-40986F4C135E [Vapor] GET /uploads/ad30e4dcb0ee04e4904ff2a51691412a/limit-w100-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=BF76C7A6-5B64-4487-8881-B4606BD2FA21 [Vapor] GET /uploads/ad30e4dcb0ee04e4904ff2a51691412a/limit-w100-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=163400A1-E248-44BB-BE00-0178E73F90FC [Vapor] GET /uploads/ad30e4dcb0ee04e4904ff2a51691412a/limit-w100-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=C9E7C82E-9A4D-46E9-8500-888D157F14B9 [Vapor] GET /uploads/1f6032d033eb8205c791827041e5838e/limit-w100-webp80.webp
+✔ Test "a writable root boots in production, its three directories made; configure may follow routes" passed after 0.050 seconds.
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=8DFB4A30-548B-451F-BDD8-63EA973ED78A [Vapor] GET /uploads/0b19ebb1cb349ebe61fce78f1340d0d0/limit-w100-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=2AA9B551-A743-4FE5-9BCC-030234DCEEBE [Vapor] GET /uploads/../canary.png
+✔ Test "the type comes from the bytes: HTML named .png is not an image, a PNG named .txt is a PNG" passed after 0.050 seconds.
+✔ Test "store writes each type to public/<k0k1>/<k2k3>/<key>/original.<ext>, 0600 in 0700 directories" passed after 0.044 seconds.
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=C6598763-3C9C-4C22-9656-9433638210B9 [Vapor] GET /uploads/94d41be7bd729909e36ff14324c5e18c/original.png
+✔ Test "storage used before configure, or with a relative root, is a typed error" passed after 0.044 seconds.
+✔ Test "purge removes the key's directory and leaves the shards; nil and a missing key do nothing" passed after 0.044 seconds.
+✔ Test "a root under a regular file is a typed write failure, and nothing is left in the spool" passed after 0.044 seconds.
+✔ Test "configure normalises the root and moves the upload spool under it" passed after 0.044 seconds.
+✔ Test "an application's store works with no request: a job's path" passed after 0.044 seconds.
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=9932884C-46FE-4B01-B2F6-0D73217FD867 [Vapor] GET /uploads/72543822f222b144b7136ed6e307c795/limit-w100-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=3111EE12-FF8C-43CB-BAC3-7870C13DB6EF [Vapor] GET /uploads/72543822f222b144b7136ed6e307c795/limit-w300-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=621BEDE6-B133-4E05-B45F-C32EA0363975 [Vapor] GET /uploads/72543822f222b144b7136ed6e307c795/fill-40x40-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=47FA3CEF-9480-42E0-BC1F-AE9A283DB285 [Vapor] GET /uploads/72543822f222b144b7136ed6e307c795/limit-w200-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=4C5718E2-CC41-48C9-A0FE-D5CDB05480EF [Vapor] GET /uploads/72543822f222b144b7136ed6e307c795/fill-50x50.png
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=85CDF7A4-92CA-4646-876A-A53688C3EF37 [Vapor] GET /uploads/72543822f222b144b7136ed6e307c795/limit-w600.png
+✔ Test "exists is true only for a stored public original" passed after 0.044 seconds.
+✔ Test "a refused store leaves no directory and no spool file" passed after 0.045 seconds.
+2026-12-17T00:59:51+0000 warning codes.vapor.application: method=POST path=/api/assets request-id=41D999F5-D23E-4EE7-BBDF-6EAD4139779B [CumulusCore] The file must be a JPEG, PNG, GIF or WebP image
+2026-12-17T00:59:51+0000 notice codes.vapor.application: request-id=F5B01561-D592-446C-9327-E2393B417A69 [CumulusCore] vips was not found on PATH or did not run, so attachment variants are not built; serving originals in their place, with no-cache. Install it with brew install vips (macOS) or apt-get install libvips-tools
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=65DD3154-3770-4944-908B-9BD37642E766 [Vapor] GET /uploads/6d8dcd65ceb22697951d3d48b3c32403/fill-96x96-webp80.png
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=57628A3E-E97C-4E9B-9081-264765B5AAD9 [Vapor] GET /uploads/fa3550d9efbc8a3bb63163acd1011d7b/original.zip
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=B12B7CE7-CFFB-4F58-8291-452E173A4EF2 [Vapor] GET /uploads/7a039314f9743f7e2430c4734d16011f/limit-w100-webp80.webp
+2026-12-17T00:59:51+0000 warning codes.vapor.application: method=GET request-id=E97A63ED-B76B-4EC3-B9C9-3C8B9E19691E url=/download userAgent=[] [CumulusCore] Abort.404: Not Found
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=814579A0-0E23-4A9E-BEA6-DE20BBAFCBF4 [Vapor] GET /uploads/../canary.png
+✔ Test "a header declaring more than 40 megapixels is refused, at store, with nothing written" passed after 0.056 seconds.
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=80ACFC8A-F105-4E27-ACEB-208D8B06A522 [Vapor] GET /uploads/f3d0821fc481eb0bd80776e93304514c/limit-w100-webp80.webp
+✔ Test "paths outside /uploads/ reach the next responder" passed after 0.050 seconds.
+✔ Test "a private file not on disk is a 404" passed after 0.060 seconds.
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=BCEA9DC1-F61B-401F-AB04-C43856B3D582 [Vapor] GET /uploads/6d8dcd65ceb22697951d3d48b3c32403/fill-96x96-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=42D84EE2-4F39-4F84-B704-A173203A98BD [Vapor] GET /uploads/fa3550d9efbc8a3bb63163acd1011d7b/original.jpg
+✔ Test "a refused store inside Group(errors: .json) answers 422 with the sentence" passed after 0.053 seconds.
+2026-12-17T00:59:51+0000 error codes.vapor.application: request-id=DC719844-34E1-4F87-BE6B-0B50274C1271 [CumulusCore] Variant limit-w100-webp80 of attachment c0c855fcc1d083f15cfa7b5645064636 was not built: vips was ended by signal 9
+2026-12-17T00:59:51+0000 warning codes.vapor.application: method=GET request-id=DC719844-34E1-4F87-BE6B-0B50274C1271 url=/uploads/c0c855fcc1d083f15cfa7b5645064636/limit-w100-webp80.webp userAgent=[] [Vapor] vips was ended by signal 9
+✔ Suite "Attachment store" passed after 0.062 seconds.
+✔ Test "truncated headers and zero dimensions are not images" passed after 0.060 seconds.
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=341A9789-F932-44B3-AC18-32376CD70038 [Vapor] GET /uploads/c0c855fcc1d083f15cfa7b5645064636/limit-w100-webp80.webp
+✔ Suite "Image sniffer" passed after 0.063 seconds.
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=3CCEB8A6-01AE-4B56-8A46-0B79FBE0701F [Vapor] GET /uploads/fa3550d9efbc8a3bb63163acd1011d7b/limit-w768.jpg
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=916A803F-FC14-44BD-B3A7-0057A4D5FFAE [Vapor] GET /uploads/092e25082648efb42acfbfc701154488/limit-w768.gif
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=8DEB5AF3-5738-47CE-A00A-F963374045E7 [Vapor] GET /uploads/8fb35e225a11c9d49f353190b8e4bbc6/../canary.png
+✔ Test "a download carries the stored type, nosniff, attachment with a safe filename, and no-store" passed after 0.065 seconds.
+✔ Test "without vips, a registered variant not on disk serves the original in testing" passed after 0.057 seconds.
+✔ Test "a private file's key is never served from /uploads/" passed after 0.057 seconds.
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=92ACE936-7681-4C88-A10E-EF655AA7EF0A [Vapor] GET /uploads/8fb35e225a11c9d49f353190b8e4bbc6/original.png
+2026-12-17T00:59:51+0000 error codes.vapor.application: request-id=341A9789-F932-44B3-AC18-32376CD70038 [CumulusCore] Variant limit-w100-webp80 of attachment c0c855fcc1d083f15cfa7b5645064636 was not built: vips was ended by signal 9
+2026-12-17T00:59:51+0000 warning codes.vapor.application: method=GET request-id=341A9789-F932-44B3-AC18-32376CD70038 url=/uploads/c0c855fcc1d083f15cfa7b5645064636/limit-w100-webp80.webp userAgent=[] [Vapor] vips was ended by signal 9
+2026-12-17T00:59:51+0000 error codes.vapor.application: request-id=D6BE93C4-8A90-42B6-8AC1-C888DB573418 [CumulusCore] Variant limit-w100-webp80 of attachment f729f41e5effef65e9134d2a86dc82cd was not built: vips exited 0 and wrote no image
+✔ Test "a well-formed spec outside the registered set is a 404; a registered one on disk is served" passed after 0.058 seconds.
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=F1E8B565-3716-43D6-8443-E54BC68399DE [Vapor] GET /uploads/94d41be7bd729909e36ff14324c5e18c/original.png
+2026-12-17T00:59:51+0000 warning codes.vapor.application: method=GET request-id=D6BE93C4-8A90-42B6-8AC1-C888DB573418 url=/uploads/f729f41e5effef65e9134d2a86dc82cd/limit-w100-webp80.webp userAgent=[] [Vapor] vips exited 0 and wrote no image
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=B9913ED3-F036-496C-9697-E2339D2D1B5D [Vapor] GET /uploads/8fb35e225a11c9d49f353190b8e4bbc6//original.png
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=E3CEA1C8-C50B-469F-B4CD-456315518AAF [Vapor] GET /uploads/f729f41e5effef65e9134d2a86dc82cd/limit-w100-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=7E145B05-E65A-4660-9240-86DFF9AA5443 [Vapor] GET /uploads//8fb35e225a11c9d49f353190b8e4bbc6/original.png
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=5B0C3999-01B9-4820-A257-BC989262D278 [Vapor] GET /uploads/8fb35e225a11c9d49f353190b8e4bbc/original.png
+2026-12-17T00:59:51+0000 error codes.vapor.application: request-id=E3CEA1C8-C50B-469F-B4CD-456315518AAF [CumulusCore] Variant limit-w100-webp80 of attachment f729f41e5effef65e9134d2a86dc82cd was not built: vips exited 0 and wrote no image
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=AF04447E-0BA7-4AA2-B2CE-0579663D238E [Vapor] GET /uploads/8fb35e225a11c9d49f353190b8e4bbc6/original.png 
+2026-12-17T00:59:51+0000 error codes.vapor.application: request-id=8DFB4A30-548B-451F-BDD8-63EA973ED78A [CumulusCore] Variant limit-w100-webp80 of attachment 0b19ebb1cb349ebe61fce78f1340d0d0 was not built: vips exited with status 1: fake vips: this failure is on purpose
+2026-12-17T00:59:51+0000 warning codes.vapor.application: method=GET request-id=E3CEA1C8-C50B-469F-B4CD-456315518AAF url=/uploads/f729f41e5effef65e9134d2a86dc82cd/limit-w100-webp80.webp userAgent=[] [Vapor] vips exited 0 and wrote no image
+2026-12-17T00:59:51+0000 warning codes.vapor.application: method=GET request-id=8DFB4A30-548B-451F-BDD8-63EA973ED78A url=/uploads/0b19ebb1cb349ebe61fce78f1340d0d0/limit-w100-webp80.webp userAgent=[] [Vapor] vips exited with status 1: fake vips: this failure is on purpose
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=EACAD0FD-1D80-4A09-9304-8592A7E60145 [Vapor] GET /uploads/8fb35e225a11c9d49f353190b8e4bbc6/original.svg
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=6C7CC39D-8261-4F63-8905-36B15399EE0B [Vapor] GET /uploads/0b19ebb1cb349ebe61fce78f1340d0d0/limit-w100-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=BAB79707-AA50-40E5-9A10-B9ED84D42B08 [Vapor] GET /uploads/8FB35E225A11C9D49F353190B8E4BBC6/original.png
+✔ Test "outside development and testing, an unwritable root or unconfigured uploads refuse to boot" passed after 0.071 seconds.
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=B65E57C0-B9C6-4854-9D35-86F4564AF9DE [Vapor] GET /uploads/canary.png
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=EFDCE8C8-BA0A-4948-9D44-65369FD807A6 [Vapor] GET /uploads/8fb35e225a11c9d49f353190b8e4bbc6/../../canary.png
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=9152AB8B-12F0-44C4-BE4C-889F368699C4 [Vapor] GET /uploads/
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=5E6CA089-8D12-4993-83F0-85549CAE1828 [Vapor] GET /uploads/9020cad428eab9e0f189a9dea3d8c734/original.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=3D053F47-CEB1-4494-9F2A-D959764080B3 [Vapor] POST /uploads/8fb35e225a11c9d49f353190b8e4bbc6/original.png
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=1731D57F-99C3-4B59-8BBC-D4034D0BC690 [Vapor] GET /uploads/8fb35e225a11c9d49f353190b8e4bbc6/original.png
+2026-12-17T00:59:51+0000 error codes.vapor.application: request-id=6C7CC39D-8261-4F63-8905-36B15399EE0B [CumulusCore] Variant limit-w100-webp80 of attachment 0b19ebb1cb349ebe61fce78f1340d0d0 was not built: vips exited with status 1: fake vips: this failure is on purpose
+2026-12-17T00:59:51+0000 warning codes.vapor.application: method=GET request-id=6C7CC39D-8261-4F63-8905-36B15399EE0B url=/uploads/0b19ebb1cb349ebe61fce78f1340d0d0/limit-w100-webp80.webp userAgent=[] [Vapor] vips exited with status 1: fake vips: this failure is on purpose
+✔ Test "a failed build is the 500 page, leaves only the original, and the next request tries again" with 3 test cases passed after 0.066 seconds.
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=D4B1E9CC-7E3B-4DCA-965E-6C490B598E3F [Vapor] GET /uploads/7a039314f9743f7e2430c4734d16011f/original.png
+✔ Test "a /uploads/ path outside the grammar is a 404 that never reaches a file" passed after 0.069 seconds.
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=51A56CF3-E7D4-4039-A0F1-0A96EA50700E [Vapor] GET /uploads/1f6032d033eb8205c791827041e5838e/limit-w200-webp80.webp
+2026-12-17T00:59:51+0000 error codes.vapor.application: request-id=51A56CF3-E7D4-4039-A0F1-0A96EA50700E [CumulusCore] Variant limit-w200-webp80 of attachment 1f6032d033eb8205c791827041e5838e was not built: vips could not be started: /w/tmp/cumulus-fake-vips-B71CE3D2-6E05-4FEC-9290-CB731E311100/vips: Error Domain=NSCocoaErrorDomain Code=260 "The file doesn’t exist."UserInfo={NSUnderlyingError=Error Domain=NSPOSIXErrorDomain Code=2 "No such file or directory", NSFilePath=/w/tmp/cumulus-fake-vips-B71CE3D2-6E05-4FEC-9290-CB731E311100/vips}
+2026-12-17T00:59:51+0000 warning codes.vapor.application: method=GET request-id=51A56CF3-E7D4-4039-A0F1-0A96EA50700E url=/uploads/1f6032d033eb8205c791827041e5838e/limit-w200-webp80.webp userAgent=[] [Vapor] vips could not be started: /w/tmp/cumulus-fake-vips-B71CE3D2-6E05-4FEC-9290-CB731E311100/vips: Error Domain=NSCocoaErrorDomain Code=260 "The file doesn’t exist."UserInfo={NSUnderlyingError=Error Domain=NSPOSIXErrorDomain Code=2 "No such file or directory", NSFilePath=/w/tmp/cumulus-fake-vips-B71CE3D2-6E05-4FEC-9290-CB731E311100/vips}
+✔ Test "the child gets the four fixed variables and none of the server's" passed after 0.071 seconds.
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=2D741150-FFC0-4936-A87B-B1912723C46A [Vapor] GET /uploads/f3d0821fc481eb0bd80776e93304514c/limit-w100-webp80.webp
+✔ Test "the spool is swept at boot for serve, and not for routes" passed after 0.081 seconds.
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=137DFBBE-FC28-4F54-AA61-5F0B33684AE0 [Vapor] GET /uploads/1f6032d033eb8205c791827041e5838e/limit-w200-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=E505E1E0-1F1F-4458-AA0A-9ACC7B2DC96B [Vapor] GET /uploads/b4e623592e1e4692f4cb672da675fbb5/original.jpg
+✔ Test "a served attachment has its stored type, nosniff, inline and a cache policy" passed after 0.079 seconds.
+✔ Suite "Attachment serving" passed after 0.088 seconds.
+✔ Test "a vips that is gone after the first build is the 500 page, and a restored one builds" passed after 0.081 seconds.
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=D4308A89-06ED-4BED-9E54-38034129E552 [Vapor] GET /uploads/19fec5f5935c36545a69221d3c5c20a4/limit-w400-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=2A405B54-8822-43EA-A47C-BEAA600668C6 [Vapor] GET /uploads/0ad0d1e969b9e2617807c189620ceb00/limit-w768-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=6E028A2B-BE92-4A86-A41E-A1109EE78D3A [Vapor] GET /uploads/e0de07e709ac5e1076615266b6161941/limit-w400-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=CD71E003-8C49-4ADB-BFFE-579A4CD48B2C [Vapor] GET /uploads/1e62863ec9f2f4ffb61989957db89ab5/limit-w400-webp80.webp
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=27603D74-4343-43FB-855B-F0B2DEEF90A3 [Vapor] GET /uploads/8df2a9f772311633047b46dc8a00a856/limit-w768-webp80.webp
+✔ Test "EXIF orientation 6 is applied: a 40×20 JPEG gives a 20×40 variant" passed after 0.145 seconds.
+2026-12-17T00:59:51+0000 notice codes.vapor.application: [Vapor] Server started on http://127.0.0.1:40597
+2026-12-17T00:59:51+0000 info codes.vapor.application: request-id=25180A63-886E-46FF-8ACD-CFBA449E3CB0 [Vapor] GET /download
+✔ Test "a PNG's alpha survives into its WebP variant" passed after 0.166 seconds.
+2026-12-17T00:59:52+0000 info codes.vapor.application: request-id=038AE14B-D6D2-4AFA-8AF8-B20D8DF800AE [Vapor] GET /uploads/0ad0d1e969b9e2617807c189620ceb00/fill-400x225.jpg
+2026-12-17T00:59:52+0000 error codes.vapor.application: request-id=27603D74-4343-43FB-855B-F0B2DEEF90A3 [CumulusCore] Variant limit-w768-webp80 of attachment 8df2a9f772311633047b46dc8a00a856 was not built: vips exited with status 1: (vips:3895): VIPS-WARNING **: 00:59:52.026: error in tile 0 x 296 | (vips:3895): VIPS-WARNING **: 00:59:52.026: error in tile 0 x 304 | (vips:3895): VIPS-WARNING **: 00:59:52.026: error in tile 0 x 280 | VipsJpeg: Premature end of input file
+2026-12-17T00:59:52+0000 warning codes.vapor.application: method=GET request-id=27603D74-4343-43FB-855B-F0B2DEEF90A3 url=/uploads/8df2a9f772311633047b46dc8a00a856/limit-w768-webp80.webp userAgent=[] [Vapor] vips exited with status 1: (vips:3895): VIPS-WARNING **: 00:59:52.026: error in tile 0 x 296 | (vips:3895): VIPS-WARNING **: 00:59:52.026: error in tile 0 x 304 | (vips:3895): VIPS-WARNING **: 00:59:52.026: error in tile 0 x 280 | VipsJpeg: Premature end of input file
+2026-12-17T00:59:52+0000 info codes.vapor.application: request-id=10079094-E15E-4120-AEBF-D556FDC849AB [Vapor] GET /uploads/8df2a9f772311633047b46dc8a00a856/limit-w768-webp80.webp
+2026-12-17T00:59:52+0000 info codes.vapor.application: request-id=5C2EA152-BE22-40B5-9C53-FF00FD5CE07D [Vapor] GET /uploads/1e62863ec9f2f4ffb61989957db89ab5/limit-w768-webp80.webp
+✔ Test "a PrivateAttachment has no url" passed after 0.227 seconds.
+✔ Suite "Compile-fail fixtures" passed after 0.228 seconds.
+✔ Test "a variant carries no EXIF and no GPS; the original keeps them" passed after 0.239 seconds.
+2026-12-17T00:59:52+0000 error codes.vapor.application: request-id=10079094-E15E-4120-AEBF-D556FDC849AB [CumulusCore] Variant limit-w768-webp80 of attachment 8df2a9f772311633047b46dc8a00a856 was not built: vips exited with status 1: (vips:3906): VIPS-WARNING **: 00:59:52.060: error in tile 0 x 296 | (vips:3906): VIPS-WARNING **: 00:59:52.060: error in tile 0 x 304 | (vips:3906): VIPS-WARNING **: 00:59:52.060: error in tile 0 x 280 | VipsJpeg: Premature end of input file
+2026-12-17T00:59:52+0000 warning codes.vapor.application: method=GET request-id=10079094-E15E-4120-AEBF-D556FDC849AB url=/uploads/8df2a9f772311633047b46dc8a00a856/limit-w768-webp80.webp userAgent=[] [Vapor] vips exited with status 1: (vips:3906): VIPS-WARNING **: 00:59:52.060: error in tile 0 x 296 | (vips:3906): VIPS-WARNING **: 00:59:52.060: error in tile 0 x 304 | (vips:3906): VIPS-WARNING **: 00:59:52.060: error in tile 0 x 280 | VipsJpeg: Premature end of input file
+✔ Test "a truncated original is the 500 page and leaves only itself on disk" passed after 0.244 seconds.
+downloadStreamsLargeFile: 67108864 bytes; peak RSS before 103172, after 183200 (peak RSS: bytes on macOS, KiB on Linux)
+✔ Test "a 64 MiB private file is streamed, not loaded" passed after 0.280 seconds.
+✔ Suite "Attachment download" passed after 0.280 seconds.
+2026-12-17T00:59:52+0000 info codes.vapor.application: request-id=9BDBDE71-8C22-4997-AFC7-7B86EB62407F [Vapor] GET /uploads/1e62863ec9f2f4ffb61989957db89ab5/limit-w1536-webp80.webp
+✔ Test "eight concurrent requests for one variant build it once" passed after 0.367 seconds.
+✔ Test "outside development and testing, a registered variant set without a working vips refuses to boot" passed after 0.378 seconds.
+✔ Suite "Attachment boot" passed after 0.378 seconds.
+2026-12-17T00:59:52+0000 info codes.vapor.application: request-id=738C0489-E8BD-4CE9-8224-C8495D09FD26 [Vapor] GET /uploads/1e62863ec9f2f4ffb61989957db89ab5/limit-w800-webp80.webp
+2026-12-17T00:59:52+0000 info codes.vapor.application: request-id=F0072D06-DBFE-43CD-8CA4-B19D07E79215 [Vapor] GET /uploads/1e62863ec9f2f4ffb61989957db89ab5/limit-w1200-webp80.webp
+2026-12-17T00:59:52+0000 error codes.vapor.application: request-id=B12B7CE7-CFFB-4F58-8291-452E173A4EF2 [CumulusCore] Variant limit-w100-webp80 of attachment 7a039314f9743f7e2430c4734d16011f was not built: vips ran past 0.5 seconds and was killed
+2026-12-17T00:59:52+0000 info codes.vapor.application: request-id=41EC2529-FC26-4A04-ACE6-AF3556ADF856 [Vapor] GET /uploads/7a039314f9743f7e2430c4734d16011f/limit-w100-webp80.webp
+✔ Test "a hung vips is killed at the timeout: 503, nothing left, and the server keeps answering" passed after 0.564 seconds.
+✔ Test "a request that goes away does not cancel the build others wait on" passed after 0.565 seconds.
+2026-12-17T00:59:52+0000 info codes.vapor.application: request-id=D2BF6473-EB8B-4A1D-8187-81AE2509637D [Vapor] GET /uploads/1e62863ec9f2f4ffb61989957db89ab5/fill-96x96-webp80.webp
+2026-12-17T00:59:52+0000 info codes.vapor.application: request-id=15A67145-1E82-4652-BA59-B05002266763 [Vapor] GET /uploads/1e62863ec9f2f4ffb61989957db89ab5/fill-128x128-webp80.webp
+2026-12-17T00:59:52+0000 info codes.vapor.application: request-id=42AE71B0-D12F-41E6-B32E-CEE28FF97139 [Vapor] GET /uploads/1e62863ec9f2f4ffb61989957db89ab5/fill-400x225.jpg
+2026-12-17T00:59:52+0000 info codes.vapor.application: request-id=2871F561-1E1A-4AA3-A0F7-0A6CF82C0708 [Vapor] GET /uploads/1e62863ec9f2f4ffb61989957db89ab5/limit-w1072-mail.jpg
+2026-12-17T00:59:52+0000 info codes.vapor.application: request-id=950FC4A7-0F44-40E8-B74C-E63760D8C5C0 [Vapor] GET /uploads/eb4c864b6d4145da652d66a88d966c8f/limit-w768-webp80.webp
+2026-12-17T00:59:52+0000 info codes.vapor.application: request-id=9214CE71-E14A-423B-A7E3-37CA19796B84 [Vapor] GET /uploads/dedc766ac3bd11e24c9bcc46afc5d5d1/limit-w768-webp80.webp
+✔ Test "at most N builds run at once" passed after 0.972 seconds.
+✔ Suite "Variant builder" passed after 0.981 seconds.
+2026-12-17T00:59:52+0000 info codes.vapor.application: request-id=B980185B-702A-4F77-B656-F79724F71D38 [Vapor] GET /uploads/6f5b82421cbfca26c64533cffaec639e/limit-w1072-mail.png
+2026-12-17T00:59:53+0000 info codes.vapor.application: request-id=F5ED86F3-7183-4AEB-8266-68A75D25FEDB [Vapor] GET /uploads/5df6eebf20dd01fdfc47f0993028e022/fill-400x225.gif
+✔ Test "every Prose variant, from one 4000×3000 JPEG and the edge cases" passed after 1.254 seconds.
+✔ Suite "Variant pipeline (real vips)" passed after 1.256 seconds.
+✔ Test "properties hold over 40,000 generated inputs under the attachment sanitizers, keeping attachments" passed after 13.927 seconds.
+✔ Suite "HTMLSanitizer properties" passed after 13.931 seconds.
+✔ Test run with 85 tests in 18 suites passed after 13.932 seconds.
+[test exit status 0]

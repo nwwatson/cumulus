@@ -83,6 +83,18 @@ public struct AttachmentStore: Sendable {
     /// (``AttachmentError/rootNotWritable(root:reason:)``). A second call
     /// replaces the root and the variant set. Throws
     /// ``AttachmentError/rootNotAbsolute(root:)`` for a relative root.
+    ///
+    /// A registered variant is built on its first request by running the
+    /// `vips` command-line tool (libvips) as a child process, at most two at
+    /// once, each killed after 30 seconds (ADR 0069 decisions 1 and 6, ADR
+    /// 0084); Rails' `variant(...).processed` on first view, without
+    /// ruby-vips in the server. Install it in the runtime image
+    /// (`apt-get install --no-install-recommends libvips-tools`) and with
+    /// `brew install vips` on macOS. Outside development and testing, boot
+    /// is refused without it when `variants` has a case
+    /// (``AttachmentError/vipsUnavailable(reason:environment:)``); in
+    /// development and testing a variant URL serves the original with
+    /// `no-cache` instead.
     public func configure<V: AttachmentVariant>(root: String, variants: V.Type) throws {
         try configure(root: root, transforms: Set(V.allCases.map(\.transform)))
     }
@@ -91,7 +103,8 @@ public struct AttachmentStore: Sendable {
         guard root.hasPrefix("/") else { throw AttachmentError.rootNotAbsolute(root: root) }
         let layout = DiskLayout(root: root.hasSuffix("/") ? root : root + "/")
         application.storage[AttachmentConfigurationKey.self] = AttachmentConfiguration(
-            layout: layout, transforms: transforms)
+            layout: layout, transforms: transforms,
+            builder: VariantBuilder(layout: layout, settings: .standard))
         application.cumulus.uploadSpoolDirectory = layout.spoolDirectory
         if application.storage[AttachmentMiddlewareInstalledKey.self] != true {
             application.storage[AttachmentMiddlewareInstalledKey.self] = true
@@ -103,6 +116,16 @@ public struct AttachmentStore: Sendable {
     /// The configured layout and variant set, or `nil` before `configure`.
     var configuration: AttachmentConfiguration? {
         application.storage[AttachmentConfigurationKey.self]
+    }
+
+    /// Replaces the variant builder with one that runs `vips` as `settings`
+    /// say: the framework's own tests point it at a fake or at nothing.
+    /// Call it after `configure` and before the first request. Throws
+    /// ``AttachmentError/notConfigured`` before `configure`.
+    package func useVariantBuilder(_ settings: VariantBuilderSettings) throws {
+        guard var configuration else { throw AttachmentError.notConfigured }
+        configuration.builder = VariantBuilder(layout: configuration.layout, settings: settings)
+        application.storage[AttachmentConfigurationKey.self] = configuration
     }
 
     private func layout() throws -> DiskLayout {
@@ -355,6 +378,8 @@ struct AttachmentConfiguration: Sendable {
     var layout: DiskLayout
     /// The registered variant transforms.
     var transforms: Set<ImageTransform>
+    /// Builds the registered variants not yet on disk.
+    var builder: VariantBuilder
 }
 
 private struct AttachmentConfigurationKey: StorageKey {

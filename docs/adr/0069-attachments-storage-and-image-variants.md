@@ -307,6 +307,11 @@ linking libvips.
   on load. Whether noble's libvips spells metadata stripping `strip` or
   `keep=none` (renamed around 8.15) is **unverified** and is draft 11's
   first check.
+  *Amended 2026-12-16 (#438): noble's libvips is 8.15.1, which accepts
+  both; `keep=none` is pinned. The command as built adds `--height
+  10000000` to `limit` (without it a portrait is bounded by its height
+  too), `--fail-on truncated`, `--export-profile srgb` and
+  `--vips-cache-max=0`; see ADR 0084 G3.*
 
 **Survey (prime directive 3).** A web search (2026-12-15) found Swift
 wrappers of libvips: `t089/swift-vips` (Linux and macOS, needs libvips
@@ -592,6 +597,9 @@ decision 9's explicit helper is three lines.
   first-view set (the 768 `src` plus OG) from a 24 MP JPEG exceeds 2 s p50
   in the container, a `store` that enqueues a warm-up job for that set is
   added (the lazy path stays as the fallback).
+  *Amended 2026-12-16 (#438): measured on arm64, the set is 0.32 s p50
+  raw and 0.341 s p50 through the app, so lazy stands and no warm-up job
+  is added; see ADR 0084.*
 - **A non-image has no variants** by construction: `Attachment` is always
   raster (decision 8) and `PrivateAttachment` has no `url(_:)`.
 

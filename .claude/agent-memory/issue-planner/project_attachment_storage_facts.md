@@ -42,3 +42,32 @@ Found 2026-12-16 planning #437 (cumulus b3a0b40, ADR 0069/0075/0079/0081). Re-ch
 it beside `import Testing` as well as Foundation and Vapor. Related:
 [[cumulus-multipart-and-body-stream-facts]], [[cumulus-streaming-response-facts]],
 [[cumulus-public-type-naming-facts]], [[cumulus-vapor-http-and-boot-facts]].
+
+## Variant builder planning (#438, 2026-12-16)
+
+Read or reasoned, **not run** unless marked; re-check before citing.
+
+- Noble's libvips is **8.15.1-1.1build4** (packages.ubuntu.com, read). `libvips42t64` depends on
+  libwebp7, libcgif0, libheif1, libmagickcore, libpoppler-glib8t64, librsvg2-2 and ~40 more: expect a
+  large runtime-image delta and loaders for SVG/PDF inside vips (the sniffer is the first guard).
+- `vips thumbnail <in> <out> <w>` boxes to w×w (`--height` defaults to the width, libvips docs): a
+  portrait needs `--height 10000000` to match Rails' `resize_to_limit [w, nil]`. A landscape-only
+  fixture hides it; always plan a portrait row.
+- libvips is permissive: a truncated JPEG normally exits 0 with a grey band; "typed error, no
+  variant" needs `--fail-on`.
+- A fake `vips` shell script behind a `package` executable seam lets coalescing, concurrency bound,
+  timeout-kill, failure cleanup and the boot refusal run on hosts without vips; only pixel tests
+  need the real binary. The planning Mac had no vips (brew present).
+- A vips boot check must exempt `App assets build`: the image's build stage has no vips by ADR 0069.
+  A new boot refusal breaks any test booting a variant-registering app outside dev/testing; running
+  the suite on a vips-less host finds them.
+- The child should not inherit the server's environment (secrets); `Process.environment` replaces.
+- `Tests/CumulusTestSubprocess` is the async child runner for tests; CumulusCoreTests did not depend
+  on it before #438. `Sources/CumulusAssets/Tailwind.swift` is the blocking-wait precedent in a
+  library target.
+- Container probes follow `docs/demos/m3/queue-claiming/{probe,app}`: git-archive from the index,
+  `--build-context cumulus=…`, an app on public API only, transcript unedited beside a README.
+- ADR gaps of the "draft N pins it" kind are listed as G-items with one proposal each and recorded
+  in a new extends-record plus dated `*Amended …*` pointer notes in the parent ADR.
+- From memory of image_processing (unverified): its vips `thumbnail` sharpens by default and its
+  saver does not strip metadata.

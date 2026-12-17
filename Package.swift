@@ -198,7 +198,7 @@ let package = Package(
         .testTarget(
             name: "CumulusCoreTests",
             dependencies: [
-                "CumulusCore", "CumulusView", "CumulusAssets", "CumulusTesting",
+                "CumulusCore", "CumulusView", "CumulusAssets", "CumulusTesting", "CumulusTestSubprocess",
                 .product(name: "VaporTesting", package: "vapor"),
             ],
             exclude: ["Fixtures"],  // webhook fixtures are read from the source tree via #filePath
