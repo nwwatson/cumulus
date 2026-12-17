@@ -1,10 +1,17 @@
 /// Why a variant was not built (ADR 0069 decision 6, ADR 0084 decision G5).
-/// Internal: the middleware answers 503 for ``timedOut`` and the 500 page
-/// for every other case, and logs the case with the key and the spec. In
-/// every case nothing is left at the variant's path.
+/// Internal: the middleware answers 503 for ``timedOut``, ``slotWaitTimedOut``
+/// and ``timedOutRecently`` and the 500 page for every other case, and logs
+/// the case with the key and the spec. In every case nothing is left at the
+/// variant's path.
 enum VariantBuildError: Error, Sendable, Equatable, CustomStringConvertible {
     /// The child ran past the timeout and was killed with `SIGKILL`.
     case timedOut
+    /// No build slot came free within the slot wait, so no child was started.
+    /// Not remembered: it says nothing about the variant.
+    case slotWaitTimedOut
+    /// A child timed out on this variant within the retry period, so none
+    /// was started.
+    case timedOutRecently
     /// The child exited with a non-zero status; `stderr` is its first 4 KiB.
     case exited(status: Int32, stderr: String)
     /// The child was ended by a signal it did not get from the builder.
@@ -21,6 +28,10 @@ enum VariantBuildError: Error, Sendable, Equatable, CustomStringConvertible {
         switch self {
         case .timedOut:
             "vips ran past the timeout and was killed"
+        case .slotWaitTimedOut:
+            "no build slot came free in time, so vips was not started"
+        case .timedOutRecently:
+            "vips timed out building this variant recently, so it was not started again"
         case .exited(let status, let stderr):
             "vips exited with status \(status)" + Self.oneLine(stderr)
         case .signalled(let signal, let stderr):

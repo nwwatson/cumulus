@@ -98,12 +98,19 @@ Nothing is left at the variant's path in any failure case, and the next
 request tries again. 0082 decision 12's "503 elsewhere" arm is gone with
 the branch it described.
 
+*Amended 2026-12-16 (#535): two more 503 rows, and a timed-out variant is
+not tried again at once; see the amendment at the end.*
+
 ### G6. No negative cache
 
 The rule was to file a gap if a failing 24 MP build takes over 1 s (a
 client repeating one URL could otherwise hold both build slots). A
 truncated 24 MP original fails in 0.063 s p50 (0.078 s max) through the
 app (A6), so **none is needed**.
+
+*Amended 2026-12-16 (#535): a child that runs to the 30 s kill is the failure
+this section did not measure; it is remembered for 10 minutes. See the
+amendment at the end.*
 
 ### G7. Scratch files
 
@@ -271,3 +278,57 @@ giving a grey variant; and the sizes are one registered enum.
   command bullet (its "unverified" metadata option and the printed command,
   which share the bullet) and one on decision 6's "Draft 11's numbers can
   amend this". Nothing else in 0069 or 0082 is edited.
+
+## Amendment, 2026-12-16 (#535): the slot wait has a deadline, and a timeout is remembered
+
+Found reviewing #532. G6 measured the failure that is cheap (a truncated
+original fails in 0.063 s) and not the one that is not: a child that runs to
+the 30 s kill holds a build slot for 30 s, and the next request for the same
+variant started it again, so two such variants held both slots for as long
+as anyone asked. And the slot queue had no deadline: a request behind hung
+builds waited about 15 s per build ahead of it, without bound. The design of
+0069 (lazy, a CLI child, bounded, coalesced, 503 on timeout) is unchanged.
+
+- **Slot-wait deadline: 10 s**, counted from the moment a build joins the
+  queue. Past it the build leaves the queue, holds no slot, and every
+  request waiting on it gets a 503 (`VariantBuildError.slotWaitTimedOut`).
+  The deadline is on the queued build, not on each request, so no build is
+  ever left in the queue or holding a slot after its requests have given up.
+  A request's total wait is at most 10 s + 30 s = 40 s, under the 60 s many
+  proxies allow. 10 s because the slowest measured healthy build is 0.33 s
+  p50 (24 MP at 1536), so about 60 healthy builds drain two at a time in 10
+  s. A slot-wait failure says nothing about the variant and is not
+  remembered.
+- **Timeout memory: 10 minutes per variant** (original key + spec + output
+  type), from the moment the child was killed. Until then a request for it
+  gets a 503 at once and no child is started
+  (`VariantBuildError.timedOutRecently`). A file on disk always wins. In
+  memory, per process, lost at restart (which is also how an operator clears
+  it). At most **64** entries: expired entries are dropped whenever one is
+  recorded, and if 64 live entries remain the one that expires soonest is
+  dropped. With the standard numbers at most 2 x (600 / 30) = 40 entries can
+  be live, so the cap is a backstop. 10 minutes because a variant that
+  always times out then costs one slot 30 s in every 630 s (under 5 %), and
+  a transient overload clears itself without a restart.
+- **Only child timeouts are remembered.** Not the other failures: the
+  measured one takes 0.063 s, and `spawnFailed` and `storeFailed` are host
+  faults that must clear the moment the host is fixed. Not covered, and not
+  measured: a failure that takes seconds but not 30 (a corrupt large PNG
+  that fails late). G6's own rule, a failing build over 1 s, is the trigger
+  for a follow-up that stores the error with the entry.
+- **G5's table gains two rows:** "waited 10 s for a build slot" is a 503 with
+  a `warning` log; "timed out within the last 10 minutes" is a 503 with no
+  child started and a `debug` log (the `error` line was written when it
+  timed out).
+- **G2 addendum:** the three numbers are constants, with no public setting;
+  the `package` settings seam the tests use gains `slotWait`,
+  `retryAfterTimeout` and `rememberedTimeouts`.
+- **Residual:** the memory is per variant. An original whose every variant
+  times out can still cost 9 x 30 s = 270 slot-seconds per 10 minutes if all
+  nine of Prose's variants are requested, and can hold both slots for up to
+  135 s at a stretch; builds queued then get a 503 after 10 s and succeed on
+  a later request. Bounded, not zero. If it is ever seen, remember the
+  original after two of its variants time out.
+- **Not measured:** nothing was run against real vips for this amendment.
+  The behaviour is the builder's own and is proven with the fake vips, on
+  macOS and in `swift:6.2-noble`.

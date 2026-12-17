@@ -71,7 +71,7 @@ enum TestVips {
 /// unless the mode says otherwise.
 ///
 /// What it leaves in its directory: `count` (one line per `thumbnail`),
-/// `pid` (`hang`), `env.last` (every run: the environment it was given),
+/// `pid` (`hang`), `pids` (`hangOn`), `env.last` (every run: the environment it was given),
 /// `peaks` (`copy`: how many copies of the script were running when each
 /// started).
 struct FakeVips {
@@ -81,6 +81,10 @@ struct FakeVips {
         case copy(milliseconds: Int = 0)
         /// Writes its pid, then `exec sleep 600`: the pid the builder kills.
         case hang
+        /// For an output whose name starts with one of `specs` and a dot:
+        /// appends its pid to `pids` and `exec sleep 600`. Copies for the
+        /// rest (#535).
+        case hangOn(specs: [String])
         /// Writes half a file to the output, prints to stderr, exits 1.
         case fail
         /// Kills itself with `SIGKILL`.
@@ -98,6 +102,7 @@ struct FakeVips {
             switch self {
             case .copy: "copy"
             case .hang: "hang"
+            case .hangOn: "hangOn"
             case .fail: "fail"
             case .die: "die"
             case .empty: "empty"
@@ -133,6 +138,9 @@ struct FakeVips {
         default: version = "exit 0"
         }
         let action: String
+        // Runs first, before the env dump forks anything: `hangOn` records its
+        // pid here so a builder that kills the child early still leaves it.
+        var prologue = ""
         switch mode {
         case .copy(let milliseconds):
             let seconds = String(format: "%.3f", Double(milliseconds) / 1000)
@@ -147,6 +155,25 @@ struct FakeVips {
             action = """
                 echo $$ > "$D/pid"
                 exec /bin/sleep 600
+                """
+        case .hangOn(let specs):
+            let names = specs.map { "\($0).*" }.joined(separator: "|")
+            let anywhere = specs.map { "*/\($0).*" }.joined(separator: "|")
+            prologue = """
+                D="\(directory)"
+                case "${3%%\\[*}" in
+                \(anywhere))
+                    echo $$ >> "$D/pids"
+                    ;;
+                esac
+                """
+            action = """
+                case "${out##*/}" in
+                \(names))
+                    exec /bin/sleep 600
+                    ;;
+                esac
+                cat "$2" > "$out" && chmod 644 "$out"
                 """
         case .fail:
             action = """
@@ -168,6 +195,7 @@ struct FakeVips {
         let script = """
             #!/bin/sh
             # fake vips (#438), mode \(mode)
+            \(prologue)
             /usr/bin/env > "\(directory)/env.last"
             PATH=/usr/bin:/bin
             D="\(directory)"
@@ -201,13 +229,18 @@ struct FakeVips {
 }
 
 extension AttachmentStore {
-    /// Points the variant builder at `fake` with `timeout` and
-    /// `concurrency`, after `configure`.
-    func useFakeVips(_ fake: FakeVips, timeout: Duration = .seconds(30), concurrency: Int = 2) throws {
+    /// Points the variant builder at `fake` with `timeout`, `concurrency` and
+    /// the slot wait and timeout memory settings, after `configure`.
+    func useFakeVips(
+        _ fake: FakeVips, timeout: Duration = .seconds(30), concurrency: Int = 2,
+        slotWait: Duration = .seconds(10), retryAfterTimeout: Duration = .seconds(600),
+        rememberedTimeouts: Int = 64
+    ) throws {
         try useVariantBuilder(
             VariantBuilderSettings(
                 executable: .path(fake.path), timeout: timeout, concurrency: concurrency,
-                versionTimeout: .seconds(5)))
+                versionTimeout: .seconds(5), slotWait: slotWait, retryAfterTimeout: retryAfterTimeout,
+                rememberedTimeouts: rememberedTimeouts))
     }
 }
 

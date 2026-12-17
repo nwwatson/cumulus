@@ -1203,10 +1203,12 @@ return try await req.attachments.download(file)
 - **Variants are built lazily** (Rails' `variant(...).processed` on first
   view): a registered variant not on disk is made by running `vips
   thumbnail` as a child process (never a linked library), at most two at
-  once, coalesced per variant, killed after 30 s. A timeout is a 503; any
-  other failed build (truncated original, vips error) is logged with key,
-  spec and stderr and answers the 500 page; nothing partial is ever left,
-  and the next request tries again. Variants drop EXIF/GPS/ICC (sRGB
+  once, coalesced per variant, killed after 30 s. A timeout is a 503, and
+  that variant answers 503 for 10 minutes without a rebuild; a build
+  that waited 10 s for a slot is a 503 too. Any other failed build (truncated
+  original, vips error) is logged with key, spec and stderr and answers the
+  500 page; nothing partial is ever left, and the next request tries again.
+  Variants drop EXIF/GPS/ICC (sRGB
   first), apply EXIF orientation, and an animated GIF gives its first
   frame. The child's environment is four fixed variables, none of the
   server's secrets.

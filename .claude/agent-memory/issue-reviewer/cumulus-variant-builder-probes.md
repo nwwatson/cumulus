@@ -1,9 +1,11 @@
 ---
 name: cumulus-variant-builder-probes
-description: How PR #532 (issue #438, ADR 0084, the vips child-process variant builder) was reviewed — standalone ChildCommand replica probe, what held, and the three unfiled design gaps
+description: Reviewing the VariantBuilder (vips child builds) — PR #532's ChildCommand replica probe and design gaps, and PR #542's grant-vs-expiry slot probe and stale doc places
 metadata:
   type: project
 ---
+
+## PR #532 (#438)
 
 PR #532 (issue #438, 2026-12-16) had no Blocking findings. It added
 `ChildCommand` (Foundation `Process` + continuation + Dispatch timer +
@@ -27,8 +29,8 @@ or the builder repeats the same questions.
   times out and leaves the `sleep` orphaned. Harmless for real vips (no
   children); matters the day a wrapper script is the executable. Kill the
   orphan the probe leaves (`pgrep -fl "sleep 600"`).
-- **Three design gaps left unfiled by the PR** (check whether they were
-  filed before repeating them): (1) ADR 0084 G6's "no negative cache"
+- **Three design gaps left unfiled by the PR** (since filed: (1) and (2)
+  as #535, fixed by PR #542; (3) as #536): (1) ADR 0084 G6's "no negative cache"
   evidence is a fast failure (0.06 s); a build that *times out* holds a
   slot 30 s per request, and two variants of one slow original hold both
   slots; (2) a request waiting for a slot has no deadline; (3) `purge`
@@ -46,3 +48,39 @@ or the builder repeats the same questions.
 
 Related: [[cumulus-process-wait-probes]], [[cumulus-multipart-upload-probes]],
 [[cumulus-milestone-demo-review]].
+
+## PR #542 (#535)
+
+PR #542 (#535, ADR 0084 amended 2026-12-16: 10 s slot-wait deadline, 10 min
+timeout memory) reviewed 2026-12-16: no Blocking.
+
+**Why it was clean:** every queue mutation (`acquireSlot`, `expire`,
+`releaseSlot`) is actor-isolated and removes the waiter from `waiting`
+before resuming it, so the continuation is resumed once; the timer `Task`
+inherits the actor, so it cannot run before `withCheckedContinuation`'s body
+has appended the waiter, even with a zero wait.
+
+**How to apply (next builder PR, e.g. #536 on `runChild`):**
+
+- The suite's slot tests only cover "all waiters expire" and "nobody waits".
+  The grant-vs-expiry race near the deadline needs a scratch probe: a
+  `ZZScratchProbe` suite in `Tests/CumulusCoreTests`, `.copy(milliseconds: 20)`
+  fake, concurrency 2, 40 stored PNGs x 2 requests each, `slotWait` of
+  0/1/20/40/80/160 ms, three rounds; assert every outcome is nil or
+  `.slotWaitTimedOut`, `builder.load == (0, 0, 0, 0)`, and fake `count` lines
+  == variant files on disk. Runs in about 1 s with
+  `--filter "ZZScratchProbe535|VariantBuilderTests"` through the M5 gate.
+  Under parallel test load a "20 ms" fake child takes well over 100 ms, so
+  small waits build almost nothing; 160 ms is where grants and expiries mix.
+- `rememberTimeout`'s expired-entry filter is behaviourally redundant with
+  its soonest-first eviction (expired entries are the soonest); only
+  `load.rememberedTimeouts` could observe it. A surviving mutant there is
+  equivalent, not a test gap.
+- Places that restate builder failure behaviour and go stale: the
+  `docs/adr/README.md` index title for 0084 ("no negative cache"),
+  `AttachmentMiddleware`'s type doc, `VariantBuilder`'s type doc, and
+  `.claude/skills/cumulus-conventions/SKILL.md` (~line 1200).
+- The reviewer's own constraints forbid report files even when the caller
+  asks for `docs/reviews/pr-N.md`: return inline, name the path.
+
+Related: [[cumulus-review-workflow]], [[cumulus-process-wait-probes]].

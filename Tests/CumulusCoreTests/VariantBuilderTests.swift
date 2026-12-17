@@ -39,6 +39,8 @@ struct VariantBuilderTests {
     /// temporary root and the builder pointed at a fresh fake in `mode`.
     private func withFake(
         _ mode: FakeVips.Mode, timeout: Duration = .seconds(30), concurrency: Int = 2,
+        slotWait: Duration = .seconds(10), retryAfterTimeout: Duration = .seconds(600),
+        rememberedTimeouts: Int = 64,
         _ body: (Application, String, FakeVips) async throws -> Void
     ) async throws {
         let fake = try FakeVips()
@@ -47,7 +49,9 @@ struct VariantBuilderTests {
         let app = try await Application.make(.testing)
         do {
             let root = try app.cumulus.attachments.configureTemporaryRoot(variants: BuilderVariant.self)
-            try app.cumulus.attachments.useFakeVips(fake, timeout: timeout, concurrency: concurrency)
+            try app.cumulus.attachments.useFakeVips(
+                fake, timeout: timeout, concurrency: concurrency, slotWait: slotWait,
+                retryAfterTimeout: retryAfterTimeout, rememberedTimeouts: rememberedTimeouts)
             _ = try app.testing()
             try await body(app, root, fake)
         } catch {
@@ -103,6 +107,9 @@ struct VariantBuilderTests {
             #expect(peaks.count == 6)
             #expect(peaks.max() == 2, "\(peaks)")
             #expect(try keyDirectoryContents(root, image.key).count == 7)
+            let builder = try #require(app.cumulus.attachments.configuration).builder
+            let load = await builder.load
+            #expect(load == (0, 0, 0, 0), "\(load)")
         }
     }
 
@@ -132,12 +139,6 @@ struct VariantBuilderTests {
             }
             #expect(gone, "pid \(pid) still exists")
             #expect(try keyDirectoryContents(root, image.key) == ["original.png"])
-
-            // Not cached as a failure: with a working vips the same URL builds.
-            try fake.write(.copy())
-            let response = try await app.testing().sendRequest(.GET, url)
-            #expect(response.status == .ok)
-            #expect(try keyDirectoryContents(root, image.key) == ["limit-w100-webp80.webp", "original.png"])
         }
     }
 
@@ -153,6 +154,9 @@ struct VariantBuilderTests {
                 #expect(fake.lines("count").count == attempt)
                 #expect(try keyDirectoryContents(root, image.key) == ["original.png"])
             }
+            let builder = try #require(app.cumulus.attachments.configuration).builder
+            let load = await builder.load
+            #expect(load.rememberedTimeouts == 0)
         }
     }
 
@@ -227,6 +231,223 @@ struct VariantBuilderTests {
             #expect(fake.lines("count").count == 1)
             #expect(try keyDirectoryContents(root, image.key) == ["limit-w100-webp80.webp", "original.png"])
             _ = try? await first.value
+        }
+    }
+
+    // MARK: Slot wait and timeout memory (#535, ADR 0084 amended 2026-12-16)
+
+    /// Waits until `fake` has `count` lines in `pids`; fails the test after
+    /// 30 s rather than hanging.
+    private func waitForPids(_ fake: FakeVips, _ count: Int) async throws {
+        let started = ContinuousClock.now
+        while fake.lines("pids").count < count, ContinuousClock.now - started < .seconds(30) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(
+            fake.lines("pids").count >= count, "\(fake.lines("pids").count) of \(count) children started")
+    }
+
+    /// Ends every hung child the fake started.
+    private func killHung(_ fake: FakeVips) {
+        for line in fake.lines("pids") {
+            if let pid = pid_t(line) { kill(pid, SIGKILL) }
+        }
+    }
+
+    /// What the builder says about one variant: `nil` when it built.
+    private func outcome(
+        _ builder: VariantBuilder, _ variant: BuilderVariant, _ key: AttachmentKey
+    ) async -> VariantBuildError? {
+        do throws(VariantBuildError) {
+            try await builder.build(variant.transform, key: key, original: .png)
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    @Test("a hung variant does not stall builds of other variants beyond the slot wait")
+    func aHungVariantDoesNotStallOthersPastTheDeadline() async throws {
+        try await withFake(
+            .hangOn(specs: ["limit-w100-webp80", "limit-w200-webp80"]), slotWait: .milliseconds(50)
+        ) {
+            app, root, fake in
+            defer { killHung(fake) }
+            let image = try await storePNG(app)
+            let builder = try #require(app.cumulus.attachments.configuration).builder
+            let a = Task {
+                try await app.testing().sendRequest(.GET, image.url(BuilderVariant.a).description).status
+            }
+            let b = Task {
+                try await app.testing().sendRequest(.GET, image.url(BuilderVariant.b).description).status
+            }
+            try await waitForPids(fake, 2)
+
+            let c = image.url(BuilderVariant.c).description
+            #expect(try await app.testing().sendRequest(.GET, c).status == .serviceUnavailable)
+            // No child ran for c, and a and b were still building when c was answered.
+            #expect(fake.lines("count").count == 2)
+            let during = await builder.load
+            #expect(during == (2, 0, 2, 0), "\(during)")
+
+            killHung(fake)
+            #expect(try await a.value == .internalServerError)
+            #expect(try await b.value == .internalServerError)
+            let after = await builder.load
+            #expect(after == (0, 0, 0, 0), "\(after)")
+            // A slot-wait failure is not remembered, and both slots came back.
+            #expect(try await app.testing().sendRequest(.GET, c).status == .ok)
+        }
+    }
+
+    @Test("the slot queue's deadline fires, and leaves no build orphaned or counted twice")
+    func theSlotQueueDeadlineFires() async throws {
+        try await withFake(.hangOn(specs: ["limit-w100-webp80"]), concurrency: 1, slotWait: .milliseconds(50))
+        {
+            app, root, fake in
+            defer { killHung(fake) }
+            let image = try await storePNG(app)
+            let builder = try #require(app.cumulus.attachments.configuration).builder
+            let key = image.key
+            let a = Task { await outcome(builder, .a, key) }
+            try await waitForPids(fake, 1)
+
+            // Three variants and a second request for one of them.
+            let waited = await withTaskGroup(of: VariantBuildError?.self) { group in
+                for variant in [BuilderVariant.b, .c, .d, .d] {
+                    group.addTask { await outcome(builder, variant, key) }
+                }
+                return await group.reduce(into: []) { $0.append($1) }
+            }
+            #expect(waited.count == 4)
+            #expect(waited.allSatisfy { $0 == .slotWaitTimedOut }, "\(waited)")
+            #expect(fake.lines("count").count == 1)
+            let during = await builder.load
+            #expect(during == (1, 0, 1, 0), "\(during)")
+
+            killHung(fake)
+            if case .signalled(9, _) = await a.value {} else { Issue.record("a: expected .signalled(9)") }
+            let after = await builder.load
+            #expect(after == (0, 0, 0, 0), "\(after)")
+            for variant in [BuilderVariant.b, .c] {
+                let status = try await app.testing().sendRequest(.GET, image.url(variant).description).status
+                #expect(status == .ok)
+            }
+        }
+    }
+
+    @Test("a timed-out variant is not rebuilt within the period")
+    func aTimedOutVariantIsNotRebuiltWithinThePeriod() async throws {
+        try await withFake(
+            .hangOn(specs: ["limit-w100-webp80"]), timeout: .seconds(1),
+            retryAfterTimeout: .seconds(60)
+        ) { app, root, fake in
+            defer { killHung(fake) }
+            let image = try await storePNG(app)
+            let builder = try #require(app.cumulus.attachments.configuration).builder
+            #expect(await outcome(builder, .a, image.key) == .timedOut)
+            try await waitForPids(fake, 1)
+            #expect(fake.lines("pids").count == 1)
+
+            let url = image.url(BuilderVariant.a).description
+            let statuses = try await withThrowingTaskGroup(of: HTTPStatus.self) { group in
+                for _ in 0..<9 {
+                    group.addTask { try await app.testing().sendRequest(.GET, url).status }
+                }
+                return try await group.reduce(into: []) { $0.append($1) }
+            }
+            #expect(statuses == Array(repeating: .serviceUnavailable, count: 9))
+            #expect(await outcome(builder, .a, image.key) == .timedOutRecently)
+            #expect(fake.lines("pids").count == 1)
+            #expect(fake.lines("count").filter { $0.contains("limit-w100-webp80") }.count == 1)
+            let load = await builder.load
+            #expect(load.running == 0 && load.rememberedTimeouts == 1, "\(load)")
+            // The memory is per variant.
+            let other = try await app.testing().sendRequest(.GET, image.url(BuilderVariant.b).description)
+            #expect(other.status == .ok)
+        }
+    }
+
+    @Test("a timed-out variant is tried again after the period")
+    func aTimedOutVariantIsTriedAgainAfterThePeriod() async throws {
+        try await withFake(
+            .hangOn(specs: ["limit-w100-webp80"]), timeout: .seconds(1),
+            retryAfterTimeout: .milliseconds(100)
+        ) { app, root, fake in
+            defer { killHung(fake) }
+            let image = try await storePNG(app)
+            let builder = try #require(app.cumulus.attachments.configuration).builder
+            #expect(await outcome(builder, .a, image.key) == .timedOut)
+            try await Task.sleep(for: .milliseconds(150))
+            #expect(await outcome(builder, .a, image.key) == .timedOut)
+            try await waitForPids(fake, 2)
+            #expect(fake.lines("pids").count == 2)
+        }
+    }
+
+    @Test("the timeout memory is bounded: the entry that expires soonest goes")
+    func rememberedTimeoutsAreBounded() async throws {
+        try await withFake(
+            .hangOn(specs: ["limit-w100-webp80", "limit-w200-webp80", "limit-w300-webp80"]),
+            timeout: .seconds(1), concurrency: 1, retryAfterTimeout: .seconds(60),
+            rememberedTimeouts: 2
+        ) { app, root, fake in
+            defer { killHung(fake) }
+            let image = try await storePNG(app)
+            let builder = try #require(app.cumulus.attachments.configuration).builder
+            for variant in [BuilderVariant.a, .b, .c] {
+                #expect(await outcome(builder, variant, image.key) == .timedOut)
+            }
+            #expect(await builder.load.rememberedTimeouts == 2)
+            #expect(await outcome(builder, .b, image.key) == .timedOutRecently)
+            #expect(await outcome(builder, .c, image.key) == .timedOutRecently)
+            // a, the oldest, was dropped.
+            #expect(await outcome(builder, .a, image.key) == .timedOut)
+            try await waitForPids(fake, 4)
+            #expect(fake.lines("pids").count == 4)
+        }
+    }
+
+    @Test("grants and expiries mix without losing a slot")
+    func grantsAndExpiriesMixWithoutLosingASlot() async throws {
+        for wait in [0, 1, 20, 40, 80, 160] {
+            try await withFake(
+                .copy(milliseconds: 20), concurrency: 2, slotWait: .milliseconds(wait)
+            ) { app, root, fake in
+                var keys: [AttachmentKey] = []
+                for _ in 0..<40 { keys.append(try await storePNG(app).key) }
+                let builder = try #require(app.cumulus.attachments.configuration).builder
+                var built = 0
+                for round in 0..<3 {
+                    // Two requests for each key's variant, which coalesce.
+                    let outcomes = await withTaskGroup(of: VariantBuildError?.self) { group in
+                        for key in keys {
+                            for _ in 0..<2 { group.addTask { await outcome(builder, .a, key) } }
+                        }
+                        return await group.reduce(into: []) { $0.append($1) }
+                    }
+                    #expect(outcomes.count == 80)
+                    #expect(
+                        outcomes.allSatisfy { $0 == nil || $0 == .slotWaitTimedOut },
+                        "wait \(wait) ms, round \(round): \(outcomes)")
+                    let load = await builder.load
+                    #expect(load == (0, 0, 0, 0), "wait \(wait) ms, round \(round): \(load)")
+                    // Every child that ran left its variant, and the next round starts clean.
+                    var onDisk = 0
+                    for key in keys {
+                        let path = DiskLayout(root: root).publicDirectory(for: key) + "limit-w100-webp80.webp"
+                        if FileManager.default.fileExists(atPath: path) {
+                            onDisk += 1
+                            try FileManager.default.removeItem(atPath: path)
+                        }
+                    }
+                    built += onDisk
+                    #expect(
+                        fake.lines("count").count == built,
+                        "wait \(wait) ms, round \(round): \(fake.lines("count").count) children, \(built) variants"
+                    )
+                }
+            }
         }
     }
 }
