@@ -49,8 +49,9 @@ implementer must keep in the code comments):
   afterwards is answered with the original or any variant, whatever is still
   on disk, whichever process built or purged it, and whatever a crash left.
   This half alone satisfies criterion 1. (A request already past its `stat`
-  when the purge lands can still be answered; that is true of the original
-  itself today and is not changed.)
+  when the purge lands can still be answered with the file, or fail with a
+  500 when Vapor's own `stat` or open finds the file gone; that is true of
+  the original too, and #558 tracks it.)
 - **Disk guarantee: the builder and the purge, by write-then-look.** The
   purge *unlinks the original, then lists the directory and removes what it
   lists*. The builder *renames the variant in, then looks for the original,
@@ -440,8 +441,9 @@ Existing tests that change: only `VipsCommandTests` line 12's sample string
   Not measured; they precede a file stream and are far below it. Do not add
   a cache.
 - **A request in flight at the purge** (past its `stat`, before the stream
-  opens) can still be answered, or fail to open the file. Same as the
-  original today; out of scope.
+  opens) can still be answered with the file, or fail with a 500 when
+  Vapor's own `stat` or open finds the file gone. The same is true of the
+  original; #558 tracks it, out of scope here.
 - **Review focus.** This is privacy-adjacent (a deleted image must stop
   being served). The reviewer should check the middleware rule and the
   purge order first: those two lines are the whole serving guarantee.
@@ -452,3 +454,28 @@ medium — about six small source edits and one new fake mode, no new API and
 no migration, but the correctness argument is a concurrency protocol across
 processes and it is privacy-adjacent, so it wants the careful (security)
 review route even though the diff is small.
+
+## Post-review amendment (2026-12-17)
+
+The owner chose to fix two of the review's non-blocking findings
+(PR #551, issuecomment-7808275144) before handoff. Nothing else changes.
+
+1. **The test window.** In `aTimedOutBuildOfAPurgedImageIsNotRemembered`
+   (`Tests/CumulusCoreTests/VariantBuilderTests.swift`), raise the child
+   timeout from `.seconds(1)` to `.seconds(5)`. The purge must land before
+   the child is killed; 1 s is too short when the test task is starved under
+   load. The test now takes about 5 s. Change nothing else in the test.
+2. **The 500 wording.** The ADR 0084 amendment of 2026-12-17 is on this
+   branch and not yet merged, so edit it in place (no new dated amendment).
+   Replace the sentence "A request already past its `stat` when the purge
+   lands can still be answered, as for the original itself before this
+   amendment." with wording that says such a request can still be answered
+   with the file, or fail with a 500 when Vapor's own `stat` or open finds
+   the file gone; that is true of the original too, and #558 tracks it.
+   Make the same correction in this plan's two sentences on it (the serving
+   guarantee and the "request in flight" risk).
+3. **Ledger.** Add an unticked box for #558 under #557 in
+   `docs/issues/m5/README.md`:
+   `- [ ] #558 — Gap: a request racing a purge answers 500 instead of 404 (found reviewing #536)`
+
+Non-goals: no code change for #558, and none for the review's nits.

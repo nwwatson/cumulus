@@ -550,7 +550,7 @@ struct VariantBuilderTests {
 
     @Test("a timed-out build of a purged image is not remembered")
     func aTimedOutBuildOfAPurgedImageIsNotRemembered() async throws {
-        try await withFake(.hangOn(specs: ["limit-w100-webp80"]), timeout: .seconds(1)) { app, root, fake in
+        try await withFake(.hangOn(specs: ["limit-w100-webp80"]), timeout: .seconds(5)) { app, root, fake in
             defer { killHung(fake) }
             let image = try await storePNG(app)
             let builder = try #require(app.cumulus.attachments.configuration).builder

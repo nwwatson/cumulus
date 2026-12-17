@@ -358,8 +358,9 @@ of 0069 (lazy, a CLI child, bounded, coalesced) is unchanged.
   variant, whatever is still on disk, whichever process built or purged, and
   whatever a crash left. A variant hit costs up to four more `stat` calls
   (not measured; they precede a file stream). A request already past its
-  `stat` when the purge lands can still be answered, as for the original
-  itself before this amendment.
+  `stat` when the purge lands can still be answered with the file, or fail
+  with a 500 when Vapor's own `stat` or open finds the file gone; that is
+  true of the original too, and #558 tracks it.
 - **The disk guarantee: write, then look.** The purge unlinks every type's
   original (not only the stored `contentType`'s: a rebuilt `Attachment` may
   carry a wrong one), then lists the directory and unlinks what it lists
