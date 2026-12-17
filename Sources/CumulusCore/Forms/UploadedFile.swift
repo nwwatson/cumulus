@@ -29,8 +29,9 @@ public struct UploadedFile: Decodable, Sendable {
     /// `/` or `\` dropped, NUL and control characters removed, cut to 255
     /// bytes of UTF-8, and `upload` when nothing is left or what is left is
     /// exactly `.` or `..`. It never names a file on disk. A `filename*=`
-    /// parameter (RFC 5987) is not decoded: its raw value is the name.
-    /// Browsers do not send one in a form.
+    /// parameter (RFC 5987) is not decoded: its raw value is the name when
+    /// the part sends no `filename=` after it; with both, Vapor keeps
+    /// whichever comes last. Browsers do not send one in a form.
     public let filename: String
 
     /// The part's `Content-Type` as the client sent it, or `nil`. Never

@@ -382,3 +382,10 @@ shipping logic changes, but there are nine items across about fifteen files,
 three new running-server rows whose Linux behaviour must be proven in a
 container, one owner decision, and one issue claim (`filename*`) that the
 source contradicts. It would stay medium if the owner chooses "refuse".
+
+## Amendment 1 (2026-12-16): review of PR #528
+
+The owner said "Fix it" to the review's Should Fix and its `filename*=` doc nit (review: https://github.com/nwwatson/cumulus/pull/528#issuecomment-7794169804). Nothing else changes.
+
+1. **The empty-spool check must prove a file was spooled.** `spoolContents` returns `[]` for a missing directory, and the directory is only created when a file part is spooled, so `#expect(spoolContents(spool).isEmpty)` also passes when nothing was ever written. In `MultipartRequestTests.droppedPartWayIsRefused`, add `#expect(FileManager.default.fileExists(atPath: spool))` beside the `isEmpty` check. In `longPartHeaderIs400`, add the same check only for rows where a file part is spooled before the refusal; if no row spools a file first, leave that test as is and say so in the report.
+2. **`UploadedFile.filename`'s doc on `filename*=`.** The raw `filename*=` value is the name only when the part sends no `filename=` after it; with both, Vapor keeps whichever comes last. Reword the public doc to say so, matching the internal comment in `Reader.begin()`.

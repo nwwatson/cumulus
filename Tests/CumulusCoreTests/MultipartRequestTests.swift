@@ -482,6 +482,10 @@ struct MultipartRequestTests {
                 }
             }
             #expect(log.all.count == (row == "a header just under 16 KiB" ? 3 : 0))
+            if row != "a header just under 16 KiB" {
+                // Every refused row spools the avatar before its long part.
+                #expect(FileManager.default.fileExists(atPath: spool))
+            }
             #expect(spoolContents(spool).isEmpty)
             // The server still answers.
             try await tester.test(.GET, "/avatars") { response in #expect(response.status == .ok) }
@@ -541,6 +545,7 @@ struct MultipartRequestTests {
                 }
             }
             #expect(log.all.isEmpty)
+            #expect(FileManager.default.fileExists(atPath: spool))
             #expect(spoolContents(spool).isEmpty)
             // The server still answers.
             try await tester.test(.GET, "/avatars") { response in #expect(response.status == .ok) }
