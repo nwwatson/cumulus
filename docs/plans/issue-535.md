@@ -453,3 +453,16 @@ already probed on both toolchains. What keeps it above low is that the slot
 accounting must be exactly right under actor reentrancy and that the tests
 must prove ordering without wall-clock bounds. It would be high only if
 per-request deadlines were chosen.
+
+## Amendment after review (2026-12-16, PR #542)
+
+The owner approved fixing the review's non-blocking findings and nits (review: https://github.com/nwwatson/cumulus/pull/542#issuecomment-7795471259). No behaviour changes.
+
+1. In `docs/adr/README.md`, change the index title for 0084: replace "no negative cache" with "timeouts remembered and the slot wait bounded (amended 2026-12-16)". This is the index, not the ADR body.
+2. In `Tests/CumulusCoreTests/VariantBuilderTests.swift`, add a committed test, `grantsAndExpiriesMixWithoutLosingASlot`. It uses a `.copy(milliseconds: 20)` fake vips, concurrency 2, 40 stored PNGs with 2 coalesced requests each, and `slotWait` values of 0, 1, 20, 40, 80 and 160 ms, three rounds each. It asserts that:
+   - every outcome is a success or `.slotWaitTimedOut`;
+   - `builder.load` returns to all zeros after each round;
+   - the fake's `count` lines equal the variant files on disk.
+   It must not assert any wall-clock bound, and it should run in about 1 s. If it proves flaky or slow under the parallel gate, cut the rounds or the counts rather than add timing assertions.
+3. Reflow the long doc line at `Sources/CumulusCore/Storage/VariantBuildError.swift:3`.
+4. Add a one-line comment at `VariantBuilder.swift` where the timer `Task` is created (about line 213). It says the timer is isolated to the actor, so it cannot run until `acquireSlot` suspends, which is after the waiter is appended.
