@@ -1,41 +1,53 @@
 ---
 name: cumulus-scoped-reexport-probes
-description: Reviewing a scoped `@_exported import struct` re-export from CumulusData (PR #541 / issue #537, ADR 0086 `Attachment`) — read-only swiftc recipe, the all-names probe for "no other name visible", and the silent-shadow consequence the ADR must record before merge
+description: Reviewing PR #373 (#362, ADR 0060, `@_exported import struct MongoKitten.ObjectId` in CumulusData) — the two-build differential probe using the main checkout's older .build, what a scoped re-export does and does not leak, and the facts the ADR understated
 metadata:
   type: project
 ---
 
-PR #541 (#537, ADR 0086, 2026-12-16): no Blocking. CumulusData gains
-`@_exported import struct CumulusCore.Attachment` beside ADR 0060's
-`ObjectId`, so a template header can name `Attachment`.
+PR #373 (#362, ADR 0060), reviewed 2026-12-10 on Swift 6.4.2 macOS: no
+Blocking. The fix removes the "'BSON' was not imported by this file"
+warning for a real compiled template, not only an app file.
 
-**Recipe (seconds, no gate, no Sources edit):** a bash wrapper in the
-scratchpad that reproduces `CompileFailTests.typecheckArguments` (`-I
-.build/debug`, `-I .build/debug/Modules`, every module map) and runs
-`swiftc -typecheck` on scratch files. For Swift Testing add `-F
-$(xcrun --show-sdk-platform-path)/Developer/Library/Frameworks -I
-…/Developer/usr/lib -plugin-path <toolchain>/lib/swift/host/plugins/testing`
-(in zsh pass the flags with `${=X}`); with the plugin path `@Test` expands.
+**Cheapest counterfactual: the main checkout's `.build`.**
+`/Users/…/cumulus/.build/debug` usually holds an older `master` build, so a
+"before" module exists without mutating Sources. A bash script that rebuilds
+`CompileFailTests.typecheckArguments` for a given root (`-I debug`, `-I
+debug/Modules`, the three module-map globs) typechecks one probe file
+against both builds in about two seconds each. Check the main checkout's
+`git log -1` and the module's mtime first; it is only a fair "before" when
+the changed line is absent there.
 
-**"No other name becomes visible" probe:** grep every `^public
-(struct|class|enum|actor|protocol|typealias)` name in the source module,
-alias each in one file that imports the *template* import set (Foundation,
-CumulusData, CumulusView — the repo fixture imports only CumulusData), and
-`comm` the `cannot find type` set against the list. 64 names, 63 not found.
+**What a scoped `@_exported import struct M.X` leaks (probed, both builds):**
+- Top-level type names: only `X`. `Document`, `Primitive`, `MongoDatabase`,
+  `Binary`, `Timestamp`, `BSONEncoder`, `MongoCollection`, `MongoCluster`,
+  `ConnectionSettings`, `Null` all stay "cannot find type".
+- Global operator functions do not come through (`"age" > 5` is still a
+  String/Int error; the same line under `import MongoKitten` yields
+  `Document`, which is the control that makes the probe non-vacuous).
+- **The module names do come through as qualifiers**: `BSON.ObjectId` and
+  `MongoKitten.ObjectId` compile; `BSON.Document` says "no type named
+  'Document' in module 'BSON'".
+- Under `-enable-upcoming-feature MemberImportVisibility`, `id.hexString`
+  was an error before and compiles after, so the re-export also future-proofs
+  member access.
+- **Shadowing across modules** (the #192 trap again, see
+  [[cumulus-type-name-pin-probes]]): a file that imports CumulusData and a
+  module declaring its own public `ObjectId` resolves the bare name to
+  BSON's, silently. "An app type of that name still wins" is true only
+  inside the declaring module, not in a `@testable import App` test file.
 
-**The finding that recurs with scoped re-exports** (see
-[[cumulus-type-name-pin-probes]]): the scoped name silently beats any other
-module's whole-module import. Beside `import Testing`, `Attachment.record`
-fails as "type 'Attachment' has no member 'record'"; generated app tests
-import both modules. The PR body said so, the ADR did not.
+**Facts worth reusing:**
+- The diagnostic is a warning only for internal stored properties. A
+  `public` stored property (`public let a: [ObjectID: Int]`) was already a
+  hard error before the fix. An ADR that says "a later compiler may make it
+  an error" understates it.
+- `-warnings-as-errors` exits 0 with this warning printed, so any
+  must-compile pin has to read stderr for `warning:`.
+- `expectCompileFailure`'s positive control is still status-only.
+- Pointer notes in older ADRs (`*(ADR 00NN: …)*`) have precedent in 0032,
+  0041, 0042; do not flag them as edits to an accepted record.
+- `FieldPath` resolves with only CumulusData imported because CumulusData
+  declares its own (ADR 0024), not because the driver's leaks.
 
-**Why:** an ADR cannot be edited after acceptance-and-merge, so an omitted
-consequence is only fixable in the PR that adds the ADR.
-
-**How to apply:** for every new re-export, probe the bare name beside
-Testing and beside a scratch `-emit-module` library declaring the same name,
-and check the new ADR's collisions paragraph states the result. Grade it
-Should Fix, not a nit, while the ADR is still unmerged. Linux leg was not
-run for #541 (sibling-target source, unlike `ObjectId`'s package source).
-
-Related: [[cumulus-doc-contract-review]], [[golden-review-verification]].
+Related: [[cumulus-doc-contract-review]], [[cumulus-design-adr-review]].
