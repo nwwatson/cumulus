@@ -19,9 +19,11 @@ import Vapor
 /// - a spec outside the registered variant set: 404;
 /// - a registered spec not on disk: built by ``VariantBuilder`` with `vips`
 ///   and then served (ADR 0069 decision 6, ADR 0084). A build past the
-///   timeout is 503; any other failed build is logged with the key, the
-///   spec and vips' stderr and answers the 500 page. Nothing is left on
-///   disk either way, and the next request tries again;
+///   timeout is 503, and that variant is 503 without a new build for ten
+///   minutes; so is a build that waited ten seconds for a build slot. Any
+///   other failed build is logged with the key, the spec and vips' stderr
+///   and answers the 500 page. Nothing is left on disk in any case, and the
+///   next request tries again (except as above);
 /// - in development and testing with no working `vips` (checked once): the
 ///   original with `no-cache`, logged once per process. Elsewhere boot has
 ///   already refused a registered variant set without `vips`.
@@ -82,7 +84,17 @@ struct AttachmentMiddleware: AsyncMiddleware {
                 try await builder.build(transform, key: served.key, original: original)
             } catch .timedOut {
                 request.logger.error(
-                    "Variant \(transform.spec) of attachment \(served.key) was not built: vips ran past \(builder.settings.timeout) and was killed"
+                    "Variant \(transform.spec) of attachment \(served.key) was not built: vips ran past \(builder.settings.timeout) and was killed; it is not tried again for \(builder.settings.retryAfterTimeout)"
+                )
+                return Response(status: .serviceUnavailable)
+            } catch .slotWaitTimedOut {
+                request.logger.warning(
+                    "Variant \(transform.spec) of attachment \(served.key) was not built: no build slot came free within \(builder.settings.slotWait) (\(builder.settings.concurrency) run at once)"
+                )
+                return Response(status: .serviceUnavailable)
+            } catch .timedOutRecently {
+                request.logger.debug(
+                    "Variant \(transform.spec) of attachment \(served.key) was not built: vips timed out on it within the last \(builder.settings.retryAfterTimeout)"
                 )
                 return Response(status: .serviceUnavailable)
             } catch {

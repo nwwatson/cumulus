@@ -71,3 +71,22 @@ Read or reasoned, **not run** unless marked; re-check before citing.
   in a new extends-record plus dated `*Amended …*` pointer notes in the parent ADR.
 - From memory of image_processing (unverified): its vips `thumbnail` sharpens by default and its
   saver does not strip metadata.
+
+## Variant builder limits (#535, 2026-12-16)
+
+- **Deadline on the queued build, not on each request.** An actor slot queue of identified
+  waiters (`id` + `CheckedContinuation<Bool, Never>`), a `Task.sleep` timer per waiter that calls
+  an actor-isolated `expire(id)`, remove-before-resume in both grant and expire: probed under
+  `-swift-version 6 -warnings-as-errors` on 6.4.4 and 6.2.4 (noble). Per-request timers are what
+  create "requester gone, build still counted" states; avoid them.
+- A slot-wait failure needs its own error case: reusing `.timedOut` makes the middleware log
+  "vips ran past 30 s and was killed" for a build that never started a child.
+- Builder tests prove order by state (an internal `load` snapshot, fake-vips `pids`/`count`
+  lines), end hung children with `kill(pid, SIGKILL)` and keep the child timeout long; a fake mode
+  that hangs by spec avoids rewriting the script mid-test (#531 ETXTBSY).
+- `VariantBuilderSettings` is built at three test call sites (AttachmentBootTests,
+  AttachmentServingTests, VipsTestSupport): add fields as defaulted init parameters.
+- SKILL.md (~line 1204) restates the builder's failure behaviour; ADR 0084 behaviour changes
+  make it stale. Next free ADR after this session: 0086.
+- #536 owns `runChild` (rename, scratch cleanup, purge race, stale `*.tmp.*`).
+- Heavy commands go through `/Users/nwwatson/Projects/full-stack-vapor/.m5-gate/run-gated.sh <issue> <cmd>`.
