@@ -878,7 +878,7 @@ dozen shared pins another session is editing at the same time.
 
 - The owner approved this plan with the defaults for every open question
   except 3 (the inline image's owner), which stays open and is a ledger line.
-- The `RenderedForm` gap is cumulus#526.
+- The `RenderedForm` gap was filed as cumulus#526, then closed as a duplicate of #527 (ADR in #533).
 - After reading #448's PR (prose-swift#57), the owner chose its position for
   `attachments.configure`: after `FileMiddleware`, with the same comment, so
   the seeds' `/uploads/*.png` keep serving until #449/#450. Side effect 1

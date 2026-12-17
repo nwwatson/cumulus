@@ -473,7 +473,6 @@ Already folded into the facts above and into the drafts:
 
 **Wave 3: ports pulled by wave 2.**
 - [x] #447 (20-port-site-settings-admin) — nwwatson/prose-swift#56
-- [ ] #526 — Gap: `RenderedForm` cannot read an upload form (multipart, file input); #447–#450 pin field names until it lands (not blocking; found planning #447)
 - [ ] prose-swift: the seeded inline image `/uploads/inline-diagram.png` has no owning issue; it stops serving once #450 moves storage above `FileMiddleware` (found in #447)
 - [x] #448 (21-port-newsletter-settings-and-email-branding)
 - [ ] #449 (22-port-admin-profile-and-avatar)
