@@ -29,7 +29,10 @@
 #
 # Knobs (env vars, all optional):
 #   CUMULUS_LINUX_MEMORY  --memory for the container (default 4g)
-#   CUMULUS_LINUX_JOBS    adds `-j N` to `swift build` (digits only)
+#   CUMULUS_LINUX_JOBS    `-j N` for `swift build` (digits only; default 4,
+#                         because a cold cumulus build at SwiftPM's default
+#                         of one job per CPU was OOM-killed at 4g on a
+#                         10-CPU VM; set it empty for SwiftPM's default)
 #   CUMULUS_*             every other CUMULUS_* variable is passed through;
 #                         CUMULUS_TEST_MONGO_URL has localhost/127.0.0.1
 #                         rewritten to host.docker.internal (unset means
@@ -105,7 +108,7 @@ fi
 [ "$CLEAN" = 0 ] || [ "$DROP" = 0 ] || die "--clean and --drop cannot be combined"
 
 MEMORY="${CUMULUS_LINUX_MEMORY:-4g}"
-JOBS="${CUMULUS_LINUX_JOBS:-}"
+JOBS="${CUMULUS_LINUX_JOBS-4}"
 case "$JOBS" in
   *[!0-9]*) die "CUMULUS_LINUX_JOBS must be digits only; got '$JOBS'" ;;
 esac
@@ -325,8 +328,14 @@ EOF
 
 STARTED=1
 set +e
+# In the background, then `wait`: bash runs a trap only after a foreground
+# child returns, and inside the container Ctrl-C reaches `bash -c`, not the
+# build or test it is running, so a foreground `docker run` kept going until
+# the test command finished on its own. A trapped INT/TERM interrupts `wait`
+# at once; the EXIT trap's `docker rm -f` then stops the container.
 docker run --name "$VOLUME" --init --memory "$MEMORY" -v "$VOLUME:/work" -w "$WORKDIR" \
-  "${ENVARGS[@]}" "$IMAGE" bash -c "$RUN" linux-check "$JOBS" "${TEST_CMD[@]}"
+  "${ENVARGS[@]}" "$IMAGE" bash -c "$RUN" linux-check "$JOBS" "${TEST_CMD[@]}" &
+wait "$!"
 status=$?
 set -e
 exit "$status"
