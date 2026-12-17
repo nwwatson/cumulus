@@ -53,3 +53,26 @@ Facts probed for #362 (2026-12-10, Swift 6.4.2 macOS + 6.2.4 noble).
 
 Related: [[swiftc-probe-method]], [[public-type-naming-facts]],
 [[reprobe-issue-claims]], [[policy-scan-tests]].
+
+## Second scoped re-export: `Attachment` (#537, ADR 0086, 2026-12-16)
+
+Probed on Swift 6.4.4 (macOS) with a scratch module holding only
+`@_exported import struct CumulusCore.Attachment`. Re-check before citing.
+
+- A scoped re-export outranks a whole-module import: beside `import
+  Testing`, bare `Attachment` resolves to CumulusCore's type, with no
+  ambiguity error. Two whole-module imports are ambiguous (see
+  [[cumulus-attachment-storage-facts]]). A file that meant Testing's type
+  by the bare name changes meaning silently.
+- The qualifier works without importing the module (`CumulusCore.Attachment`),
+  and no other CumulusCore name comes through.
+- A new `@_exported` line always moves the exact-list pin in
+  `DriverBoundaryTests` ("the only re-export…"), and a new compiled golden
+  moves `expectedMirroredCount` in `CompiledGoldenTests`.
+- `Attachment` has no public memberwise initializer. A test outside
+  CumulusCore builds one by JSON decoding (key is 32 lowercase hex).
+- Cheap probe recipe: `swiftc -emit-module` a one-line shim module against
+  the worktree's `.build/out/Products/Debug`, then `-typecheck` consumers
+  with `-I` the shim. Seconds, no package rebuild. Swift Testing needs
+  `-F $(xcrun --show-sdk-platform-path)/Developer/Library/Frameworks`; its
+  macros do not load that way, so check names only.

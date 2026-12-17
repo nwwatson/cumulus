@@ -1,5 +1,9 @@
 import MongoKitten
 
+// ADR 0086: re-export the one name, so a template header can write
+// `@template(image: Attachment)`; a generated file imports CumulusData but not
+// CumulusCore (ADR 0051), where `Attachment` is declared.
+@_exported import struct CumulusCore.Attachment
 // ADR 0060: re-export the one name, so `ObjectId`'s `Hashable` conformance
 // (declared in BSON, which a plain import does not pass on) reaches files that
 // import only CumulusData. Swift 6.4 warns about a stored `[ObjectID: …]`

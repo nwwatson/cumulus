@@ -22,7 +22,7 @@ struct CompiledGoldenParityTests {
     /// The number of mirrored copies, pinned so a discovery that resolves
     /// nothing reports red instead of running zero parameterised cases. Bump it
     /// when a copy is deliberately added or removed.
-    static let expectedMirroredCount = 34
+    static let expectedMirroredCount = 35
 
     static let testsRoot = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // CumulusViewTests
@@ -186,6 +186,23 @@ struct CompiledGoldenRenderTests {
 
         #expect(html.contains("<p>Ada</p>"))
         #expect(html.contains("<p>after the epoch</p>"))
+    }
+
+    /// ADR 0086: CumulusData re-exports `Attachment`, so a prop names it,
+    /// optional or not, without the generated file importing CumulusCore.
+    @Test("a template names Attachment in a prop")
+    func attachmentPropRenders() throws {
+        let json =
+            #"{"key":"0123456789abcdef0123456789abcdef","filename":"a.png","contentType":"image/png","byteSize":1}"#
+        let image = try JSONDecoder().decode(Attachment.self, from: Data(json.utf8))
+
+        let without = CodegenAttachmentProp(image: image, fallback: nil).renderedHTML()
+        #expect(without.contains(#"src="/uploads/0123456789abcdef0123456789abcdef/original.png""#))
+        #expect(without.contains(#"alt="a.png""#))
+        #expect(!without.contains("<p>"))
+
+        let with = CodegenAttachmentProp(image: image, fallback: image).renderedHTML()
+        #expect(with.contains("<p>a.png</p>"))
     }
 
     @Test("an optional prop left nil renders no conditional block")
