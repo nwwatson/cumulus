@@ -343,8 +343,9 @@ Every generated file imports `Foundation`, `CumulusData` and `CumulusView`
 — a fixed set, no `@import` directive (ADR 0051) — so a template names
 `Date`, `Calendar` or `ObjectID` directly: take the controller's batched
 `[ObjectID: Identity]` map as a prop rather than pre-resolving it into a
-helper struct. A target that applies the plugin must link CumulusData (the
-`Cumulus` product does).
+helper struct. A template also names `Attachment` (CumulusCore's), which
+CumulusData re-exports as that one name (ADR 0086). A target that applies the plugin must link CumulusData
+(the `Cumulus` product does).
 
 ## ODM idioms (CumulusData, see ADR 0001 and ADR 0013)
 

@@ -1,0 +1,13 @@
+1:1 template      1:11 "image: Attachment, fallback: Attachment?"
+1:52 text          "\n<!-- CumulusData re-exports Attachment (ADR 0086): a prop names it, optional or not -->\n<img src="
+3:10 interpolation "image.url"
+3:23 text          " alt="
+3:28 interpolation "image.filename"
+3:46 text          ">\n"
+4:1 directive     @if "let fallback = fallback"
+4:29 blockOpen
+4:30 text          "\n  <p>"
+5:6 interpolation "fallback.filename"
+5:27 text          "</p>\n"
+6:1 blockClose
+6:2 text          "\n"
