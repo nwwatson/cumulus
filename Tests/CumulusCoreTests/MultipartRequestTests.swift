@@ -15,7 +15,8 @@ private struct AvatarDraft: Decodable, Sendable {
 }
 
 /// Logs what an action saw: whether the body was collected in memory, and
-/// the decoded file with its spool file's state.
+/// the decoded file with its spool file's state, including whether the spool
+/// name is 32 hex digits and free of the client's filename.
 private func logForm(_ req: Request, _ action: String) throws(FormError) -> AvatarDraft {
     req.adminLog("\(action) data=\(req.body.data == nil ? "nil" : "set")")
     let draft = try req.form(AvatarDraft.self)
@@ -28,9 +29,10 @@ private func logForm(_ req: Request, _ action: String) throws(FormError) -> Avat
         .intValue
     let spoolName = URL(fileURLWithPath: file.spoolPath).lastPathComponent
     let stem = URL(fileURLWithPath: file.filename).deletingPathExtension().lastPathComponent
+    let hex32 = spoolName.utf8.count == 32 && spoolName.utf8.allSatisfy("0123456789abcdef".utf8.contains)
     req.adminLog(
         "name=\(draft.name) file=\(file.filename) \(file.byteCount) spooled=\(size == file.byteCount)"
-            + " inSpool=\(file.spoolPath.hasPrefix(spool)) nameFree=\(!spoolName.contains(stem))")
+            + " inSpool=\(file.spoolPath.hasPrefix(spool)) hex32=\(hex32) nameFree=\(!spoolName.contains(stem))")
     return draft
 }
 
@@ -134,6 +136,9 @@ private func withUploadRoutes<R: RouteDefinition>(
 }
 
 /// A form with a name, a file of `size` bytes of `A` and `extra` parts.
+/// The filename's stem holds letters that are not hex digits: `logForm`
+/// looks for it in the spool name, which is random hex, and a hex stem
+/// such as `ada` turns up there by chance (#530).
 private func avatarForm(
     name: String = "Ada", size: Int = 100, before: [MultipartFixture.Part] = [],
     after: [MultipartFixture.Part] = []
@@ -141,7 +146,7 @@ private func avatarForm(
     MultipartFixture.body(
         before + [
             MultipartFixture.text("name", name),
-            MultipartFixture.file("avatar", filename: "ada.png", bytes: Array(repeating: 65, count: size)),
+            MultipartFixture.file("avatar", filename: "portrait.png", bytes: Array(repeating: 65, count: size)),
         ] + after)
 }
 
@@ -239,7 +244,7 @@ struct MultipartRequestTests {
                 #expect(response.status == .seeOther)
             }
             #expect(log.all.count == 2)
-            #expect(log.all.last?.hasPrefix("name=Ada file=ada.png 100 spooled=true") == true)
+            #expect(log.all.last?.hasPrefix("name=Ada file=portrait.png 100 spooled=true") == true)
         }
     }
 
@@ -276,8 +281,8 @@ struct MultipartRequestTests {
     @Test(
         "_method in a multipart body reaches update or destroy, under the URL-encoded rules",
         arguments: [
-            ("patch", HTTPStatus.seeOther, ["update 7 data=set", "name=Ada file=ada.png 100"]),
-            ("PUT", .seeOther, ["update 7 data=set", "name=Ada file=ada.png 100"]),
+            ("patch", HTTPStatus.seeOther, ["update 7 data=set", "name=Ada file=portrait.png 100"]),
+            ("PUT", .seeOther, ["update 7 data=set", "name=Ada file=portrait.png 100"]),
             ("delete", .seeOther, ["destroy 7"]),
             ("bogus", .badRequest, []),
         ])
@@ -344,7 +349,7 @@ struct MultipartRequestTests {
             #expect(
                 log.all == [
                     "update 7 data=nil",
-                    "name=Ada file=ada.png 1500000 spooled=true inSpool=true nameFree=true",
+                    "name=Ada file=portrait.png 1500000 spooled=true inSpool=true hex32=true nameFree=true",
                     "index",
                 ])
             #expect(spoolContents(spool).isEmpty)
@@ -572,7 +577,7 @@ struct MultipartRequestTests {
                 #expect(response.status == .ok)
             }
             #expect(log.all.count == 3)
-            #expect(log.all[1].hasPrefix("name=Ada file=ada.png 1100000 spooled=true"))
+            #expect(log.all[1].hasPrefix("name=Ada file=portrait.png 1100000 spooled=true"))
             #expect(spoolContents(spool).isEmpty)
         }
     }
@@ -617,7 +622,7 @@ struct MultipartRequestTests {
             #expect(
                 log.all == [
                     "create data=nil",
-                    "name=Ada file=ada.png 3000000 spooled=true inSpool=true nameFree=true",
+                    "name=Ada file=portrait.png 3000000 spooled=true inSpool=true hex32=true nameFree=true",
                     "index",
                 ])
             #expect(spoolContents(spool).isEmpty)
@@ -636,7 +641,7 @@ struct MultipartRequestTests {
             }
             #expect(
                 log.all == [
-                    "create data=set", "name=boom file=ada.png 100 spooled=true inSpool=true nameFree=true",
+                    "create data=set", "name=boom file=portrait.png 100 spooled=true inSpool=true hex32=true nameFree=true",
                 ])
             #expect(spoolContents(spool).isEmpty)
             try await app.testing().test(
@@ -645,7 +650,7 @@ struct MultipartRequestTests {
                 #expect(response.status == .seeOther)
             }
             #expect(log.all.count == 4)
-            #expect(log.all[3].hasSuffix("spooled=true inSpool=true nameFree=true"))
+            #expect(log.all[3].hasSuffix("spooled=true inSpool=true hex32=true nameFree=true"))
             #expect(spoolContents(spool).isEmpty)
         }
     }
