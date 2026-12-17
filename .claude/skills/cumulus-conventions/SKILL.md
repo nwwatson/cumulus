@@ -1127,7 +1127,7 @@ try await mailer.digest(subscriber, posts: posts)?.deliverLater(on: req.queue) /
 ## Attachments (CumulusCore and CumulusData, ADR 0069 and ADR 0082)
 
 #437 landed Disk storage, public and private attachments, the `/uploads/`
-middleware and `attach`; #438 adds the `vips` variant builder. Rails
+middleware and `attach`; #438 the `vips` variant builder (ADR 0084). Rails
 analogue: Active Storage (`has_one_attached`, `ActiveStorage::Blob`, the
 Disk service, `rails_blob_path`, `send_blob_stream`, `purge_later`), with
 no callbacks and no `blobs` collection.
@@ -1194,15 +1194,33 @@ return try await req.attachments.download(file)
   reach a path. URLs are `/uploads/<key>/original.<ext>` and
   `/uploads/<key>/<spec>.<ext>`, served `inline` with `nosniff`, immutable
   outside development and testing. A spec outside the registered enum is
-  a 404. Until #438, a registered variant not on disk serves the original
-  in development and testing and is a 503 elsewhere.
+  a 404.
+- **Variants are built lazily** (Rails' `variant(...).processed` on first
+  view): a registered variant not on disk is made by running `vips
+  thumbnail` as a child process (never a linked library), at most two at
+  once, coalesced per variant, killed after 30 s. A timeout is a 503; any
+  other failed build (truncated original, vips error) is logged with key,
+  spec and stderr and answers the 500 page; nothing partial is ever left,
+  and the next request tries again. Variants drop EXIF/GPS/ICC (sRGB
+  first), apply EXIF orientation, and an animated GIF gives its first
+  frame. The child's environment is four fixed variables, none of the
+  server's secrets.
+- **vips is a deploy dependency:** `libvips-tools` in the runtime image,
+  `brew install vips` on macOS. Outside development and testing, boot is
+  refused (`AttachmentError.vipsUnavailable`) when a variant set is
+  registered and `vips --version` does not run (`assets` exempt). In
+  development and testing without vips, a variant URL serves the original
+  with `no-cache`.
 - Files live under the root: `public/`, `private/` and `tmp/uploads/`
   (the upload spool, swept at `serve` boot). Never under `public/` of the
   app: `FileMiddleware` would serve private files.
 - A rich-text image: `Attachment(rebuiltFrom: reference)` (nil for a bad
   key or type), then `await req.attachments.exists(image)` before rendering.
 - In tests: `try app.cumulus.attachments.configureTemporaryRoot()` (or
-  `(variants:)`) — a fresh temp root removed at shutdown. Test files write
+  `(variants:)`) — a fresh temp root removed at shutdown. Framework tests
+  that build real variants skip without vips (`.enabled(…) { await
+  TestVips.isAvailable() }`) and run in the `swift:6.2-noble` container;
+  builder behaviour is tested with a fake `vips` script, never skipped. Test files write
   the type as **`CumulusCore.Attachment`**: Swift Testing has its own
   `Attachment`, and the bare name is ambiguous there.
 

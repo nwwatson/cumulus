@@ -453,7 +453,10 @@ Already folded into the facts above and into the drafts:
 - [ ] #502 — multipart reader follow-ups from the #490 review (after 09)
 - [x] #437 (10-core-attachments-and-storage)
 - [ ] prose-swift: the `uploads` volume moves to `/app/storage` in `compose.yaml` and the `Dockerfile` (#437's criterion; carried by #450, backup in #477)
-- [ ] #438 (11-risk-image-variants-with-vips)
+- [x] #438 (11-risk-image-variants-with-vips) — the `vips` variant builder; probe and numbers in `docs/demos/m5/image-variants/`; spellings and results in ADR 0084
+- [ ] prose-swift: the runtime image adds `libvips-tools` and the README documents `brew install vips` (#438's finding; carried by #450)
+- [ ] #529 — Gap: a generated app logs every boot refusal twice (Vapor's `execute()` already reports it; found by #438's probe)
+- [ ] #530 — Chore: MultipartRequestTests' `nameFree` check fails by chance (the stem "ada" is hex; found running #438's suite)
 - [x] #439 (12-core-json-and-bearer-auth) — ADR 0070 built; spellings in ADR 0081
 - [ ] prose-swift: `app/models/Session.swift:40` records `req.clientIP` instead of `req.remoteAddress?.ipAddress`, as `cumulus g auth` now does (follow-up from #439; issue not yet filed)
 - [x] #440 (13-core-websocket-turbo-streams)

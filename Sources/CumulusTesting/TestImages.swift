@@ -131,6 +131,67 @@ package enum TestImages {
         return bytes
     }
 
+    /// `jpeg` with an EXIF `APP1` segment inserted after its `FF D8`: what a
+    /// phone photo carries and a variant must not keep (#438). The segment is
+    /// a little-endian TIFF block whose first IFD holds `orientation` (tag
+    /// `0x0112`), `marker` as the Artist (`0x013B`) and a pointer
+    /// (`0x8825`) to a GPS IFD holding a latitude of 51° 30′ N.
+    package static func jpegWithExif(_ jpeg: [UInt8], orientation: UInt16, marker: String) -> [UInt8] {
+        var bytes = Array(jpeg.prefix(2))
+        bytes += exifSegment(orientation: orientation, marker: marker)
+        bytes += jpeg.dropFirst(2)
+        return bytes
+    }
+
+    /// The `APP1` segment ``jpegWithExif(_:orientation:marker:)`` inserts.
+    package static func exifSegment(orientation: UInt16, marker: String) -> [UInt8] {
+        // Built a statement at a time, as `pngHeader` is: Swift 6.2 does not
+        // finish type-checking a long `+` chain of arrays.
+        var artist = Array(marker.utf8)
+        artist += [0]
+        // Offsets are from the start of the TIFF header: 8 bytes of header,
+        // then IFD0 (a count, three 12-byte entries, the next-IFD offset).
+        let artistOffset = 8 + 2 + 3 * 12 + 4
+        let gpsOffset = (artistOffset + artist.count + 1) / 2 * 2
+        let latitudeOffset = gpsOffset + 2 + 2 * 12 + 4
+        var tiff: [UInt8] = Array("II".utf8)
+        tiff += littleEndian(42, bytes: 2)
+        tiff += littleEndian(8, bytes: 4)
+        tiff += littleEndian(3, bytes: 2)
+        tiff += ifdEntry(tag: 0x0112, type: 3, count: 1, value: UInt32(orientation))
+        tiff += ifdEntry(tag: 0x013B, type: 2, count: UInt32(artist.count), value: UInt32(artistOffset))
+        tiff += ifdEntry(tag: 0x8825, type: 4, count: 1, value: UInt32(gpsOffset))
+        tiff += littleEndian(0, bytes: 4)
+        tiff += artist
+        tiff += [UInt8](repeating: 0, count: gpsOffset - tiff.count)
+        // The GPS IFD: GPSLatitudeRef "N" (inline) and GPSLatitude, three
+        // rationals after it.
+        tiff += littleEndian(2, bytes: 2)
+        tiff += ifdEntry(tag: 0x0001, type: 2, count: 2, value: UInt32(UInt8(ascii: "N")))
+        tiff += ifdEntry(tag: 0x0002, type: 5, count: 3, value: UInt32(latitudeOffset))
+        tiff += littleEndian(0, bytes: 4)
+        for degrees: UInt32 in [51, 30, 0] {
+            tiff += littleEndian(degrees, bytes: 4)
+            tiff += littleEndian(1, bytes: 4)
+        }
+        var segment: [UInt8] = [0xFF, 0xE1]
+        segment += bigEndian16(UInt16(2 + 6 + tiff.count))
+        segment += Array("Exif".utf8)
+        segment += [0, 0]
+        segment += tiff
+        return segment
+    }
+
+    /// One 12-byte little-endian IFD entry; `value` is the value itself
+    /// when it fits in four bytes, else the offset of its data.
+    private static func ifdEntry(tag: UInt16, type: UInt16, count: UInt32, value: UInt32) -> [UInt8] {
+        var bytes = littleEndian(UInt32(tag), bytes: 2)
+        bytes += littleEndian(UInt32(type), bytes: 2)
+        bytes += littleEndian(count, bytes: 4)
+        bytes += littleEndian(value, bytes: 4)
+        return bytes
+    }
+
     /// `RIFF`, the little-endian RIFF `size`, `WEBP`, then the first chunk's
     /// FourCC `chunk` and its little-endian `chunkSize`.
     private static func riff(size: UInt32, chunk: String, chunkSize: UInt32) -> [UInt8] {

@@ -22,6 +22,12 @@ import Vapor
 ///   `tmp/uploads/`, or boot throws
 ///   ``AttachmentError/rootNotWritable(root:reason:)``. A write, not
 ///   `access(2)`, which answers yes for root on a read-only mount;
+/// - with storage configured and a variant set registered, `vips --version`
+///   is run (found on `PATH`, at most 5 s, the thread blocked meanwhile:
+///   milliseconds in practice), or boot throws
+///   ``AttachmentError/vipsUnavailable(reason:environment:)`` (ADR 0069
+///   decision 6, ADR 0084 decisions G1 and G9). `assets` is exempt: the
+///   image's build stage has no vips by design;
 /// - with an upload route and no storage, boot throws
 ///   ``AttachmentError/uploadRouteWithoutStorage(method:path:environment:)``.
 ///
@@ -42,6 +48,9 @@ struct AttachmentBootHandler: LifecycleHandler {
         {
             if let configuration {
                 try Self.checkWritable(configuration.layout)
+                if !configuration.transforms.isEmpty {
+                    try Self.checkVips(configuration.builder, environment: environment.name)
+                }
             } else if let route = application.storage[FirstUploadRouteKey.self] {
                 throw AttachmentError.uploadRouteWithoutStorage(
                     method: route.method, path: route.path, environment: environment.name)
@@ -101,6 +110,34 @@ struct AttachmentBootHandler: LifecycleHandler {
         if let failure {
             throw AttachmentError.rootNotWritable(root: layout.root, reason: "\(probe): \(failure)")
         }
+    }
+
+    /// Runs `vips --version` as `builder` would find it, or throws
+    /// ``AttachmentError/vipsUnavailable(reason:environment:)``.
+    static func checkVips(_ builder: VariantBuilder, environment: String) throws {
+        let settings = builder.settings
+        guard let executable = settings.resolveExecutable() else {
+            throw AttachmentError.vipsUnavailable(
+                reason: "no executable named vips was found on PATH", environment: environment)
+        }
+        let outcome = ChildCommand.runBlocking(
+            executable, arguments: ["--version"],
+            environment: VipsCommand.environment(temporaryDirectory: builder.layout.temporaryDirectory),
+            timeout: settings.versionTimeout)
+        let reason: String
+        switch outcome {
+        case .exited(status: 0):
+            return
+        case .exited(let status):
+            reason = "\(executable) --version exited with status \(status)"
+        case .signalled(let signal):
+            reason = "\(executable) --version was ended by signal \(signal)"
+        case .timedOut:
+            reason = "\(executable) --version did not answer within \(settings.versionTimeout)"
+        case .spawnFailed(let failure):
+            reason = failure
+        }
+        throw AttachmentError.vipsUnavailable(reason: reason, environment: environment)
     }
 
     /// Removes everything in `spool`; a missing spool is nothing to do.
