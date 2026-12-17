@@ -380,3 +380,10 @@ comments, and one test file; the design is fixed by ADR 0089 and the parser
 behaviour is already probed on both platforms. The label `complexity:high`
 reflected the undesigned API; with the ADR accepted, only the security test
 table needs care.
+
+## Amendment 2026-12-17: review fixes (owner-approved)
+
+From the review on PR #555. These are comment and doc-comment changes only; behaviour and tests do not change.
+
+1. In `Request+Back.swift`, the `///` rule 1 says that a `Referer` with a raw `[`, `]`, `|`, `^` or `\` in the path or query is not followed: strict parsing refuses it. Example: a hand-written link such as `?tag[]=a`. Links built with `RoutePath.query(_:)`, and GET forms, are percent-encoded and unaffected.
+2. A `//` comment on the first-byte guard and the `\` arm of the path check marks them as deliberate defence in depth. Strict parsing already refuses a raw `\`, but they stay in case the parser changes.

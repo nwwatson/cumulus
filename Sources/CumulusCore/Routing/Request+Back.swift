@@ -27,7 +27,11 @@ extension Request {
     ///    RFC 3986) as an absolute URL whose scheme, without case, is
     ///    `http` or `https`. A relative (`/x`), scheme-relative
     ///    (`//evil.example`), malformed or repeated `Referer` is not
-    ///    followed; Rails follows a relative one.
+    ///    followed; Rails follows a relative one. Strict parsing also refuses
+    ///    a raw `[`, `]`, `|`, `^` or `\` in the path or query, so a
+    ///    hand-written link such as `?tag[]=a` is not followed. Links built
+    ///    with `RoutePath.query(_:)`, and GET forms, are percent-encoded and
+    ///    unaffected.
     /// 2. Its host equals the host of the request's single `Host` header,
     ///    compared without case and ignoring any port. No `Host` header
     ///    means the fallback.
@@ -59,6 +63,9 @@ extension Request {
         else { return fallback }
         let path = components.percentEncodedPath.isEmpty ? "/" : components.percentEncodedPath
         let bytes = Array(path.utf8)
+        // Defence in depth: strict parsing already refuses a raw `\`, but
+        // the first-byte guard and the `\` arm below stay in case the
+        // parser changes.
         guard bytes[0] == UInt8(ascii: "/") else { return fallback }
         if bytes.count > 1, bytes[1] == UInt8(ascii: "/") || bytes[1] == UInt8(ascii: "\\") {
             return fallback
