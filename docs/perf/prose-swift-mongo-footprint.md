@@ -69,18 +69,26 @@ data handles 571 -> 9,648, 4 databases / 96 collections / 268 indexes left.
 
 ## Results, full `bin/check`
 
-To be filled in by the full before/after pair (not run with this change):
+The owner chose (2026-12-17) not to spend a gate slot on a full "before"
+run. The before column cites earlier gates on the same suite instead; the
+161-test table above is the like-for-like comparison. The after run is
+prose-swift `issue-563-mongo-footprint` (`b719ec1`) against cumulus
+`origin/master`, on a fresh `mongo:8` with `--memory 6g`, sampled every 2 s.
 
-| | before | after |
+| | before (earlier gates) | after (full run, 2026-12-17) |
 |---|---|---|
-| tests / suites / skipped | | |
-| total connections created | | |
-| peak current connections | | |
-| databases / collections at end | | |
-| peak `mem.resident` / `docker stats` | | |
-| peak data handles | | |
+| tests / suites / skipped | 1,328 / 115 / Stripe only (prose-swift#65's gate; same tree as `ace1337`) | 1,336 / 117 / Stripe only (+8 tests in 2 new suites) |
+| total connections created | about 2,000 | 1,262 |
+| peak current connections (sampled) | — | 73 |
+| databases / collections at end | up to 61 databases (`mongo-473`, 2.8 GiB) | 1 / 4 (`prose_swift_test`) |
+| peak `mem.resident` / `docker stats` | about 4 GiB; OOM-killed at a 4 GiB cap (#473), more OOM kills in prose-swift#47 and #60 | 807 MB / 1,157 MiB |
+| peak data handles | — | 12,026 |
+| WiredTiger cache, peak | — | 30 MB |
 
-Expected remainder after a full run: `prose_swift_test`, written by
+`mem.resident` is under the ~1 GiB target. `docker stats` also counts memory
+the kernel holds for the container (page cache) and reads 13% over it.
+
+The remainder after the full run is as expected: `prose_swift_test`, written by
 `AppTests` and `ScopeTests` through `VaporTesting.withApp(configure:)`, which
 never passes through `SiteTestDatabase`. A run interrupted before its suites
 end leaves its databases until the next run with the same suffix drops them
