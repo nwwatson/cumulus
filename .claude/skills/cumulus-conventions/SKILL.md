@@ -643,6 +643,12 @@ private key).
   303, `.invalid(render(PostsNew(…)))` is a 422. A plain page does not compile.
   Never hand-build a `Response` for this. `notice:`/`alert:` on
   `.redirect` become the flash for the next rendered page.
+- Redirect back (ADR 0089; Rails `redirect_back fallback_location:`):
+  `.redirect(to: req.back(or: Routes.root.path()), notice: "…")`, or as
+  `orRedirect:` of `.stream`. It follows only a single absolute `http(s)`
+  `Referer` whose host is the `Host` header's (no case, port ignored), and
+  only its path and query; anything else, and any test request without
+  `Host` and `Referer` headers, gets the fallback. Never read `Referer` yourself.
 - Turbo Streams (ADR 0063; Rails: `respond_to` with `format.turbo_stream`
   and a `format.html` redirect): return
   `.stream(.append("comments", CommentRow(…)), orRedirect: Routes.posts.path(post.slug))`.
