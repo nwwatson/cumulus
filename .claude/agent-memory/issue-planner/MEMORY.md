@@ -73,3 +73,4 @@
 - [Port settings upload facts](project_port_settings_upload_facts.md) — #448: storage shadows legacy /uploads/ files, writable /app/storage, no app-built ValidationErrors, humanized embedded names.
 - [Port first attachment use](project_port_first_attachment_use_facts.md) — #447: `configure` 404s legacy `/uploads/` files, prod needs a writable root, RenderedForm refuses multipart.
 - [Aggregation facts](project_aggregation_facts.md) — MongoKitten stage list (no expression API), `$group` null / `$count` empty / `$dateTrunc` server facts, KeyPath overload-pair wording ("no exact matches"), `Swift.max` trap in Collection types, new-file placement under parallel sessions (#480).
+- [Port upload form facts](project_port_upload_form_facts.md) — #450: RenderedForm refuses multipart, storage owns /uploads/, shared autosave script, 413 vs 422, seeds and store.
