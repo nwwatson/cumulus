@@ -884,3 +884,28 @@ dozen shared pins another session is editing at the same time.
   the seeds' `/uploads/*.png` keep serving until #449/#450. Side effect 1
   above (legacy uploads 404) no longer applies; `bin/demo-m1` keeps its
   `/uploads/og-default.png` row.
+
+## Amendment 2: review fixes (2026-12-16, owner-approved)
+
+From the review of prose-swift#56 (Should Fix 1-4 and two nits):
+
+1. **Toggle label.** `app/views/components/admin/toggle.html`: clicking the
+   label must flip the checkbox once. Drop `for` from the label (or move to
+   `change->toggle#render` on the checkbox), keeping the switch and the
+   submitted value in step. A test pins the label markup. Record the
+   divergence from Prose (inherited bug fixed) in README "Where it differs".
+2. **Stripe from `app.stripe`.** Remove `stripeSecret`/`stripePublishable`
+   from `IntegrationKeys` (keep the three AI flags); the payments line reads
+   a `Bool` derived from `req.application.stripe` (#457's `StripeSettings`),
+   never the struct itself, in the template. The settings test helper also
+   calls `configureStripe(app) { environment[$0] }` so the no-key-in-HTML
+   marker reaches the object that holds the secret. Drop the Stripe rows
+   from `IntegrationKeysTests`.
+3. **Stale text.** `app/seeds/DevUploads.swift` (seeded files serve via
+   FileMiddleware), README Settings and `IntegrationKeys.swift` doc (#457
+   already reads the Stripe keys and puts them in compose/.env.example).
+4. **TODOs.** Comment on cumulus#460 (webhook URL literal in
+   `SettingsController.swift`) and #470 (exports link in `edit.html`); the
+   exports TODO becomes a template comment that does not ship in the HTML.
+5. **Docs nit.** `///` on `edit`, `page`, `validations`, `imageModel`,
+   `aiMaxTokens`.
