@@ -450,7 +450,7 @@ Already folded into the facts above and into the drafts:
 **Wave 2: framework builds, as each ADR lands.**
 - [x] #436 (09-core-multipart-forms)
 - [x] #230 — `_method` from multipart bodies (closed by 09)
-- [ ] #502 — multipart reader follow-ups from the #490 review (after 09)
+- [x] #502 — multipart reader follow-ups from the #490 review (after 09)
 - [x] #437 (10-core-attachments-and-storage)
 - [ ] prose-swift: the `uploads` volume moves to `/app/storage` in `compose.yaml` and the `Dockerfile` (#437's criterion; carried by #450, backup in #477)
 - [x] #438 (11-risk-image-variants-with-vips) — the `vips` variant builder; probe and numbers in `docs/demos/m5/image-variants/`; spellings and results in ADR 0084
