@@ -460,6 +460,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #531 — Chore: Linux test runs can fail with ETXTBSY when a test runs a script it just wrote (DevRunnerTests, FakeVips; found running #438's suite in noble)
 - [x] #535 — Gap: a slow-failing variant build holds build slots and the slot wait has no deadline (found reviewing #532; ADR 0084 amended 2026-12-16)
 - [x] #527 — Gap: `RenderedForm` reads an upload form (found planning #450; blocks the forms of #450, #447, #448, #449; #526 is a duplicate) — ADR 0085 accepted
+- [x] #537 — Gap: a template cannot name `Attachment` in its header (found building #450) — ADR 0086
 - [x] #439 (12-core-json-and-bearer-auth) — ADR 0070 built; spellings in ADR 0081
 - [ ] prose-swift: `app/models/Session.swift:40` records `req.clientIP` instead of `req.remoteAddress?.ipAddress`, as `cumulus g auth` now does (follow-up from #439; issue not yet filed)
 - [x] #440 (13-core-websocket-turbo-streams)
@@ -473,10 +474,13 @@ Already folded into the facts above and into the drafts:
 - [ ] #515 — Gap (needs-adr): ODM top-N grouped counts and/or field projection; the top-post lists of #455 and #456 load whole documents (not blocking; found planning #456)
 
 **Wave 3: ports pulled by wave 2.**
-- [ ] #447 (20-port-site-settings-admin)
+- [x] #447 (20-port-site-settings-admin) — nwwatson/prose-swift#56
+- [ ] #539 — prose-swift: the admin toggle switch never updates `aria-checked` and has no accessible name (inherited from Prose; found reviewing #447)
+- [ ] prose-swift: the seeded inline image `/uploads/inline-diagram.png` has no owning issue; it stops serving once #450 moves storage above `FileMiddleware` (found in #447)
 - [x] #448 (21-port-newsletter-settings-and-email-branding)
 - [ ] #449 (22-port-admin-profile-and-avatar)
 - [ ] #450 (23-port-featured-image-upload-and-variants)
+- [ ] prose-swift: the seeds store `og-default.png` as `SiteSetting.defaultOGImage` (#447 dropped the path field and left it nil; carried by #450)
 - [ ] #255 — the Lexxy editor (after 10, 16, 25)
 - [ ] #463 (36-port-rest-api-v1)
 - [ ] #465 (38-port-passkeys)

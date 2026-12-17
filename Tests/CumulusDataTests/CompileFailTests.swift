@@ -39,6 +39,8 @@ import Testing
 /// `objectid-keyed-stored-property.swift` (#362, ADR 0060) is the second, and
 /// `driver-document-not-reexported.swift` pins that the one re-exported name,
 /// `ObjectId`, brings no other driver name with it.
+/// `attachment-only-name-from-core.swift` (#537, ADR 0086) pins the same for
+/// the one re-exported CumulusCore name, `Attachment`.
 ///
 /// The suite is `.serialized` so at most one compiler per suite runs at a
 /// time (with `PublicTypeNameTests`, two at once) and the compilers do not
@@ -138,6 +140,17 @@ struct CompileFailTests {
         try await Self.expectCompileFailure(
             fixture: "driver-document-not-reexported.swift",
             naming: ["cannot find type 'Document' in scope"]
+        )
+    }
+
+    @Test(
+        "no CumulusCore name but Attachment comes with CumulusData",
+        .enabled("swiftc is not available") { await CompileFailTests.swiftcRuns }
+    )
+    func noCoreNameButAttachmentComesWithCumulusData() async throws {
+        try await Self.expectCompileFailure(
+            fixture: "attachment-only-name-from-core.swift",
+            naming: ["cannot find type 'PrivateAttachment' in scope"]
         )
     }
 
