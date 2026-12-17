@@ -70,3 +70,4 @@
 - [Port taxonomy and picker facts](project_port_taxonomy_and_picker_facts.md) — id arrays render in stored order, repeated-name test helper limit, `<template>` compiles, JS lib imports, RequireAdmin, ADR numbers (#444).
 - [Port navigation facts](project_port_navigation_facts.md) — #446: stale "no arrays" form doc, reorder endpoint needs no gap, public-layout RequestLocal sites, ObjectId ties only per second; RequireAdmin came from #444.
 - [Port outbound HTTP facts](project_port_outbound_http_facts.md) — AHC via `import Vapor` vs product, dnsOverride, ENCRYPTION_KEY fallout, autosave header, Rails commit facts (#469).
+- [Port settings upload facts](project_port_settings_upload_facts.md) — #448: storage shadows legacy /uploads/ files, writable /app/storage, no app-built ValidationErrors, humanized embedded names.

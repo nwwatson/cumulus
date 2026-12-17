@@ -482,6 +482,70 @@ struct MultipartRequestTests {
                 }
             }
             #expect(log.all.count == (row == "a header just under 16 KiB" ? 3 : 0))
+            if row != "a header just under 16 KiB" {
+                // Every refused row spools the avatar before its long part.
+                #expect(FileManager.default.fileExists(atPath: spool))
+            }
+            #expect(spoolContents(spool).isEmpty)
+            // The server still answers.
+            try await tester.test(.GET, "/avatars") { response in #expect(response.status == .ok) }
+        }
+    }
+
+    /// #502: bodies refused part-way, after a spooled file, on a running
+    /// server. Each is over 1 MB, so it is read in several chunks, and its
+    /// `Content-Length` is under the route's limit, so only the reader can
+    /// refuse it: the text cap after the file, a parser syntax error with
+    /// 2 MB still to come, or the end check on a body cut short.
+    @Test(
+        "a stream refused part-way after a spooled file leaves no file, and the server still answers",
+        arguments: [
+            "413: 1.2 MiB of text after a 1 MB file, 3 MB in all",
+            "400: a syntax error after a 1 MB file, 2 MB still to come", "400: a 2 MB body cut 5 bytes short",
+        ])
+    func droppedPartWayIsRefused(row: String) async throws {
+        let closing = Array("--x--\r\n".utf8)
+        let bytes: [UInt8]
+        switch row {
+        case "413: 1.2 MiB of text after a 1 MB file, 3 MB in all":
+            let bio = MultipartFixture.text("bio", String(repeating: "a", count: 1_258_291))
+            let unpadded = avatarForm(
+                size: 1_000_000, after: [bio, MultipartFixture.file("other", bytes: [])])
+            bytes = avatarForm(
+                size: 1_000_000,
+                after: [
+                    bio,
+                    MultipartFixture.file(
+                        "other", bytes: Array(repeating: 67, count: 3_000_000 - unpadded.count)),
+                ])
+            #expect(bytes.count == 3_000_000)
+        case "400: a syntax error after a 1 MB file, 2 MB still to come":
+            // A delimiter followed by a byte that is neither CR nor `-`.
+            bytes =
+                Array(avatarForm(size: 1_000_000).dropLast(closing.count)) + Array("--xZ".utf8)
+                + Array(repeating: 67, count: 2_000_000)
+        default:
+            bytes = Array(avatarForm(size: 2_000_000).dropLast(5))
+        }
+        // Over one collected read, within the route's 4mb (4,194,304 bytes).
+        #expect(bytes.count > 1_000_000)
+        #expect(bytes.count <= 4_194_304)
+        try await withUploadRoutes(UploadRoutes.self) { app, log, spool in
+            let tester = try app.testing(method: .running(port: 0))
+            let browser = try await formTokenBrowser(tester)
+            try await tester.test(
+                .POST, "/avatars", headers: headerTokenHeaders(browser), body: ByteBuffer(bytes: bytes)
+            ) { response in
+                if row.hasPrefix("413") {
+                    #expect(response.status == .payloadTooLarge)
+                } else {
+                    #expect(response.status == .badRequest)
+                    let found = try reason(of: response)
+                    #expect(found == FormError.unreadable.reason)
+                }
+            }
+            #expect(log.all.isEmpty)
+            #expect(FileManager.default.fileExists(atPath: spool))
             #expect(spoolContents(spool).isEmpty)
             // The server still answers.
             try await tester.test(.GET, "/avatars") { response in #expect(response.status == .ok) }

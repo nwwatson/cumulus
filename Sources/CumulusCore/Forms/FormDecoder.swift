@@ -25,6 +25,9 @@ import Vapor
 /// the same code, and its file parts travel beside it. Only a top-level
 /// ``UploadedFile`` field reads a file part; a file part under any other
 /// field, or a text value under an `UploadedFile` field, is a type mismatch.
+/// A blank one of either is a blank value: an empty file input under an
+/// optional field of any type, or a blank text value under an
+/// `UploadedFile?` field, is nil.
 ///
 /// `package` so CumulusTesting's `RenderedForm.decode` calls this same
 /// function (ADR 0028 decision 2).
@@ -248,8 +251,10 @@ private struct Keyed<Key: CodingKey>: KeyedDecodingContainerProtocol {
 
     /// A blank value is nil. The synthesized `decodeIfPresent` asks this, so
     /// only an optional field reads a blank as nil; a required field calls
-    /// `decode` directly. An empty file input is nil too; a file sent under
-    /// the same name as a text value is not, so `decode` refuses the pair.
+    /// `decode` directly. An empty file input is nil too, for an optional
+    /// field of any type, and a blank text value is nil for `UploadedFile?`
+    /// as for any other; a file sent under the same name as a text value is
+    /// not, so `decode` refuses the pair.
     func decodeNil(forKey key: Key) throws -> Bool {
         if let file = files[key.stringValue] {
             guard !base.contains(key), case .emptyInput = file else { return false }

@@ -679,9 +679,10 @@ private key).
   - test with `let exports = app.cumulus.streams.record(.exports)`, run the
     job, then `try exports.received()` (a `RenderedTurboStreams`).
 - A form that updates or deletes POSTs to the member path with a hidden
-  `_method` field: `patch`, `put` or `delete`, in a URL-encoded body only.
-  The router reads it before any filter runs. Unknown value: 400. Action
-  not declared, or no `_method` where there is no `create`: 404.
+  `_method` field: `patch`, `put` or `delete`, in a URL-encoded body, or in
+  a multipart body on an upload route. The router reads it before any
+  filter runs. Unknown value: 400. Action not declared, or no `_method`
+  where there is no `create`: 404.
 - File uploads (ADR 0069, ADR 0079; Rails' `params[:post][:image]`): only a
   route declared with `.acceptingUploads(upTo: "10mb")` (on `Resources`,
   `Resource`, `PostRoute` or `Member`) reads `multipart/form-data`; its
