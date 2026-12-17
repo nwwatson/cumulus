@@ -158,3 +158,14 @@ mongosh; stub-probed swiftc 6.4.2 + 6.2-noble)**
   0046); the body stays untouched.
 - A caller-started `mongo:7` may be on `localhost:27017` in pipeline runs
   (it was for #392), unlike earlier planner sessions; check `docker ps`.
+
+**#410 (delete returns Bool, ADR 0067), verified 2026-12-15 on 6.4.2**
+- `@discardableResult` does not silence `try? await x.f()`: it fails with
+  `result of 'try?' is unused` under warnings-as-errors; `_ = try?` is
+  clean. Plain `try await` statements (also in a one-line `for` body) stay
+  clean. So giving any `Void` API a discardable result means grepping
+  every `try?` call site, in Cumulus and in prose-swift.
+- A `Sources/CumulusData` signature change with byte-identical generator
+  output does not trigger CLAUDE.md's generator-build rule, but that run
+  is the only build of generated apps against the new signature — plan it
+  as optional and reported.

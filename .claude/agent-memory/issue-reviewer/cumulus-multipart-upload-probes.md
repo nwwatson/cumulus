@@ -71,6 +71,18 @@ same questions come back.
   path, row 2 pins only the content type). NIO caps request headers
   (`headerOverflow`), so the boundary is bounded.
 
+- **r4 (dc491b1 coalesced body events + merge 8841e2e, reviewed after the
+  merge): clean, three nits.** `EventLog.listen(to:)`/`drain()` merge
+  adjacent body events; parts cannot merge because `onPartComplete` always
+  sits between them. In-place growth after `events.removeLast()` was shown
+  with a standalone `swiftc` replica (class-backed CoW struct counting
+  copies, 0 at `-Onone` and `-O`) — the way to check a uniqueness comment
+  when no package build is allowed. Unpinned: `drain()` dropping capacity.
+  `parseBody`'s first event shares the chunk's storage, so any binary file
+  (one CR per 256 bytes) is copied once per slice. ADR 0069:470 still says
+  "text parts plus one chunk". For a hand-resolved merge, `sort -u` each
+  parent's file against the merge and explain every missing line.
+
 **How to apply:** scratch suite in `Tests/CumulusCoreTests` using the shared
 `readMultipart`/`MultipartFixture`/`withSpoolDirectory` helpers, own
 `Resources(...).acceptingUploads` table (controller name gives the path:
@@ -81,3 +93,31 @@ through the gate throttle; ~3 min including the wait.
 
 Related: [[cumulus-form-decoding-probes]], [[cumulus-form-token-probes]],
 [[cumulus-review-workflow]].
+
+- **#528 (#502, reader follow-ups: `.`/`..` → `upload`, blank cross-type
+  shapes documented, `filename*`, drain capacity, three running-server
+  rows) no Blocking.** Reusable facts: `spoolContents` returns `[]` for a
+  missing directory and the spool directory is made lazily by
+  `createSpoolFile`, so "spool is empty" never proves a file was spooled;
+  ask for `fileExists(atPath: spool)` beside it. Vapor's `ContentDisposition`
+  keeps the *later* of `filename` and `filename*`. Every running-server test
+  that answers before the body is read takes ~10 s of wall time (cause not
+  verified; likely the shutdown grace on the unread connection). A drain or
+  capacity pin can be mutant-checked with a 12-line standalone `swiftc`
+  replica when source edits are forbidden. An issue criterion that states a
+  wrong fact ("read as a text part") is graded "met in substance" when the PR
+  pins the true behaviour through the real code and says so.
+
+- **#528 r2 (fe236d7, the `fileExists(atPath: spool)` checks + `filename*`
+  doc): clean.** What made the new check sound, to re-check if any of it
+  changes: `withSpoolDirectory` only builds a path (it does not make even the
+  parent), `withUploadRoutes` sets `uploadSpoolDirectory` without configuring
+  attachment storage, and `AttachmentBootHandler.checkWritable` (which does
+  make the spool) is skipped under `.testing`; so `createSpoolFile` is the
+  only maker. The reader slices each chunk at part completions, so a small
+  file part ahead of an over-long header is spooled before the refusal at
+  any chunking. A test that configures real storage would have the directory
+  from boot and the check would be vacuous there. `origin/master` moved 18
+  commits under the PR (#438, #457, #527); `git merge-tree --write-tree`
+  plus re-running the six-site sentence command on the merged tree was
+  enough to show no conflict.
