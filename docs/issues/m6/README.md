@@ -1,0 +1,62 @@
+# M6 — Cumulus Guides — ledger
+
+Added by the owner on 2026-12-17. Epic
+[#560](https://github.com/nwwatson/cumulus/issues/560), GitHub milestone 7.
+Acceptance (PRD §5): a reader on a clean machine follows Getting Started to
+a running blog without help, the site is published, and every guide sample
+builds in `bin/check`.
+
+**Not expanded yet.** M5 (#22) is still open, so per PLAN.md only this
+coarse checklist exists. `/expand-milestone 6 draft` writes the issue
+drafts here once M5 closes. The epic holds the reasoning: the Rails
+analogue, the compiled-samples divergence, and the known gaps.
+
+M6 is the one milestone not pulled by Prose. The guides pull it instead: a
+guide that cannot be written honestly files a `kind:gap` issue, the
+framework is fixed, and the guide continues (PRD §5).
+
+## Checklist
+
+**Planning**
+- [x] Add M6 to PRD §5, PLAN.md, the GitHub milestones and epic #560
+- [ ] Expand the epic into issues (`/expand-milestone 6`, after M5 closes)
+
+**Design first (`needs-adr`)**
+- [ ] ADR: guides toolchain (Markdown, compiled samples, site generation, hosting, API reference)
+- [ ] ADR: guide anatomy and house style
+
+**Site**
+- [ ] Site generator and layout (index, TOC, prev/next, highlighting)
+- [ ] Sample compilation in `bin/check`
+- [ ] Client-side search
+- [ ] Publish, and link the site from README.md
+
+**Guides**
+- [ ] Getting Started (blog, `cumulus new` → deploy)
+- [ ] Installing Cumulus
+- [ ] Models basics
+- [ ] Queries
+- [ ] Validations and callbacks
+- [ ] Writes
+- [ ] Indexes, migrations and seeds
+- [ ] The template language
+- [ ] Layouts, components, slots and imports
+- [ ] Forms
+- [ ] Non-HTML templates
+- [ ] Sanitizing HTML and rich text
+- [ ] Routing
+- [ ] Controllers
+- [ ] Sessions, flash, CSRF and auth
+- [ ] Turbo
+- [ ] Assets
+- [ ] Jobs
+- [ ] Mail
+- [ ] Attachments and image variants
+- [ ] Testing Cumulus apps
+- [ ] Security
+- [ ] The command line
+- [ ] Configuring Cumulus apps
+- [ ] Deploying
+
+**Close-out**
+- [ ] M6 demo: cold read-through of Getting Started, recorded in `docs/demos/m6/`
