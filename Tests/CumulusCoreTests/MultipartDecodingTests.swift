@@ -24,7 +24,13 @@ struct MultipartDecodingTests {
             (#"..\..\x.png"#, "x.png"),
             (#"C:\a\b.png"#, "b.png"),
             ("a/b/", "upload"),
-            ("..", ".."),
+            ("..", "upload"),
+            (".", "upload"),
+            ("a/..", "upload"),
+            (".\u{0}.", "upload"),
+            ("...", "..."),
+            (".png", ".png"),
+            ("..png", "..png"),
             ("a\u{0}b.png", "ab.png"),
             ("a\r\nb.png", "ab.png"),
             ("a\u{85}b\u{9F}c\u{7F}.png", "abc.png"),
@@ -259,6 +265,73 @@ struct MultipartDecodingTests {
         }
     }
 
+    /// #502: a blank text value for an `UploadedFile` field, and an empty
+    /// file input for a field of any other type, are each a blank value:
+    /// `nil` when optional, invalid when required. Documented on `req.form`.
+    @Test("a blank text part for a file field, or an empty file input for a text field, is nil when optional")
+    func blankCrossTypeShapesAreNil() async throws {
+        try await withSpoolDirectory { spool in
+            let blankText = [MultipartFixture.text("name", "Ada"), MultipartFixture.text("avatar", "")]
+            #expect(try await decodeMultipart(OptionalFileDraft.self, blankText, spool: spool).avatar == nil)
+            await #expect(throws: FormError.invalid(field: "avatar")) {
+                try await decodeMultipart(RequiredFileDraft.self, blankText, spool: spool)
+            }
+            #expect(spoolContents(spool).isEmpty)
+            // A URL-encoded body answers the same.
+            #expect(
+                try FormDecoder.decode(OptionalFileDraft.self, fromURLEncoded: "name=Ada&avatar=").avatar
+                    == nil)
+            #expect(throws: FormError.invalid(field: "avatar")) {
+                try FormDecoder.decode(RequiredFileDraft.self, fromURLEncoded: "name=Ada&avatar=")
+            }
+            let required = [MultipartFixture.text("title", "T"), MultipartFixture.text("featured", "1")]
+            let subtitle = try await decodeMultipart(
+                TextDraft.self, required + [MultipartFixture.emptyFile("subtitle")], spool: spool)
+            #expect(subtitle.subtitle == nil)
+            #expect(subtitle.title == "T")
+            let count = try await decodeMultipart(
+                TextDraft.self, required + [MultipartFixture.emptyFile("count")], spool: spool)
+            #expect(count.count == nil)
+            await #expect(throws: FormError.invalid(field: "title")) {
+                try await decodeMultipart(
+                    TextDraft.self,
+                    [MultipartFixture.text("featured", "1"), MultipartFixture.emptyFile("title")],
+                    spool: spool)
+            }
+            await #expect(throws: FormError.invalid(field: "featured")) {
+                try await decodeMultipart(
+                    TextDraft.self,
+                    [MultipartFixture.text("title", "T"), MultipartFixture.emptyFile("featured")],
+                    spool: spool)
+            }
+            #expect(spoolContents(spool).isEmpty)
+        }
+    }
+
+    /// #502: Vapor reads an RFC 5987 `filename*=` parameter into
+    /// `filename`, undecoded, so a part that has only that one is a file
+    /// part whose display name is the raw value.
+    @Test("a part with only filename*= is a file part named by the raw, undecoded value")
+    func filenameStarIsAFilePart() async throws {
+        try await withSpoolDirectory { spool in
+            let part = MultipartFixture.Part(
+                name: nil, filename: nil, contentType: "image/png", body: [1, 2, 3], hasDisposition: false,
+                extraHeaders: [
+                    #"Content-Disposition: form-data; name="avatar"; filename*=UTF-8''caf%C3%A9.png"#
+                ])
+            let body = try await readMultipart(MultipartFixture.body([part]), spool: spool)
+            defer { body.removeSpoolFiles() }
+            #expect(body.textParts.isEmpty)
+            guard case .file(let file) = body.files["avatar"] else {
+                Issue.record("no file part: \(String(describing: body.files["avatar"]))")
+                return
+            }
+            #expect(file.byteCount == 3)
+            #expect(file.filename == "UTF-8''caf%C3%A9.png")
+            #expect(spoolContents(spool).count == 1)
+        }
+    }
+
     @Test("an UploadedFile cannot be decoded from anything but a file part")
     func uploadedFileFromJSONThrows() {
         #expect(throws: DecodingError.self) {
@@ -306,6 +379,38 @@ struct MultipartDecodingTests {
                 Self.sample, spool: spool, splitAt: Array(1..<Self.sample.count))
             #expect(try Self.summary(single) == expected)
             single.removeSpoolFiles()
+            #expect(spoolContents(spool).isEmpty)
+        }
+    }
+
+    /// #502: a body whose last part is followed by `--x\r\n` and then the
+    /// close. The parser completes the last part at the first delimiter, so
+    /// a completed last part does not prove the parser reached the end of
+    /// the body; here it did not, and no data is lost either way. Without a
+    /// CRLF after the close the reader's end check accepts it; with one,
+    /// the parser is reading a header name and CR is not a header-name byte.
+    @Test("a body ending \\r\\n--x\\r\\n--x-- is read; with a CRLF after it, it is unreadable")
+    func emptyDelimiterLineBeforeTheClose() async throws {
+        let whole = MultipartFixture.body([MultipartFixture.text("name", "Ada")])
+        let head = Array(whole.dropLast(Array("--x--\r\n".utf8).count))
+        let bare = head + Array("--x\r\n--x--".utf8)
+        let crlf = bare + Array("\r\n".utf8)
+        #expect(String(decoding: bare, as: UTF8.self).hasSuffix("Ada\r\n--x\r\n--x--"))
+        try await withSpoolDirectory { spool in
+            var chunkings: [[Int]] = [[], Array(1..<bare.count)]
+            for offset in 1..<bare.count { chunkings.append([offset]) }
+            for offsets in chunkings {
+                let body = try await readMultipart(bare, spool: spool, splitAt: offsets)
+                #expect(
+                    body.textParts.map { "\($0.name)=\($0.value)" } == ["name=Ada"], "split at \(offsets)")
+                #expect(body.files.isEmpty, "split at \(offsets)")
+                #expect(body.spoolPaths.isEmpty, "split at \(offsets)")
+            }
+            for offsets in chunkings + [[bare.count]] {
+                await #expect(throws: FormError.unreadable, "split at \(offsets)") {
+                    try await readMultipart(crlf, spool: spool, splitAt: offsets)
+                }
+            }
             #expect(spoolContents(spool).isEmpty)
         }
     }
@@ -654,6 +759,20 @@ struct MultipartDecodingTests {
         }
     }
 
+    /// #502: a slice that logs many events must not leave the log holding
+    /// their capacity until the request ends.
+    @Test("draining the event log frees the list it grew")
+    func drainFreesTheEventList() throws {
+        let parser = MultipartParser(boundary: "x")
+        let log = EventLog()
+        log.listen(to: parser)
+        try parser.execute(Array("--x\r\n".utf8) + Array(String(repeating: "a: b\r\n", count: 2_000).utf8))
+        // The positive control: a log that never grew would pass the last check.
+        #expect(log.capacity >= 2_000)
+        #expect(log.drain().count == 2_000)
+        #expect(log.capacity == 0)
+    }
+
     @Test("a file of CRs, CRLFs and near-miss delimiters is spooled byte-exact however it is chunked")
     func nearMissDelimitersAreSpooledExactly() async throws {
         // Boundary "xyz", so `\r\n--x` and `\r\n--xy` are near-misses too.
@@ -692,6 +811,11 @@ struct MultipartDecodingTests {
         }
     }
 
+    /// The rethrow path: an error `chunks` throws, as Vapor forwards a
+    /// channel error. A dropped connection does not take it; Vapor ends the
+    /// stream cleanly and the end check refuses the body. The "cut" rows of
+    /// ``malformedBodiesAreUnreadable(name:)`` and
+    /// `MultipartRequestTests.droppedPartWayIsRefused` are the proof for that.
     @Test("a stream that fails part-way removes the files it made and rethrows")
     func failingStreamRemovesFiles() async throws {
         struct Disconnected: Error {}

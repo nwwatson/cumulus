@@ -52,7 +52,11 @@ extension Request {
     ///   for one that is, is ``FormError/invalid(field:)``. An empty file
     ///   input is `nil` for `UploadedFile?` and
     ///   ``FormError/missing(field:)`` for a required `UploadedFile`. A
-    ///   URL-encoded body has no files: the same `nil` or missing.
+    ///   URL-encoded body has no files: the same `nil` or missing. A blank
+    ///   text part sent for an `UploadedFile?` field, and an empty file
+    ///   input sent for an optional field of any other type, are each `nil`,
+    ///   as a blank value is; for a required field each is
+    ///   ``FormError/invalid(field:)``.
     ///
     /// The Draft must be flat: no nested `post[title]` keys and no arrays.
     /// Routes registered through `app.cumulus.routes(_:)` accept a POST,

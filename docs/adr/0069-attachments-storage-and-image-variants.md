@@ -475,6 +475,11 @@ decision 9's explicit helper is three lines.
   upload request is the text parts plus one chunk. This is the honest bound;
   checking the session before the body would mean reading the token from a
   header only, which breaks no-JS forms.
+  *Amended 2026-12-16 (#502): as built, the bound is 1 MiB of text parts
+  and file-part names and types, plus 16 KiB of header bytes for the part
+  being read, plus Vapor's buffered chunks (high-water mark 20), plus the
+  reader's own short-lived copies of the chunk it is handling. The reviews
+  of PR #490 found each term.*
 - **Spool cleanup.** The route wrapper removes every spool file the request
   made when the handler returns or throws. A stored upload has already been
   renamed out of `tmp/`. A boot handler empties `tmp/uploads/` (a crash
@@ -524,6 +529,10 @@ decision 9's explicit helper is three lines.
   `FormError.missing` for a required one. A file part reaches a Draft only
   through a declared `UploadedFile` field, so `role=admin` cannot arrive as a
   file and a file cannot arrive as text.
+  *Amended 2026-12-16 (#502): a blank text part sent for an
+  `UploadedFile?` field, and an empty file input sent for an optional field
+  of any other type, are each `nil`, as a blank value is; for a required
+  field each is `FormError.invalid(field:)`.*
 - **Malformed bodies are 400, never a trap.** `MultipartParser.init`
   preconditions a non-empty boundary (`MultipartParser.swift:51-53`), so a
   missing or empty `boundary` parameter is `FormError.unreadable` **before**
@@ -553,6 +562,8 @@ decision 9's explicit helper is three lines.
   control characters are removed, it is truncated to 255 bytes of UTF-8,
   and an empty result becomes `upload`. It never reaches a path (keys do,
   decision 2).
+  *Amended 2026-12-16 (#502): a result that is exactly `.` or `..` also
+  becomes `upload`.*
 
 ### 6. Variants: named, typed, built lazily on first request (question 6)
 
