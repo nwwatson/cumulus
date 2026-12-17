@@ -620,3 +620,489 @@ seeds, the image and a dozen pinned suites, with one dependency not yet
 merged (#438), one framework gap that needs an ADR (G1), three sibling
 ports touching the same files, and a body-image phase the issue text and
 its ADR section disagree about.
+
+## Amendment 1 — review fixes (prose-swift#59)
+
+The review of prose-swift#59 at head `31361d3` (branch
+`issue-450-featured-image`, worktree
+`/Users/nwwatson/Projects/full-stack-vapor/prose-swift-450`) found nothing
+blocking, four Should Fix items and four nits. All eight are fixed here.
+Everything above this section stands. Line numbers below are at `31361d3`.
+Re-read each anchor before editing, because earlier steps in this amendment
+move later lines in the same file.
+
+**No framework change is needed.** Every fix uses public API that already
+ships: `ValidationErrors` subscript `errors[\.field]`, `readonlyFields`
+(ADR 0061), and `Query.updateAll(.set(…))` (ADR 0046). No new
+app-developer-facing API is introduced, and no accepted ADR is edited.
+
+### Decisions (read these before the steps)
+
+**D1, item 1 (re-upload churn).** Two changes in `autosave_controller.js`:
+- `scheduleAutosave(event)` ignores an event whose target is a file input.
+  A file input fires `input` and then `change`. The drawer container
+  listens for both (`edit.html:18`, `new.html:8`), and `handleChange`
+  already saves a file choice at once, so the `input` event's 3-second
+  save is the second, redundant one. Doing this in the script, not by
+  editing the `data-action` lists, keeps the two views and their
+  whole-page pins (`AdminPostsViewTests`) unchanged. The pages editor
+  shares the script and has no file input, so it is unaffected.
+- After an `ok` response to a save that sent files, each file input that
+  still holds one of the sent files is cleared. A file counts as "the
+  same" when its `name`, `size`, `type` and `lastModified` all match. Do
+  not compare object identity: browsers do not promise that a `FormData`
+  entry is the same `File` object the input holds. A different file
+  chosen while the save was in flight is left alone, and the pending save
+  (`pendingSave`) sends it.
+
+**D2, item 2 (only a file refusal clears the file).** The server says
+which errors are the file's. Today `create` (`AdminPostsController.swift:83-85`)
+and `update` (`:121-123`) answer a JSON 422 with
+`{"errors": failed.errors.fullMessages}`. Both now answer
+`["errors": failed.errors.fullMessages, "featured_image_errors": failed.errors[\.featuredImage]]`.
+The value is still `[String: [String]]`, so the existing tests that cast
+to that type keep working. The key is always present, as `[]` when the
+image is fine.
+
+A refusal is the only thing that puts an error on `featuredImage`: no
+`Post` rule names the field, and `attach` adds its refusal there
+(`AttachmentStore+Attach.swift:48-51`, cumulus). The script treats a 422
+as a refused file only when `featured_image_errors` is non-empty. In that
+case it shows `data.errors.join(" ")`, which for a refusal is exactly the
+file's full message, because `attach` throws before the rules run. The
+displayed text is therefore unchanged ("Featured image must be …").
+
+On any other 422 (for example a taken slug), the file input keeps its
+file and the error slot is left alone. The status line shows "Save
+failed", and the retry re-sends the file. The JSON body gains one key
+beside Prose's `{errors}`; record it as a port divergence in the
+controller's doc comment.
+
+Rejected alternative: matching the `"Featured image"` prefix in the
+script. That is a stringly-typed test of a humanized field name.
+
+**D3, item 4 (a restore during an upload).** Pick "`save` leaves
+`featuredImage` alone": declare it in `Post.readonlyFields`, and have
+`update` write it with one `updateAll(.set(\.featuredImage, …))` after its
+`save`, inside `attach`'s save closure.
+
+Why this and not the other options:
+- **"Purge after the save succeeds."** `attach` already does this
+  (`AttachmentStore+Attach.swift:53-62`, ADR 0069 decision 9). The race is
+  a *different* request's stale copy being saved after that purge, which
+  no ordering inside `attach` can prevent.
+- **A field-scoped `updateAll` inside `restore`.** This would skip
+  `Post.validations`, and the route test pins "Version not restored:
+  Title can't be blank." (`PostVersionsTests.swift:279`). It would also
+  skip `beforeSave`'s `deriveBodyFields()`. The app cannot run the rules
+  by hand, because `validationErrors` is internal and `ModelNotFound.init`
+  is `package`. That fix would mean duplicating the rules: more magic than
+  it is worth.
+- **`readonlyFields` (chosen).** This is the mechanism ADR 0061 settles
+  for exactly this hazard: "a save of a copy read before an `updateAll`
+  write puts the old value back". The app already uses it for
+  `subscribersNotifiedAt` and `lovesCount`. It matches Rails, where
+  Active Storage keeps the attachment in its own table, so `post.save` /
+  `update!` never rewrites it. It also closes the same race for every
+  other stale save of a `Post`, not just `restore`: for example
+  `PublishScheduledPostsJob`'s `publish(on:)`, or two editor tabs.
+  `create` is unaffected, because `create` inserts every field.
+
+The write happens only when this request sent a file. A no-file autosave
+must not write its loaded copy's image back, which would reintroduce the
+race inside `update` itself. If the `updateAll` throws, `attach` purges
+the new file and rethrows, and the stored document still names the old
+image, which still exists. That is consistent.
+
+### Files to Touch
+
+All paths are in `/Users/nwwatson/Projects/full-stack-vapor/prose-swift-450`.
+
+- `app/javascript/controllers/autosave_controller.js`: D1 and D2.
+  - `scheduleAutosave` gets the file-input guard.
+  - `save()` records the sent files.
+  - The 422 branch reads `featured_image_errors`.
+  - The `ok` branch clears the sent files.
+  - `sentFile(body)` becomes `sentFiles(body)`, and `clearSentFiles` is added.
+  - The divergence comments are updated.
+- `app/controllers/admin/AdminPostsController.swift`: D2's JSON key in
+  `create` and `update`, and D3's closure in `update`. Update the doc
+  comments on the type (`:6-16`) and on `update` (`:106-108`).
+- `app/models/Post.swift`: add `\.featuredImage` to `readonlyFields`
+  (`:69`) with its reason in the doc comment (`:59-68`).
+- `app/models/Post+Write.swift`: a new `save(attachingImage:on:)`
+  beside `publish(on:)` (after `:89`).
+- `app/models/Post+Versionable.swift`: fix the stale reference at `:106`
+  (`destroy(on:)` becomes `destroy(on:purging:)`), and add one sentence to
+  `restore`'s doc comment (`:83-94`) saying it keeps the stored image.
+- `.gitignore`: restore `public/uploads/` with a comment.
+- `.dockerignore`: restore `public/uploads/` with a comment.
+- `Tests/AppTests/AdminPostsFeaturedImageTests.swift`:
+  - update the 422 JSON pin (`:193-195`);
+  - rework the 413 test (`:213-231`);
+  - add four tests: refused create, slug failure with a file, stale save
+    keeps the image, restore keeps the image.
+
+No other file changes. In particular, the following do not change:
+- `edit.html`, `new.html` and `post_settings_fields.html`;
+- `AdminPostsAutosaveTests.swift`: its `:147` and `:158` read only
+  `["errors"]` through a `[String: [String]]` cast, which still succeeds;
+- `AdminPagesAutosaveTests.swift`;
+- the pages controller.
+
+### Order of Operations
+
+0. **Framework the gate builds against.** prose-swift's `Package.swift:8`
+   resolves `../cumulus`, the shared main checkout. The M5 coordinator owns
+   it: never pull, reset or switch it. It stays at `6b657ae`, which has the
+   same Swift as cumulus master `975872f` (#545 changed only the ledger).
+   Record the commit `../cumulus` is on in the gate result.
+   - Start Mongo if it is not running:
+     `docker run -d --rm --name mongo-450 -p 27040:27017 mongo:8`.
+   - Rebasing onto prose-swift master `dde9105` (prose-swift#58) comes
+     after this amendment's commit, as the orchestrator's step, not here.
+
+1. **Item 3: ignores.**
+   - In `.gitignore`, after line 11 (`tmp/`), append:
+     ```
+     # Left by `db seed` before cumulus#450, which stores uploads under storage/.
+     public/uploads/
+     ```
+   - In `.dockerignore`, after line 13 (`storage/`), insert the same two
+     lines.
+   - Verify:
+     ```
+     mkdir -p public/uploads && touch public/uploads/x.png && git status --short public/
+     ```
+     This must print nothing. Then run `rm -r public/uploads`.
+
+2. **Item 7: stale comment.** In `app/models/Post+Versionable.swift:106`,
+   change ``` ``destroy(on:)`` calls this. ``` to
+   ``` ``destroy(on:purging:)`` calls this. ```.
+   - Verify with `grep -rn 'destroy(on:)' app Tests`. It must find
+     nothing; the hit at `AdminPostsController.swift:158` already reads
+     `destroy(on:purging:)`.
+
+3. **Item 2, server side (D2).** In `AdminPostsController.swift`:
+   - `:85`: change `json: ["errors": failed.errors.fullMessages])` to
+     `json: ["errors": failed.errors.fullMessages, "featured_image_errors": failed.errors[\.featuredImage]])`.
+   - `:123`: the same change.
+   - Run `swift format` (format, do not hand-wrap).
+   - Extend the type's doc comment at `:10-12` (after "a 422 `{errors}`").
+     Add: the 422 also carries `featured_image_errors`, the messages on
+     the image alone (`[]` unless `attach` refused the file), so the
+     autosave script clears the file input only for its own refusal. This
+     is a port divergence; Prose's JSON is `{errors}`.
+   - Update `create`'s doc comment at `:69-71` so it mentions the key.
+   - Verify by building: `swift build --build-tests` (through the gate
+     wrapper if another heavy run holds the slots).
+
+4. **Item 4, model (D3).**
+   - In `app/models/Post.swift:69`, change the list to
+     `[\.subscribersNotifiedAt, \.lovesCount, \.featuredImage]`. Append a
+     paragraph to the doc comment above it (`:59-68`):
+     > `featuredImage` is written by `save(attachingImage:on:)`'s
+     > `updateAll`, after `attach` stores the file, so a save of a copy read
+     > before an upload (a version restore, `PublishScheduledPostsJob`, a
+     > second editor tab) cannot put back an image the upload has purged.
+     > Rails: Active Storage keeps the attachment in its own table, which
+     > `post.save` never rewrites. `create` inserts every field, so a new
+     > post's image needs nothing more.
+   - In `app/models/Post+Write.swift`, after `publish(on:)` (ends `:89`),
+     add:
+     ```swift
+     /// Saves the post, then writes `featuredImage` when `attachingImage`
+     /// is true. The field is one of ``readonlyFields``, which `save` leaves
+     /// as stored, so `attach`'s save closure in `update` calls this rather
+     /// than ``save(on:)``. Without a new file the stored image is left
+     /// alone. Writing this copy's value back would undo a concurrent
+     /// upload. Rails analogue: `post.featured_image.attach(file)` beside
+     /// `post.save`, two writes to two tables.
+     mutating func save(attachingImage: Bool, on db: Database) async throws {
+         try await save(on: db)
+         guard attachingImage else { return }
+         try await Post.where(\.id == id).updateAll(.set(\.featuredImage, to: featuredImage), on: db)
+     }
+     ```
+     The compiler picks `.set`'s optional overload (`KeyPath<Post,
+     Attachment?>`), and a `nil` would unset the field, but `attach` only
+     runs the closure with a stored file when one was sent.
+   - In `app/models/Post+Versionable.swift`, in `restore`'s doc comment
+     (`:83-94`), add after the first paragraph:
+     > `featuredImage` is one of ``readonlyFields``, so a restore that
+     > races an upload keeps the upload's image.
+   - Verify: `swift build --build-tests`. ADR 0062's boot check accepts a
+     top-level optional stored field, so the app must still boot.
+     `readonlyFieldsSurviveASave`-style suites still pass.
+
+5. **Item 4, controller (D3).** In `AdminPostsController.swift:117-119`,
+   change the closure body from `try await $0.save(on: req.db)` to
+   `try await $0.save(attachingImage: draft.featuredImage != nil, on: req.db)`.
+   - Leave `create` (`:79-81`) on `$0.create(on:)`.
+   - Extend `update`'s doc comment at `:106-108`: the image is written
+     after the save by its own update, so a save of a stale copy of the
+     post elsewhere cannot put a purged image back.
+   - Verify: run the existing featured-image tests
+     (`swift test --filter AdminPostsTests`, with
+     `CUMULUS_TEST_MONGO_URL=mongodb://localhost:27040/prose_swift_test`).
+     They must still pass unchanged, except the 422 pin, which steps 3
+     and 6 change. `replacingPurgesTheOldImage` in particular proves that
+     the `updateAll` stores B.
+
+6. **Tests** (`Tests/AppTests/AdminPostsFeaturedImageTests.swift`). Follow
+   the file's idioms: an `extension AdminPostsTests`, `withSignedIn`,
+   `Self.uploadSave`, `Self.insertDraft`, `Self.publicFiles`,
+   `Self.spooledFiles`, and `@Test("sentence")` names.
+   1. **Existing 422 pin, `:193-195`.** It becomes
+      `== ["errors": ["Featured image \(message)"], "featured_image_errors": [message]]`.
+      This is not a regression: the key is new, and the pinned message is
+      unchanged.
+   2. **Nit 5: the 413 test at `:216-231`.** After `insertDraft` and the
+      `AdminBrowser.get` of `/admin/posts`, upload `Self.harbour` (as at
+      `:184-185`). Capture `let old = try #require(…featuredImage)` and
+      `let files = try Self.publicFiles(app)`. Then send the oversized
+      upload as now, and replace `:230-231` with
+      `#expect(post.featuredImage == old)`,
+      `#expect(try Self.publicFiles(app) == files)` and
+      `#expect(try await HTTP.get(app, old.url.description).status == .ok)`.
+      Rename the display string to "a body over the 10 MB limit is 413
+      and keeps the old image; …". Keep the pages-route 415 half as it is.
+   3. **Nit 6: new test, "a refused file on create is 422 with the
+      image's message and creates nothing".**
+      - `_ = try await AdminBrowser.get(app, "/admin/posts/new", &browser)`.
+      - Send `uploadSave(app, .POST, "/admin/posts", Self.postFields(slug: "refused", method: false), Upload(filename: "x.png", contentType: "image/png", bytes: TestImages.text), &browser)`.
+      - Expect `.unprocessableEntity`.
+      - Expect the JSON `== ["errors": ["Featured image must be a JPEG, PNG, GIF or WebP image"], "featured_image_errors": ["must be a JPEG, PNG, GIF or WebP image"]]`.
+      - Expect `Post.count(on: db) == 0`, `publicFiles(app).isEmpty` and
+        `spooledFiles(app).isEmpty`.
+   4. **Item 2: new test, "a broken rule on a save with a file is not a
+      refusal: the image's errors are empty and the old image is kept".**
+      - Insert drafts `kept` and `taken`.
+      - Upload `Self.harbour` to `kept`, then capture `old` and `files`.
+      - `uploadSave(app, .PATCH, "/admin/posts/kept", Self.postFields(slug: "taken"), Upload(filename: "small.jpg", contentType: "image/jpeg", bytes: TestImages.jpeg), &browser)`.
+      - Expect `.unprocessableEntity` and the JSON `== ["errors": ["Slug has already been taken"], "featured_image_errors": []]`.
+      - Expect `Post.find(\.slug, "kept").featuredImage == old` and
+        `publicFiles(app) == files`. `attach` removed the stored JPEG.
+   5. **Item 4: new test, "a save of a copy read before an upload keeps
+      the uploaded image".**
+      - Insert `kept` and upload `Self.harbour`. Capture `first`.
+      - Load `var stale = try await Post.find(\.slug, "kept", on: db)`.
+      - Upload `Upload(filename: "small.jpg", contentType: "image/jpeg", bytes: TestImages.jpeg)`. Capture `second`, and expect `second != first`.
+      - Set `stale.title = "Edited elsewhere"` and run
+        `try await stale.save(on: db)`.
+      - Reload. Expect `title == "Edited elsewhere"` (the stale save did
+        write), `featuredImage == second`, and `HTTP.get(second.url)` to
+        be `.ok`.
+      - Mutant check: without step 4's `readonlyFields` entry this
+        expectation fails with `featuredImage == first`, a purged file.
+        Run that mutant once by hand and say so in the PR.
+   6. **Item 4: new test, "restoring a version read before an upload
+      keeps the uploaded image".**
+      - The same shape as test 5, with these differences:
+        - make the version before the second upload:
+          `let version = try await stale.createVersion(by: user.identityID, on: db)`;
+        - restore with `try await stale.restore(version, by: user.identityID, on: db)`
+          instead of `stale.save`.
+      - Expect `featuredImage == second`, and the second file still
+        served.
+   - Verify: `swift test --filter AdminPostsTests` passes, with the Mongo
+     URL above.
+
+7. **Items 1 and 2, script (D1, D2).** In
+   `app/javascript/controllers/autosave_controller.js`:
+   1. **`:35-40`.** Give `scheduleAutosave` the parameter `event` and
+      start the method with:
+      ```js
+      // A file input fires `input` before `change`; `handleChange` saves
+      // the choice at once, so the `input` must not queue a second save.
+      if (event?.target?.type === "file") return
+      ```
+      `preventSubmit` (`:53-56`) calls it with no argument, which is fine.
+   2. **After the empty-file loop (`:87-89`)**, still inside the
+      multipart branch, keep the files being sent. Declare
+      `let sentFiles = []` before `let body` (`:85`), and set
+      `sentFiles = this.sentFiles(body)` after the loop.
+   3. **`:107-121`.** Rewrite the comment and the 422 test:
+      - The comment says: the server refuses a file (413 over 10 MB, or
+        422 with `featured_image_errors` when it is not a JPEG, PNG, GIF
+        or WebP image, or has too many pixels); Prose never does. Any
+        other 422 (a taken slug) keeps the file, and the retry sends it
+        again.
+      - The test becomes
+        `if (response.status === 422 && sentFiles.length > 0 && (data.featured_image_errors || []).length > 0)`
+        with the body `this.refuseFiles(form, (data.errors || []).join(" "))`.
+   4. **`:124-126`.** Replace with:
+      ```js
+      // Port divergence: Prose keeps the chosen file in its input and
+      // sends it with every later autosave, storing a new copy each time.
+      // Here a save that stored the file clears it, and its message goes;
+      // the retry after a refusal sends none, and its message must stay.
+      if (sentFiles.length > 0) {
+        this.showFileError(null)
+        this.clearSentFiles(form, sentFiles)
+      }
+      ```
+   5. **`:174-177`.** Replace `sentFile(body)` with:
+      ```js
+      // The chosen files `body` carries.
+      sentFiles(body) {
+        return [...body.values()].filter((value) => value instanceof File)
+      }
+
+      // Clears each file input of the form that still holds a file this
+      // save sent, matched by name, size, type and modification time (a
+      // FormData entry need not be the input's own File object). A file
+      // chosen while the save was in flight differs and stays for the
+      // pending save.
+      clearSentFiles(form, sent) {
+        const same = (a, b) =>
+          a.name === b.name && a.size === b.size && a.type === b.type && a.lastModified === b.lastModified
+        for (const element of form.elements) {
+          if (element.type !== "file") continue
+          if ([...element.files].some((file) => sent.some((other) => same(file, other)))) element.value = ""
+        }
+      }
+      ```
+   - Then `grep -n "sentFile(" app/javascript/controllers/autosave_controller.js`
+     must print nothing.
+   - The asset build must still pass:
+     `swift run App assets build`, or `bin/check`, which runs it.
+   - `AppTests.swift:123` and `AdminPostsAutosaveTests.swift:221` still
+     find the controller in the import map.
+
+8. **Manual browser check** (there is no JS test harness in prose-swift:
+   no `package.json` and no `*.test.js`, verified). Run
+   `bin/setup` / `swift run App serve` against a seeded development
+   database, with DevTools' Network tab open. Record each result in the
+   PR body under "Manual check":
+   1. **One request per file choice.** On a post's edit drawer, choose a
+      PNG. Exactly one PATCH carries a `featuredImage` part. No second
+      request follows 3 s later.
+   2. **No later re-upload.** Then type in the body. The next autosave's
+      request payload has no `featuredImage` part, the file input shows
+      "No file chosen", and `ls storage/public` gains no new key
+      directory.
+   3. **A refused file.** Choose a `.txt` renamed `.png`. The message
+      shows under the image field, and the input is cleared.
+   4. **A taken slug.** Choose a valid image and, within the same 3 s
+      window, set the slug to another post's slug. The status line reads
+      "Save failed". The image error slot stays empty, and the file input
+      still holds the file. Fix the slug: the retry saves, and the image
+      is stored.
+   5. **A file chosen during a slow save.** Throttle the network to
+      "Slow 3G", choose image A, and choose image B before A's response.
+      After both saves, B is stored and the input is cleared.
+
+9. **Gate.**
+   ```
+   CUMULUS_TEST_MONGO_URL=mongodb://localhost:27040/prose_swift_test /Users/nwwatson/Projects/full-stack-vapor/.m5-gate/run-gated.sh 450-amend sh -c 'cd /Users/nwwatson/Projects/full-stack-vapor/prose-swift-450 && bin/check'
+   ```
+   It must pass against `../cumulus` as it stands (step 0).
+   - Commit with an imperative subject, for example "Stop the autosave
+     re-uploading the featured image and keep it through stale saves".
+   - The body names M5 and cumulus#450 and ends with
+     `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+   - Stage explicit paths (no `git add -A`).
+   - Push to `issue-450-featured-image`.
+
+10. **PR body (orchestrator, not code). Item 8.** In prose-swift#59's
+    "Deviations from the plan" list, add one line:
+    > An over-limit upload answers **413**, not the issue's 422: ADR 0069
+    > answers its byte cap before the handler runs (`uploadOverLimitIs413`);
+    > the old image is kept (`bodyOverTheLimitIs413`).
+
+    Also add these lines to the autosave port divergences:
+    - a stored file is cleared from its input;
+    - a file choice makes one save;
+    - only `featured_image_errors` clears the file;
+    - the 422 JSON gains `featured_image_errors`;
+    - `featuredImage` is a `readonlyFields` entry.
+
+    Update the "Manual check" section with step 8's results, and update
+    the `bin/check` result line.
+
+### Test Strategy
+
+- **Request-level, real Mongo** (the `AdminPostsTests` serialized suite,
+  skipping cleanly without Mongo). All of these are in
+  `AdminPostsFeaturedImageTests.swift` (step 6):
+  - **Item 2:** the JSON contract that the script depends on:
+    - `featured_image_errors` is non-empty exactly for a refusal, on
+      `update` (the updated parameterised pin) and on `create` (new
+      test 3);
+    - it is `[]` for a rule failure that came with a file, where the old
+      image and files are kept (new test 4).
+  - **Item 4:** a stale `save` (new test 5) and a stale `restore` (new
+    test 6) after an upload both keep the uploaded image. Test 5 gets a
+    hand-run mutant check (drop the `readonlyFields` entry).
+  - **Nit 5:** the 413 test now starts from a stored image and asserts
+    that it is kept.
+  - **Nit 6:** new test 3.
+- **Existing tests that change.** Only the 422 JSON equality at `:193-195`
+  gains the new key. That is the contract changing on purpose; the message
+  is unchanged. `AdminPostsAutosaveTests` `:147`/`:158` and
+  `PostVersionsTests` (including the "Version not restored" pin at `:279`)
+  must pass untouched: D3 keeps `restore` on `save`, so validations still
+  run. `PostNotificationsTests.staleSaveKeepsTheClaim`,
+  `LovesTests` and `SeedsTests` must pass untouched. Seeds insert posts,
+  and insert writes readonly fields.
+- **The script.** There is no JS harness in prose-swift (no
+  `package.json`, no `*.test.js`). Step 8's manual browser check,
+  recorded in the PR, covers D1 and D2's client side. Its server half is
+  covered by the request tests above. Do not add a JS test runner (see
+  Non-Goals).
+- **Items 3 and 7** are checked by step 1's `git status` probe and step
+  2's grep.
+- **Gate:** step 9.
+
+### Non-Goals
+
+- Do not edit cumulus. No framework change, no ADR, and no edit to the
+  accepted ADRs 0061, 0069, 0075, 0082, 0084, 0085 or 0086. If the
+  implementer finds that `readonlyFields` refuses `\.featuredImage` at
+  boot, or that `.set` cannot encode an `Attachment`, that is a framework
+  gap. Stop and report it, and do not work around it in prose-swift.
+- Do not change `restore` to a field-scoped `updateAll`, and do not
+  re-implement `Post.validations` in the app (D3).
+- Do not match error strings in the script ("Featured image …"), and do
+  not add a separate JSON error type or a `Bool` key. The value stays
+  `[String: [String]]` (D2).
+- Do not edit `edit.html`, `new.html` or `post_settings_fields.html`
+  (their `data-action` lists) for D1. The guard lives in the script.
+- Do not refresh the drawer's `#featured-image-preview` after an upload,
+  add an upload progress bar, or debounce retries that re-send a file
+  after a non-file 422. None of this is in the review.
+- Do not add a JavaScript test runner, `package.json` or npm tooling (no
+  dependency without an ADR; the importmap pipeline has no Node).
+- Do not apply the `readonlyFields` pattern to `SiteSetting` or
+  `Identity` attachments. Those belong to #447, #448 and #449; see the
+  owner note in the report.
+- Do not delete `public/uploads/` mentions from the README. The ignore
+  lines are the fix; the README's volume note (`README.md:571`) stays.
+
+### Risks
+
+- **`readonlyFields` on a sub-document field is new in this app.** The
+  existing entries are a `Date?` and an `Int`. `save` keeps readonly
+  fields through a pipeline replacement (`Model+Write.swift`,
+  `replacementKeeping`). Test 5 and test 6, and
+  `replacingPurgesTheOldImage` (which proves the `updateAll` writes B),
+  pin the round trip. If either fails, stop: that is a framework finding.
+- **Two writes in `update` when a file is sent** (`save`, then
+  `updateAll`). If the second throws, `attach` purges the new file and
+  rethrows. The other fields are already saved and the old image is still
+  referenced and present, so the state is consistent, and the 500 is
+  correct. If the post is deleted between the two writes, the `updateAll`
+  matches 0, `attach` then purges the old file (which the delete purged
+  too), and the new file is left as an orphan. This is accepted: it needs
+  a delete to land within microseconds, and ADR 0069 decision 9 already
+  accepts orphans from crashes.
+- **After a non-file 422 with a file, every retry re-sends the file**
+  (about 5 s apart) until the rule is fixed. Nothing accumulates, because
+  `attach` removes each failed copy, but it costs bandwidth. This is
+  accepted. Prose re-sends on every save anyway.
+- **Main cumulus checkout drift.** It was at `6b657ae` and `origin/master`
+  was at `975872f` when this was planned. The coordinator owns that
+  checkout; it is never pulled here (step 0).
+- **Sibling ports** (#447, #448, #449) edit the same models' neighbours.
+  `Post.swift`'s `readonlyFields` line is this issue's alone.
