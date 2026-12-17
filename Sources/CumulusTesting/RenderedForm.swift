@@ -46,11 +46,15 @@ import Foundation
 /// - The five character references Cumulus writes (`&amp;`, `&lt;`, `&gt;`,
 ///   `&quot;`, `&#39;`) are decoded; any other is left as written.
 /// - Comments, `<script>`, `<style>` and `<title>` hold no controls.
+/// - A `multipart/form-data` form is read. A named, enabled file input adds
+///   no entry and decodes as an input left empty (`nil` for an
+///   `UploadedFile?`), and ``unsetFields(of:)`` counts its name as sent
+///   (ADR 0085).
 ///
 /// What it refuses, by throwing, rather than guess: a `<fieldset
 /// disabled>`, an `<optgroup disabled>`, a form `enctype` other than
-/// `application/x-www-form-urlencoded`, a named, enabled
-/// `<input type="file">` in the form, and a list box — a select the form
+/// `application/x-www-form-urlencoded` or `multipart/form-data`, a named,
+/// enabled `<input type="file">` in a form that is not multipart, and a list box — a select the form
 /// submits, without `multiple`, whose `size` is greater than 1, which a
 /// browser submits nothing for when no option is selected. `size` is read
 /// as a browser reads it: leading whitespace and a `+` are skipped and
@@ -63,7 +67,7 @@ import Foundation
 /// ordinary markup; a browser's per-type value sanitization (it strips
 /// newlines from a text input, drops `:00` seconds from a `datetime-local`
 /// value, and blanks a value it cannot parse); `dirname` and `_charset_`;
-/// and the submit button's own name and value.
+/// the submit button's own name and value; and a submitter's `formenctype`.
 ///
 /// It reads fields only; a token for a request comes from ``TestBrowser``.
 /// It sends no request, so it needs neither `VaporTesting` nor `Testing`.
@@ -72,6 +76,10 @@ public struct RenderedForm: Sendable {
     /// newlines as `\n`. A `var`, so a framework test can change a value
     /// before submitting.
     package var entries: [(name: String, value: String)]
+
+    /// The names of the named, enabled file inputs that belong to the form.
+    /// Not public (ADR 0085): ``decode(_:)`` and ``unsetFields(of:)`` use it.
+    let fileInputs: [String]
 
     /// Reads the form whose `id` is `id` from `html`, a whole rendered page.
     ///
@@ -82,6 +90,7 @@ public struct RenderedForm: Sendable {
     public init(_ html: String, id: String) throws {
         var scanner = FormScanner(bytes: Array(html.utf8), id: id)
         entries = try scanner.scan()
+        fileInputs = scanner.fileInputs
     }
 
     /// The value the form submits for `name` — the last one, when several
@@ -97,13 +106,21 @@ public struct RenderedForm: Sendable {
     /// Decodes what the form submits into `type`, with the decoder
     /// `req.form` uses — the same rules, the same ``FormError``.
     ///
+    /// Each file input's name is handed over as an input left empty, as the
+    /// server reads a browser's submit with no file chosen: an
+    /// `UploadedFile?` decodes `nil` (ADR 0085).
+    ///
     /// Rails analogue: the `params` a controller test would receive.
     public func decode<T: Decodable>(_ type: T.Type) throws(FormError) -> T {
-        try FormDecoder.decode(type, fromURLEncoded: urlEncodedBody)
+        let files = Dictionary(
+            fileInputs.map { ($0, MultipartBody.FileField.emptyInput) },
+            uniquingKeysWith: { first, _ in first })
+        return try FormDecoder.decode(type, fromURLEncoded: urlEncodedBody, files: files)
     }
 
     /// The names of `draft`'s properties that are a nil optional or a
-    /// `false` `Bool`, in declaration order.
+    /// `false` `Bool`, in declaration order. A property named by one of the
+    /// form's file inputs is not listed: the form sends that name (ADR 0085).
     ///
     /// On a fixture with every field set and every box checked, this is
     /// empty unless a field name is misspelt in the template, or a `Draft`
@@ -112,7 +129,7 @@ public struct RenderedForm: Sendable {
     /// `String`.
     public func unsetFields<Draft>(of draft: Draft) -> [String] {
         Mirror(reflecting: draft).children.compactMap { child in
-            guard let label = child.label else { return nil }
+            guard let label = child.label, !fileInputs.contains(label) else { return nil }
             let mirror = Mirror(reflecting: child.value)
             if mirror.displayStyle == .optional { return mirror.children.isEmpty ? label : nil }
             return (child.value as? Bool) == false ? label : nil
@@ -179,10 +196,13 @@ package enum RenderedFormError: Error, Equatable, Sendable, CustomStringConverti
     /// or a tag; `element` is its name.
     case unterminated(element: String)
     /// Something a browser handles and the scanner does not, as written:
-    /// `<fieldset disabled>`, `<optgroup disabled>`, a form `enctype`,
-    /// `<input type="file">`, or a `<select size>` greater than 1 without
-    /// `multiple`.
+    /// `<fieldset disabled>`, `<optgroup disabled>`, a form `enctype`
+    /// other than urlencoded or multipart, or a `<select size>` greater than
+    /// 1 without `multiple`.
     case unsupported(_ construct: String)
+    /// A named, enabled file input in a form that is not
+    /// `multipart/form-data`; `name` is the first such input.
+    case fileInputWithoutMultipart(name: String)
 
     package var description: String {
         switch self {
@@ -192,6 +212,8 @@ package enum RenderedFormError: Error, Equatable, Sendable, CustomStringConverti
         case .unterminated(let element): "The page ends inside a <\(element)>."
         case .unsupported(let construct):
             "RenderedForm does not model \(construct), so it cannot say what a browser would submit."
+        case .fileInputWithoutMultipart(let name):
+            "The file input \"\(name)\" is in a form without enctype=\"multipart/form-data\", so a browser would send only the file's name."
         }
     }
 }
@@ -273,6 +295,8 @@ private struct FormScanner {
     var inForm = false
     var inTarget = false
     var targetsFound = 0
+    var multipart = false
+    var fileInputs: [String] = []
     var select: OpenSelect?
 
     init(bytes: [UInt8], id: String) {
@@ -303,6 +327,9 @@ private struct FormScanner {
         if select != nil { throw .unterminated(element: "select") }
         if inTarget { throw .unterminated(element: "form") }
         if targetsFound == 0 { throw .formNotFound(id: id) }
+        // At the end, not in `input(_:)`: a `form="id"` input can come before
+        // the `<form>` tag, when the enctype is not yet known.
+        if !multipart, let name = fileInputs.first { throw .fileInputWithoutMultipart(name: name) }
         return entries
     }
 
@@ -368,17 +395,19 @@ private struct FormScanner {
         targetsFound += 1
         if targetsFound > 1 { throw .duplicateForm(id: id) }
         inTarget = true
-        if let enctype = tag.value("enctype"),
-            enctype.lowercased() != "application/x-www-form-urlencoded"
-        {
-            throw .unsupported("enctype=\"\(enctype)\"")
+        if let enctype = tag.value("enctype") {
+            switch enctype.lowercased() {
+            case "application/x-www-form-urlencoded": break
+            case "multipart/form-data": multipart = true
+            default: throw .unsupported("enctype=\"\(enctype)\"")
+            }
         }
     }
 
     private mutating func input(_ tag: Tag) throws(RenderedFormError) {
         guard let name = tag.value("name"), !name.isEmpty, !tag.has("disabled"), belongs(tag) else { return }
         switch tag.value("type")?.lowercased() ?? "text" {
-        case "file": throw .unsupported(#"<input type="file">"#)
+        case "file": fileInputs.append(name)
         case "submit", "button", "reset", "image": return
         case "checkbox", "radio":
             if tag.has("checked") { entries.append((name, tag.value("value") ?? "on")) }

@@ -212,6 +212,9 @@ Rules that must hold in every template you write:
   Add a fixture with one box checked and one not, so swapped checkbox names
   show. `RenderedForm` reads fields only; a request test's token comes from
   `TestBrowser`.
+  An upload form (`enctype="multipart/form-data"`, file inputs) reads the same
+  way: a file input decodes as left empty (`nil`), and one in a form without
+  the enctype throws (ADR 0085).
 - A template that wraps content declares `children: Slot` in its header and
   renders it with `@children` — same rule in layouts and components. Reserved
   prop names (no `@template(…)` prop may take one, whatever its type):

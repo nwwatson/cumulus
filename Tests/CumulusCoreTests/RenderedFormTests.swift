@@ -228,13 +228,26 @@ struct RenderedFormTests {
                 #"<form id="f"><select name="s"><optgroup disabled><option>a</option></optgroup></select></form>"#,
                 .unsupported("<optgroup disabled>")
             ),
+            (#"<form id="f" enctype="text/plain"></form>"#, .unsupported(#"enctype="text/plain""#)),
             (
-                #"<form id="f" enctype="multipart/form-data"></form>"#,
-                .unsupported(#"enctype="multipart/form-data""#)
+                #"<form id="f" enctype="text/plain"><input type="file" name="upload"></form>"#,
+                .unsupported(#"enctype="text/plain""#)
             ),
             (
                 #"<form id="f"><input type="file" name="upload"></form>"#,
-                .unsupported(#"<input type="file">"#)
+                .fileInputWithoutMultipart(name: "upload")
+            ),
+            (
+                #"<form id="f" enctype="application/x-www-form-urlencoded"><input type="file" name="upload"></form>"#,
+                .fileInputWithoutMultipart(name: "upload")
+            ),
+            (
+                #"<input type="file" name="early" form="f"><form id="f"></form>"#,
+                .fileInputWithoutMultipart(name: "early")
+            ),
+            (
+                #"<form id="f"><input type="file" name="a"><input type="file" name="b"></form>"#,
+                .fileInputWithoutMultipart(name: "a")
             ),
             (
                 #"<form id="f"><select name="s" size="3"><option value="1">1</option></select></form>"#,
@@ -272,6 +285,76 @@ struct RenderedFormTests {
             #"<form id="f" enctype="Application/X-WWW-Form-URLEncoded"><input type="file" name="a" disabled>"#
             + #"<input type="file"><input name="b" value="1"></form>"#
         #expect(try Self.entries(html) == ["b=1"])
+    }
+
+    @Test("a file input that names another form is not this form's")
+    func ignoresAFileInputOfAnotherForm() throws {
+        let html = #"<form id="f"><input type="file" name="a" form="g"></form><form id="g"></form>"#
+        #expect(try Self.entries(html) == [])
+    }
+
+    @Test("a multipart form submits its text fields only")
+    func multipartSubmitsTextOnly() throws {
+        let html =
+            #"<form id="f" enctype="Multipart/Form-Data"><input name="b" value="1">"#
+            + #"<input type="file" name="upload"><input type="file" name="many" multiple></form>"#
+        #expect(try Self.entries(html) == ["b=1"])
+        #expect(try RenderedForm(html, id: "f")["upload"] == nil)
+        #expect(try Self.entries(#"<form id="f" enctype="multipart/form-data"></form>"#) == [])
+        // The file input comes before the form, so the enctype is not yet known.
+        #expect(
+            try Self.entries(
+                #"<input type="file" name="early" form="f"><form id="f" enctype="multipart/form-data"></form>"#
+            )
+                == [])
+    }
+
+    struct Upload: Decodable {
+        var title: String
+        var image: UploadedFile?
+    }
+
+    struct RequiredUpload: Decodable {
+        var image: UploadedFile
+    }
+
+    static let uploadForm =
+        #"<form id="f" enctype="multipart/form-data"><input name="title" value="T">"#
+        + #"<input type="file" name="image"></form>"#
+
+    @Test("a file input decodes as an input left empty")
+    func fileInputDecodesEmpty() throws {
+        let form = try RenderedForm(Self.uploadForm, id: "f")
+        #expect(try form.decode(Upload.self).image == nil)
+        #expect(throws: FormError.missing(field: "image")) { try form.decode(RequiredUpload.self) }
+        let twice = try RenderedForm(
+            #"<form id="f" enctype="multipart/form-data"><input name="title" value="T">"#
+                + #"<input type="file" name="image"><input type="file" name="image"></form>"#,
+            id: "f")
+        #expect(try twice.decode(Upload.self).image == nil)
+    }
+
+    /// The only case that fails if `decode` stops handing the file inputs'
+    /// names to `FormDecoder` as `files:`.
+    @Test("a text field and a file input under one name is invalid, as on the server")
+    func textAndFileUnderOneNameIsInvalid() throws {
+        struct Clash: Decodable { var image: String? }
+        let form = try RenderedForm(
+            #"<form id="f" enctype="multipart/form-data"><input name="image" value="x">"#
+                + #"<input type="file" name="image"></form>"#,
+            id: "f")
+        #expect(throws: FormError.invalid(field: "image")) { try form.decode(Clash.self) }
+    }
+
+    @Test("unsetFields counts a file input's name as sent")
+    func unsetFieldsCountsFileInputs() throws {
+        let form = try RenderedForm(Self.uploadForm, id: "f")
+        let draft = try form.decode(Upload.self)
+        #expect(form.unsetFields(of: draft) == [])
+        let misspelt = try RenderedForm(
+            Self.uploadForm.replacingOccurrences(of: "\"image\"", with: "\"imag\""), id: "f")
+        #expect(try misspelt.decode(Upload.self).image == nil)
+        #expect(misspelt.unsetFields(of: draft) == ["image"])
     }
 
     @Test(
@@ -318,6 +401,10 @@ struct RenderedFormTests {
             (
                 .unsupported("<fieldset disabled>"),
                 "RenderedForm does not model <fieldset disabled>, so it cannot say what a browser would submit."
+            ),
+            (
+                .fileInputWithoutMultipart(name: "upload"),
+                #"The file input "upload" is in a form without enctype="multipart/form-data", so a browser would send only the file's name."#
             ),
         ])
     func describes(error: RenderedFormError, description: String) {
