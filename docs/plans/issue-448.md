@@ -835,3 +835,17 @@ sharing `SiteSetting`, the sidebar and the route pins with #447 in
 flight. If #447 merges first, most of that bootstrap disappears and this
 is plainly medium; it does not reach high, because nothing here needs a
 framework change or a new design.
+
+## Amendment (2026-12-16, owner)
+
+After prose-swift#56 (#447) went up, the owner reaffirmed the 2026-12-15
+decision of one `uploads` volume, remounted at `/app/storage` by #450.
+#448 therefore adds **no** `storage` volume: `compose.yaml` is unchanged,
+and the README drops the text about the volume. The `Dockerfile` takes
+#56's lines verbatim, so the two branches share one hunk. The image
+creates `/app/storage`, and an upload lives in the container's writable
+layer until #450. `configure` stays after `FileMiddleware`, with
+`TODO(cumulus#450)` and the pinning test, so #448 alone does not break
+the seed images. If #56 merges first, #448 takes #56's `configure` line,
+drops `plainUploadsStillServed`, keeps one `TestImages.swift`, and folds
+`emailValidations` into any `SiteSetting.validations` that #56 declares.
