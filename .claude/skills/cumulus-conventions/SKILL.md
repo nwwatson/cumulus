@@ -1214,6 +1214,8 @@ return try await req.attachments.download(file)
   that waited 10 s for a slot is a 503 too. Any other failed build (truncated
   original, vips error) is logged with key, spec and stderr and answers the
   500 page; nothing partial is ever left, and the next request tries again.
+  A variant is never served without its original (`purge` removes the
+  original first); a purge during a build is a 404.
   Variants drop EXIF/GPS/ICC (sRGB
   first), apply EXIF orientation, and an animated GIF gives its first
   frame. The child's environment is four fixed variables, none of the
@@ -1224,8 +1226,9 @@ return try await req.attachments.download(file)
   registered and `vips --version` does not run (`assets` exempt). In
   development and testing without vips, a variant URL serves the original
   with `no-cache`.
-- Files live under the root: `public/`, `private/` and `tmp/uploads/`
-  (the upload spool, swept at `serve` boot). Never under `public/` of the
+- Files live under the root: `public/`, `private/`, `tmp/uploads/` (the
+  upload spool) and `tmp/variants/` (variants being built); both `tmp/`
+  directories are swept at `serve` boot. Never under `public/` of the
   app: `FileMiddleware` would serve private files.
 - A rich-text image: `Attachment(rebuiltFrom: reference)` (nil for a bad
   key or type), then `await req.attachments.exists(image)` before rendering.

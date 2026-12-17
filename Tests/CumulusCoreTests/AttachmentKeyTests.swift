@@ -63,6 +63,15 @@ struct AttachmentKeyTests {
         #expect(layout.publicOriginal(key, .png) == "/srv/storage/public/01/23/\(key)/original.png")
         #expect(layout.privateOriginal(key) == "/srv/storage/private/01/23/\(key)/original")
         #expect(layout.spoolDirectory == "/srv/storage/tmp/uploads/")
+        // A variant being built is outside the key's directory (#536).
+        let transform = ImageTransform.limit(width: 768, format: .webp(quality: 80))
+        #expect(layout.variantScratchDirectory == "/srv/storage/tmp/variants/")
+        #expect(
+            layout.variantScratch(key, transform, .webp, token: "fedcba9876543210")
+                == "/srv/storage/tmp/variants/\(key).limit-w768-webp80.fedcba9876543210.webp")
+        #expect(
+            layout.variantScratchLog(key, transform, token: "fedcba9876543210")
+                == "/srv/storage/tmp/variants/\(key).limit-w768-webp80.fedcba9876543210.log")
     }
 
     @Test("an attachment is stored as exactly four keys and decodes back")
