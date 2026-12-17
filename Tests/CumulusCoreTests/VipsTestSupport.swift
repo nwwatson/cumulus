@@ -1,0 +1,218 @@
+import CumulusTestSubprocess
+import Foundation
+
+@testable import CumulusCore
+
+/// The real `vips`, for the tests that build variants with it (#438, ADR
+/// 0069 decision 11): they carry
+/// `.enabled("vips not found on PATH (brew install vips)") { await TestVips.isAvailable() }`
+/// and skip cleanly without it, as Mongo tests do without mongod.
+enum TestVips {
+    /// `vips --version` run once per test process.
+    private static let availability = Task<Bool, Never> {
+        guard let result = try? await TestSubprocess.run(["vips", "--version"]) else { return false }
+        return result.status == 0
+    }
+
+    /// Whether `vips --version` runs from this process's `PATH`.
+    static func isAvailable() async -> Bool {
+        await availability.value
+    }
+
+    /// A tool failed while making a fixture.
+    struct ToolFailed: Error, CustomStringConvertible {
+        var arguments: [String]
+        var output: String
+        var description: String { "\(arguments.joined(separator: " ")) failed: \(output)" }
+    }
+
+    /// Runs `vips` (or `vipsheader`, given first) with `arguments` in
+    /// `directory`; throws unless it exits 0. Returns its output.
+    @discardableResult
+    static func run(_ arguments: [String], in directory: String) async throws -> String {
+        let result = try await TestSubprocess.run(arguments, in: URL(fileURLWithPath: directory))
+        guard result.status == 0 else { throw ToolFailed(arguments: arguments, output: result.output) }
+        return result.output
+    }
+
+    /// Makes a `width` × `height` image at `directory/name`, its type from
+    /// the extension: three bands of black, or four (half-opaque) with
+    /// `alpha`. Returns the file's bytes.
+    static func image(
+        _ name: String, width: Int, height: Int, alpha: Bool = false, in directory: String
+    ) async throws -> Data {
+        let base = "\(name).base.v"
+        try await run(["vips", "black", base, "\(width)", "\(height)", "--bands", "3"], in: directory)
+        var source = base
+        if alpha {
+            source = "\(name).alpha.v"
+            try await run(["vips", "bandjoin_const", base, source, "128"], in: directory)
+        }
+        try await run(["vips", "copy", source, name], in: directory)
+        return try Data(contentsOf: URL(fileURLWithPath: directory + "/" + name))
+    }
+
+    /// A `width` × `height` greyscale JPEG of Gaussian noise: unlike black,
+    /// most of its bytes are scan data, so cutting it in half truncates the
+    /// scan and not the headers.
+    static func noisyJPEG(_ name: String, width: Int, height: Int, in directory: String) async throws -> Data
+    {
+        try await run(["vips", "gaussnoise", "\(name).noise.v", "\(width)", "\(height)"], in: directory)
+        try await run(["vips", "cast", "\(name).noise.v", "\(name).cast.v", "uchar"], in: directory)
+        try await run(["vips", "copy", "\(name).cast.v", name], in: directory)
+        return try Data(contentsOf: URL(fileURLWithPath: directory + "/" + name))
+    }
+}
+
+/// A fake `vips`: a `/bin/sh` script written into a test's own directory,
+/// which records what it was asked to do there (#438). The builder runs
+/// `vips thumbnail <in> <out>[options] <w> …`, so the script's `$2` is the
+/// input and `$3`, less its bracket suffix, the output. `--version` exits 0
+/// unless the mode says otherwise.
+///
+/// What it leaves in its directory: `count` (one line per `thumbnail`),
+/// `pid` (`hang`), `env.last` (every run: the environment it was given),
+/// `peaks` (`copy`: how many copies of the script were running when each
+/// started).
+struct FakeVips {
+    enum Mode: Sendable, CustomStringConvertible {
+        /// Counts, sleeps `milliseconds`, copies the input to the output with
+        /// mode 0644, as vips writes under a 022 umask.
+        case copy(milliseconds: Int = 0)
+        /// Writes its pid, then `exec sleep 600`: the pid the builder kills.
+        case hang
+        /// Writes half a file to the output, prints to stderr, exits 1.
+        case fail
+        /// Kills itself with `SIGKILL`.
+        case die
+        /// Exits 0 with a zero-byte output.
+        case empty
+        /// Copies; for reading `env.last`.
+        case env
+        /// `--version` exits 1.
+        case versionFails
+        /// `--version` sleeps 600 s.
+        case versionHangs
+
+        var description: String {
+            switch self {
+            case .copy: "copy"
+            case .hang: "hang"
+            case .fail: "fail"
+            case .die: "die"
+            case .empty: "empty"
+            case .env: "env"
+            case .versionFails: "versionFails"
+            case .versionHangs: "versionHangs"
+            }
+        }
+    }
+
+    /// The directory the script and its records live in.
+    let directory: String
+
+    /// The script's path.
+    var path: String { directory + "/vips" }
+
+    /// A fresh directory under the system temp directory; remove it with
+    /// ``remove()``.
+    init() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "cumulus-fake-vips-\(UUID().uuidString)", isDirectory: true
+        ).resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        directory = url.path
+    }
+
+    /// Writes (or replaces) the script for `mode`, mode `0755`.
+    func write(_ mode: Mode) throws {
+        let version: String
+        switch mode {
+        case .versionFails: version = "exit 1"
+        case .versionHangs: version = "exec /bin/sleep 600"
+        default: version = "exit 0"
+        }
+        let action: String
+        switch mode {
+        case .copy(let milliseconds):
+            let seconds = String(format: "%.3f", Double(milliseconds) / 1000)
+            action = """
+                touch "$D/running.$$"
+                ls "$D" | grep -c '^running\\.' >> "$D/peaks"
+                sleep \(seconds)
+                cat "$2" > "$out" && chmod 644 "$out"
+                rm -f "$D/running.$$"
+                """
+        case .hang:
+            action = """
+                echo $$ > "$D/pid"
+                exec /bin/sleep 600
+                """
+        case .fail:
+            action = """
+                head -c 10 "$2" > "$out"
+                echo "fake vips: this failure is on purpose" >&2
+                exit 1
+                """
+        case .die:
+            action = "kill -9 $$"
+        case .empty:
+            action = ": > \"$out\""
+        case .env:
+            action = """
+                cat "$2" > "$out" && chmod 644 "$out"
+                """
+        case .versionFails, .versionHangs:
+            action = "cat \"$2\" > \"$out\" && chmod 644 \"$out\""
+        }
+        let script = """
+            #!/bin/sh
+            # fake vips (#438), mode \(mode)
+            /usr/bin/env > "\(directory)/env.last"
+            PATH=/usr/bin:/bin
+            D="\(directory)"
+            if [ "$1" = "--version" ]; then \(version); fi
+            echo "$*" >> "$D/count"
+            out="${3%%\\[*}"
+            \(action)
+            """
+        guard
+            FileManager.default.createFile(
+                atPath: path, contents: Data(script.utf8), attributes: [.posixPermissions: 0o755])
+        else { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    /// The lines of the record file `name`, or `[]` when it does not exist.
+    func lines(_ name: String) -> [String] {
+        guard let text = try? String(contentsOfFile: directory + "/" + name, encoding: .utf8) else {
+            return []
+        }
+        return text.split(separator: "\n").map(String.init)
+    }
+
+    /// Whether the record file `name` exists.
+    func exists(_ name: String) -> Bool {
+        FileManager.default.fileExists(atPath: directory + "/" + name)
+    }
+
+    func remove() {
+        try? FileManager.default.removeItem(atPath: directory)
+    }
+}
+
+extension AttachmentStore {
+    /// Points the variant builder at `fake` with `timeout` and
+    /// `concurrency`, after `configure`.
+    func useFakeVips(_ fake: FakeVips, timeout: Duration = .seconds(30), concurrency: Int = 2) throws {
+        try useVariantBuilder(
+            VariantBuilderSettings(
+                executable: .path(fake.path), timeout: timeout, concurrency: concurrency,
+                versionTimeout: .seconds(5)))
+    }
+}
+
+/// The files in the key directory of `key` under `root`, sorted.
+func keyDirectoryContents(_ root: String, _ key: AttachmentKey) throws -> [String] {
+    let directory = DiskLayout(root: root).publicDirectory(for: key)
+    return try FileManager.default.contentsOfDirectory(atPath: directory).sorted()
+}

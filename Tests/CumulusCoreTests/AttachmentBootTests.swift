@@ -12,6 +12,12 @@ private struct BootUploadsController: Controller {
     }
 }
 
+/// One registered size, so boot checks for vips.
+private enum BootVariant: AttachmentVariant {
+    case card
+    var transform: ImageTransform { .limit(width: 400, format: .webp(quality: 80)) }
+}
+
 /// One upload route: `POST /boot_uploads`, accepting 1 MiB of uploads.
 private enum BootUploadRoutes: RouteDefinition {
     static let avatars = Resources(create: BootUploadsController.create).acceptingUploads(upTo: "1mb")
@@ -21,7 +27,8 @@ private enum BootUploadRoutes: RouteDefinition {
 /// Storage's boot checks (#437, ADR 0082 decision 11, the ADR 0042
 /// decision 4 pattern): outside development and testing an unwritable root
 /// or an upload route without storage refuses to boot, `assets` excepted;
-/// the spool is swept only for `serve`.
+/// so does a registered variant set without a working `vips` (#438); the
+/// spool is swept only for `serve`.
 @Suite("Attachment boot")
 struct AttachmentBootTests {
     /// Makes an application in `name` with `arguments`, runs `body`, and
@@ -132,6 +139,61 @@ struct AttachmentBootTests {
         }
     }
 
+    @Test("outside development and testing, a registered variant set without a working vips refuses to boot")
+    func bootRefusesWithoutVips() async throws {
+        let fake = try FakeVips()
+        defer { fake.remove() }
+        func settings(_ executable: VariantBuilderSettings.Executable) -> VariantBuilderSettings {
+            VariantBuilderSettings(
+                executable: executable, timeout: .seconds(30), concurrency: 2,
+                versionTimeout: .milliseconds(300))
+        }
+        func expectRefusal(_ executable: VariantBuilderSettings.Executable, _ reason: String) async throws {
+            try await withEnvironment("production") { app in
+                try app.cumulus.attachments.configureTemporaryRoot(variants: BootVariant.self)
+                try app.cumulus.attachments.useVariantBuilder(settings(executable))
+                let error = #expect(throws: AttachmentError.self) { _ = try app.testing() }
+                guard case .vipsUnavailable(let actual, let environment) = error else {
+                    Issue.record("unexpected \(String(describing: error))")
+                    return
+                }
+                #expect(actual.contains(reason), "\(actual)")
+                #expect(environment == "production")
+            }
+        }
+        try await expectRefusal(.absent, "no executable named vips")
+        try fake.write(.versionFails)
+        try await expectRefusal(.path(fake.path), "exited with status 1")
+        try fake.write(.versionHangs)
+        let started = ContinuousClock.now
+        try await expectRefusal(.path(fake.path), "did not answer")
+        #expect(ContinuousClock.now - started < .seconds(5))
+
+        // Boots: no variant set; the assets command; the testing
+        // environment; a vips whose --version exits 0.
+        try await withEnvironment("production") { app in
+            try app.cumulus.attachments.configureTemporaryRoot()
+            try app.cumulus.attachments.useVariantBuilder(settings(.absent))
+            _ = try app.testing()
+        }
+        try await withEnvironment("production", arguments: ["App", "assets", "build"]) { app in
+            try app.cumulus.attachments.configureTemporaryRoot(variants: BootVariant.self)
+            try app.cumulus.attachments.useVariantBuilder(settings(.absent))
+            _ = try app.testing()
+        }
+        try await withEnvironment("testing") { app in
+            try app.cumulus.attachments.configureTemporaryRoot(variants: BootVariant.self)
+            try app.cumulus.attachments.useVariantBuilder(settings(.absent))
+            _ = try app.testing()
+        }
+        try fake.write(.copy())
+        try await withEnvironment("production") { app in
+            try app.cumulus.attachments.configureTemporaryRoot(variants: BootVariant.self)
+            try app.cumulus.attachments.useVariantBuilder(settings(.path(fake.path)))
+            _ = try app.testing()
+        }
+    }
+
     @Test("the refusals name the setting and the fix")
     func descriptions() {
         let unwritable = AttachmentError.rootNotWritable(
@@ -142,5 +204,11 @@ struct AttachmentBootTests {
             method: "PATCH", path: "/profile", environment: "production")
         #expect(unconfigured.description.contains("PATCH /profile"))
         #expect(unconfigured.description.contains("app.cumulus.attachments.configure(root:"))
+        let noVips = AttachmentError.vipsUnavailable(
+            reason: "no executable named vips was found on PATH", environment: "production")
+        #expect(noVips.description.contains("no executable named vips was found on PATH"))
+        #expect(noVips.description.contains("production"))
+        #expect(noVips.description.contains("libvips-tools"))
+        #expect(noVips.description.contains("brew install vips"))
     }
 }

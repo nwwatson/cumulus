@@ -1,0 +1,273 @@
+# 0084 — Variant builder spellings and the libvips probe's results: the pinned `vips thumbnail` command, the child's environment, `vipsUnavailable`, and lazy confirmed
+
+**Status:** accepted · 2026-12-16 · extends 0069 decisions 1, 6, 8 and 11,
+and 0082 decision 12
+
+Issue #438 (draft 11). ADR 0069 decides that variants are built lazily by
+the `vips` command-line tool run as a child process, and hands several
+spellings and numbers to this draft ("draft 11 pins the exact spelling",
+"draft 11 sets it from the memory numbers", "draft 11 records whether that
+needs a negative cache", "Draft 11's numbers can amend this"). The plan
+(`docs/plans/issue-438.md`, "ADR Coverage", gaps G1-G9) proposed one answer
+for each; the owner accepted all nine at the plan gate on 2026-12-16. The
+probe that pinned the command and measured the numbers is
+`docs/demos/m5/image-variants/` (`probe`, its unedited output
+`transcript.txt`, the container test run `linux-tests.txt`, and
+`README.md`, which reads them). **Everything was measured on arm64**
+(Docker Desktop on an Apple-silicon Mac, `linux/arm64` images); amd64 was
+not measured, since emulated timings would mean nothing.
+
+None of this changes 0069's design. Only G1 adds app-developer-facing
+surface. Every other answer is internal behaviour an app developer can
+observe.
+
+## Decisions
+
+### G1. The boot refusal's error
+
+One new case on the public `AttachmentError`, beside `rootNotWritable` and
+`uploadRouteWithoutStorage` (0082 decision 6):
+
+```swift
+case vipsUnavailable(reason: String, environment: String)
+```
+
+Thrown at boot, outside development and testing, when a variant set is
+registered and `vips --version` does not run: none on `PATH`, a non-zero
+exit, or no answer within 5 s. Its description names the fix: install
+`libvips-tools` in the runtime image (`brew install vips` on macOS), or
+register no variant set.
+
+### G2. No public knob for the limits
+
+Constants, no public API (no Prose need): at most **2** children at once
+(confirmed by the memory numbers below), a **30 s** timeout per child, 5 s
+for `vips --version`. A `package` seam,
+`app.cumulus.attachments.useVariantBuilder(_:)` taking
+`VariantBuilderSettings` (executable, timeout, concurrency, version
+timeout), exists for the framework's own tests only.
+
+### G3. The command, pinned by the probe on libvips 8.15.1
+
+```
+vips thumbnail <in> <out>[<save>] <w> --height 10000000 --size down --fail-on truncated --export-profile srgb --vips-cache-max=0   # limit
+vips thumbnail <in> <out>[<save>] <w> --height <h> --crop centre    --fail-on truncated --export-profile srgb --vips-cache-max=0   # fill
+```
+
+`<save>` is `Q=<quality>,keep=none` for `.webp(quality:)` and `keep=none`
+otherwise; the output's extension picks the saver. Each flag is kept
+because a probe row showed it does what it says (transcript sections R2-R9):
+
+| Flag | Without it (measured) | With it |
+|---|---|---|
+| `--height 10000000` | a 3000×4000 portrait at width 768 is 576×768 (`--height` defaults to the width) | 768×1024. Rails' `resize_to_limit [w, nil]` passes `Vips::MAX_COORD`, the same 10,000,000 |
+| `--size down` | `limit` would upscale a 300-wide original | a 300×225 original's "768" variant is 300×225 |
+| `--fail-on truncated` | a JPEG cut in half exits **0** with a variant (grey lower half) | exit 1; the least strict level that fails (`none` passes; `truncated`, `error` and `warning` all fail). vips still leaves a zero-byte output, which the builder removes |
+| `keep=none` | GPS and EXIF are copied into WebP, JPEG and PNG variants (5 GPS lines, the marker string) | none in any of the four outputs. `strip` does the same on 8.15.1 but is the deprecated, undocumented alias; `keep` is the spelling 8.15's `webpsave` help lists |
+| `--export-profile srgb` | a Display P3 red (232,51,34 with its profile) comes out as 233,51,35 with the profile dropped by `keep=none`, so it is shown duller | converted to sRGB first: 251,3,2 |
+| `--vips-cache-max=0` | — | accepted (and accepted at the end of the line, after the operation's arguments) |
+
+`fill` passes no `--size`: like Rails' `resize_to_fill`, it scales a
+smaller original up. An animated GIF gives a single-frame variant, its
+first frame, in WebP and in GIF (`gifsave` exists), as Active Storage's
+`loader(page: 0)` does. `--height 10000000` corrects the command printed in
+0069 decision 1. It is not a new behaviour: it is what "no upscaling,
+matching `resize_to_limit`" needs for a portrait.
+
+### G4. The child's environment is not inherited
+
+The child decodes hostile input, and the server's environment holds
+`SECRET_KEY_BASE`, `MONGO_URL` and API keys. The child gets exactly
+`VIPS_CONCURRENCY=1`, `VIPS_BLOCK_UNTRUSTED=1`, `TMPDIR=<root>tmp/` and
+`LANG=C`, plus `--vips-cache-max=0` on the command line. With
+`VIPS_BLOCK_UNTRUSTED=1`, vips refuses SVG and PDF ("not a known file
+format") that it renders without it (R7); ImageMagick, PDF, SVG, JPEG 2000
+and JPEG XL are the loaders 8.15.1 marks untrusted. The sniffer refuses all
+of them before vips, so this is the second line of defence.
+
+### G5. What a request gets
+
+| Outcome | Response | Log |
+|---|---|---|
+| built | 200, the variant, the normal cache policy | — |
+| the child ran past 30 s (killed with `SIGKILL`) | 503 | `error`: key, spec, "ran past 30 seconds and was killed" |
+| non-zero exit, killed by a signal, vips gone, empty output, a failed rename | the 500 page (the typed `VariantBuildError` is thrown) | `error`: key, spec, the first 4 KiB of stderr |
+| the original not on disk | 404, as before | — |
+
+Nothing is left at the variant's path in any failure case, and the next
+request tries again. 0082 decision 12's "503 elsewhere" arm is gone with
+the branch it described.
+
+### G6. No negative cache
+
+The rule was to file a gap if a failing 24 MP build takes over 1 s (a
+client repeating one URL could otherwise hold both build slots). A
+truncated 24 MP original fails in 0.063 s p50 (0.078 s max) through the
+app (A6), so **none is needed**.
+
+### G7. Scratch files
+
+`<spec>.<16 hex>.tmp.<ext>` (the output, the extension picking vips' saver)
+and `<spec>.<16 hex>.tmp.log` (stderr) in the key's own directory. The
+strict URL parse refuses both names (four dot-separated pieces), and
+`purge` removes them with the directory.
+
+### G8. Where vips is found
+
+The first regular, executable file named `vips` in the absolute directories
+of the server's `PATH`. There is no public setting for the path. In
+development and testing it is looked up once per application, at the first
+variant request; elsewhere boot checks it. An app started from Xcode may
+not see `/opt/homebrew/bin` and serves originals, with one log line.
+
+### G9. The boot check's exemptions
+
+It runs outside development and testing when a variant set is registered,
+and not for `App assets build` (the image's build stage has no vips by
+design). Every other command needs vips, as every other command needs the
+volume (0082 decision 11).
+
+## How the child runs
+
+Foundation's `Process`, created inside a checked continuation that its
+`terminationHandler` resumes (the shape `TestSubprocess` proves on both
+platforms), never `waitUntilExit()`. stdout goes to `/dev/null`, stderr to
+the scratch log file, not a pipe. The timeout is a
+`DispatchQueue.global().asyncAfter` item holding only the child's pid. A
+`Mutex` shared with the handler makes "exited" and "timed out" exclusive,
+and the timer sends `SIGKILL`. The builder is an actor: an in-flight table
+keyed by the destination path (inserted before the first suspension, so a
+second request joins instead of starting a second build) and a FIFO of slot
+waiters. Each build is an unstructured task, so a request that goes away
+does not cancel a build others wait on. The boot check alone blocks its
+thread, on a semaphore bounded at 5 s. A1 shows the `--static-swift-stdlib`
+binary on `ubuntu:noble` running it as uid 1000. A4 and A5c show `/ping`
+answering while builds run and while a child hangs.
+
+## The probe's results (arm64)
+
+**The image** (R0, A0). `libvips-tools` from noble's archive,
+`--no-install-recommends`: **vips-8.15.1**, **107 packages** added
+(ImageMagick 6's core, poppler, librsvg, libheif, OpenEXR, OpenSlide,
+python3 and others: the list is in the transcript). Measured image sizes:
+
+| Image | Without `libvips-tools` | With it | Delta |
+|---|---|---|---|
+| prose-swift's runtime base (`ubuntu:noble` + `ca-certificates tzdata`) | 147.7 MB | 387.8 MB | +240.2 MB |
+| the probe app (that base + the 203 MB static binary) | 415.5 MB | 655.7 MB | +240.2 MB |
+
+The size is recorded and not reduced. A slimmer route (a custom libvips
+build) would be its own issue.
+
+**WebP** (R1, R2, A2). `webpsave` and `gifsave` exist. Every WebP variant
+decodes, `vipsheader` reads its size, and it is served as `image/webp`.
+0069's fallback (`.original` for every WebP variant) is not needed.
+
+**Every Prose transform** from one 4000×3000 JPEG (A2, and
+`proseVariantSizes` in `linux-tests.txt`): card 400×300, column 768×576,
+retina 1536×1152, gallery 800×600 and og 1200×900 (WebP), avatar96 96×96
+and avatar128 128×128 (WebP), related 400×225 and digest 1072×804 (JPEG).
+`limit` never upscales: a 300×225 original's "768" is 300×225. A portrait
+is bounded by its width: 768×1024.
+
+**Inputs** (R8, and the real-vips tests):
+
+| Input | Result |
+|---|---|
+| EXIF orientation 6 (40×20) | upright, 20×40 |
+| PNG with alpha → WebP | 4 bands, the `VP8X` alpha flag set |
+| animated GIF (3 frames) | one frame, to WebP and to GIF |
+| WebP | to WebP; to PNG for `.mailSafe` |
+| CMYK JPEG | converted to sRGB, 3 bands, WebP and JPEG |
+| 16-bit PNG | 8-bit WebP and PNG |
+| Display P3 JPEG | converted to sRGB by `--export-profile srgb` (G3) |
+| HEIC (made by macOS `sips`) | vips reads the header, then fails: "Unsupported codec" (noble's libheif has no HEVC decoder without recommends). The app refuses HEIC at upload, so nothing changes |
+
+**Metadata** (R9, `variantStripsExif`). With `keep=none` no GPS, EXIF or
+marker survives in WebP, JPEG, PNG or GIF variants. **A Rails variant keeps
+them.** Rails was not run; this is read from the gems prose-rails'
+`Gemfile.lock` pins (R13): image_processing 2.1.0's `save_image` passes only
+`Q` from `saver: { quality: 80 }` and nothing that strips, and Active
+Storage 8.1.3.1's transformer adds nothing. R9's no-option rows show that
+vips then copies the GPS block into the variant. This is a deliberate
+divergence (0069 decision 8). Rails' image_processing 2.x does not sharpen
+by default (`sharpen: nil`), and neither does Cumulus.
+
+**Timing** (R10 raw, inside the container with the app's environment and
+flags; A3 end to end over HTTP from the host through Docker Desktop's port
+proxy; 20 cold builds per row; seconds):
+
+| Row | 12 MP p50 / max | 24 MP p50 / max |
+|---|---|---|
+| raw 400 | 0.050 / 0.050 | 0.080 / 0.090 |
+| raw 768 | 0.100 / 0.110 | 0.120 / 0.130 |
+| raw 1536 | 0.300 / 0.300 | 0.320 / 0.320 |
+| raw 1200 (OG) | 0.210 / 0.220 | 0.200 / 0.210 |
+| raw upload set (400+768+1536+1200) | 0.660 / 0.670 | 0.720 / 0.740 |
+| raw first-view set (768 then 1200) | 0.310 / 0.320 | 0.320 / 0.340 |
+| app 400 | 0.060 / 0.078 | 0.086 / 0.110 |
+| app 768 | 0.108 / 0.244 | 0.130 / 0.135 |
+| app 1536 | 0.306 / 0.791 | 0.328 / 0.334 |
+| app 1200 (OG) | 0.223 / 0.285 | 0.209 / 0.223 |
+| app upload set, in sequence | 0.698 / 1.263 | 0.756 / 0.779 |
+| **app first-view set** | 0.325 / 0.375 | **0.341 / 0.376** |
+
+"12 MP" is a 4000×3000 JPEG and "24 MP" a 6000×4000 one, both made by the
+probe (noise, quality 90). The 12 MP app maxima (0.79 s, 1.26 s) are single
+outliers on a shared host. No 24 MP row has one, and every app p50 is within
+0.04 s of the raw figure.
+
+**Memory** (R10, R11, A4). Peak RSS of one `vips thumbnail` (p50 over 20
+runs, KB ÷ 1000): 12 MP 37 MB (400), 43 MB (768), 55 MB (1200), 58 MB
+(1536); 24 MP 42 MB, 52 MB, 53 MB and 72 MB (max 74 MB). Four concurrent
+raw 24 MP builds in a fresh 512 MB container (R11): `memory.peak` 108 MB,
+`oom_kill 0`. Eight concurrent cold 1536 requests (eight copies of the 24 MP
+original) against the app in a fresh 512 MB container (A4): all eight
+answered 200. The builder ran them two at a time (answers at 0.36, 0.69,
+1.03 and 1.36 s). `memory.peak` was 127 MB for the server and its children
+together, page cache of the originals included, with `oom_kill 0`. `/ping`
+answered all 13 probes within 19 ms. `VIPS_CONCURRENCY=1` and
+`--vips-cache-max=0` were set for every number here.
+
+**Failure modes** (A5, and the fake-vips tests on both platforms):
+
+| Failure | What happened |
+|---|---|
+| truncated JPEG original (a stored 24 MP file cut in half on disk) | three requests, three 500s (0.06-0.08 s each); an `error` line with vips' stderr joined into one line; the key directory holds only `original.jpg` |
+| a text file named `.jpg`, an SVG, a PDF, a real 50000×50000 PNG at store | all four refused by the sniffer before vips ("must be a JPEG, PNG, GIF or WebP image"; "too many pixels (the limit is 40 megapixels)"); no key directory made |
+| 50000×50000 PNG given straight to `vips thumbnail` (R12) | vips **built it**: 768×768 in 2.0 s, peak RSS 126 MB, no OOM. libvips streams a PNG, so the "bomb" is not a memory bomb for it; the sniffer's 40 MP refusal is still what keeps it from the builder |
+| hung vips (a fake first on `PATH` that answers `--version`, then sleeps) | 503 after 30.02 s; an `error` line ("ran past 30.0 seconds and was killed"). The sleeping child was there 5 s in and gone afterwards (killed, not orphaned). Only `original.jpg` was left. `/ping` answered all 273 probes within 11 ms meanwhile. With vips restored, the next request built the variant (200) |
+| vips absent (`runtime-novips`, production) | `serve` refused to boot: exit 1 with the `vipsUnavailable` text ("no executable named vips was found on PATH … Install libvips-tools …"). The text is logged twice, because Vapor's `execute()` reports it and the generated `Entrypoint` reports it again (filed as #529) |
+
+## Verdicts
+
+- **Lazy is confirmed** (0069 decision 6 unchanged). The 24 MP first-view
+  set (768 then 1200) is 0.32 s p50 raw and 0.341 s p50 (0.376 s max)
+  through the app, against the 2 s threshold. No warm-up job is needed.
+- **N stays 2.** Four concurrent raw 24 MP builds end with `oom_kill 0`
+  in 512 MB, and eight queued requests through the app peak at 127 MB.
+- **WebP stays.** No fallback.
+- **No negative cache** (G6).
+
+## Rails analogue and the divergence
+
+Active Storage's lazy `variant(...).processed` with image_processing's vips
+backend: the same libvips operation (`thumbnail`), the same `resize_to_limit`
+and `resize_to_fill` geometry, the same first page of an animated GIF, no
+sharpening. It diverges in four ways: the child is a separate process with
+its own environment, timeout and kill, not ruby-vips in the server; variants
+drop metadata and convert to sRGB; a truncated original fails instead of
+giving a grey variant; and the sizes are one registered enum.
+
+## Consequences
+
+- An app that registers a variant set needs `libvips-tools` in its runtime
+  image (+240 MB on `ubuntu:noble`) or it does not boot outside development
+  and testing. prose-swift's Dockerfile and README change with #450
+  (ledgered).
+- `cumulus new`'s Dockerfile is unchanged: a generated app registers no
+  variants.
+- 0069 carries two dated pointer notes to this record: one on decision 1's
+  command bullet (its "unverified" metadata option and the printed command,
+  which share the bullet) and one on decision 6's "Draft 11's numbers can
+  amend this". Nothing else in 0069 or 0082 is edited.
