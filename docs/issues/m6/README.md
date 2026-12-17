@@ -15,8 +15,9 @@ M6 is the one milestone not pulled by Prose. The guides pull it instead: a
 guide that cannot be written honestly files a `kind:gap` issue, the
 framework is fixed, and the guide continues (PRD §5).
 
-The site is built by a **static site generator** from Markdown and
-published as static files (owner, 2026-12-17). It is not a running Cumulus
+The site is built by a **static site generator written in Swift** from
+Markdown and published as static files (owner, 2026-12-17). The whole
+toolchain stays in Swift: no Ruby, Go or Node tool. It is not a running Cumulus
 app, and Cumulus gains no static-export feature for it.
 
 ## Checklist
@@ -26,11 +27,11 @@ app, and Cumulus gains no static-export feature for it.
 - [ ] Expand the epic into issues (`/expand-milestone 6`, after M5 closes)
 
 **Design first (`needs-adr`)**
-- [ ] ADR: guides toolchain: which static site generator, how it includes compiled samples, static hosting, API reference
+- [ ] ADR: guides toolchain: which Swift static site generator (existing or our own), how it includes compiled samples, static hosting, API reference
 - [ ] ADR: guide anatomy and house style
 
 **Site**
-- [ ] Static site generator set up, with layout (index, TOC, prev/next, highlighting)
+- [ ] Swift static site generator set up, with layout (index, TOC, prev/next, highlighting)
 - [ ] Sample compilation in `bin/check`
 - [ ] Client-side search
 - [ ] Publish, and link the site from README.md
