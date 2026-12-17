@@ -78,3 +78,4 @@
 - [Port ActivityPub facts](project_port_activitypub_facts.md) — #473: RSA probed on macOS + Linux, OpenSSL byte-equal fixture, JSONResponse media type, negotiation cookie, RateLimit test bucket.
 - [URL parsing and Referer facts](project_url_parsing_and_referer_facts.md) — #548: strict vs lenient URLComponents, encodedHost, no Host in in-memory requests, Rails host rule.
 - [Port upload form facts](project_port_upload_form_facts.md) — #450: RenderedForm refuses multipart, storage owns /uploads/, shared autosave script, 413 vs 422, seeds and store.
+- [Port reading list facts](project_port_reading_list_facts.md) — #472: no nesting under singular Resource (Namespace), JSON-group ordering, same-ms order, layout locals, worktree write hook.
