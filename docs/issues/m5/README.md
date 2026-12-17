@@ -485,7 +485,9 @@ Already folded into the facts above and into the drafts:
 - [x] prose-swift: `bin/demo-m1` with `PROSE_DEMO_PORT` other than 8080 failed its `/robots` check, because `compose.yaml` pins `APP_URL: http://localhost:8080` (found in #543) — fixed in nwwatson/prose-swift#58
 - [x] prose-swift: the seeded inline image `/uploads/inline-diagram.png` has no owning issue; it stops serving once #450 moves storage above `FileMiddleware` (found in #447) — stored and rendered as a body attachment by #450, nwwatson/prose-swift#59
 - [x] #448 (21-port-newsletter-settings-and-email-branding)
-- [ ] #449 (22-port-admin-profile-and-avatar)
+- [x] #449 (22-port-admin-profile-and-avatar) — nwwatson/prose-swift#62
+- [ ] nwwatson/prose#350 — Prose: the profile `website_url` check is unanchored and accepts `javascript:` URLs (upstream; found planning #449; the port matches the whole URL)
+- [ ] #562 — Linux: SIGSEGV in `Process.run()` from `ChildCommand` when `VariantBuilder` spawns vips under parallel load (intermittent; found gating #449 on noble)
 - [x] #450 (23-port-featured-image-upload-and-variants) — nwwatson/prose-swift#59
 - [x] prose-swift: the seeds store `og-default.png` as `SiteSetting.defaultOGImage` (#447 dropped the path field and left it nil; carried by #450) — nwwatson/prose-swift#59
 - [ ] #546 — Port: expand body attachments in pages, the feed and newsletter mail (follow-up from #450)
@@ -511,7 +513,8 @@ Already folded into the facts above and into the drafts:
 - [x] #468 (41-port-sendgrid-event-webhook-and-newsletter-analytics) — nwwatson/prose-swift#46; SendGrid console check pending the owner
 - [x] #469 (42-port-outgoing-webhooks) — nwwatson/prose-swift#54; request-bin check of a signed `ping` pending the owner
 - [ ] #470 (43-port-exports)
-- [ ] #473 (46-port-activitypub-actor-and-inbox)
+- [x] #473 (46-port-activitypub-actor-and-inbox) — nwwatson/prose-swift#61 (phase A, merged), #63 (phase B, merged), #64 (phase C, merged); Mastodon manual check pending a public https host (#477)
+- [ ] #550 — Gap: routing cannot choose a route by request header (found by #473; interim app filter in prose-swift)
 - [ ] #474 (47-port-activitypub-post-federation)
 
 **Wave 6: production.**

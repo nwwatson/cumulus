@@ -75,5 +75,6 @@
 - [Port first attachment use](project_port_first_attachment_use_facts.md) — #447: `configure` 404s legacy `/uploads/` files, prod needs a writable root, RenderedForm refuses multipart.
 - [Aggregation facts](project_aggregation_facts.md) — MongoKitten stage list (no expression API), `$group` null / `$count` empty / `$dateTrunc` server facts, KeyPath overload-pair wording ("no exact matches"), `Swift.max` trap in Collection types, new-file placement under parallel sessions (#480).
 - [Port handles facts](project_port_handles_facts.md) — #471: `redirect_back` gap, cookie-free optional identity read, ADR 0056 vs normalising, blank-to-nil.
+- [Port ActivityPub facts](project_port_activitypub_facts.md) — #473: RSA probed on macOS + Linux, OpenSSL byte-equal fixture, JSONResponse media type, negotiation cookie, RateLimit test bucket.
 - [URL parsing and Referer facts](project_url_parsing_and_referer_facts.md) — #548: strict vs lenient URLComponents, encodedHost, no Host in in-memory requests, Rails host rule.
 - [Port upload form facts](project_port_upload_form_facts.md) — #450: RenderedForm refuses multipart, storage owns /uploads/, shared autosave script, 413 vs 422, seeds and store.
