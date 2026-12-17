@@ -452,7 +452,7 @@ Already folded into the facts above and into the drafts:
 - [x] #230 — `_method` from multipart bodies (closed by 09)
 - [x] #502 — multipart reader follow-ups from the #490 review (after 09)
 - [x] #437 (10-core-attachments-and-storage)
-- [ ] prose-swift: the `uploads` volume moves to `/app/storage` in `compose.yaml` and the `Dockerfile` (#437's criterion; carried by #450, backup in #477)
+- [ ] prose-swift: the `uploads` volume moves to `/app/storage` (#437's criterion). #448 turned storage on after `FileMiddleware`, and the `Dockerfile` creates `/app/storage` with no volume yet; #450 remounts the `uploads` volume at `/app/storage` and moves `configure` above `FileMiddleware` (backup in #477)
 - [x] #438 (11-risk-image-variants-with-vips) — the `vips` variant builder; probe and numbers in `docs/demos/m5/image-variants/`; spellings and results in ADR 0084
 - [ ] prose-swift: the runtime image adds `libvips-tools` and the README documents `brew install vips` (#438's finding; carried by #450)
 - [ ] #529 — Gap: a generated app logs every boot refusal twice (Vapor's `execute()` already reports it; found by #438's probe)
@@ -473,7 +473,7 @@ Already folded into the facts above and into the drafts:
 
 **Wave 3: ports pulled by wave 2.**
 - [ ] #447 (20-port-site-settings-admin)
-- [ ] #448 (21-port-newsletter-settings-and-email-branding)
+- [x] #448 (21-port-newsletter-settings-and-email-branding)
 - [ ] #449 (22-port-admin-profile-and-avatar)
 - [ ] #450 (23-port-featured-image-upload-and-variants)
 - [ ] #255 — the Lexxy editor (after 10, 16, 25)
