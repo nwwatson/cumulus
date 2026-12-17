@@ -1,5 +1,7 @@
 /// An origin-relative path built by a route value's helper:
-/// `Routes.posts.path(post.slug)` → `/posts/hello-world`.
+/// `Routes.posts.path(post.slug)` → `/posts/hello-world`, or returned by
+/// `req.back(or:)` (the page the request came from, ADR 0089
+/// decision 5). Either way it is a path on this site, never a URL.
 ///
 /// Rails analogue: what a `*_path` helper returns. It is
 /// `CustomStringConvertible`, so a template writes `href={ Routes.root.path() }`

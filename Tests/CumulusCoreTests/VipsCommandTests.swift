@@ -9,7 +9,7 @@ import Testing
 @Suite("vips command")
 struct VipsCommandTests {
     private let input = "/r/public/01/23/0123456789abcdef0123456789abcdef/original.jpg"
-    private let output = "/r/public/01/23/0123456789abcdef0123456789abcdef/x.0123456789abcdef.tmp.webp"
+    private let output = "/r/tmp/variants/0123456789abcdef0123456789abcdef.x.0123456789abcdef.webp"
 
     @Test("limit: width, an unbounded height, never upscaled")
     func limitArguments() {

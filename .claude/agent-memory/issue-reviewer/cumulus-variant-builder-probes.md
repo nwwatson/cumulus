@@ -1,6 +1,6 @@
 ---
 name: cumulus-variant-builder-probes
-description: Reviewing the VariantBuilder (vips child builds) — PR #532's ChildCommand replica probe and design gaps, and PR #542's grant-vs-expiry slot probe and stale doc places
+description: Reviewing the VariantBuilder (vips child builds) — PR #532 ChildCommand replica probe, PR #542 slot probe, PR #551 purge-race stress probe and fake-vips record order
 metadata:
   type: project
 ---
@@ -84,3 +84,37 @@ has appended the waiter, even with a zero wait.
   asks for `docs/reviews/pr-N.md`: return inline, name the path.
 
 Related: [[cumulus-review-workflow]], [[cumulus-process-wait-probes]].
+
+## PR #551 (#536)
+
+PR #551 (#536, ADR 0084 amended 2026-12-17: middleware refuses a variant
+without its original, builder and purge each write-then-look, scratch in
+`tmp/variants/` swept at `serve` boot) reviewed 2026-12-17: no Blocking.
+
+**Why it was clean:** the look after the rename plus the purge's
+unlink-then-list covers every interleaving, and the middleware rule covers
+the instant between a builder's rename and its take-back.
+
+**How to apply (next change to purge, the builder or `/uploads/`):**
+
+- **Stress probe that mixes outcomes** (about 10 s through the gate):
+  `ZZScratchProbe536`, `.serialized`, `.copy(milliseconds: 0/5/20/60)`,
+  concurrency 8, 4 rounds x 30 stored PNGs x 2 variants x 2 requests in a
+  row, one purge per image after `index * 37 % 600` ms. Assert: no key
+  directory left, later GETs 404, `load == (0,0,0,0)`, `tmp/variants/`
+  empty, no "could not be removed" log line. Purge delays under 250 ms give
+  all 404s (a fake child takes longer than that under load): useless.
+- **A request racing a purge can answer 500, not 404** (on master too, the
+  original included): the middleware `stat`s, then Vapor's
+  `asyncStreamFile` `stat`s again and throws `Abort(.internalServerError)`
+  when the file went in between; if it goes after that, the body stream's
+  `open` throws and VaporTesting records an Issue at the `sendRequest`
+  line. The probe saw about 1 in 2,000 requests each way. Catch both in a
+  probe or it traps on "shutdown not called".
+- **Fake-vips record order** decides what a test may assert: `hangOn`
+  writes `pids` in the prologue, before the `env` dump forks, and `count`
+  after it; `hold` writes `count` before `pids`. So after `waitForPids`, a
+  `count == N` read is safe with `hold` and racy with `hangOn`. Assert
+  "no line names the other specs" instead.
+- A timeout test that must act between the child's start and its timeout
+  (purge, then expect a mapped outcome) is a wall-clock race at 1 s.

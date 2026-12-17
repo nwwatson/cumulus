@@ -65,7 +65,8 @@
 - [Port visibility facts](project_port_visibility_facts.md) — who counts as a reader, session-less feed group, which test DB signs readers in, Draft-field fallout (#453).
 - [Port SendGrid webhook facts](project_port_sendgrid_webhook_facts.md) — Ruby round(1) ≠ `%.1f` (1/400 pin), tests must re-install env settings, async resolver, ADR 0078 beats issue text (#468).
 - [Port editor layout facts](project_port_editor_layout_facts.md) — plain `Slot` named prop refused, in-tag `@if let` probed, RenderedForm reads `form=`, newsletters lack autosave, compiler binary path (#451).
-- [Attachment storage facts](project_attachment_storage_facts.md) — `Attachment` clash, FileIO, #437/#438 split, fake-vips seam; #535: slot-queue deadline shape, state-not-clock tests.
+- [Attachment storage facts](project_attachment_storage_facts.md) — `Attachment` clash, FileIO, #437/#438 split, fake-vips seam; #535 slot deadline; #536 write-then-look purge protocol, scratch in `tmp/`.
+- [Attachment storage facts](project_attachment_storage_facts.md) — `Attachment` clash, FileIO, #437/#438 split, fake-vips seam; #535: slot-queue deadline shape, state-not-clock tests; stale-save vs attach race (readonlyFields fix).
 - [Port Stripe facts](project_port_stripe_facts.md) — API-version staleness, webhook endpoint version rule, `app.clients.use` stub, no indexed form arrays, `String(reflecting:)` error logs (#457).
 - [Port taxonomy and picker facts](project_port_taxonomy_and_picker_facts.md) — id arrays render in stored order, repeated-name test helper limit, `<template>` compiles, JS lib imports, RequireAdmin, ADR numbers (#444).
 - [Port navigation facts](project_port_navigation_facts.md) — #446: stale "no arrays" form doc, reorder endpoint needs no gap, public-layout RequestLocal sites, ObjectId ties only per second; RequireAdmin came from #444.
@@ -74,3 +75,5 @@
 - [Port first attachment use](project_port_first_attachment_use_facts.md) — #447: `configure` 404s legacy `/uploads/` files, prod needs a writable root, RenderedForm refuses multipart.
 - [Aggregation facts](project_aggregation_facts.md) — MongoKitten stage list (no expression API), `$group` null / `$count` empty / `$dateTrunc` server facts, KeyPath overload-pair wording ("no exact matches"), `Swift.max` trap in Collection types, new-file placement under parallel sessions (#480).
 - [Port ActivityPub facts](project_port_activitypub_facts.md) — #473: RSA probed on macOS + Linux, OpenSSL byte-equal fixture, JSONResponse media type, negotiation cookie, RateLimit test bucket.
+- [URL parsing and Referer facts](project_url_parsing_and_referer_facts.md) — #548: strict vs lenient URLComponents, encodedHost, no Host in in-memory requests, Rails host rule.
+- [Port upload form facts](project_port_upload_form_facts.md) — #450: RenderedForm refuses multipart, storage owns /uploads/, shared autosave script, 413 vs 422, seeds and store.
