@@ -109,7 +109,7 @@ struct TailwindTests {
     func buildRunsTheStub() async throws {
         try await Self.withTemporaryDirectory { app in
             try Self.writeEntry(in: app)
-            try Self.stub(
+            try await Self.stub(
                 in: app, body: "echo \"$@\" >> \"$(dirname \"$0\")/argv.txt\"\nprintf '/* built */' > \"$4\"")
 
             let built = try await onBlockingThread { try Tailwind.build(in: app, path: "") }
@@ -141,7 +141,7 @@ struct TailwindTests {
     func buildFailureThrows() async throws {
         try await Self.withTemporaryDirectory { app in
             try Self.writeEntry(in: app)
-            try Self.stub(in: app, body: "exit 3")
+            try await Self.stub(in: app, body: "exit 3")
             await #expect(throws: AssetError.tailwindFailed(status: 3)) {
                 try await onBlockingThread { try Tailwind.build(in: app, path: "") }
             }
@@ -155,12 +155,11 @@ struct TailwindTests {
         try Data("@import \"tailwindcss\";\n".utf8).write(to: entry)
     }
 
-    private static func stub(in app: URL, body: String) throws {
+    private static func stub(in app: URL, body: String) async throws {
         let url = app.appendingPathComponent("bin/tailwindcss")
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data("#!/bin/sh\n\(body)\n".utf8).write(to: url)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        try await TestScript.write("#!/bin/sh\n\(body)\n", to: url)
     }
 
     private static func executable(at url: URL) throws -> URL {

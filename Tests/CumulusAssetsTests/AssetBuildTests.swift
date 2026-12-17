@@ -344,19 +344,18 @@ struct AssetBuildTests {
         }
     }
 
-    private static func tailwindStub(in root: URL) throws {
-        try write(
-            "#!/bin/sh\nprintf '/* tw */' > \"$4\"\n", to: "bin/tailwindcss", in: root)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o755],
-            ofItemAtPath: root.appendingPathComponent("bin/tailwindcss").path)
+    private static func tailwindStub(in root: URL) async throws {
+        let url = root.appendingPathComponent("bin/tailwindcss")
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try await TestScript.write("#!/bin/sh\nprintf '/* tw */' > \"$4\"\n", to: url)
     }
 
     @Test("the build runs Tailwind first and digests its output")
     func buildsTailwindFirst() async throws {
         try await withAppRoot { root in
             try write("@import \"tailwindcss\";\n", to: Tailwind.entryPath, in: root)
-            try Self.tailwindStub(in: root)
+            try await Self.tailwindStub(in: root)
 
             let report = try await onBlockingThread { try AssetBuild.run(appRoot: root, path: "") }
 

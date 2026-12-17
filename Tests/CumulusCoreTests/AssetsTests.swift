@@ -1,4 +1,5 @@
 import CumulusAssets
+import CumulusTestSubprocess
 import CumulusView
 import Foundation
 import Synchronization
@@ -589,10 +590,10 @@ struct AssetsImportmapTests {
     func buildCommandRunsTailwind() async throws {
         try await withAssetRoot { root in
             try writeAsset("@import \"tailwindcss\";\n", to: Tailwind.entryPath, in: root)
-            try writeAsset("#!/bin/sh\nprintf '/* tw */' > \"$4\"\n", to: "bin/tailwindcss", in: root)
-            try FileManager.default.setAttributes(
-                [.posixPermissions: 0o755],
-                ofItemAtPath: root.appendingPathComponent("bin/tailwindcss").path)
+            let stub = root.appendingPathComponent("bin/tailwindcss")
+            try FileManager.default.createDirectory(
+                at: stub.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try await TestScript.write("#!/bin/sh\nprintf '/* tw */' > \"$4\"\n", to: stub)
             try await withAssetsApp(.developmentApp, root: root) { app in
                 let console = CapturingConsole()
                 var context = CommandContext(

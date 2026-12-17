@@ -756,21 +756,13 @@ struct NewCommandTests {
             let work = directory.appendingPathComponent("work")
             try FileManager.default.createDirectory(
                 at: work.appendingPathComponent("bin"), withIntermediateDirectories: true)
-            try FileManager.default.copyItem(
-                at: destination.appendingPathComponent("bin/docker-entrypoint"),
-                to: work.appendingPathComponent("bin/docker-entrypoint"))
+            try await TestScript.write(
+                script, to: work.appendingPathComponent("bin/docker-entrypoint"))
             let stub = work.appendingPathComponent("App")
-            // An atomic rewrite keeps the old mode on macOS but not on Linux
-            // (it comes back 0644), so every write sets the mode again.
-            func writeStub(_ body: String) throws {
-                try body.write(to: stub, atomically: true, encoding: .utf8)
-                try FileManager.default.setAttributes(
-                    [.posixPermissions: 0o755], ofItemAtPath: stub.path)
+            func writeStub(_ body: String) async throws {
+                try await TestScript.write(body, to: stub)
             }
-            try writeStub("#!/bin/sh\necho \"$@\" >> argv.txt\n")
-            try FileManager.default.setAttributes(
-                [.posixPermissions: 0o755],
-                ofItemAtPath: work.appendingPathComponent("bin/docker-entrypoint").path)
+            try await writeStub("#!/bin/sh\necho \"$@\" >> argv.txt\n")
             let argv = work.appendingPathComponent("argv.txt")
             func recorded() -> [String] {
                 ((try? String(contentsOf: argv, encoding: .utf8)) ?? "")
@@ -795,7 +787,7 @@ struct NewCommandTests {
             // A prepare that exits 1 ends the container before the server
             // starts (`set -e`); the README's failure section relies on it.
             try? FileManager.default.removeItem(at: argv)
-            try writeStub(
+            try await writeStub(
                 "#!/bin/sh\necho \"$@\" >> argv.txt\n[ \"$1 $2\" = \"db prepare\" ] && exit 1\nexit 0\n")
             let failing = try await Self.run(
                 ["./bin/docker-entrypoint", "./App", "serve", "--port", "1"], in: work)
@@ -1150,6 +1142,7 @@ struct NewCommandTests {
             _ = try AppGenerator(
                 destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
             ).generate()
+            try await TestScript.rewrite(destination.appendingPathComponent("bin/docker-healthcheck"))
             let script = "./bin/docker-healthcheck"
 
             let ok = try OneShotServer(response: "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")

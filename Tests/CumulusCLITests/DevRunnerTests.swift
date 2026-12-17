@@ -203,14 +203,14 @@ struct DevRunnerTests {
         defer { try? FileManager.default.removeItem(at: app) }
         let script = app.appendingPathComponent("FakeApp")
         let log = app.appendingPathComponent("FakeApp.log")
-        try """
-        #!/bin/sh
-        trap 'sleep 1; echo stopped >> "$0.log"; exit 0' TERM
-        echo started >> "$0.log"
-        while true; do sleep 0.1; done
+        try await TestScript.write(
+            """
+            #!/bin/sh
+            trap 'sleep 1; echo stopped >> "$0.log"; exit 0' TERM
+            echo started >> "$0.log"
+            while true; do sleep 0.1; done
 
-        """.write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+            """, to: script)
 
         @Sendable func lines() -> [String] {
             ((try? String(contentsOf: log, encoding: .utf8)) ?? "")

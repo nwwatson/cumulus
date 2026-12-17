@@ -38,7 +38,7 @@ struct AttachmentServingTests {
     ) async throws {
         let fake = try FakeVips()
         defer { fake.remove() }
-        try fake.write(.copy())
+        try await fake.write(.copy())
         let app = try await Application.make(environment)
         do {
             let root = try app.cumulus.attachments.configureTemporaryRoot(variants: ServingVariant.self)

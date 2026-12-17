@@ -457,7 +457,7 @@ Already folded into the facts above and into the drafts:
 - [x] prose-swift: the runtime image adds `libvips-tools` and the README documents `brew install vips` (#438's finding; carried by #450) — nwwatson/prose-swift#59
 - [ ] #529 — Gap: a generated app logs every boot refusal twice (Vapor's `execute()` already reports it; found by #438's probe)
 - [ ] #530 — Chore: MultipartRequestTests' `nameFree` check fails by chance (the stem "ada" is hex; found running #438's suite)
-- [ ] #531 — Chore: Linux test runs can fail with ETXTBSY when a test runs a script it just wrote (DevRunnerTests, FakeVips; found running #438's suite in noble)
+- [x] #531 — Chore: Linux test runs can fail with ETXTBSY when a test runs a script it just wrote (DevRunnerTests, FakeVips; found running #438's suite in noble)
 - [x] #535 — Gap: a slow-failing variant build holds build slots and the slot wait has no deadline (found reviewing #532; ADR 0084 amended 2026-12-16)
 - [x] #536 — Gap: a purge racing a variant's first build leaves the variant served without its original (found reviewing #532; ADR 0084 amended 2026-12-17)
 - [ ] #556 — Chore: theSlotQueueDeadlineFires reads the fake's count line before a loaded child writes it (found building #536)

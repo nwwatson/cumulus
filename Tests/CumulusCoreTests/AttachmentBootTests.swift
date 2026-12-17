@@ -174,9 +174,9 @@ struct AttachmentBootTests {
             }
         }
         try await expectRefusal(.absent, "no executable named vips")
-        try fake.write(.versionFails)
+        try await fake.write(.versionFails)
         try await expectRefusal(.path(fake.path), "exited with status 1")
-        try fake.write(.versionHangs)
+        try await fake.write(.versionHangs)
         let started = ContinuousClock.now
         try await expectRefusal(.path(fake.path), "did not answer")
         #expect(ContinuousClock.now - started < .seconds(5))
@@ -198,7 +198,7 @@ struct AttachmentBootTests {
             try app.cumulus.attachments.useVariantBuilder(settings(.absent))
             _ = try app.testing()
         }
-        try fake.write(.copy())
+        try await fake.write(.copy())
         try await withEnvironment("production") { app in
             try app.cumulus.attachments.configureTemporaryRoot(variants: BootVariant.self)
             try app.cumulus.attachments.useVariantBuilder(settings(.path(fake.path)))

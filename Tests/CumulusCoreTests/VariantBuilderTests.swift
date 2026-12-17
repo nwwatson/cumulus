@@ -45,7 +45,7 @@ struct VariantBuilderTests {
     ) async throws {
         let fake = try FakeVips()
         defer { fake.remove() }
-        try fake.write(mode)
+        try await fake.write(mode)
         let app = try await Application.make(.testing)
         do {
             let root = try app.cumulus.attachments.configureTemporaryRoot(variants: BuilderVariant.self)
@@ -174,7 +174,7 @@ struct VariantBuilderTests {
             let url = image.url(BuilderVariant.b).description
             #expect(try await app.testing().sendRequest(.GET, url).status == .internalServerError)
             #expect(try keyDirectoryContents(root, image.key) == ["limit-w100-webp80.webp", "original.png"])
-            try fake.write(.copy())
+            try await fake.write(.copy())
             #expect(try await app.testing().sendRequest(.GET, url).status == .ok)
         }
     }
