@@ -909,3 +909,11 @@ From the review of prose-swift#56 (Should Fix 1-4 and two nits):
    exports TODO becomes a template comment that does not ship in the HTML.
 5. **Docs nit.** `///` on `edit`, `page`, `validations`, `imageModel`,
    `aiMaxTokens`.
+
+## Amendment 3: second review (2026-12-16, owner-approved)
+
+The re-review at bdf11a0 found nothing blocking. Applied: `bin/demo-m1`
+checks the built stylesheet for the toggle's `w-11`, `size-5` and
+`translate-x-5`, and the `configureIntegrationKeys` comment names AI keys
+only. The toggle's stale `aria-checked` and missing accessible name
+(inherited from Prose) are filed as cumulus#539.

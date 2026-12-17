@@ -473,6 +473,7 @@ Already folded into the facts above and into the drafts:
 
 **Wave 3: ports pulled by wave 2.**
 - [x] #447 (20-port-site-settings-admin) — nwwatson/prose-swift#56
+- [ ] #539 — prose-swift: the admin toggle switch never updates `aria-checked` and has no accessible name (inherited from Prose; found reviewing #447)
 - [ ] prose-swift: the seeded inline image `/uploads/inline-diagram.png` has no owning issue; it stops serving once #450 moves storage above `FileMiddleware` (found in #447)
 - [x] #448 (21-port-newsletter-settings-and-email-branding)
 - [ ] #449 (22-port-admin-profile-and-avatar)

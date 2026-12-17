@@ -46,3 +46,26 @@ environment-key consumers.
 
 Related: [[cumulus-admin-pages-port-probes]],
 [[cumulus-api-token-port-probes]], [[cumulus-multipart-upload-probes]].
+
+## Round 2 (bdf11a0, 2026-12-16): clean, two Should Fix (follow-up text)
+
+About 8 tool calls. What made a re-review of a fix commit quick:
+
+- `git show <fix>` in full, then grep `app/` and `Tests/` for the removed
+  member names (`stripeSecret`, `.payments`) and for the old claims' words.
+  The one stale line left was a call-site comment in `configure.swift`,
+  not a doc comment: grep call sites of a function whose scope shrank.
+- **Check the template signature, not the controller**, for "the struct
+  never reaches the template": `@template(... paymentsConfigured: Bool ...)`.
+- **"Noted on #N" claims in a PR body:** `gh issue view N --comments` and
+  check the file:line the comment cites still holds at the new head.
+- **A stale gitignored dev build explains "class missing locally".**
+  `app/assets/builds/tailwind.css` is ignored; grep it for the selectors
+  and `git grep` master for the class names to see which are new to the
+  app. Stock utilities in plain template text are not a blocker; ask for
+  the selector in `bin/demo-m1`'s list instead.
+- **An inherited defect recorded only in the PR body** (here `aria-checked`
+  never updated) is a Should Fix "file an issue + ledger box", not a
+  Blocking and not a reason to break byte-for-byte JS.
+- A manual check that samples one control per controller satisfies
+  "manual check, recorded"; name the unexercised branches, do not block.
