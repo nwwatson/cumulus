@@ -495,7 +495,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #255 — the Lexxy editor (after 10, 16, 25)
 - [ ] #463 (36-port-rest-api-v1)
 - [ ] #465 (38-port-passkeys)
-- [ ] #471 (44-port-reader-handles)
+- [x] #471 (44-port-reader-handles) — nwwatson/prose-swift#65
 - [ ] #472 (45-port-reading-list)
 
 **Wave 4: money.**
