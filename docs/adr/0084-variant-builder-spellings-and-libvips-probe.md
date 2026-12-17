@@ -101,6 +101,9 @@ the branch it described.
 *Amended 2026-12-16 (#535): two more 503 rows, and a timed-out variant is
 not tried again at once; see the amendment at the end.*
 
+*Amended 2026-12-17 (#536): a variant is served only with its original, and
+a build whose original was removed is a 404; see the amendment at the end.*
+
 ### G6. No negative cache
 
 The rule was to file a gap if a failing 24 MP build takes over 1 s (a
@@ -118,6 +121,9 @@ amendment at the end.*
 and `<spec>.<16 hex>.tmp.log` (stderr) in the key's own directory. The
 strict URL parse refuses both names (four dot-separated pieces), and
 `purge` removes them with the directory.
+
+*Amended 2026-12-17 (#536): scratch files are under `tmp/variants/`, swept at
+`serve` boot; see the amendment at the end.*
 
 ### G8. Where vips is found
 
@@ -329,6 +335,84 @@ builds waited about 15 s per build ahead of it, without bound. The design of
   135 s at a stretch; builds queued then get a 503 after 10 s and succeed on
   a later request. Bounded, not zero. If it is ever seen, remember the
   original after two of its variants time out.
+- **Not measured:** nothing was run against real vips for this amendment.
+  The behaviour is the builder's own and is proven with the fake vips, on
+  macOS and in `swift:6.2-noble`.
+
+## Amendment, 2026-12-17 (#536): a variant needs its original, and scratch files leave the key directory
+
+Found reviewing #532. A `purge` and the first build of a variant could
+interleave so that the key's directory held a variant and no original, and
+the middleware served it: a deleted image stayed public. Three things let it
+happen: the middleware served a variant without asking for its original; the
+builder made its scratch and log files in the directory the purge was
+emptying, so the purge's `rmdir` could fail and leave the directory for the
+rename to land in; and neither side looked again after it wrote. The design
+of 0069 (lazy, a CLI child, bounded, coalesced) is unchanged.
+
+- **The serving guarantee: a variant is served only with its original.**
+  The middleware finds the key's original (any of the four types) before it
+  serves a variant on disk, registered or not; none is a 404. `purge`
+  unlinks the original first. So from the moment a purge has unlinked the
+  original, no request that starts afterwards gets the original or any
+  variant, whatever is still on disk, whichever process built or purged, and
+  whatever a crash left. A variant hit costs up to four more `stat` calls
+  (not measured; they precede a file stream). A request already past its
+  `stat` when the purge lands can still be answered, as for the original
+  itself before this amendment.
+- **The disk guarantee: write, then look.** The purge unlinks every type's
+  original (not only the stored `contentType`'s: a rebuilt `Attachment` may
+  carry a wrong one), then lists the directory and unlinks what it lists
+  (`ENOENT` is nothing), then `rmdir`s it, with one more pass on
+  `ENOTEMPTY`. The builder renames the variant in, then looks for the
+  original, and if it is gone unlinks the variant and `rmdir`s the
+  directory. Each side writes before it reads, so one sees the other: if the
+  purge's unlink came before the builder's look, the builder takes the
+  variant out; otherwise the unlink came after the look, so after the rename,
+  and the purge's listing, later still, holds the variant and removes it. A
+  check before the rename alone would leave a window between check and
+  rename; here the look that decides is after the rename. There is no lock,
+  and it holds across processes (a job purging while the server builds),
+  because it relies only on the order of system calls within each side. The
+  builder also looks before it starts a child (a key purged while its build
+  waited for a slot starts none), but that is only an optimisation.
+- **G5 gains a row:** "the original was removed before or during the build"
+  is a 404 with a `debug` log (`VariantBuildError.originalRemoved`). It
+  replaces whatever the child's outcome was, a timeout included, so a purged
+  key is never remembered in the timeout memory.
+- **G7: scratch and log are `tmp/variants/<key>.<spec>.<16 hex>.<ext>` and
+  `….log`.** `tmp/` is on the root's filesystem by 0069 decision 2 (a stored
+  upload is a `rename` from `tmp/uploads/`), and it is already the child's
+  `TMPDIR`. Nothing appears in a key's directory during a build but the
+  finished variant, by one `rename`; a purged key's directory is gone, and
+  `rename(2)` never makes a parent, so that rename fails with `ENOENT`. The
+  builder makes `tmp/variants/` itself on every build (development and
+  testing run no boot check). **Swept at `serve` boot**, beside the upload
+  spool and under the same rule (0082 decision 11: Vapor boots before it
+  dispatches a command, so only `serve` sweeps). It cannot meet a build of
+  its own process: `didBoot` runs before the first request, and builds start
+  only from requests. Not the key directory: a build would keep creating
+  files where a purge empties. Not a sweep at the next build: a file from a
+  killed build is seconds old when the restarted server is asked again, so an
+  age test keeps it, and without one a build must track live tokens and can
+  still delete another process's file; and a variant nobody asks for again
+  would keep its scratch for the life of the attachment. Not a walk of the
+  key directories at boot: one `readdir` per attachment, every boot. The
+  sweep walks one flat directory as big as the number of builds a crash cut
+  short.
+- **Residuals.** A child for a purged key is not killed: it runs to its end
+  or its 30 s kill and holds one slot meanwhile (bounded). Two `serve`
+  processes on one root: a second server's boot sweep can delete the first
+  one's live scratch file; that build fails once (`emptyOutput`, the 500
+  page) and the next request rebuilds, as the spool sweep already behaves.
+  The serving guarantee is not affected. `*.tmp.*` files that a build killed
+  under the code before this amendment left in a key directory are not
+  swept: that code merged on 2026-12-16 with no app deployed on it, such a
+  file is never served (the URL parse refuses it), and `purge` removes it
+  with the directory. `<root>tmp/` on a separate mount fails the variant's
+  rename with `EXDEV` (`storeFailed` in the log), but 0069 decision 2
+  already requires one filesystem for uploads, so every `store` would fail
+  first.
 - **Not measured:** nothing was run against real vips for this amendment.
   The behaviour is the builder's own and is proven with the fake vips, on
   macOS and in `swift:6.2-noble`.

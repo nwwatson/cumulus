@@ -90,3 +90,24 @@ Read or reasoned, **not run** unless marked; re-check before citing.
   make it stale. Next free ADR after this session: 0086.
 - #536 owns `runChild` (rename, scratch cleanup, purge race, stale `*.tmp.*`).
 - Heavy commands go through `/Users/nwwatson/Projects/full-stack-vapor/.m5-gate/run-gated.sh <issue> <cmd>`.
+
+## Purge/build races (#536, 2026-12-17)
+
+Reasoned from POSIX and the code, not run; re-check before citing.
+
+- **Write-then-look closes a purge/build race without a lock, across processes:** purge unlinks
+  the original and only then lists the directory; the builder renames and only then looks for
+  the original, undoing the rename if it is gone. A check before the rename is only an
+  optimisation. The middleware requiring the original is the serving guarantee; the protocol is
+  the disk guarantee. Purges can come from a job process, so an actor hop would not cover them.
+- `<root>tmp/` is on the root's filesystem by ADR 0069 decision 2, so builder scratch can live in
+  a flat `tmp/` subdirectory: a `serve`-boot sweep of it is bounded by crashed builds, where a
+  sweep of key directories is one `readdir` per attachment.
+- An age test on stale files defeats a "next build" sweep: a file from a killed build is seconds
+  old when the restarted server gets the same request.
+- `FileManager.removeItem`'s behaviour when an entry vanishes mid-walk was not probed; plans
+  avoided depending on it (hand-rolled flat unlink + `rmdir`).
+- `app.testing()` boots (and so runs `serve`-gated boot sweeps) once per application; test
+  `Application.make` arguments default to no command, which counts as `serve`.
+- The fake vips child has no `PATH` until the script sets it; early script lines use builtins or
+  absolute paths.

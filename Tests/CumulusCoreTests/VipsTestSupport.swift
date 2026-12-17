@@ -71,7 +71,7 @@ enum TestVips {
 /// unless the mode says otherwise.
 ///
 /// What it leaves in its directory: `count` (one line per `thumbnail`),
-/// `pid` (`hang`), `pids` (`hangOn`), `env.last` (every run: the environment it was given),
+/// `pid` (`hang`), `pids` (`hangOn`, `hold`), `env.last` (every run: the environment it was given),
 /// `peaks` (`copy`: how many copies of the script were running when each
 /// started).
 struct FakeVips {
@@ -81,10 +81,15 @@ struct FakeVips {
         case copy(milliseconds: Int = 0)
         /// Writes its pid, then `exec sleep 600`: the pid the builder kills.
         case hang
-        /// For an output whose name starts with one of `specs` and a dot:
+        /// For an output named `<key>.<spec>.…` with `spec` one of `specs`:
         /// appends its pid to `pids` and `exec sleep 600`. Copies for the
         /// rest (#535).
         case hangOn(specs: [String])
+        /// Copies the input aside, appends its pid to `pids` (the input is
+        /// held, as real vips has it open), waits for ``FakeVips/release()``
+        /// (at most 600 s), then writes the held copy to the output with mode
+        /// 0644 and exits 0 (#536).
+        case hold
         /// Writes half a file to the output, prints to stderr, exits 1.
         case fail
         /// Kills itself with `SIGKILL`.
@@ -103,6 +108,7 @@ struct FakeVips {
             case .copy: "copy"
             case .hang: "hang"
             case .hangOn: "hangOn"
+            case .hold: "hold"
             case .fail: "fail"
             case .die: "die"
             case .empty: "empty"
@@ -157,8 +163,9 @@ struct FakeVips {
                 exec /bin/sleep 600
                 """
         case .hangOn(let specs):
-            let names = specs.map { "\($0).*" }.joined(separator: "|")
-            let anywhere = specs.map { "*/\($0).*" }.joined(separator: "|")
+            // Scratch outputs are `tmp/variants/<key>.<spec>.<token>.<ext>` (#536).
+            let names = specs.map { "*.\($0).*" }.joined(separator: "|")
+            let anywhere = specs.map { "*/*.\($0).*" }.joined(separator: "|")
             prologue = """
                 D="\(directory)"
                 case "${3%%\\[*}" in
@@ -174,6 +181,18 @@ struct FakeVips {
                     ;;
                 esac
                 cat "$2" > "$out" && chmod 644 "$out"
+                """
+        case .hold:
+            action = """
+                cat "$2" > "$D/held.$$" || exit 1
+                echo $$ >> "$D/pids"
+                i=0
+                while [ ! -e "$D/release" ] && [ $i -lt 12000 ]; do
+                    /bin/sleep 0.05
+                    i=$((i + 1))
+                done
+                cat "$D/held.$$" > "$out" && chmod 644 "$out"
+                rm -f "$D/held.$$"
                 """
         case .fail:
             action = """
@@ -218,6 +237,11 @@ struct FakeVips {
         return text.split(separator: "\n").map(String.init)
     }
 
+    /// Lets every `hold` child go on and write its output.
+    func release() {
+        _ = FileManager.default.createFile(atPath: directory + "/release", contents: Data())
+    }
+
     /// Whether the record file `name` exists.
     func exists(_ name: String) -> Bool {
         FileManager.default.fileExists(atPath: directory + "/" + name)
@@ -248,4 +272,11 @@ extension AttachmentStore {
 func keyDirectoryContents(_ root: String, _ key: AttachmentKey) throws -> [String] {
     let directory = DiskLayout(root: root).publicDirectory(for: key)
     return try FileManager.default.contentsOfDirectory(atPath: directory).sorted()
+}
+
+/// The files in `tmp/variants/` under `root`, sorted; `[]` when the
+/// directory does not exist.
+func scratchContents(_ root: String) -> [String] {
+    let directory = DiskLayout(root: root).variantScratchDirectory
+    return ((try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []).sorted()
 }

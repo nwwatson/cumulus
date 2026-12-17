@@ -87,6 +87,7 @@ struct VariantBuilderTests {
             let variant = DiskLayout(root: root).publicDirectory(for: image.key) + "limit-w100-webp80.webp"
             let mode = try FileManager.default.attributesOfItem(atPath: variant)[.posixPermissions] as? Int
             #expect(mode == 0o600)
+            #expect(scratchContents(root) == [])
         }
     }
 
@@ -139,6 +140,7 @@ struct VariantBuilderTests {
             }
             #expect(gone, "pid \(pid) still exists")
             #expect(try keyDirectoryContents(root, image.key) == ["original.png"])
+            #expect(scratchContents(root) == [])
         }
     }
 
@@ -153,6 +155,7 @@ struct VariantBuilderTests {
                 #expect(try await app.testing().sendRequest(.GET, url).status == .internalServerError)
                 #expect(fake.lines("count").count == attempt)
                 #expect(try keyDirectoryContents(root, image.key) == ["original.png"])
+                #expect(scratchContents(root) == [])
             }
             let builder = try #require(app.cumulus.attachments.configuration).builder
             let load = await builder.load
@@ -448,6 +451,117 @@ struct VariantBuilderTests {
                     )
                 }
             }
+        }
+    }
+
+    // MARK: A purge racing a build (#536, ADR 0084 amended 2026-12-17)
+
+    /// Waits until the builder has `count` builds waiting for a slot; fails
+    /// the test after 30 s rather than hanging.
+    private func waitForWaiting(_ builder: VariantBuilder, _ count: Int) async throws {
+        let started = ContinuousClock.now
+        while await builder.load.waiting < count, ContinuousClock.now - started < .seconds(30) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let waiting = await builder.load.waiting
+        try #require(waiting >= count, "\(waiting) of \(count) builds waiting")
+    }
+
+    @Test("a purge during a build is a 404 and leaves nothing")
+    func aPurgeDuringABuildLeavesNothing() async throws {
+        try await withFake(.hold) { app, root, fake in
+            defer { fake.release() }
+            let image = try await storePNG(app)
+            let builder = try #require(app.cumulus.attachments.configuration).builder
+            let directory = DiskLayout(root: root).publicDirectory(for: image.key)
+            let url = image.url(BuilderVariant.a).description
+            let request = Task { try await app.testing().sendRequest(.GET, url).status }
+            // The child has the input: the purge lands mid-build.
+            try await waitForPids(fake, 1)
+            await app.cumulus.attachments.purge(image)
+            #expect(!FileManager.default.fileExists(atPath: directory))
+            fake.release()
+            // The child wrote its output; the rename found no directory.
+            #expect(try await request.value == .notFound)
+            #expect(!FileManager.default.fileExists(atPath: directory))
+            #expect(scratchContents(root) == [])
+            #expect(try await app.testing().sendRequest(.GET, url).status == .notFound)
+            #expect(try await app.testing().sendRequest(.GET, image.url.description).status == .notFound)
+            #expect(fake.lines("count").count == 1)
+            let load = await builder.load
+            #expect(load == (0, 0, 0, 0), "\(load)")
+        }
+    }
+
+    @Test("an original removed during a build: the variant is taken back out")
+    func anOriginalRemovedDuringABuildTakesTheVariantOut() async throws {
+        try await withFake(.hold) { app, root, fake in
+            defer { fake.release() }
+            let image = try await storePNG(app)
+            let builder = try #require(app.cumulus.attachments.configuration).builder
+            let layout = DiskLayout(root: root)
+            let directory = layout.publicDirectory(for: image.key)
+            let url = image.url(BuilderVariant.a).description
+            let request = Task { try await app.testing().sendRequest(.GET, url).status }
+            try await waitForPids(fake, 1)
+            // A purge that has unlinked the original and listed the directory,
+            // but not yet removed it: the rename succeeds, and the builder's
+            // look after it must undo it.
+            #expect(unlink(layout.publicOriginal(image.key, .png)) == 0)
+            #expect(try keyDirectoryContents(root, image.key) == [])
+            fake.release()
+            #expect(try await request.value == .notFound)
+            #expect(!FileManager.default.fileExists(atPath: directory))
+            #expect(scratchContents(root) == [])
+            #expect(try await app.testing().sendRequest(.GET, url).status == .notFound)
+            let load = await builder.load
+            #expect(load == (0, 0, 0, 0), "\(load)")
+        }
+    }
+
+    @Test("a purge while a build waits for a slot starts no child")
+    func aPurgeWhileABuildWaitsStartsNoChild() async throws {
+        try await withFake(.hangOn(specs: ["limit-w100-webp80"]), concurrency: 1) { app, root, fake in
+            defer { killHung(fake) }
+            let image = try await storePNG(app)
+            let builder = try #require(app.cumulus.attachments.configuration).builder
+            let a = Task {
+                try await app.testing().sendRequest(.GET, image.url(BuilderVariant.a).description).status
+            }
+            try await waitForPids(fake, 1)
+            let b = Task {
+                try await app.testing().sendRequest(.GET, image.url(BuilderVariant.b).description).status
+            }
+            try await waitForWaiting(builder, 1)
+            await app.cumulus.attachments.purge(image)
+            killHung(fake)
+            // a's child was signalled, and its original is gone: not the 500 page.
+            #expect(try await a.value == .notFound)
+            #expect(try await b.value == .notFound)
+            // No child for b: one would have written its `count` line before b
+            // was answered. a's line is not counted: a child killed under load
+            // can die before it writes one.
+            #expect(fake.lines("count").filter { $0.contains("limit-w200-webp80") }.isEmpty)
+            #expect(scratchContents(root) == [])
+            let load = await builder.load
+            #expect(load == (0, 0, 0, 0), "\(load)")
+        }
+    }
+
+    @Test("a timed-out build of a purged image is not remembered")
+    func aTimedOutBuildOfAPurgedImageIsNotRemembered() async throws {
+        try await withFake(.hangOn(specs: ["limit-w100-webp80"]), timeout: .seconds(1)) { app, root, fake in
+            defer { killHung(fake) }
+            let image = try await storePNG(app)
+            let builder = try #require(app.cumulus.attachments.configuration).builder
+            let key = image.key
+            let a = Task { await outcome(builder, .a, key) }
+            try await waitForPids(fake, 1)
+            await app.cumulus.attachments.purge(image)
+            #expect(await a.value == .originalRemoved)
+            let load = await builder.load
+            #expect(load == (0, 0, 0, 0), "\(load)")
+            #expect(scratchContents(root) == [])
         }
     }
 }

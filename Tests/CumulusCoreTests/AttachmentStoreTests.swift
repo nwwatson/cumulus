@@ -160,6 +160,33 @@ struct AttachmentStoreTests {
         }
     }
 
+    @Test("purge removes the original and the variants even when the directory cannot be removed")
+    func purgeRemovesTheFilesItCan() async throws {
+        try await withApp { app in
+            let store = app.cumulus.attachments
+            let root = try store.configureTemporaryRoot()
+            let layout = DiskLayout(root: root)
+            let stored = try await store.store(Data(TestImages.png), filename: "a.png", accepting: .images)
+            let directory = layout.publicDirectory(for: stored.key)
+            try Data(TestImages.webp).write(to: URL(fileURLWithPath: directory + "limit-w768-webp80.webp"))
+            // A directory cannot be unlinked (EPERM on macOS, EISDIR on Linux).
+            try FileManager.default.createDirectory(
+                atPath: directory + "stuck", withIntermediateDirectories: false)
+            await store.purge(stored)
+            #expect(contents(directory) == ["stuck"])
+            #expect(await store.exists(stored) == false)
+
+            // A rebuilt value with the wrong type still removes the real original.
+            let other = try await store.store(Data(TestImages.png), filename: "b.png", accepting: .images)
+            let wrongType = CumulusCore.Attachment(
+                key: other.key, filename: "b.jpg", contentType: .jpeg, byteSize: 1)
+            await store.purge(wrongType)
+            #expect(!FileManager.default.fileExists(atPath: layout.publicOriginal(other.key, .png)))
+            #expect(!FileManager.default.fileExists(atPath: layout.publicDirectory(for: other.key)))
+            #expect(await store.exists(other) == false)
+        }
+    }
+
     @Test("a root under a regular file is a typed write failure, and nothing is left in the spool")
     func storageFailureIsTyped() async throws {
         try await withApp { app in
