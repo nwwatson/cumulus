@@ -15,6 +15,11 @@ import Vapor
 /// before any filesystem call. Only GET and HEAD are served. Then:
 ///
 /// - `original.<ext>`: the stored original, or 404;
+/// - a spec of a key with no original on disk: 404, whatever is on disk
+///   for it. A variant never outlives its original: `purge` removes the
+///   original first, so from then on no variant of it is served (ADR 0084,
+///   amended 2026-12-17). This costs a variant hit up to four more `stat`
+///   calls, one per image type;
 /// - a spec whose file is on disk: that file;
 /// - a spec outside the registered variant set: 404;
 /// - a registered spec not on disk: built by ``VariantBuilder`` with `vips`
@@ -23,7 +28,8 @@ import Vapor
 ///   minutes; so is a build that waited ten seconds for a build slot. Any
 ///   other failed build is logged with the key, the spec and vips' stderr
 ///   and answers the 500 page. Nothing is left on disk in any case, and the
-///   next request tries again (except as above);
+///   next request tries again (except as above). A build whose original
+///   was removed before or during it (a `purge`) is a 404;
 /// - in development and testing with no working `vips` (checked once): the
 ///   original with `no-cache`, logged once per process. Elsewhere boot has
 ///   already refused a registered variant set without `vips`.
@@ -59,14 +65,19 @@ struct AttachmentMiddleware: AsyncMiddleware {
             return try await serve(file, as: served.type, cacheControl: cacheControl, on: request)
 
         case .variant(let transform):
+            // The serving guarantee: no variant without its original, so a
+            // purged image stops being served the moment its original is
+            // unlinked, whatever a racing build or a crash left on disk.
+            guard
+                let original = ImageType.allCases.first(where: {
+                    AttachmentStore.isRegularFile(layout.publicOriginal(served.key, $0))
+                })
+            else { return Response(status: .notFound) }
             let file = layout.publicVariant(served.key, transform, served.type)
             if AttachmentStore.isRegularFile(file) {
                 return try await serve(file, as: served.type, cacheControl: cacheControl, on: request)
             }
             guard configuration.transforms.contains(transform),
-                let original = ImageType.allCases.first(where: {
-                    AttachmentStore.isRegularFile(layout.publicOriginal(served.key, $0))
-                }),
                 transform.outputType(for: original) == served.type
             else { return Response(status: .notFound) }
             let builder = configuration.builder
@@ -97,6 +108,11 @@ struct AttachmentMiddleware: AsyncMiddleware {
                     "Variant \(transform.spec) of attachment \(served.key) was not built: vips timed out on it within the last \(builder.settings.retryAfterTimeout)"
                 )
                 return Response(status: .serviceUnavailable)
+            } catch .originalRemoved {
+                request.logger.debug(
+                    "Variant \(transform.spec) of attachment \(served.key) was not built: its original was removed"
+                )
+                return Response(status: .notFound)
             } catch {
                 request.logger.error(
                     "Variant \(transform.spec) of attachment \(served.key) was not built: \(error)")

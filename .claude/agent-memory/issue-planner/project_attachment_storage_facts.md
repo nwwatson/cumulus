@@ -90,3 +90,41 @@ Read or reasoned, **not run** unless marked; re-check before citing.
   make it stale. Next free ADR after this session: 0086.
 - #536 owns `runChild` (rename, scratch cleanup, purge race, stale `*.tmp.*`).
 - Heavy commands go through `/Users/nwwatson/Projects/full-stack-vapor/.m5-gate/run-gated.sh <issue> <cmd>`.
+
+## Purge/build races (#536, 2026-12-17)
+
+Reasoned from POSIX and the code, not run; re-check before citing.
+
+- **Write-then-look closes a purge/build race without a lock, across processes:** purge unlinks
+  the original and only then lists the directory; the builder renames and only then looks for
+  the original, undoing the rename if it is gone. A check before the rename is only an
+  optimisation. The middleware requiring the original is the serving guarantee; the protocol is
+  the disk guarantee. Purges can come from a job process, so an actor hop would not cover them.
+- `<root>tmp/` is on the root's filesystem by ADR 0069 decision 2, so builder scratch can live in
+  a flat `tmp/` subdirectory: a `serve`-boot sweep of it is bounded by crashed builds, where a
+  sweep of key directories is one `readdir` per attachment.
+- An age test on stale files defeats a "next build" sweep: a file from a killed build is seconds
+  old when the restarted server gets the same request.
+- `FileManager.removeItem`'s behaviour when an entry vanishes mid-walk was not probed; plans
+  avoided depending on it (hand-rolled flat unlink + `rmdir`).
+- `app.testing()` boots (and so runs `serve`-gated boot sweeps) once per application; test
+  `Application.make` arguments default to no command, which counts as `serve`.
+- The fake vips child has no `PATH` until the script sets it; early script lines use builtins or
+  absolute paths.
+
+## Stale-copy saves vs `attach` (found 2026-12-17, #450 amendment, prose-swift#59)
+- `attach` purges the replaced file only after its own save, so it cannot stop a *different* request's
+  stale copy (restore, scheduled publish, second tab) from writing a purged image back via whole-document `save`.
+- The app fix that needs no framework change: put the attachment field in `readonlyFields` (ADR 0061) and write
+  it with `updateAll(.set(\.field, to:))` inside `attach`'s save closure, only when a file was sent. `create`
+  (insert) writes readonly fields, so it needs nothing more.
+- A field-scoped `updateAll` in place of `save` cannot keep validations: `validationErrors` is internal and
+  `ModelNotFound.init` is `package`. Do not plan "hand-run the rules".
+- ADR 0069's `attach` sample (`$0.save`) carries the race into every app. #447/#448/#449 (SiteSetting/Identity
+  attachments) have the same hazard; a cumulus doc/issue follow-up is an owner call.
+- Distinguish a file refusal from other 422s via `failed.errors[\.field]` (public subscript; only `attach` adds
+  errors there). Do not prefix-match "Featured image".
+- prose-swift has no JS test harness (no package.json or *.test.js): autosave script changes are covered by a
+  manual browser check in the PR plus request tests of the JSON contract.
+- prose-swift `Package.swift` uses `path: "../cumulus"` (the main checkout). "Gate against cumulus master" means
+  ff-pull that checkout first, and only if it is clean.

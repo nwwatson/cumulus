@@ -66,6 +66,9 @@ public struct FormOutcome: AsyncResponseEncodable, Sendable {
     /// shows them as `context.flash` (ADR 0029 decision 2). Each one given
     /// replaces that field of anything already in `req.flash`; the other
     /// field is kept.
+    ///
+    /// To go back to the page the form was on (Rails `redirect_back`), pass
+    /// `req.back(or: Routes.root.path())`.
     public static func redirect(
         to path: RoutePath, notice: String? = nil, alert: String? = nil
     ) -> FormOutcome {
@@ -218,6 +221,9 @@ public struct FormOutcome: AsyncResponseEncodable, Sendable {
     ///
     /// With no streams it answers a Turbo request 200 with an empty body,
     /// which Turbo ignores.
+    ///
+    /// To send every other request back to the page the form was on (Rails
+    /// `redirect_back`), pass `orRedirect: req.back(or: Routes.root.path())`.
     ///
     /// ```swift
     /// return .stream(
