@@ -436,7 +436,7 @@ Already folded into the facts above and into the drafts:
 - [x] #444 (17-port-categories-admin-and-tag-picker) — nwwatson/prose-swift#52
 - [x] #445 (18-port-pages-admin) — nwwatson/prose-swift#39
 - [x] #446 (19-port-navigation-items) — nwwatson/prose-swift#53
-- [ ] #522 — Chore: `Request.form` doc comment still says Drafts cannot hold arrays (found in #446)
+- [x] #522 — Chore: `Request.form` doc comment still says Drafts cannot hold arrays (found in #446)
 - [x] #451 (24-port-editor-layout-preview-and-drawer) — nwwatson/prose-swift#48
 - [x] #251 — mobile admin sidebar (closed by 24's PR) — nwwatson/prose-swift#48
 - [ ] #452 (25-port-x-and-youtube-embeds)
