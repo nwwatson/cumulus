@@ -1,0 +1,6 @@
+@template(image: Attachment, fallback: Attachment?)
+<!-- CumulusData re-exports Attachment (ADR 0086): a prop names it, optional or not -->
+<img src={ image.url } alt={ image.filename }>
+@if let fallback = fallback {
+  <p>{ fallback.filename }</p>
+}

@@ -92,6 +92,7 @@ input is `input.<ext>`.
 |---|---|---|
 | `codegen-props` | props become `let`s reached by the memberwise init; the pragma per prop | yes |
 | `codegen-imported-names` | ADR 0051: the preamble imports Foundation, CumulusData and CumulusView, so a prop names `ObjectID` and an expression calls `Date(…)` | yes |
+| `codegen-attachment-prop` | ADR 0086: CumulusData re-exports `Attachment`, so a prop names it, optional or not, without the generated file importing CumulusCore | yes |
 | `codegen-coalesced-text` | text on both sides of the header is one `raw` append | yes |
 | `codegen-literal-escapes` | quotes, tabs, backslashes, `"#` and unescaped braces in a literal | yes |
 | `codegen-switch` | `@case`/`@default` become case labels; the empty arm gets a `break` | yes |
