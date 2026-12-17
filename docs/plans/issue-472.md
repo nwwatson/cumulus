@@ -16,7 +16,7 @@
   rebuild it. It already holds everything this plan uses (#439's
   `JSONResponse`, `Group(errors: .json)`, `TestBrowser.jsonHeaders`).
 - **Cumulus worktree**
-  (`/Users/nwwatson/Projects/full-stack-vapor/cumulus/.claude/worktrees/issue-471-reader-handles-6f6d55 (branch `issue-472-reading-list`)`,
+  (`/Users/nwwatson/Projects/full-stack-vapor/cumulus/.claude/worktrees/issue-471-reader-handles-6f6d55`,
   branch `issue-472-reading-list`, at cumulus `1e478ea`): this plan and
   the ledger edit in `docs/issues/m5/README.md`. No framework source
   changes.
