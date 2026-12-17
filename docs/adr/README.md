@@ -91,3 +91,4 @@ sessions append here before implementation begins.
 - [0084 — Variant builder spellings and the libvips probe: the pinned `vips thumbnail` command, the child's environment, `vipsUnavailable`, timeouts remembered and the slot wait bounded (amended 2026-12-16), a variant needs its original, scratch under `tmp/variants/` (amended 2026-12-17), lazy confirmed](0084-variant-builder-spellings-and-libvips-probe.md)
 - [0085 — `RenderedForm` reads an upload form: multipart accepted, a file input decodes as an empty input](0085-rendered-form-reads-upload-forms.md)
 - [0086 — CumulusData re-exports `Attachment`, so a template can name it](0086-cumulusdata-re-exports-attachment.md)
+- [0089 — `req.back(or:)`: redirect back to a same-origin `Referer`, as a path only](0089-request-back-redirect.md)

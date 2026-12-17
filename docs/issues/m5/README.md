@@ -465,6 +465,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #558 — Gap: a request racing a purge answers 500 instead of 404 (found reviewing #536)
 - [x] #527 — Gap: `RenderedForm` reads an upload form (found planning #450; blocks the forms of #450, #447, #448, #449; #526 is a duplicate) — ADR 0085 accepted
 - [x] #537 — Gap: a template cannot name `Attachment` in its header (found building #450) — ADR 0086
+- [x] #548 — Gap: `FormOutcome` cannot redirect back to the `Referer` (found planning #471; blocks the "back" half of #471) — ADR 0089
 - [x] #439 (12-core-json-and-bearer-auth) — ADR 0070 built; spellings in ADR 0081
 - [ ] prose-swift: `app/models/Session.swift:40` records `req.clientIP` instead of `req.remoteAddress?.ipAddress`, as `cumulus g auth` now does (follow-up from #439) — nwwatson/prose-swift#51
 - [x] #440 (13-core-websocket-turbo-streams)
