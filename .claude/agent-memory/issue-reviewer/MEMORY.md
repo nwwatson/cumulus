@@ -134,6 +134,7 @@
 - [Subscriber port probes](cumulus-subscriber-port-probes.md) — prose-swift #19 (#307) one Blocking: production boot needs SENDGRID/MAIL_FROM that compose.yaml lacks; built-binary boot probe; merged-PR diff base; claim predicate unpinned.
 - [Aggregation terminal probes](cumulus-aggregation-terminal-probes.md) — #492 (#480, ADR 0076 date buckets, countDistinct) no Blocking; mongosh pipeline probe instead of mutants, TZ runs, 6.2 overload-replica wording check.
 - [Off-site redirect probes](cumulus-off-site-redirect-probes.md) — #519 (#482, ADR 0077 `FormOutcome.redirect(toExternal:)`) no Blocking; standalone Foundation URL probe for header-injection claims; what #459's review should re-check.
+- [ActivityPub port probes](cumulus-activitypub-port-probes.md) — #473 r1 one Blocking (try?-probing JSON value), r2 clean: hand-parser fuzz, key-id prefix binding.
 - [Redirect-back probes](cumulus-redirect-back-probes.md) — #555 (#548, ADR 0089) no Blocking; replica URL fuzz on both platforms, strict parse makes `\` guard unreachable.
 - [Admin moderation port probes](cumulus-admin-moderation-port-probes.md) — #401 (prose-swift) no Blocking; "Approve" matches the "Approved" tab, hand-built posts leave row forms unpinned, Rails…
 - [Subscriber port probes](cumulus-subscriber-port-probes.md) — prose-swift #19 (#307) one Blocking: production boot needs SENDGRID/MAIL_FROM that compose.yaml lacks; built-binary boot probe…
