@@ -6,7 +6,8 @@
 /// `ActiveStorage::Error` for a missing service. Where it differs: the
 /// failures are typed, and an unwritable root outside development and
 /// testing refuses to boot instead of failing the first upload (ADR 0042
-/// decision 4's pattern). Each description names the setting and the fix.
+/// decision 4's pattern), and so does a registered variant set with no
+/// `vips` to build it. Each description names the setting and the fix.
 public enum AttachmentError: Error, Sendable, Equatable, CustomStringConvertible {
     /// `store`, `storePrivate` or `download` was used before
     /// `app.cumulus.attachments.configure(root:)`.
@@ -26,6 +27,11 @@ public enum AttachmentError: Error, Sendable, Equatable, CustomStringConvertible
     /// `download` was called on `app.cumulus.attachments`, which has no
     /// request to stream through; call it on `req.attachments`.
     case downloadOutsideRequest
+    /// At boot, outside development and testing: a variant set is
+    /// registered, and `vips --version` does not run (ADR 0069 decision 6,
+    /// ADR 0084 decision G1). `reason` says what happened: not found on
+    /// `PATH`, a non-zero exit, or no answer in time.
+    case vipsUnavailable(reason: String, environment: String)
 
     public var description: String {
         switch self {
@@ -47,6 +53,11 @@ public enum AttachmentError: Error, Sendable, Equatable, CustomStringConvertible
                 + "exists, is writable by the app's user, and has free space."
         case .downloadOutsideRequest:
             "download(_:) streams through a request: call it on req.attachments, not app.cumulus.attachments."
+        case .vipsUnavailable(let reason, let environment):
+            "Image variants are registered, but vips cannot run (\(reason)); the \(environment) environment "
+                + "builds variants with it. Install libvips-tools in the runtime image (apt-get install "
+                + "--no-install-recommends libvips-tools; brew install vips on macOS), or register no variant "
+                + "set in app.cumulus.attachments.configure(root:variants:)."
         }
     }
 }

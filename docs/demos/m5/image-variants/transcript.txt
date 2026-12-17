@@ -1,0 +1,363 @@
+[m5-gate] 438 got slot 1
+# image-variants probe (cumulus #438), 2026-12-17T00:38:15Z
+# host: Darwin arm64; docker 29.10.2 (linux/aarch64, 10 CPUs, 8319438848 bytes)
+# commit: 1042dd3 (index tree 5dc92329c946)
+# knobs: PROBE_ONLY="R A" PROBE_RUNS=20
+
+=== R0. The probe-only images: packages, version, sizes, architecture
+    # base: prose-swift's runtime stage (what a --static-swift-stdlib binary needs)
+    FROM ubuntu:noble AS base
+    RUN apt-get -q update && apt-get -q install -y --no-install-recommends ca-certificates tzdata && rm -rf /var/lib/apt/lists/*
+    # vips: the one apt package ADR 0069 decision 1 adds
+    FROM base AS vips
+    RUN apt-get -q update && apt-get -q install -y --no-install-recommends libvips-tools && rm -rf /var/lib/apt/lists/*
+    # raw: probe tools only, not measured
+    FROM vips AS raw
+    RUN apt-get -q update && apt-get -q install -y --no-install-recommends time libimage-exiftool-perl && rm -rf /var/lib/apt/lists/*
+image size, base (ubuntu:noble + ca-certificates tzdata): 147652068 bytes (147 MB)
+image size, + libvips-tools:                            387826181 bytes (387 MB)
+delta:                                                  240174113 bytes (240 MB)
+architecture: linux/arm64
+apt packages added by libvips-tools (--no-install-recommends): 107
+    fontconfig fontconfig-config fonts-dejavu-core fonts-dejavu-mono imagemagick-6-common libaec0 
+    libaom3 libarchive13t64 libbrotli1 libbsd0 libcairo-gobject2 libcairo2 libcfitsio10t64 libcgif0 
+    libcurl3t64-gnutls libcurl4t64 libdatrie1 libdeflate0 libexif12 libexpat1 libfftw3-double3 
+    libfontconfig1 libfreetype6 libfribidi0 libgdk-pixbuf-2.0-0 libgdk-pixbuf2.0-common libglib2.0-0t64 
+    libgomp1 libgraphite2-3 libgssapi-krb5-2 libharfbuzz0b libhdf5-103-1t64 libheif-plugin-aomdec 
+    libheif1 libhwy1t64 libicu74 libimagequant0 libimath-3-1-29t64 libjbig0 libjpeg-turbo8 libjpeg8 
+    libjxl0.7 libk5crypto3 libkeyutils1 libkrb5-3 libkrb5support0 liblcms2-2 libldap2 liblerc4 
+    liblqr-1-0 libltdl7 libmagickcore-6.q16-7t64 libmatio11 libnghttp2-14 libnspr4 libnss3 
+    libopenexr-3-1-30 libopenjp2-7 libopenslide0 libpango-1.0-0 libpangocairo-1.0-0 libpangoft2-1.0-0 
+    libpixman-1-0 libpng16-16t64 libpoppler-glib8t64 libpoppler134 libpsl5t64 libpython3-stdlib 
+    libpython3.12-minimal libpython3.12-stdlib libraw23t64 libreadline8t64 librsvg2-2 librtmp1 
+    libsasl2-2 libsasl2-modules-db libsharpyuv0 libspng0 libsqlite3-0 libssh-4 libsz2 libthai-data 
+    libthai0 libtiff6 libvips-tools libvips42t64 libwebp7 libwebpdemux2 libwebpmux3 libx11-6 
+    libx11-data libxau6 libxcb-render0 libxcb-shm0 libxcb1 libxdmcp6 libxext6 libxml2 libxrender1 
+    media-types netbase python3 python3-minimal python3.12 python3.12-minimal readline-common 
+    shared-mime-info
+
+$ docker exec cumulus-438-raw-16159 sh -c vips --version; uname -m; id
+vips-8.15.1
+aarch64
+uid=1000(ubuntu) gid=1000(ubuntu) groups=1000(ubuntu)
+[exit status 0]
+
+=== R1. Loaders and savers (vips -l foreign), and which are 'untrusted'
+VipsForeignLoadSvgFile (svgload), load SVG with rsvg (.svg, .svgz, .svg.gz), untrusted
+VipsForeignLoadNsgifFile (gifload), load GIF with libnsgif (.gif)
+VipsForeignLoadPngFile (pngload), load png from file (.png)
+VipsForeignLoadJpegFile (jpegload), load jpeg from file (.jpg, .jpeg, .jpe, .jfif)
+VipsForeignLoadWebpFile (webpload), load webp from file (.webp)
+VipsForeignLoadMagickFile (magickload), load file with ImageMagick, untrusted
+VipsForeignLoadHeifFile (heifload), load a HEIF image (.heic, .heif, .avif)
+VipsForeignLoadPdfFile (pdfload), load PDF from file (.pdf), untrusted
+VipsForeignSaveCgifFile (gifsave), save as gif (.gif), rgba-only
+VipsForeignSaveSpngFile (pngsave), save image to file as PNG (.png), rgba
+VipsForeignSaveJpegFile (jpegsave), save image to jpeg file (.jpg, .jpeg, .jpe, .jfif), rgb-cmyk
+VipsForeignSaveWebpFile (webpsave), save as WebP (.webp), rgba-only
+VipsForeignSaveMagickFile (magicksave), save file with ImageMagick (), untrusted, any
+VipsForeignSaveHeifFile (heifsave), save image in HEIF format (.heic, .heif, .avif), rgba-only
+
+=== Fixtures (generated here; nothing is downloaded)
+recipe: three bands of gaussnoise (mean 128, sigma 50), gaussblur sigma 2.0, cast to uchar, JPEG Q=90
+photo12.jpg    3624864 bytes  photo12.jpg: 4000x3000 uchar, 3 bands, srgb, jpegload
+photo24.jpg    7250258 bytes  photo24.jpg: 6000x4000 uchar, 3 bands, srgb, jpegload
+portrait.jpg   3625260 bytes  portrait.jpg: 3000x4000 uchar, 3 bands, srgb, jpegload
+small.jpg      3847 bytes  small.jpg: 300x225 uchar, 3 bands, srgb, jpegload
+
+=== R2. WebP save: a WebP variant is written and vipsheader reads its size
+exit 0
+r2.webp: 768x576 uchar, 3 bands, srgb, webpload
+ R I F F 306 242 \0 \0 W E B P V P 8 
+PASS  R2: photo12.jpg (4000x3000) at limit 768 WebP is 768x576 (want 768x576)
+
+=== R3. Metadata: strip versus keep=none on this libvips
+36:   keep         - Which metadata to retain, input VipsForeignKeep
+(webpsave help lists only the options above; strip is a hidden, deprecated alias in 8.15)
+[strip] exit 0 stderr bytes 0
+[keep=none] exit 0 stderr bytes 0
+pinned: keep=none (accepted without a warning, and the spelling 8.15's help documents)
+
+=== R4. --height: a 3000x4000 portrait at width 768
+r4a.webp: 576x768 uchar, 3 bands, srgb, webpload
+r4b.webp: 768x1024 uchar, 3 bands, srgb, webpload
+PASS  R4: with --height 10000000 the portrait is 768x1024 (want 768x1024; without it 576x768)
+
+=== R5. --fail-on: a JPEG cut at half its length, at each level
+--fail-on default: exit 0, output 14156 bytes, stderr: (vips:445): VIPS-WARNING **: 00:38:23.157: read gave 2 warnings|(vips:445): VIPS-WARNING **: 00:38:23.157: VipsJpeg: Premature end of JPEG file
+--fail-on none: exit 0, output 14156 bytes, stderr: (vips:462): VIPS-WARNING **: 00:38:23.224: read gave 2 warnings|(vips:462): VIPS-WARNING **: 00:38:23.224: VipsJpeg: Premature end of JPEG file
+--fail-on truncated: exit 1, output 0 bytes, stderr: VipsJpeg: Premature end of input file
+--fail-on error: exit 1, output 0 bytes, stderr: VipsJpeg: Premature end of input file
+--fail-on warning: exit 1, output 0 bytes, stderr: VipsJpeg: Premature end of input file
+pinned: --fail-on truncated, the least strict level that exits non-zero (vips leaves a zero-byte output behind; the builder unlinks it)
+
+=== R6. --vips-cache-max=0 and VIPS_CONCURRENCY=1 are accepted
+exit 0
+r6.webp: 400x300 uchar, 3 bands, srgb, webpload
+
+=== R7. VIPS_BLOCK_UNTRUSTED=1 against an SVG and a PDF (the sniffer refuses both first; this is the second line)
+r7.svg VIPS_BLOCK_UNTRUSTED=0: exit 0, output: r7.webp: 40x20 uchar, 3 bands, srgb, webpload 
+r7.svg VIPS_BLOCK_UNTRUSTED=1: exit 1, output: none VipsForeignLoad: "r7.svg" is not a known file format 
+r7.pdf VIPS_BLOCK_UNTRUSTED=0: exit 0, output: r7.webp: 40x20 uchar, 3 bands, srgb, webpload 
+r7.pdf VIPS_BLOCK_UNTRUSTED=1: exit 1, output: none VipsForeignLoad: "r7.pdf" is not a known file format 
+
+=== R8. Inputs, one by one (vipsheader of each result)
+--- EXIF orientation 6 (a 40x20 JPEG tagged 6 with exiftool)
+input: o6.jpg: 40x20 uchar, 3 bands, srgb, jpegload, orientation 6
+output: o6.webp: 20x40 uchar, 3 bands, srgb, webpload
+--- PNG with alpha to WebP
+input: alpha.png: 64x32 uchar, 4 bands, srgb, pngload
+output: alpha.webp: 32x16 uchar, 4 bands, srgb, webpload; VP8X flags byte: 10 (0x10 is the alpha flag)
+--- animated GIF (3 frames)
+input: anim.gif: 8x8 uchar, 3 bands, srgb, gifload, n-pages 3
+to WebP: anim.webp: 4x4 uchar, 3 bands, srgb, webpload, n-pages 1
+to GIF (.original, gifsave): anim2.gif: 4x4 uchar, 4 bands, srgb, gifload, n-pages 1
+--- WebP input
+to WebP: w1.webp: 768x576 uchar, 3 bands, srgb, webpload
+to PNG (.mailSafe): w2.png: 1072x804 uchar, 3 bands, srgb, pngload
+--- CMYK JPEG (icc_export to the built-in cmyk profile)
+input: cmyk.jpg: 4000x3000 uchar, 4 bands, cmyk, jpegload
+to WebP: exit 0, c1.webp: 768x576 uchar, 3 bands, srgb, webpload
+fill to JPEG: exit 0, c2.jpg: 400x225 uchar, 3 bands, srgb, jpegload
+--- 16-bit PNG
+input: deep.png: 600x400 ushort, 3 bands, rgb16, pngload
+to WebP: exit 0, d1.webp: 300x200 uchar, 3 bands, srgb, webpload
+to PNG: exit 0, d2.png: 300x200 uchar, 3 bands, srgb, pngload
+--- Display P3 (an sRGB 255,0,0 square transformed to p3, profile embedded)
+input pixel: 232 51 34 , icc profile: 1
+keep=none, no --export-profile: pixel 233 51 35 , icc 0
+keep=none, --export-profile srgb: pixel 251 3 2 , icc 0
+(sRGB red is 255 0 0: without --export-profile the stripped variant keeps the P3 numbers and loses the profile that gave them meaning)
+--- HEIC (made on the host with sips; the app refuses HEIC at upload)
+input: a.heic: 4000x3000 uchar, 3 bands, srgb, heifload
+exit 1, stderr (warnings elided): a.heic: bad seek to 1913872|heif: Unsupported feature: Unsupported codec (4.3000)
+
+=== R9. Metadata: GPS and EXIF in, nothing out (vipsheader -a, and the marker's bytes)
+input: gps lines 7, exif lines 19, marker 1
+(none)     webp gps lines 5, exif lines 19, marker bytes 1
+(none)     jpg  gps lines 5, exif lines 19, marker bytes 1
+(none)     png  gps lines 5, exif lines 19, marker bytes 1
+(none)     gif  gps lines 0, exif lines 0, marker bytes 0
+keep=none  webp gps lines 0, exif lines 0, marker bytes 0
+keep=none  jpg  gps lines 0, exif lines 0, marker bytes 0
+keep=none  png  gps lines 0, exif lines 0, marker bytes 0
+keep=none  gif  gps lines 0, exif lines 0, marker bytes 0
+strip      webp gps lines 0, exif lines 0, marker bytes 0
+strip      jpg  gps lines 0, exif lines 0, marker bytes 0
+strip      png  gps lines 0, exif lines 0, marker bytes 0
+strip      gif  gps lines 0, exif lines 0, marker bytes 0
+
+=== R10. Timing: raw vips thumbnail with the app's environment and flags, 20 runs per row (seconds; RSS in KB)
+each run: env -i VIPS_CONCURRENCY=1 VIPS_BLOCK_UNTRUSTED=1 LANG=C TMPDIR=/work/tmp /usr/bin/time -f '%e %M' vips --vips-cache-max=0 thumbnail <photo> '<out>.webp[Q=80,keep=none]' <w> --height 10000000 --size down --fail-on truncated --export-profile srgb
+photo12 w=400  time p50=0.050 max=0.050 n=20  peak RSS KB p50=36604.000 max=36604.000 n=20
+photo12 w=768  time p50=0.100 max=0.110 n=20  peak RSS KB p50=42892.000 max=42892.000 n=20
+photo12 w=1536  time p50=0.300 max=0.300 n=20  peak RSS KB p50=58028.000 max=59132.000 n=20
+photo12 w=1200  time p50=0.210 max=0.220 n=20  peak RSS KB p50=55496.000 max=55620.000 n=20
+photo12 one upload's set (400+768+1536+1200, in sequence): p50=0.660 max=0.670 n=20
+photo12 first-view set (768 then 1200): p50=0.310 max=0.320 n=20
+photo24 w=400  time p50=0.080 max=0.090 n=20  peak RSS KB p50=42312.000 max=42312.000 n=20
+photo24 w=768  time p50=0.120 max=0.130 n=20  peak RSS KB p50=52032.000 max=52032.000 n=20
+photo24 w=1536  time p50=0.320 max=0.320 n=20  peak RSS KB p50=71946.000 max=73544.000 n=20
+photo24 w=1200  time p50=0.200 max=0.210 n=20  peak RSS KB p50=53036.000 max=53152.000 n=20
+photo24 one upload's set (400+768+1536+1200, in sequence): p50=0.720 max=0.740 n=20
+photo24 first-view set (768 then 1200): p50=0.320 max=0.340 n=20
+PASS  R10: raw 24 MP first-view set p50 0.320s against ADR 0069 decision 6's 2 s
+
+=== R11. Memory: four concurrent 24 MP builds in a fresh 512 MB container
+before: memory.peak 16793600, memory.max 536870912
+w=1200 0.21 s, peak RSS 52388 KB, exit 0
+w=1536 0.33 s, peak RSS 71296 KB, exit 0
+w=400 0.09 s, peak RSS 41612 KB, exit 0
+w=768 0.13 s, peak RSS 51392 KB, exit 0
+m1200.webp m1200.webp: 1200x800 uchar, 3 bands, srgb, webpload
+m1536.webp m1536.webp: 1536x1024 uchar, 3 bands, srgb, webpload
+m400.webp m400.webp: 400x267 uchar, 3 bands, srgb, webpload
+m768.webp m768.webp: 768x512 uchar, 3 bands, srgb, webpload
+after: memory.peak 108376064 bytes
+oom 0
+oom_kill 0
+PASS  R11: four concurrent 24 MP builds: oom_kill 0, OOMKilled false
+
+=== R12. A real 50000x50000 PNG (vips black) given straight to vips thumbnail in the capped container
+made bomb.png in 4s: 2433762 bytes, bomb.png: 50000x50000 uchar, 1 band, b-w, pngload
+exit 0 after 1962 ms; peak RSS 126456 KB; output: b.webp: 768x768 uchar, 3 bands, srgb, webpload; oom_kill 0
+(the app never runs this: ImageSniffer refuses more than 40 megapixels at store, before vips; A5 shows it)
+
+=== R13. Rails: what image_processing 2.1.0 and activestorage 8.1.3.1 do (the gems prose-rails' Gemfile.lock pins; read, not run)
+image_processing-2.1.0.gem sha256 ca3814b1b909fc5fab68b261c50eaffef11e29a6907143e9cf1efc14b6dc6f47
+activestorage-8.1.3.1.gem sha256 f555254f387b1cffa499d2fd3115d12635eadc5b15206a8534316a67036163ef
+--- image_processing 2.1.0 lib/image_processing/vips.rb: thumbnail, save_image, default_dimensions
+60:      def self.save_image(image, path, saver: nil, quality: nil, **options)
+61:        options[:Q] = quality if quality
+67:          image.write_to_file(path, **options)
+74:        thumbnail(width, height, size: :down, **options)
+86:        thumbnail(width, height, crop: :centre, **options)
+106:          width = ::Vips::MAX_COORD
+108:          height = ::Vips::MAX_COORD
+162:      def thumbnail(width, height, sharpen: nil, **options)
+174:        if sharpen
+186:        [width || ::Vips::MAX_COORD, height || ::Vips::MAX_COORD]
+--- activestorage 8.1.3.1 lib/active_storage/transformers/image_processing_transformer.rb: process
+        def process(file, format:)
+          processor.
+            source(file).
+            loader(page: 0).
+            convert(format).
+            apply(operations).
+            call
+        end
+reading: sharpen defaults to nil (no sharpening in 2.x); the saver gets only Q from 'saver: { quality: 80 }' and no strip/keep;
+so a Rails variant keeps EXIF and GPS, R9's '(none)' rows. resize_to_limit [w, nil] passes MAX_COORD as the height, as --height 10000000 does.
+
+=== A0. The app image: a --static-swift-stdlib release build, run on ubuntu:noble without and with libvips-tools
+docker build (both targets) took 185s
+app image, runtime-novips (as prose-swift ships today): 415547947 bytes (415 MB)
+app image, runtime-vips (+ libvips-tools):              655725754 bytes (655 MB)
+delta: 240177807 bytes (240 MB), linux/arm64
+
+$ docker run --rm cumulus-438-app-vips sh -c id; ls -l ./App; ldd ./App; vips --version
+uid=1000(app) gid=1000(app) groups=1000(app)
+-rwxr-xr-x 1 root root 202934112 Dec 17 00:41 ./App
+	linux-vdso.so.1 (0x0000ffff9f71c000)
+	libm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffff99ee0000)
+	libstdc++.so.6 => /lib/aarch64-linux-gnu/libstdc++.so.6 (0x0000ffff99c50000)
+	libz.so.1 => /lib/aarch64-linux-gnu/libz.so.1 (0x0000ffff99c10000)
+	libgcc_s.so.1 => /lib/aarch64-linux-gnu/libgcc_s.so.1 (0x0000ffff99bd0000)
+	libc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffff99a10000)
+	/lib/ld-linux-aarch64.so.1 (0x0000ffff9f6d0000)
+vips-8.15.1
+[exit status 0]
+
+fixtures, made in the probe-only image on the app's volume (same recipe as R):
+  photo12.jpg     3623817 bytes  photo12.jpg: 4000x3000 uchar, 3 bands, srgb, jpegload
+  photo24.jpg     7247551 bytes  photo24.jpg: 6000x4000 uchar, 3 bands, srgb, jpegload
+  portrait.jpg    3624220 bytes  portrait.jpg: 3000x4000 uchar, 3 bands, srgb, jpegload
+  small.jpg          3849 bytes  small.jpg: 300x225 uchar, 3 bands, srgb, jpegload
+  bomb.png        2433762 bytes  bomb.png: 50000x50000 uchar, 1 band, b-w, pngload
+  total 16556
+  -rw-r--r-- 1 1000 1000 2433762 Dec 17 00:42 bomb.png
+  -rw-r--r-- 1 1000 1000     192 Dec 17 00:42 doc.pdf
+  -rw-r--r-- 1 1000 1000     101 Dec 17 00:42 image.svg
+  -rw-r--r-- 1 1000 1000 3623817 Dec 17 00:42 photo12.jpg
+  -rw-r--r-- 1 1000 1000 7247551 Dec 17 00:42 photo24.jpg
+  -rw-r--r-- 1 1000 1000 3624220 Dec 17 00:42 portrait.jpg
+  -rw-r--r-- 1 1000 1000    3849 Dec 17 00:42 small.jpg
+  -rw-r--r-- 1 1000 1000      35 Dec 17 00:42 text.jpg
+
+=== A1. The --static-swift-stdlib binary runs vips through Process: one cold variant request
+cumulus-438-app-16159 answers /ping on http://127.0.0.1:49997 after 0 tries
+stored c1be4950e2b1b4e64e28e0b4da0bf58e /uploads/c1be4950e2b1b4e64e28e0b4da0bf58e/original.jpg
+variant card /uploads/c1be4950e2b1b4e64e28e0b4da0bf58e/limit-w400-webp80.webp
+variant column /uploads/c1be4950e2b1b4e64e28e0b4da0bf58e/limit-w768-webp80.webp
+variant retina /uploads/c1be4950e2b1b4e64e28e0b4da0bf58e/limit-w1536-webp80.webp
+variant gallery /uploads/c1be4950e2b1b4e64e28e0b4da0bf58e/limit-w800-webp80.webp
+variant og /uploads/c1be4950e2b1b4e64e28e0b4da0bf58e/limit-w1200-webp80.webp
+variant avatar96 /uploads/c1be4950e2b1b4e64e28e0b4da0bf58e/fill-96x96-webp80.webp
+variant avatar128 /uploads/c1be4950e2b1b4e64e28e0b4da0bf58e/fill-128x128-webp80.webp
+variant related /uploads/c1be4950e2b1b4e64e28e0b4da0bf58e/fill-400x225.jpg
+variant digest /uploads/c1be4950e2b1b4e64e28e0b4da0bf58e/limit-w1072-mail.jpg
+GET /uploads/c1be4950e2b1b4e64e28e0b4da0bf58e/limit-w768-webp80.webp -> column 200 image/webp 41658 0.140
+
+$ docker exec cumulus-438-app-16159 ls -ln /app/storage/public/c1/be/c1be4950e2b1b4e64e28e0b4da0bf58e
+total 3584
+-rw------- 1 1000 1000   41658 Dec 17 00:42 limit-w768-webp80.webp
+-rw------- 1 1000 1000 3623817 Dec 17 00:42 original.jpg
+[exit status 0]
+PASS  A1: status 200, image/webp, 0.140 s, variant owned by uid 1000, scratch files left 0
+
+=== A2. Every Prose variant from one 4000x3000 JPEG, and the edge cases (status, type, vipsheader)
+PASS  A2 x: status 200, image/webp, 400x300 (webpload, 0.077 s; want image/webp 400x300)
+PASS  A2 x: status 200, image/webp, 768x576 (webpload, 0.010 s; want image/webp 768x576)
+PASS  A2 x: status 200, image/webp, 1536x1152 (webpload, 0.321 s; want image/webp 1536x1152)
+PASS  A2 x: status 200, image/webp, 800x600 (webpload, 0.131 s; want image/webp 800x600)
+PASS  A2 x: status 200, image/webp, 1200x900 (webpload, 0.231 s; want image/webp 1200x900)
+PASS  A2 x: status 200, image/webp, 96x96 (webpload, 0.059 s; want image/webp 96x96)
+PASS  A2 x: status 200, image/webp, 128x128 (webpload, 0.060 s; want image/webp 128x128)
+PASS  A2 x: status 200, image/jpeg, 400x225 (jpegload, 0.068 s; want image/jpeg 400x225)
+PASS  A2 x: status 200, image/jpeg, 1072x804 (jpegload, 0.138 s; want image/jpeg 1072x804)
+PASS  A2 x: status 200, image/webp, 300x225 (webpload, 0.034 s; want image/webp 300x225)
+PASS  A2 x: status 200, image/webp, 768x1024 (webpload, 0.187 s; want image/webp 768x1024)
+
+$ docker exec cumulus-438-app-16159 sh -c vipsheader -a /app/storage/public/c1/be/c1be4950e2b1b4e64e28e0b4da0bf58e/limit-w768-webp80.webp | grep -ciE 'exif|gps|icc' ; echo '(metadata lines in the column variant)'
+0
+(metadata lines in the column variant)
+[exit status 0]
+
+=== A3. Timing through the app: 20 cold builds per width (seconds, end to end over HTTP from the host)
+photo12 card: p50=0.060 max=0.078 n=20
+photo12 column: p50=0.108 max=0.244 n=20
+photo12 retina: p50=0.306 max=0.791 n=20
+photo12 og: p50=0.223 max=0.285 n=20
+photo12 one upload's set (400+768+1536+1200, in sequence): p50=0.698 max=1.263 n=20
+photo12 first-view set (768 then 1200, fresh copies): p50=0.325 max=0.375 n=20
+photo12 non-200 answers: 0
+photo24 card: p50=0.086 max=0.110 n=20
+photo24 column: p50=0.130 max=0.135 n=20
+photo24 retina: p50=0.328 max=0.334 n=20
+photo24 og: p50=0.209 max=0.223 n=20
+photo24 one upload's set (400+768+1536+1200, in sequence): p50=0.756 max=0.779 n=20
+photo24 first-view set (768 then 1200, fresh copies): p50=0.341 max=0.376 n=20
+photo24 non-200 answers: 0
+PASS  A3: 24 MP first-view set p50 0.341s through the app, against ADR 0069 decision 6's 2 s
+
+=== A4. Memory: eight cold 24 MP variant requests at once against a fresh capped app (N=2 build at a time)
+cumulus-438-app2-16159 answers /ping on http://127.0.0.1:50252 after 0 tries
+before: memory.peak 21897216 bytes
+retina1 200 image/webp 187970 0.358
+retina2 200 image/webp 187970 0.691
+retina3 200 image/webp 187970 1.362
+retina4 200 image/webp 187970 1.028
+retina5 200 image/webp 187970 1.359
+retina6 200 image/webp 187970 0.691
+retina7 200 image/webp 187970 1.027
+retina8 200 image/webp 187970 0.361
+wall 1.362 s; /ping during it: 13 requests, 13 answered 200, max 0.019 s, p50 0.001 s
+after: memory.peak 127451136 bytes (includes the page cache of the originals read)
+oom 0
+oom_kill 0
+PASS  A4: 8 concurrent cold 1536 builds: 8 answered 200, oom_kill 0, OOMKilled false
+
+=== A5. Failure modes through the app
+--- a. a truncated 24 MP original (cut in half on disk after it was stored)
+total 3540
+-rw-r--r-- 1 1000 1000 3623775 Dec 17 00:43 original.jpg
+column 500 application/json;charset=utf-8 0 0.078
+column 500 application/json;charset=utf-8 0 0.063
+column 500 application/json;charset=utf-8 0 0.063
+[ ERROR ] Variant limit-w768-webp80 of attachment 8a3b958cd170bf749aa2bb55806a37e7 was not built: vips exited with status 1: (vips:133): VIPS-WARNING **: 00:43:09.817: error in tile 0 x 992 | (vips:133): VIPS-WARNING **: 00:43:09.817: error in tile 0 x 1000 | (vips:133): VIPS-WARNING **: 00:43:09.817: error in tile 0 x 1008 | (vips:133): VIPS-WARNING **: 00:43:09.817: error in tile 0 x 1016 | (vip
+
+$ docker exec cumulus-438-app2-16159 ls -ln /app/storage/public/8a/3b/8a3b958cd170bf749aa2bb55806a37e7
+total 3540
+-rw-r--r-- 1 1000 1000 3623775 Dec 17 00:43 original.jpg
+[exit status 0]
+PASS  A5a: three requests: 3 answered 500; the key directory holds: original.jpg 
+--- b. refused at probe-store, before vips: text named .jpg, SVG, PDF, a real 50000x50000 PNG
+text.jpg: exit 1: refused: The file must be a JPEG, PNG, GIF or WebP image
+image.svg: exit 1: refused: The file must be a JPEG, PNG, GIF or WebP image
+doc.pdf: exit 1: refused: The file must be a JPEG, PNG, GIF or WebP image
+bomb.png: exit 1: refused: The file has too many pixels (the limit is 40 megapixels)
+PASS  A5b: key directories under public/ before 84, after 84
+--- c. a hung vips: a fake first on PATH that answers --version, then sleeps
+#!/bin/sh
+if [ "$1" = --version ]; then exec /usr/bin/vips --version; fi
+exec /bin/sleep 600
+cumulus-438-hang-16159 answers /ping on http://127.0.0.1:50281 after 0 tries
+column 503 None 0 30.019
+wall 30.019 s; /ping during it: 273 requests, 273 answered 200, max 0.011 s, p50 0.004 s
+[ ERROR ] Variant limit-w768-webp80 of attachment 554583b88638ba023fee67ecab1511c4 was not built: vips ran past 30.0 seconds and was killed [request-id: 88995B99-E58F-489A-9C91-7F72E7775C5E]
+processes running /bin/sleep 600: 1 five seconds into the build, 0 after the 503
+#!/bin/sh
+exec /usr/bin/vips "$@"
+the next request, vips restored: column 200 image/webp 41658 0.121
+PASS  A5c: hung build answered 503 after 30.019s; sleepers during 1, after 0; key directory: original.jpg ; next request 200
+--- d. vips absent: serve on the runtime-novips image, with variants registered
+[ WARNING ] Image variants are registered, but vips cannot run (no executable named vips was found on PATH); the production environment builds variants with it. Install libvips-tools in the runtime image (apt-get install --no-install-recommends libvips-tools; brew install vips on macOS), or register no variant set in app.cumulus.attachments.configure(root:variants:).
+[ WARNING ] Image variants are registered, but vips cannot run (no executable named vips was found on PATH); the production environment builds variants with it. Install libvips-tools in the runtime image (apt-get install --no-install-recommends libvips-tools; brew install vips on macOS), or register no variant set in app.cumulus.attachments.configure(root:variants:).
+state: running=false exit=1
+PASS  A5d: boot refused: running=false exit=1
+
+=== A6. What a failing build costs (the negative-cache rule: file a gap if a failing 24 MP build takes over 1 s)
+truncated 24 MP original, three requests: p50=0.063 max=0.078 n=3
+verdict: 0.063s, under 1 s: no negative cache needed
+
+# 22 passed, 0 failed

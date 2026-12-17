@@ -17,9 +17,14 @@ import Vapor
 /// - `original.<ext>`: the stored original, or 404;
 /// - a spec whose file is on disk: that file;
 /// - a spec outside the registered variant set: 404;
-/// - a registered spec not on disk: until #438 builds variants, the
-///   original with `no-cache` in development and testing (logged once per
-///   process), and a 503 anywhere else (ADR 0082 decision 12).
+/// - a registered spec not on disk: built by ``VariantBuilder`` with `vips`
+///   and then served (ADR 0069 decision 6, ADR 0084). A build past the
+///   timeout is 503; any other failed build is logged with the key, the
+///   spec and vips' stderr and answers the 500 page. Nothing is left on
+///   disk either way, and the next request tries again;
+/// - in development and testing with no working `vips` (checked once): the
+///   original with `no-cache`, logged once per process. Elsewhere boot has
+///   already refused a registered variant set without `vips`.
 ///
 /// Every served file carries its type's `Content-Type`,
 /// `X-Content-Type-Options: nosniff` and `Content-Disposition: inline`, and
@@ -30,7 +35,7 @@ struct AttachmentMiddleware: AsyncMiddleware {
     /// its directives through dictionary iteration, which is not stable.
     static let immutable = "public, max-age=31536000, immutable"
 
-    /// Whether the development fallback has been logged in this process.
+    /// Whether the no-vips fallback has been logged in this process.
     private static let loggedFallback = Atomic<Bool>(false)
 
     func respond(to request: Request, chainingTo next: any AsyncResponder) async throws -> Response {
@@ -62,21 +67,30 @@ struct AttachmentMiddleware: AsyncMiddleware {
                 }),
                 transform.outputType(for: original) == served.type
             else { return Response(status: .notFound) }
-            // #438 replaces this branch with the variant builder.
-            guard developing else {
+            let builder = configuration.builder
+            if developing, await !builder.isAvailable() {
+                if !Self.loggedFallback.exchange(true, ordering: .relaxed) {
+                    request.logger.notice(
+                        "vips was not found on PATH or did not run, so attachment variants are not built; serving originals in their place, with no-cache. Install it with brew install vips (macOS) or apt-get install libvips-tools"
+                    )
+                }
+                return try await serve(
+                    layout.publicOriginal(served.key, original), as: original, cacheControl: "no-cache",
+                    on: request)
+            }
+            do {
+                try await builder.build(transform, key: served.key, original: original)
+            } catch .timedOut {
                 request.logger.error(
-                    "Variant \(transform.spec) of attachment \(served.key) is not built, and nothing builds variants yet (#438)"
+                    "Variant \(transform.spec) of attachment \(served.key) was not built: vips ran past \(builder.settings.timeout) and was killed"
                 )
                 return Response(status: .serviceUnavailable)
+            } catch {
+                request.logger.error(
+                    "Variant \(transform.spec) of attachment \(served.key) was not built: \(error)")
+                throw error
             }
-            if !Self.loggedFallback.exchange(true, ordering: .relaxed) {
-                request.logger.notice(
-                    "Attachment variants are not built yet (#438); serving originals in their place, with no-cache"
-                )
-            }
-            return try await serve(
-                layout.publicOriginal(served.key, original), as: original, cacheControl: "no-cache",
-                on: request)
+            return try await serve(file, as: served.type, cacheControl: cacheControl, on: request)
         }
     }
 

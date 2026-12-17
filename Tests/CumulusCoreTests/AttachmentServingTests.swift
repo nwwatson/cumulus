@@ -20,18 +20,24 @@ private enum ServingVariant: AttachmentVariant {
 
 /// `/uploads/` (#437, ADR 0069 decision 7, ADR 0082 decisions 12 and 13):
 /// what the middleware serves, with which headers, and everything it
-/// refuses before touching the disk. No MongoDB, no vips.
+/// refuses before touching the disk. No MongoDB, no vips: a fake `vips`
+/// (#438) answers boot's `--version` and records whether a build ran.
 @Suite("Attachment serving")
 struct AttachmentServingTests {
-    /// An application in `environment` with storage at a temporary root and
-    /// `ServingVariant` registered.
+    /// An application in `environment` with storage at a temporary root,
+    /// `ServingVariant` registered, and the variant builder pointed at a
+    /// fake `vips` that copies.
     private func withStorage(
-        _ environment: Environment = .testing, _ body: (Application, String) async throws -> Void
+        _ environment: Environment = .testing, _ body: (Application, String, FakeVips) async throws -> Void
     ) async throws {
+        let fake = try FakeVips()
+        defer { fake.remove() }
+        try fake.write(.copy())
         let app = try await Application.make(environment)
         do {
             let root = try app.cumulus.attachments.configureTemporaryRoot(variants: ServingVariant.self)
-            try await body(app, root)
+            try app.cumulus.attachments.useFakeVips(fake)
+            try await body(app, root, fake)
         } catch {
             try? await app.asyncShutdown()
             throw error
@@ -41,7 +47,7 @@ struct AttachmentServingTests {
 
     @Test("a served attachment has its stored type, nosniff, inline and a cache policy")
     func servedAttachmentHeaders() async throws {
-        try await withStorage { app, _ in
+        try await withStorage { app, _, _ in
             let image = try await app.cumulus.attachments.store(
                 Data(TestImages.png), filename: "a.png", accepting: .images)
             var etag: String?
@@ -66,7 +72,7 @@ struct AttachmentServingTests {
             }
         }
         // Outside development and testing, the long cache (ADR 0082 decision 13).
-        try await withStorage(Environment(name: "staging", arguments: ["App"])) { app, _ in
+        try await withStorage(Environment(name: "staging", arguments: ["App"])) { app, _, _ in
             let image = try await app.cumulus.attachments.store(
                 Data(TestImages.jpeg), filename: "a.jpg", accepting: .images)
             try await app.testing().test(.GET, image.url.description) { response in
@@ -79,7 +85,7 @@ struct AttachmentServingTests {
 
     @Test("a /uploads/ path outside the grammar is a 404 that never reaches a file")
     func uploadsPathCannotTraverse() async throws {
-        try await withStorage { app, root in
+        try await withStorage { app, root, _ in
             let image = try await app.cumulus.attachments.store(
                 Data(TestImages.png), filename: "a.png", accepting: .images)
             let canary = Data("CANARY".utf8)
@@ -110,7 +116,7 @@ struct AttachmentServingTests {
 
     @Test("a private file's key is never served from /uploads/")
     func uploadsNeverServesPrivate() async throws {
-        try await withStorage { app, _ in
+        try await withStorage { app, _, _ in
             let file = try await app.cumulus.attachments.storePrivate(
                 Data(TestImages.jpeg), filename: "a.jpg", contentType: .jpeg)
             for name in ["original", "original.zip", "original.jpg", "limit-w768.jpg"] {
@@ -126,7 +132,7 @@ struct AttachmentServingTests {
 
     @Test("a well-formed spec outside the registered set is a 404; a registered one on disk is served")
     func unregisteredVariantIs404() async throws {
-        try await withStorage { app, root in
+        try await withStorage { app, root, fake in
             let image = try await app.cumulus.attachments.store(
                 Data(TestImages.png), filename: "a.png", accepting: .images)
             let key = image.key.description
@@ -139,8 +145,9 @@ struct AttachmentServingTests {
                 #expect(response.status == .notFound)  // registered spec, wrong extension
             }
             #expect(try FileManager.default.contentsOfDirectory(atPath: directory) == before)
+            #expect(!fake.exists("count"))  // vips never ran
 
-            // A variant already on disk (what #438's builder will leave) is served.
+            // A variant already on disk (what the builder leaves) is served.
             let variant = Data(TestImages.webp)
             try variant.write(to: URL(fileURLWithPath: directory + "fill-96x96-webp80.webp"))
             try await app.testing().test(.GET, image.url(ServingVariant.thumb).description) { response in
@@ -152,9 +159,14 @@ struct AttachmentServingTests {
         }
     }
 
-    @Test("a registered variant not on disk serves the original in testing and is a 503 elsewhere")
+    @Test("without vips, a registered variant not on disk serves the original in testing")
     func variantFallsBackToOriginalWithoutVipsInDevelopment() async throws {
-        try await withStorage { app, _ in
+        // Outside development and testing this state is refused at boot
+        // (`bootRefusesWithoutVips`), so only the testing half remains.
+        try await withStorage { app, _, _ in
+            try app.cumulus.attachments.useVariantBuilder(
+                VariantBuilderSettings(
+                    executable: .absent, timeout: .seconds(30), concurrency: 2, versionTimeout: .seconds(5)))
             let image = try await app.cumulus.attachments.store(
                 Data(TestImages.gif), filename: "a.gif", accepting: .images)
             for variant in [ServingVariant.thumb, .wide] {
@@ -167,18 +179,11 @@ struct AttachmentServingTests {
             }
             #expect(image.url(ServingVariant.wide).description.hasSuffix("/limit-w768.gif"))
         }
-        try await withStorage(Environment(name: "production", arguments: ["App"])) { app, _ in
-            let image = try await app.cumulus.attachments.store(
-                Data(TestImages.gif), filename: "a.gif", accepting: .images)
-            try await app.testing().test(.GET, image.url(ServingVariant.thumb).description) { response in
-                #expect(response.status == .serviceUnavailable)
-            }
-        }
     }
 
     @Test("paths outside /uploads/ reach the next responder")
     func otherPathsFallThrough() async throws {
-        try await withStorage { app, _ in
+        try await withStorage { app, _, _ in
             app.get("uploadsish") { _ in "next" }
             try await app.testing().test(.GET, "/uploadsish") { response in
                 #expect(response.body.string == "next")

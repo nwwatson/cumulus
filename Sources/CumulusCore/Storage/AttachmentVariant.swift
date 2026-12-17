@@ -36,12 +36,21 @@ public protocol AttachmentVariant: CaseIterable, Sendable {
 /// | `.limit(width: 768, format: .webp(quality: 80))` | `limit-w768-webp80.webp` |
 /// | `.limit(width: 1072, format: .mailSafe)` | `limit-w1072-mail.<jpg, png or gif>` |
 /// | `.fill(width: 400, height: 225, format: .original)` | `fill-400x225.<the original's>` |
+///
+/// Every variant is built by `vips` on its first request (ADR 0084): the
+/// EXIF orientation is applied first, an animated GIF gives its first frame,
+/// colours are converted to sRGB, and the result carries no metadata (no
+/// EXIF, GPS, XMP or ICC profile). Where it differs from Rails: an Active
+/// Storage variant keeps the original's EXIF and GPS.
 public enum ImageTransform: Sendable, Hashable {
     /// At most `width` pixels wide, keeping the aspect ratio and never
-    /// upscaling. Rails analogue: `resize_to_limit: [width, nil]`.
+    /// upscaling. The height is unbounded, so a portrait is as wide as a
+    /// landscape: a 3000×4000 original at width 768 is 768×1024. Rails
+    /// analogue: `resize_to_limit: [width, nil]`.
     case limit(width: Int, format: Format)
-    /// Exactly `width` by `height`, scaled and cropped from the centre.
-    /// Rails analogue: `resize_to_fill: [width, height]`.
+    /// Exactly `width` by `height`, scaled and cropped from the centre (a
+    /// smaller original is scaled up, as Rails does). Rails analogue:
+    /// `resize_to_fill: [width, height]`.
     case fill(width: Int, height: Int, format: Format)
 
     /// The output format of a variant.

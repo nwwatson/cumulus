@@ -4,6 +4,7 @@
 /// |---|---|
 /// | a public original | `public/<k0k1>/<k2k3>/<key>/original.<ext>` |
 /// | its variants | `public/<k0k1>/<k2k3>/<key>/<spec>.<ext>` |
+/// | a variant being built | `public/<k0k1>/<k2k3>/<key>/<spec>.<16 hex>.tmp.<ext>` and `….tmp.log` |
 /// | a private original | `private/<k0k1>/<k2k3>/<key>/original` |
 /// | the upload spool | `tmp/uploads/<random>` |
 ///
@@ -41,6 +42,24 @@ struct DiskLayout: Sendable, Equatable {
     func publicVariant(_ key: AttachmentKey, _ transform: ImageTransform, _ type: ImageType) -> String {
         publicDirectory(for: key) + transform.spec + "." + type.fileExtension
     }
+
+    /// `public/…/<key>/<spec>.<token>.tmp.<ext>`: where vips writes a
+    /// variant before it is renamed into place (ADR 0084 decision G7). The
+    /// extension picks vips' saver; the four dot-separated pieces are never
+    /// a name ``parse(path:)`` accepts.
+    func variantScratch(_ key: AttachmentKey, _ transform: ImageTransform, _ type: ImageType, token: String)
+        -> String
+    {
+        publicDirectory(for: key) + transform.spec + "." + token + ".tmp." + type.fileExtension
+    }
+
+    /// `public/…/<key>/<spec>.<token>.tmp.log`: the child's stderr.
+    func variantScratchLog(_ key: AttachmentKey, _ transform: ImageTransform, token: String) -> String {
+        publicDirectory(for: key) + transform.spec + "." + token + ".tmp.log"
+    }
+
+    /// `tmp/`: the child's `TMPDIR`.
+    var temporaryDirectory: String { root + "tmp/" }
 
     /// `private/…/<key>/original`.
     func privateOriginal(_ key: AttachmentKey) -> String {

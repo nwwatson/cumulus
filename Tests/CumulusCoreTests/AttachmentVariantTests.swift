@@ -108,6 +108,9 @@ struct AttachmentVariantTests {
             "/uploads/\(key.description.uppercased())/original.png",
             "/uploads/\(key.description.dropLast())/original.png",
             "/uploads/\(key)/original.png%00", "/uploads/", "/uploads/\(key)",
+            // The builder's scratch files (#438, ADR 0084 decision G7).
+            "/uploads/\(key)/limit-w768-webp80.0123456789abcdef.tmp.webp",
+            "/uploads/\(key)/limit-w768-webp80.0123456789abcdef.tmp.log",
         ] {
             #expect(DiskLayout.parse(path: path) == nil, "\(path) parsed")
         }
