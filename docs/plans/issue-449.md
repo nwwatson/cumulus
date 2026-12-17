@@ -654,7 +654,12 @@ API that exists and is covered by accepted ADRs, with test helpers already
 in the port and no cumulus source change. The remaining cost is the shared
 pins (sidebar, route table) that four sibling ports have also moved.
 
-## Amended after #438 (9ea4f40)
+## Amended after #438 (9ea4f40) — superseded
+
+*Superseded by "Amended after #450" below, and kept only as history. Do
+not build from this section: `Support/TestVips.swift`, the "#527 is open"
+prerequisite, the merge-order rule and the `[#438]` step it describes no
+longer exist in the plan above.*
 
 Re-read at cumulus `origin/master` 9ea4f40: ADR 0084, the two dated notes
 in ADR 0069, ADR 0085, `Sources/CumulusTesting/TestImages.swift`,
@@ -743,3 +748,191 @@ section supersedes the earlier amendment where they differ (the
   round trip, deploy) folded into the tests and the gate.
 - **Complexity:** medium, unconditional.
 - **Framework gaps:** none new.
+
+## Amendment: review fixes
+
+Written 2026-12-17 after the review of prose-swift#62 (b75c0f2) and
+cumulus#559: no blockers, two should-fix items and three nits. The
+re-gate runs against the cumulus checkout at f6ea85d (#551's
+variant-builder fix and #555's `req.back(or:)`; neither changes anything
+this port calls). Fix 1 and the nits are planned in full. **Fix 2 cannot
+be planned as the review words it: it meets an accepted ADR and a
+framework gap, so it stops here for a decision** (see Fix 2).
+
+### Fix 1: the bio sanitizer deviation is documented and pinned
+
+The code stays: `Identity.bioHTML(from:)`
+(`prose-swift/app/models/Identity+Draft.swift:65-68`) cleans the rendered
+Markdown with `HTMLSanitizer.comment` (the issue's own "Rails analogue /
+deliberate divergence" asks for that preset), where Prose prints
+`bio_html` through Rails' default `sanitize`. Two visible results are not
+written down anywhere: a Markdown image in a bio is dropped (the comment
+preset has no `img`; Rails' default list has), and every bio link gets
+`rel="nofollow noopener" target="_blank"`.
+
+Files:
+
+- `prose-swift/README.md`, section "### Profile", list "Where it differs
+  from Prose" — add one item:
+  "The bio is cleaned with the comment sanitizer, not Rails' default
+  `sanitize`: an image in a bio (`![alt](url)`) is dropped, headings below
+  `h3`, tables and task lists are flattened to their text, and every link
+  gets `rel="nofollow noopener" target="_blank"`. Prose keeps the image
+  and adds nothing to links." Check the "flattened" wording against what
+  the test below renders before committing it; write only what is seen.
+- `prose-swift/app/models/Identity+Draft.swift` — in `bioHTML(from:)`'s doc
+  comment, one sentence naming the same two results as a deliberate
+  divergence (owner-reviewed, cumulus#449). No code change.
+- `prose-swift/Tests/AppTests/IdentityProfileTests.swift` — a new pure
+  case. The existing `bioHTMLFromMarkdown` pins bold, strikethrough, the
+  autolink's `href`, the hard break and the three hostile inputs; it pins
+  neither the image nor the link attributes.
+
+Test (Swift Testing, no Mongo), `bioDropsImagesAndMarksLinks`, "a bio's
+image is dropped and its links open in a new tab, unfollowed":
+
+- `Identity.bioHTML(from: "![a cat](https://example.com/cat.png) and [site](https://example.com)")`
+  does not contain `<img` and does not contain `cat.png`;
+- it contains `href="https://example.com"`, `rel="nofollow noopener"` and
+  `target="_blank"`, each asserted as its own substring (attribute order
+  is the sanitizer's, not this test's);
+- an autolink (`https://example.org` alone) carries the same `rel` and
+  `target`.
+
+If the image's alt text survives as text, pin that too (`a cat`), so the
+README line can say so.
+
+### Fix 2: an absent form key clears its field — stopped, needs a decision
+
+**What the review saw is real.** `Identity.apply`
+(`Identity+Draft.swift:26-33`) copies every optional as decoded, and
+`req.form` decodes an absent key and a blank value both as `nil`. A PATCH
+carrying only `name` therefore clears handle, bio and the three links,
+where Rails' `update(permit(...))` leaves unsent attributes alone. The
+browser form is not affected: it always sends all six text fields.
+
+**Why it is not planned as "fix to Rails semantics":**
+
+1. **It is ADR 0027 decision 3, settled and on purpose**, not an oversight
+   of this port: "A `Draft` is the whole form. An absent optional decodes
+   as nil and an absent `Bool` as false, and `apply` writes both. Rails
+   leaves an attribute alone when its param is absent. A form that shows
+   fewer fields therefore needs its own `Draft`". `req.form`'s doc comment
+   repeats it ("the Draft is applied whole, so an absent field is written,
+   not skipped"), and every other form in the port (`Post`, `Page`,
+   `NavigationItem`, `SiteSetting.Form`, `EmailSettings`) behaves the same
+   way. A profile-only exception would contradict the ADR.
+2. **Cumulus has no accepted way to tell absent from present-blank in a
+   form.** Read at f6ea85d:
+   - `Patch<Value>` (`Sources/CumulusCore/JSON/Patch.swift`) does exactly
+     this, but ADR 0070 decision 3 accepts it for `req.json` bodies only
+     and says of sharing types between the two readers "allowed, not
+     offered".
+   - Its `KeyedDecodingContainer` overload is decoder-agnostic, so a
+     `Patch<String?>` field in a form Draft would probably compile and
+     read presence (`FormDecoder`'s keyed container answers `contains`
+     from the sent keys). **Not probed.** Two things read from the source
+     say it would not behave under the form rules: a present blank value
+     would arrive as `.set("")`, not `.set(nil)` (the blank-is-nil rule
+     lives in the keyed `decodeNil(forKey:)`, which this path does not
+     call), and `RenderedForm.unsetFields(of:)` reflects optionals and
+     `Bool`s only, so a `Patch` field is never listed and the ADR 0028
+     round-trip check silently stops catching a misspelt field name.
+   - A hand-written `init(from:)` on `Identity.Draft` calling
+     `container.contains(_:)` would work today. It is the app-side
+     workaround the port rules forbid: it re-decides ADR 0027 decision 3
+     in one model, and it defeats `unsetFields` the same way.
+
+   So this is a **framework gap that needs an ADR** before any code:
+   "partial form updates: `Patch` in a form Draft" (`kind:gap`,
+   `area:core`, `needs-adr`, extending 0027 decision 3 and 0070 decision
+   3, touching 0028 decision 2 / 0085). Nothing is worked around in
+   prose-swift.
+3. **Prime directive 2 (no speculative features) applies to that ADR.**
+   The pulling need would have to be named: no Prose page and no API
+   client sends a partial profile form (the JSON API of #463 has `Patch`
+   already). Prose's own partial PATCHes are in its test file only.
+
+**What the owner decides** (the coordinator relays; this plan does not
+choose):
+
+- **(a) Keep ADR 0027's semantics and say so.** Then the fix is
+  documentation and a pin, no framework work:
+  - `prose-swift/README.md`, "### Profile", "Where it differs from Prose":
+    "The form is applied whole (cumulus ADR 0027): a request that leaves a
+    field out clears it, where Rails leaves an unsent attribute alone. The
+    page always sends every field.";
+  - `Identity.apply`'s doc comment says the same and cites the ADR;
+  - `AdminProfileTests`, `anAbsentFieldIsClearedLikeABlankOne`: a PATCH
+    with only `_method` and `name` leaves `name` saved, the handle, bio
+    and links `nil`, **and the avatar unchanged** (`attach` with a `nil`
+    file keeps it: the one part of the review's requested test that holds
+    today).
+- **(b) Rails semantics.** File the gap above, run `/design-api`, land the
+  ADR and the framework change, then return here. The ADR must decide at
+  least: whether a form Draft may hold `Patch` fields; what a present
+  blank is (`.set(nil)` for `Patch<String?>`, to keep "a blank handle
+  clears it"); how `RenderedForm.unsetFields(of:)` and the round-trip
+  test treat a `Patch` field; whether `Bool` (absent is `false` today)
+  can be a `Patch`. Only then are the port's steps writable; in outline:
+  `Identity.Draft`'s six text fields become `Patch<String?>` (name
+  included: an absent name would then keep the stored one, as Rails
+  does), `apply` calls `patch.x.apply(to: &x)`, `normalize()` is
+  unchanged, and the tests are the review's two (`name` alone keeps the
+  handle, bio, links and avatar; `handle=` still stores `nil` and takes
+  the author off `/authors`) plus the existing round trip, still passing
+  with every field set.
+
+**Owner decision (2026-12-17): (a).** Keep ADR 0027's semantics, document the difference from Prose, and pin it with a test. No gap is filed.
+
+**Recommendation: (a) now, and file the gap for (b) only if a real caller
+appears.** The observable defect needs a hand-written request, the
+behaviour is the framework's recorded choice for every form, and (b) is
+new framework API with no Prose page pulling it. If the owner still wants
+(b), it is its own issue and ADR, not a review fix on this PR.
+
+Until that decision, **do not change `Identity.apply`**.
+
+### Nits (do with Fix 1)
+
+- **README, "### Profile", the avatar paragraph.** "of at most 10 MB and
+  40 megapixels" is wrong about the first number: the cap is on the whole
+  request body (the multipart form, every field included), answered with
+  413 before the form is read, not on the file. Rewrite as: "The avatar
+  must be a JPEG, PNG, GIF or WebP image of at most 40 megapixels,
+  recognised by its contents; anything else is refused and the stored
+  avatar kept. A request over 10 MB in all is refused with 413 before the
+  form is read." (README line 250 already words the posts form this way;
+  line 416 has the same "at most 10 MB" slip for another form and is not
+  this issue's.)
+- **`app/models/Identity+Profile.swift:39`.** The doc comment line
+  "derives from the Markdown ``bio`` and sanitizes. Every `<…>` run is
+  removed and the five" is 98 columns where its neighbours wrap near 78.
+  Re-wrap the paragraph by hand; `swift format` does not re-flow comments
+  and the limit (110) is not exceeded, so this is cosmetic only.
+- **This plan.** The first amendment ("Amended after #438") is now marked
+  superseded in its heading and first paragraph.
+
+### Order
+
+1. Fix 1's test first (`bioDropsImagesAndMarksLinks`); read its rendered
+   HTML and settle the README wording from it.
+2. README: the sanitizer item and the avatar paragraph. Doc comments in
+   `Identity+Draft.swift` and `Identity+Profile.swift`.
+3. Fix 2: nothing, until the owner picks (a) or (b). If (a), add its
+   README item, doc comment and `anAbsentFieldIsClearedLikeABlankOne` in
+   the same commit.
+4. Fast-forward nothing by hand: the coordinator has the cumulus checkout
+   at f6ea85d. `bin/check` in prose-swift against it; state the result
+   and whether vips was installed in the PR.
+5. cumulus#559: this amended plan only; no source change. If (b) is
+   chosen, the gap issue gets its own ledger line under #449.
+
+### Non-goals of this amendment
+
+- Changing the sanitizer preset, or adding a bio preset that keeps
+  images.
+- A custom `init(from:)` on `Identity.Draft`, a `Patch` field in a form
+  Draft, or any other way of reading key presence from `req.form` before
+  an ADR allows it.
+- Fixing README line 416's "at most 10 MB" for the other form.
