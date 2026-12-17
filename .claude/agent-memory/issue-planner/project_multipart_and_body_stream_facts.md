@@ -33,8 +33,8 @@ suite in `Tests/CumulusCoreTests`; **not run on Linux**.
   is `nil`; `filename*=` comes back undecoded.
 - **Tests run with the package root as cwd**: any default path under the working directory
   (`storage/…`) is created inside the repo unless every test table and the fixture repoint it.
-- `RenderedForm` refuses `enctype="multipart/form-data"` and file inputs by design; the fixture
-  needs a hand-built or `TestBrowser`-built multipart body.
+- `RenderedForm` reads an upload form since #527 (ADR 0085): a file input decodes as
+  `.emptyInput`; a test that sends a file still builds the body with `TestBrowser.multipart`.
 
 **Process:** an ADR that names a test helper or a `RouteEntry` field without spelling it is
 reported as an ADR-coverage gap with one proposed spelling, placed in a late step so the rest
