@@ -43,3 +43,21 @@ same `SiteSetting`/storage bootstrap; the same questions come back.
 
 Related: [[cumulus-admin-pages-port-probes]],
 [[cumulus-multipart-upload-probes]], [[cumulus-mailing-list-port-probes]].
+
+**Round 2 (head `055454b`, 2026-12-16): no Blocking.** The owner kept one
+`uploads` volume; #448 adds none and #450 remounts it at `/app/storage`.
+A deploy-file-only delta is reviewed in about ten tool calls:
+
+- "Does anything still claim X" is a grep of the repository, the PR body
+  and the ledger line, plus `git diff origin/master...HEAD --stat --
+  compose.yaml` (empty means unchanged).
+- "Byte-identical to the sibling PR's hunk" is `git show
+  origin/<sibling>:Dockerfile | cmp - Dockerfile`.
+- "Boots without a volume" is read, not run: `install -d -o 1000`, `USER
+  1000:1000`, then `AttachmentBootHandler.checkWritable` (makes three
+  directories, writes a probe). Say plainly that no run confirms it.
+- An upload in the writable layer is more than a lost file: the stored
+  `Attachment` still names it, so every layout mail carries a 404 image.
+  Ask for that sentence in the README; it is the owner's call, not Blocking.
+- A plan with an "Amendment" section keeps its superseded body; grade the
+  code against the amendment and mention the stale lines as a nit only.

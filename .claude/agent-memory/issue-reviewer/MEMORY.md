@@ -88,4 +88,4 @@
 - [Page-view port probes](cumulus-page-view-port-probes.md) — #454 (prose-swift #43) no Blocking; write placed before `async let` awaits, per-view cascade loop pulls `deleteAll`, app re-reads SECRET_KEY_BASE, hop hashed as text.
 - [Post ownership port probes](cumulus-post-ownership-port-probes.md) — #483 (prose-swift #42) no Blocking; one all-sites mutant, dead private Mongo = skipped pass, gh check for "siblings cite this" claims.
 - [Admin dashboard port probes](cumulus-admin-dashboard-port-probes.md) — #456 (prose-swift #50) no Blocking; `Post.live` unpinned in top engaged, slug `new` 404s nested dashboard link, query-count read.
-- [Newsletter settings port probes](cumulus-newsletter-settings-port-probes.md) — #448 (prose-swift #57) no Blocking; framework-side upload checks, standalone regex probe, logo-parity deviation missing from PR body, stale #450 plan.
+- [Newsletter settings port probes](cumulus-newsletter-settings-port-probes.md) — #448 (prose-swift #57) r1/r2 no Blocking; framework-side upload checks, regex probe, r2 deploy-delta recipe (volume-claim grep, sibling Dockerfile cmp), lost-logo 404 in mail.
