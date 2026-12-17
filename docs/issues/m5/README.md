@@ -482,6 +482,7 @@ Already folded into the facts above and into the drafts:
 - [x] #450 (23-port-featured-image-upload-and-variants) — nwwatson/prose-swift#59 (Linux check pending cumulus#543 / prose-swift#58)
 - [x] prose-swift: the seeds store `og-default.png` as `SiteSetting.defaultOGImage` (#447 dropped the path field and left it nil; carried by #450) — nwwatson/prose-swift#59
 - [ ] #546 — Port: expand body attachments in pages, the feed and newsletter mail (follow-up from #450)
+- [ ] #554 — Attachments: a stale whole-document save can write back an image an upload just purged (the ADR 0069 sample; found in #450's review; `defaultOGImage`, `email.headerLogo`, `Identity.avatar`)
 - [ ] #255 — the Lexxy editor (after 10, 16, 25)
 - [ ] #463 (36-port-rest-api-v1)
 - [ ] #465 (38-port-passkeys)
