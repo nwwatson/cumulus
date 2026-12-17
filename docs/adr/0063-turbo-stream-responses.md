@@ -236,7 +236,8 @@ and its flash, which is how a test covers the JavaScript-off path.
 
 *Amended 2026-12-17 (#487): the stream answer also carries
 `Cache-Control: no-store`. It renders with one browser's form token and
-answers a write, so no cache may keep it; ADR 0070 decision 11 shows a
+answers a write (a `Get` may return it too, where no `Vary` is sent), so no
+cache may keep it; ADR 0070 decision 11 shows a
 secret in it. The 303, the 422 page and the JSON twin are unchanged. No new
 API.*
 

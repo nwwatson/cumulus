@@ -80,6 +80,11 @@ private struct ShoutsController: Controller {
         }
     }
 
+    /// A `Get` returning a stream outcome.
+    func streamed(_ req: Request) async throws -> FormOutcome {
+        .stream(.append("shouts", ShoutRow(text: "a<b")), orRedirect: RoutePath("/page"))
+    }
+
     func page(_ req: Request) async throws -> Rendered<ShoutPage> {
         render(ShoutPage())
     }
@@ -108,6 +113,7 @@ private enum ShoutRoutes: RouteDefinition {
     static var body: some RouteContent {
         Resources(create: ShoutsController.create)
         Get("page", ShoutsController.page)
+        Get("shout_stream", ShoutsController.streamed)
         boards
         replies
     }
@@ -338,6 +344,20 @@ struct TurboStreamOutcomeTests {
                 #expect(!response.body.string.contains("turbo-stream"))
             }
             #expect(log.all == ["reply hello", "reply hello"])
+        }
+    }
+
+    @Test("a Get returning a stream answers 200 with no-store for the stream Accept")
+    func getReturningAStreamIsNoStore() async throws {
+        try await withShoutApp { app, _ in
+            let browser = try await formTokenBrowser(app.testing())
+            try await app.testing().test(.GET, "/shout_stream", headers: browser.turboStreamHeaders) {
+                response in
+                #expect(response.status == .ok)
+                #expect(response.headers.contentType == .turboStream)
+                #expect(response.headers[.cacheControl] == ["no-store"])
+                #expect(response.body.string == shoutedStream)
+            }
         }
     }
 

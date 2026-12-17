@@ -289,7 +289,8 @@ public struct FormOutcome: AsyncResponseEncodable, Sendable {
     /// decision 4). The bytes go straight into the body, as `Rendered`'s do.
     ///
     /// It carries `Cache-Control: no-store`: it renders with one browser's
-    /// form token and answers a write, so no cache may keep it (ADR 0063
+    /// form token, so no cache may keep it. It answers a write, or a `Get`
+    /// that returns `.stream` (no `Vary` is sent either way; ADR 0063
     /// decision 2, amended #487).
     private func streamResponse(_ streams: [TurboStream], for request: Request) throws -> Response {
         let context = try request.application.assets.renderContext(

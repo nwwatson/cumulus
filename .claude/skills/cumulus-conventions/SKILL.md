@@ -656,9 +656,9 @@ private key).
   `text/vnd.turbo-stream.html` (Turbo sends it with every non-GET form) gets
   200 with the streams, success or failure (`.replace("comment_form",
   CommentForm(…errors…))`); every other request gets exactly the
-  `.redirect` 303. The 200 carries `Cache-Control: no-store` (an action
-  cannot set response headers itself). Only `TurboStream.append(_:_:)` and `.replace(_:_:)`;
-  the target is the `id` the page's template wrote. Stream components, not
+  `.redirect` 303. The 200 carries `Cache-Control: no-store` (a write action
+  returning `FormOutcome` cannot set response headers itself). Only
+  `TurboStream.append(_:_:)` and `.replace(_:_:)`; the target is the `id` the page's template wrote. Stream components, not
   pages: a template with `@layout` renders its layout inside `<template>`.
   Streamed templates get the request's form token and asset paths and an
   empty `context.flash`; `notice:`/`alert:` are for the redirect only (the

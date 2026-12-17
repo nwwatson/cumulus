@@ -282,3 +282,9 @@ decision. No existing test or golden changes meaning; all edits are added
 
 low — one line in one private function, added assertions in one existing
 suite, and four short doc edits; no new API, type, dependency or migration.
+
+## Amendment (2026-12-17, after review of PR #574)
+- A `Get` route may return `.stream` (`Get` takes any `AsyncResponseEncodable`), and it gets the header too. Add one `TurboStreamOutcomeTests` row: a `Get` returning `.stream` answers 200 with `Cache-Control: no-store`.
+- Fix the wording that says the stream "answers a write" (the `streamResponse` doc comment, and the ADR 0063 note) so it also covers a `Get` that returns `.stream`.
+- Pin the absence on the `json:` twin: one assertion that the JSON answer carries no `Cache-Control`.
+- SKILL.md: "an action cannot set response headers itself" becomes "a write action returning `FormOutcome` cannot set response headers itself"; rewrap the long line to match its neighbours.
