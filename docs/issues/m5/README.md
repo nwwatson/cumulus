@@ -479,7 +479,7 @@ Already folded into the facts above and into the drafts:
 - [x] prose-swift: the seeded inline image `/uploads/inline-diagram.png` has no owning issue; it stops serving once #450 moves storage above `FileMiddleware` (found in #447) — stored and rendered as a body attachment by #450, nwwatson/prose-swift#59
 - [x] #448 (21-port-newsletter-settings-and-email-branding)
 - [ ] #449 (22-port-admin-profile-and-avatar)
-- [x] #450 (23-port-featured-image-upload-and-variants) — nwwatson/prose-swift#59 (Linux check pending cumulus#543 / prose-swift#58)
+- [x] #450 (23-port-featured-image-upload-and-variants) — nwwatson/prose-swift#59
 - [x] prose-swift: the seeds store `og-default.png` as `SiteSetting.defaultOGImage` (#447 dropped the path field and left it nil; carried by #450) — nwwatson/prose-swift#59
 - [ ] #546 — Port: expand body attachments in pages, the feed and newsletter mail (follow-up from #450)
 - [ ] #554 — Attachments: a stale whole-document save can write back an image an upload just purged (the ADR 0069 sample; found in #450's review; `defaultOGImage`, `email.headerLogo`, `Identity.avatar`)
