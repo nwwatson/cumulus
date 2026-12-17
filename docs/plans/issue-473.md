@@ -1220,3 +1220,78 @@ is needed, which is the only thing keeping it from being larger.
 9. **The Mastodon check** needs a deployed copy with a public https origin. Is it done
    on the first production deploy (#477), with this PR recording it as pending, or is a
    staging host available now?
+
+## Amendment, 2026-12-17: review fixes (owner: "Fix all, re-gate")
+
+The review (`docs/reviews/issue-473-review.md`, posted on prose-swift#61) and a
+`swift:6.2-noble` run found the items below. Each fix lands in the phase that
+introduced the code, as a `git commit --fixup=<phase sha>` on
+`issue-473-activitypub`, so the three phase commits stay self-contained. Each
+phase must still pass `bin/check` on its own after the fixups are squashed.
+
+### Phase A (`33391ce`)
+
+- **A1. Linux crash (Swift 6.2 runtime).** `PostsController.show` with six
+  `async let`s next to the new `PostsShowResponse` branch aborts on Linux with
+  "freed pointer was not the last allocation" in `asyncLet_finish_after_task_completion`.
+  Replace the six `async let`s with sequential `try await`s (shown to pass
+  `PostsControllerTests` 15/15 and `ActivityPubDiscoveryTests` 11/11 in the
+  container). Add a one-line comment saying why the loads are sequential, naming
+  the Swift 6.2 Linux runtime abort.
+- **A2. `JSONValue` parse (Blocking).** Replace the try-each-kind
+  `init(from:)` with a single-pass parse that refuses nesting deeper than 100
+  levels (Ruby's `JSON.parse` limit). `JSONSerialization` converted to
+  `JSONValue` is acceptable if JSON `true`/`false` stay `.bool` on Linux and
+  macOS (`NSNumber` bool detection differs: test both); a small hand-written
+  recursive-descent parser over the bytes with an explicit depth counter is
+  equally acceptable and avoids Foundation's bridging. Encoding is unchanged.
+  Add `JSONValue` unit tests: scalars incl. `true`/`false`/`0`/`1`, depth 100
+  accepted, depth 101 refused, 300 and 512 nested arrays refused without crashing
+  (macOS debug), and a 256 KB deep-then-wide body refused or parsed within 1 s.
+- **A3. CSRF test (Should fix 4).** A row in `ActivityPubDiscoveryTests` that
+  POSTs a form (comment or love) with `Accept: application/activity+json` and no
+  token, federation on, and expects the usual refusal.
+- **A4. Filter scope (nit).** Apply `StartFormTokenUnlessActivityPub` to the
+  post-show route only; the rest of the public HTML group goes back to
+  `StartFormToken()`. If the router's grouping makes a per-route filter awkward,
+  keep the group-wide filter and say why in its doc comment instead.
+- **A5. `publicKeyPem` null (nit).** The actor document writes
+  `"publicKeyPem": null` when no public key is stored, as Ruby does.
+- **A6. Settings copy (nit).** Drop "Published posts are delivered to followers"
+  from `app/views/admin/settings/edit.html` until #474.
+
+### Phase B (`48c1201`)
+
+- **B1. Key id bound to its actor (Should fix 2).** In `ActorFetcher.apply`,
+  drop a key whose `id` does not start with the document's `id` (compare the
+  key id with its fragment removed against the actor id, or require the same
+  scheme+host and a prefix match). Test in `ActorFetcherTests`: an actor
+  document whose key id names another host stores no key and cannot shadow the
+  victim's key for a later lookup.
+- **B2. Actor document parse.** An `ActorFetcherTests` row: a deep-then-wide
+  remote actor document is refused promptly (time bound), riding on A2.
+
+### Phase C (`356148b`)
+
+- **C1. Inbox rows that do not discriminate (Should fix 3).**
+  `keyUnder2048BitsIsRefused`: sign with the OpenSSL-made 1024-bit key
+  fixture (`Fixtures/activitypub/openssl/`, add `private_key_1024.pem` if only
+  the public half exists) published in the actor document, so the floor is the
+  only reason for the 401. `keyIDOfAnotherActorIsRefused`: make the activity's
+  actor Mallory so only the key-id comparison refuses it. The oversize half of
+  the outbound row: serve a valid actor document padded past 1 MiB. Where a
+  row cannot be made to discriminate, say so in its comment and name the unit
+  test that pins the check.
+- **C2. Inbox parse rows.** Add 300 and 512 nested arrays and a 256 KB
+  deep-then-wide body to `notAnActivityIs400`, the last with a time bound.
+- **C3. Site key per request (nit).** In `InboxesController`, build the signed
+  client (decrypting the site key) only after the key-free checks pass.
+
+### Ledger
+
+- #553: name the B and C PR numbers once they exist.
+
+### Verification
+
+- `bin/check` at each phase tip, through `run-gated.sh`, on clean Mongo DBs.
+- `swift build` and `swift test` in `swift:6.2-noble` on the full branch.
