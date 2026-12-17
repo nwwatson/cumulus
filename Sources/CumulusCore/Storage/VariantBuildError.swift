@@ -1,8 +1,8 @@
 /// Why a variant was not built (ADR 0069 decision 6, ADR 0084 decision G5).
 /// Internal: the middleware answers 503 for ``timedOut``, ``slotWaitTimedOut``
-/// and ``timedOutRecently`` and the 500 page for every other case, and logs
-/// the case with the key and the spec. In every case nothing is left at the
-/// variant's path.
+/// and ``timedOutRecently``, 404 for ``originalRemoved``, and the 500 page
+/// for every other case, and logs the case with the key and the spec. In
+/// every case nothing is left at the variant's path.
 enum VariantBuildError: Error, Sendable, Equatable, CustomStringConvertible {
     /// The child ran past the timeout and was killed with `SIGKILL`.
     case timedOut
@@ -23,6 +23,10 @@ enum VariantBuildError: Error, Sendable, Equatable, CustomStringConvertible {
     case emptyOutput
     /// The built file could not be renamed into place.
     case storeFailed(path: String, reason: String)
+    /// The original was removed before or during the build (a `purge`), so
+    /// no child was started or what it built was taken back out (ADR 0084,
+    /// amended 2026-12-17). Not remembered.
+    case originalRemoved
 
     var description: String {
         switch self {
@@ -42,6 +46,8 @@ enum VariantBuildError: Error, Sendable, Equatable, CustomStringConvertible {
             "vips exited 0 and wrote no image"
         case .storeFailed(let path, let reason):
             "the built variant could not be moved to \(path): \(reason)"
+        case .originalRemoved:
+            "the original was removed before or during the build"
         }
     }
 
