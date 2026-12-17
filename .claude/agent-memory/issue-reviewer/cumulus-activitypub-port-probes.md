@@ -1,6 +1,6 @@
 ---
 name: cumulus-activitypub-port-probes
-description: Review of #473 (prose-swift ActivityPub port, three phases) — the try?-probing Codable JSON value finding, the standalone parser probe recipe, and which inbox tests are vacuous
+description: Review of #473 (prose-swift ActivityPub port, three phases) — the try?-probing Codable JSON value finding, the standalone parser probe recipe, which inbox tests are vacuous, and the round-2 hand-parser checks (differential fuzz, key-id prefix binding)
 metadata:
   type: project
 ---
@@ -42,5 +42,26 @@ Other things that held up or recur:
   impersonation, because the verified actor is the row's `uri`.
 - `StartFormToken` only issues the cookie; non-GET routes check the token
   themselves, so a wrapper that skips it cannot skip CSRF.
+
+**Round 2 (same day, `b25c24e` over `6cb459b`): clean, no Blocking.** The fix
+was a hand-written byte parser with a depth cap of 100. What the re-review
+used, worth repeating for any hand parser:
+
+- Differential fuzz against `JSONSerialization` (mutate a few seed
+  documents, 1.5 M runs takes seconds). Read only the direction "ours
+  accepts, Foundation refuses"; the other direction is Foundation's
+  leniency and differs by platform (macOS takes trailing commas and invalid
+  UTF-8, Linux takes NUL bytes).
+- `[String: JSONValue]` keys compare by canonical equivalence (`"\u212A"`
+  equals `"K"`), and so do `==` and `hasPrefix` on ids. Check whether any
+  security comparison depends on it; here it did not, because the Mongo
+  lookup is by bytes and the host still resolves to the victim's.
+- Prefix binding of a key id to its actor id (`id`, `id#…`, `id/…`): list
+  the prefixes of the victim's key id that end before `#` or `/` and ask
+  which host each resolves to. All were the victim's.
+- A time bound placed around a whole request (Mongo, HTTP) instead of the
+  parse is a flake risk under a loaded gate; filed as a nit.
+- `range-diff old-base..old-tip new-base..new-tip` is the right first read
+  for a fix round that was also rebased.
 
 Related: [[cumulus-webhook-signature-probes]], [[cumulus-review-workflow]].
