@@ -472,10 +472,13 @@ Already folded into the facts above and into the drafts:
 - [ ] #515 — Gap (needs-adr): ODM top-N grouped counts and/or field projection; the top-post lists of #455 and #456 load whole documents (not blocking; found planning #456)
 
 **Wave 3: ports pulled by wave 2.**
-- [ ] #447 (20-port-site-settings-admin)
+- [x] #447 (20-port-site-settings-admin) — nwwatson/prose-swift#56
+- [ ] #526 — Gap: `RenderedForm` cannot read an upload form (multipart, file input); #447–#450 pin field names until it lands (not blocking; found planning #447)
+- [ ] prose-swift: the seeded inline image `/uploads/inline-diagram.png` has no owning issue; it stops serving once #450 moves storage above `FileMiddleware` (found in #447)
 - [x] #448 (21-port-newsletter-settings-and-email-branding)
 - [ ] #449 (22-port-admin-profile-and-avatar)
 - [ ] #450 (23-port-featured-image-upload-and-variants)
+- [ ] prose-swift: the seeds store `og-default.png` as `SiteSetting.defaultOGImage` (#447 dropped the path field and left it nil; carried by #450)
 - [ ] #255 — the Lexxy editor (after 10, 16, 25)
 - [ ] #463 (36-port-rest-api-v1)
 - [ ] #465 (38-port-passkeys)

@@ -72,3 +72,4 @@
 - [Port navigation facts](project_port_navigation_facts.md) — #446: stale "no arrays" form doc, reorder endpoint needs no gap, public-layout RequestLocal sites, ObjectId ties only per second; RequireAdmin came from #444.
 - [Port outbound HTTP facts](project_port_outbound_http_facts.md) — AHC via `import Vapor` vs product, dnsOverride, ENCRYPTION_KEY fallout, autosave header, Rails commit facts (#469).
 - [Port settings upload facts](project_port_settings_upload_facts.md) — #448: storage shadows legacy /uploads/ files, writable /app/storage, no app-built ValidationErrors, humanized embedded names.
+- [Port first attachment use](project_port_first_attachment_use_facts.md) — #447: `configure` 404s legacy `/uploads/` files, prod needs a writable root, RenderedForm refuses multipart.
