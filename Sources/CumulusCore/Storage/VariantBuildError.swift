@@ -1,7 +1,8 @@
 /// Why a variant was not built (ADR 0069 decision 6, ADR 0084 decision G5).
 /// Internal: the middleware answers 503 for ``timedOut``, ``slotWaitTimedOut``
-/// and ``timedOutRecently`` and the 500 page for every other case, and logs the case with the key and the spec. In
-/// every case nothing is left at the variant's path.
+/// and ``timedOutRecently`` and the 500 page for every other case, and logs
+/// the case with the key and the spec. In every case nothing is left at the
+/// variant's path.
 enum VariantBuildError: Error, Sendable, Equatable, CustomStringConvertible {
     /// The child ran past the timeout and was killed with `SIGKILL`.
     case timedOut

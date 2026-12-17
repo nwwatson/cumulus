@@ -138,6 +138,9 @@ struct FakeVips {
         default: version = "exit 0"
         }
         let action: String
+        // Runs first, before the env dump forks anything: `hangOn` records its
+        // pid here so a builder that kills the child early still leaves it.
+        var prologue = ""
         switch mode {
         case .copy(let milliseconds):
             let seconds = String(format: "%.3f", Double(milliseconds) / 1000)
@@ -155,10 +158,18 @@ struct FakeVips {
                 """
         case .hangOn(let specs):
             let names = specs.map { "\($0).*" }.joined(separator: "|")
+            let anywhere = specs.map { "*/\($0).*" }.joined(separator: "|")
+            prologue = """
+                D="\(directory)"
+                case "${3%%\\[*}" in
+                \(anywhere))
+                    echo $$ >> "$D/pids"
+                    ;;
+                esac
+                """
             action = """
                 case "${out##*/}" in
                 \(names))
-                    echo $$ >> "$D/pids"
                     exec /bin/sleep 600
                     ;;
                 esac
@@ -184,6 +195,7 @@ struct FakeVips {
         let script = """
             #!/bin/sh
             # fake vips (#438), mode \(mode)
+            \(prologue)
             /usr/bin/env > "\(directory)/env.last"
             PATH=/usr/bin:/bin
             D="\(directory)"

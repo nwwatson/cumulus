@@ -466,3 +466,8 @@ The owner approved fixing the review's non-blocking findings and nits (review: h
    It must not assert any wall-clock bound, and it should run in about 1 s. If it proves flaky or slow under the parallel gate, cut the rounds or the counts rather than add timing assertions.
 3. Reflow the long doc line at `Sources/CumulusCore/Storage/VariantBuildError.swift:3`.
 4. Add a one-line comment at `VariantBuilder.swift` where the timer `Task` is created (about line 213). It says the timer is isolated to the actor, so it cannot run until `acquireSlot` suspends, which is after the waiter is appended.
+5. **Flaky `pids` counts (found while verifying items 1–4).** `aTimedOutVariantIsNotRebuiltWithinThePeriod`, `aTimedOutVariantIsTriedAgainAfterThePeriod` and `rememberedTimeoutsAreBounded` give the builder a 200–300 ms child timeout. Under gate load the builder can kill the fake vips shell before it reaches `echo $$ >> "$D/pids"`, so the count comes up short: 3 failures in 7 gated runs, with or without the new test. The fix is in the tests only:
+   - raise those three tests' child timeout to 1 s;
+   - in the `hangOn` fake, record the pid as the first command of the script (before the env dump), so the window before the record is as small as possible;
+   - wherever a test counts `pids` after a `.timedOut` outcome, first wait for the expected count with the existing `waitForPids` helper (bounded), rather than reading the file once. `waitForPids` must not hide a regression: a count *above* the expected value still fails.
+   Builder code is unchanged.

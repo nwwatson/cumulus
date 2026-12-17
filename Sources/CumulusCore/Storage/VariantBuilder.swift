@@ -210,6 +210,7 @@ actor VariantBuilder {
         }
         let id = nextWaiter
         nextWaiter += 1
+        // The timer is isolated to this actor, so it cannot run until `acquireSlot` suspends, which is after the waiter is appended.
         let timer = Task { [slotWait = settings.slotWait] in
             do { try await Task.sleep(for: slotWait) } catch { return }
             self.expire(waiter: id)
