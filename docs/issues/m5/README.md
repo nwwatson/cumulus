@@ -452,7 +452,7 @@ Already folded into the facts above and into the drafts:
 - [x] #230 — `_method` from multipart bodies (closed by 09)
 - [ ] #502 — multipart reader follow-ups from the #490 review (after 09)
 - [x] #437 (10-core-attachments-and-storage)
-- [ ] prose-swift: the `uploads` volume moves to `/app/storage` in `compose.yaml` and the `Dockerfile` (#437's criterion; carried by #450, backup in #477)
+- [ ] prose-swift: the `uploads` volume moves to `/app/storage` (#437's criterion). #448 added a `storage` volume at `/app/storage` in `compose.yaml` and the `Dockerfile` and turned storage on after `FileMiddleware`; #450 removes the old `uploads` volume and moves `configure` above `FileMiddleware` (backup in #477)
 - [ ] #438 (11-risk-image-variants-with-vips)
 - [x] #439 (12-core-json-and-bearer-auth) — ADR 0070 built; spellings in ADR 0081
 - [ ] prose-swift: `app/models/Session.swift:40` records `req.clientIP` instead of `req.remoteAddress?.ipAddress`, as `cumulus g auth` now does (follow-up from #439; issue not yet filed)
@@ -468,7 +468,7 @@ Already folded into the facts above and into the drafts:
 
 **Wave 3: ports pulled by wave 2.**
 - [ ] #447 (20-port-site-settings-admin)
-- [ ] #448 (21-port-newsletter-settings-and-email-branding)
+- [x] #448 (21-port-newsletter-settings-and-email-branding)
 - [ ] #449 (22-port-admin-profile-and-avatar)
 - [ ] #450 (23-port-featured-image-upload-and-variants)
 - [ ] #255 — the Lexxy editor (after 10, 16, 25)
