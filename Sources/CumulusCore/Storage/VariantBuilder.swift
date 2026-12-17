@@ -78,9 +78,14 @@ package struct VariantBuilderSettings: Sendable, Equatable {
 
 /// Builds a registered variant that is not on disk yet (ADR 0069 decisions
 /// 1 and 6, ADR 0084): `vips thumbnail` as a child process, into a scratch
-/// file in the key's own directory, renamed into place (mode `0600`, as the
-/// store writes) only when the child exited 0 and wrote a non-empty file.
-/// No partial variant is ever at a variant's path.
+/// file under `tmp/variants/`, renamed into place (mode `0600`, as the store
+/// writes) only when the child exited 0 and wrote a non-empty file. No
+/// partial variant is ever at a variant's path.
+///
+/// - **Never outlives its original.** No child is started for an original
+///   that is gone, and a variant renamed in after a `purge` removed the
+///   original is taken back out (``VariantBuildError/originalRemoved``;
+///   ADR 0084, amended 2026-12-17).
 ///
 /// - **Coalesced.** Concurrent requests for one variant wait on one build.
 ///   The build is an unstructured task: a request that goes away does not
@@ -260,9 +265,15 @@ actor VariantBuilder {
     }
 
     /// Runs one child into a scratch file and renames it into place, or
-    /// removes it. The scratch files are `<spec>.<16 hex>.tmp.<ext>` and
-    /// `<spec>.<16 hex>.tmp.log` in the key's directory (G7): never a name
-    /// `/uploads/` parses, and removed with the directory by `purge`.
+    /// removes it. The scratch files are `tmp/variants/<key>.<spec>.<16
+    /// hex>.<ext>` and `….log` (G7, amended 2026-12-17): never in the key's
+    /// directory, so a `purge` emptying it never meets one, and swept at
+    /// `serve` boot when a crash left them.
+    ///
+    /// When the original is gone at the end, whatever the child did, the
+    /// build is ``VariantBuildError/originalRemoved`` and nothing it made is
+    /// left: not the scratch file, not the variant, and not the key's
+    /// directory.
     private func runChild(
         _ transform: ImageTransform, key: AttachmentKey, original: ImageType, output: ImageType,
         at destination: String
@@ -270,13 +281,25 @@ actor VariantBuilder {
         guard let executable = resolvedExecutable() else {
             return .failure(.spawnFailed(reason: "no executable named vips was found on PATH"))
         }
+        let input = layout.publicOriginal(key, original)
+        // Purged while this build waited for a slot: no child. Only an
+        // optimisation; the look after the rename is what decides.
+        guard AttachmentStore.isRegularFile(input) else { return .failure(.originalRemoved) }
+        // Development and testing never ran the boot check, so the builder
+        // makes its directory itself, every build: a handful of `mkdir`s.
+        do {
+            try AttachmentStore.makeDirectories(layout.variantScratchDirectory)
+        } catch AttachmentError.writeFailed(let path, let reason) {
+            return .failure(.storeFailed(path: path, reason: reason))
+        } catch {
+            return .failure(.storeFailed(path: layout.variantScratchDirectory, reason: "\(error)"))
+        }
         let token = Self.token()
         let scratch = layout.variantScratch(key, transform, output, token: token)
         let log = layout.variantScratchLog(key, transform, token: token)
         let outcome = await ChildCommand.run(
             executable,
-            arguments: VipsCommand.arguments(
-                for: transform, input: layout.publicOriginal(key, original), output: scratch),
+            arguments: VipsCommand.arguments(for: transform, input: input, output: scratch),
             environment: VipsCommand.environment(temporaryDirectory: layout.temporaryDirectory),
             standardError: log, timeout: settings.timeout)
         let stderr = ChildCommand.head(of: log)
@@ -290,9 +313,31 @@ actor VariantBuilder {
                 break
             }
             // vips writes 0666 less the umask; the store's files are 0600.
+            // A purged key's directory is gone, and `rename` never makes a
+            // parent: it fails with ENOENT, and the failure path below says
+            // `originalRemoved`.
             guard chmod(scratch, 0o600) == 0, rename(scratch, destination) == 0 else {
                 failure = .storeFailed(path: destination, reason: String(cString: strerror(errno)))
                 break
+            }
+            // Write, then look (ADR 0084, amended 2026-12-17). `purge` unlinks
+            // the original, then lists the directory and removes what it
+            // lists; this side renames the variant in, then looks for the
+            // original. Each writes before it reads, so one sees the other:
+            // if the purge's unlink came before this look, the original is
+            // gone here and the variant is taken back out; otherwise the
+            // unlink came after this look, so after the rename, and the
+            // purge's listing, later still, holds the variant and removes it.
+            // No lock, and it holds across processes. Moving this look before
+            // the rename reopens the race: a purge between the look and the
+            // rename would leave the variant behind. Keep no `await` between
+            // the rename and the look.
+            guard AttachmentStore.isRegularFile(input) else {
+                unlink(destination)
+                // Succeeds only when the directory is empty: a purge's
+                // `rmdir` may have failed on the variant this build renamed in.
+                rmdir(layout.publicDirectory(for: key))
+                return .failure(.originalRemoved)
             }
             return .success(())
         case .exited(let status):
@@ -306,6 +351,9 @@ actor VariantBuilder {
         }
         // vips leaves a zero-byte output behind when it fails.
         unlink(scratch)
+        // A failure of a purged original says nothing about the variant: a
+        // 404, and a timeout is not remembered.
+        guard AttachmentStore.isRegularFile(input) else { return .failure(.originalRemoved) }
         return .failure(failure)
     }
 

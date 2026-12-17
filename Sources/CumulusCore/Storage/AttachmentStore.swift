@@ -260,15 +260,67 @@ public struct AttachmentStore: Sendable {
     /// a few `unlink`s. A failure is logged at `warning`, never thrown: the
     /// document is already saved, and a leftover directory is an orphan,
     /// not corruption. Call it after `delete(on:)` reports a removal.
+    ///
+    /// The original goes first, so no variant of it is served from then on,
+    /// even one a build in progress renames in afterwards.
     public func purge(_ attachment: Attachment?) async {
         guard let attachment, let configuration else { return }
-        remove(configuration.layout.publicDirectory(for: attachment.key))
+        removePublic(attachment.key, in: configuration.layout)
     }
 
     /// Removes a private file; `nil` does nothing. See ``purge(_:)-(Attachment?)``.
     public func purge(_ attachment: PrivateAttachment?) async {
         guard let attachment, let configuration else { return }
         remove(configuration.layout.privateDirectory(for: attachment.key))
+    }
+
+    /// Unlinks the key's original, then empties its directory and removes
+    /// it (ADR 0084, amended 2026-12-17).
+    ///
+    /// Original first: the middleware's rule (no variant without its
+    /// original) turns on it, and the builder's look after its rename relies
+    /// on this listing being later than the unlink. Every type's original,
+    /// not only `contentType`'s: a rebuilt `Attachment` may carry a wrong
+    /// type. Not `FileManager.removeItem`: a builder taking its variant
+    /// back out can unlink a name this pass has listed, and `ENOENT` must be
+    /// nothing here. `rmdir` failing with `ENOTEMPTY` (a variant renamed in
+    /// during the pass) gets one more pass.
+    private func removePublic(_ key: AttachmentKey, in layout: DiskLayout) {
+        let directory = layout.publicDirectory(for: key)
+        for type in ImageType.allCases {
+            let original = layout.publicOriginal(key, type)
+            guard unlink(original) != 0 else { continue }
+            let code = errno
+            if code != ENOENT {
+                logger.warning(
+                    "An attachment original could not be removed: \(original) (\(String(cString: strerror(code))))"
+                )
+            }
+        }
+        for pass in 1...2 {
+            let names: [String]
+            do {
+                names = try FileManager.default.contentsOfDirectory(atPath: directory)
+            } catch {
+                // Gone already (a second purge, or a builder's `rmdir`) is nothing to do.
+                if FileManager.default.fileExists(atPath: directory) {
+                    logger.warning("An attachment directory could not be removed: \(directory) (\(error))")
+                }
+                return
+            }
+            for name in names {
+                unlink(directory + name)
+            }
+            if rmdir(directory) == 0 { return }
+            let code = errno
+            if code == ENOENT { return }
+            if code != ENOTEMPTY || pass == 2 {
+                logger.warning(
+                    "An attachment directory could not be removed: \(directory) (\(String(cString: strerror(code))))"
+                )
+                return
+            }
+        }
     }
 
     private func remove(_ directory: String) {

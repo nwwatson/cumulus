@@ -6,6 +6,12 @@ import VaporTesting
 
 @testable import CumulusCore
 
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#endif
+
 /// The variant set the serving tests register: one of each transform.
 private enum ServingVariant: AttachmentVariant {
     case thumb, wide
@@ -156,6 +162,33 @@ struct AttachmentServingTests {
                 #expect(response.headers.first(name: "X-Content-Type-Options") == "nosniff")
                 #expect(Data(response.body.readableBytesView) == variant)
             }
+        }
+    }
+
+    @Test("a variant on disk without its original is a 404")
+    func variantWithoutItsOriginalIs404() async throws {
+        try await withStorage { app, root, fake in
+            let image = try await app.cumulus.attachments.store(
+                Data(TestImages.png), filename: "a.png", accepting: .images)
+            let layout = DiskLayout(root: root)
+            let directory = layout.publicDirectory(for: image.key)
+            // What a build racing a purge could leave: a registered variant
+            // and an unregistered one, by hand, with no builder involved.
+            try Data(TestImages.webp).write(to: URL(fileURLWithPath: directory + "fill-96x96-webp80.webp"))
+            try Data(TestImages.webp).write(to: URL(fileURLWithPath: directory + "limit-w9999-webp80.webp"))
+            let registered = image.url(ServingVariant.thumb).description
+            let unregistered = "/uploads/\(image.key)/limit-w9999-webp80.webp"
+            for url in [registered, unregistered] {
+                #expect(try await app.testing().sendRequest(.GET, url).status == .ok, "\(url)")
+            }
+            #expect(unlink(layout.publicOriginal(image.key, .png)) == 0)
+            for url in [registered, unregistered] {
+                try await app.testing().test(.GET, url) { response in
+                    #expect(response.status == .notFound, "\(url)")
+                    #expect(response.body.readableBytes == 0, "\(url)")
+                }
+            }
+            #expect(!fake.exists("count"))  // vips never ran
         }
     }
 

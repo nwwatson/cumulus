@@ -122,7 +122,7 @@ struct AttachmentBootTests {
         }
     }
 
-    @Test("the spool is swept at boot for serve, and not for routes")
+    @Test("the spool and the variant scratch directory are swept at boot for serve, and not for routes")
     func spoolSweepOnlyForServe() async throws {
         for (arguments, swept) in [
             (["App"], true), (["App", "serve"], true), (["App", "serve", "--port", "8081"], true),
@@ -133,8 +133,20 @@ struct AttachmentBootTests {
                 let spool = root + "tmp/uploads/"
                 try FileManager.default.createDirectory(atPath: spool, withIntermediateDirectories: true)
                 try Data("left by a crash".utf8).write(to: URL(fileURLWithPath: spool + "stale"))
+                // What a build killed with the server leaves (#536).
+                let scratch = root + "tmp/variants/"
+                let stem = "0123456789abcdef0123456789abcdef.limit-w768-webp80.0123456789abcdef"
+                try FileManager.default.createDirectory(atPath: scratch, withIntermediateDirectories: true)
+                for name in [stem + ".webp", stem + ".log"] {
+                    try Data("left by a crash".utf8).write(to: URL(fileURLWithPath: scratch + name))
+                }
                 try await app.asyncBoot()
                 #expect(FileManager.default.fileExists(atPath: spool + "stale") == !swept, "\(arguments)")
+                for name in [stem + ".webp", stem + ".log"] {
+                    #expect(
+                        FileManager.default.fileExists(atPath: scratch + name) == !swept,
+                        "\(arguments) \(name)")
+                }
             }
         }
     }

@@ -32,10 +32,13 @@ import Vapor
 ///   ``AttachmentError/uploadRouteWithoutStorage(method:path:environment:)``.
 ///
 /// In every environment, when the command is `serve` (or none), the spool
-/// `tmp/uploads/` is emptied of what a crash left. Only then: Vapor boots
-/// before it dispatches a command, so `App routes` beside a live server on
-/// the same volume would otherwise delete the spool files of requests in
-/// flight.
+/// `tmp/uploads/` and the variant scratch directory `tmp/variants/` are
+/// emptied of what a crash left (ADR 0084 decision G7, amended 2026-12-17).
+/// Only then: Vapor boots before it dispatches a command, so `App routes`
+/// beside a live server on the same volume would otherwise delete the files
+/// of requests and builds in flight. `didBoot` runs before the first
+/// request, and builds start only from requests, so the sweep never meets
+/// a build of its own process.
 ///
 /// Only the sync `didBoot` is implemented: the async default forwards to it,
 /// and `VaporTesting`'s `app.testing()` calls only the sync path.
@@ -58,6 +61,7 @@ struct AttachmentBootHandler: LifecycleHandler {
         }
         if let configuration, Self.isServeCommand(environment.arguments) {
             Self.sweep(configuration.layout.spoolDirectory, logger: application.logger)
+            Self.sweep(configuration.layout.variantScratchDirectory, logger: application.logger)
         }
     }
 
@@ -140,14 +144,15 @@ struct AttachmentBootHandler: LifecycleHandler {
         throw AttachmentError.vipsUnavailable(reason: reason, environment: environment)
     }
 
-    /// Removes everything in `spool`; a missing spool is nothing to do.
-    static func sweep(_ spool: String, logger: Logger) {
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: spool) else { return }
+    /// Removes everything in `directory`, one of the root's `tmp/`
+    /// directories; a missing directory is nothing to do.
+    static func sweep(_ directory: String, logger: Logger) {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory) else { return }
         for name in names {
             do {
-                try FileManager.default.removeItem(atPath: spool + name)
+                try FileManager.default.removeItem(atPath: directory + name)
             } catch {
-                logger.warning("An upload spool file could not be removed: \(spool + name) (\(error))")
+                logger.warning("A file left by a crash could not be removed: \(directory + name) (\(error))")
             }
         }
     }
