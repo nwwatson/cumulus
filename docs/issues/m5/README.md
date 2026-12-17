@@ -485,7 +485,9 @@ Already folded into the facts above and into the drafts:
 - [x] prose-swift: `bin/demo-m1` with `PROSE_DEMO_PORT` other than 8080 failed its `/robots` check, because `compose.yaml` pins `APP_URL: http://localhost:8080` (found in #543) — fixed in nwwatson/prose-swift#58
 - [x] prose-swift: the seeded inline image `/uploads/inline-diagram.png` has no owning issue; it stops serving once #450 moves storage above `FileMiddleware` (found in #447) — stored and rendered as a body attachment by #450, nwwatson/prose-swift#59
 - [x] #448 (21-port-newsletter-settings-and-email-branding)
-- [ ] #449 (22-port-admin-profile-and-avatar)
+- [x] #449 (22-port-admin-profile-and-avatar) — nwwatson/prose-swift#62
+- [ ] nwwatson/prose#350 — Prose: the profile `website_url` check is unanchored and accepts `javascript:` URLs (upstream; found planning #449; the port matches the whole URL)
+- [ ] #562 — Linux: SIGSEGV in `Process.run()` from `ChildCommand` when `VariantBuilder` spawns vips under parallel load (intermittent; found gating #449 on noble)
 - [x] #450 (23-port-featured-image-upload-and-variants) — nwwatson/prose-swift#59
 - [x] prose-swift: the seeds store `og-default.png` as `SiteSetting.defaultOGImage` (#447 dropped the path field and left it nil; carried by #450) — nwwatson/prose-swift#59
 - [ ] #546 — Port: expand body attachments in pages, the feed and newsletter mail (follow-up from #450)
