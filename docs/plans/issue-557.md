@@ -288,3 +288,7 @@ the PR body.
 low — one test function in one file, about ten lines, no production code,
 no API, and disjoint from the three issues it ships with; the only real
 work is running the stress proof honestly.
+
+## Amendment (2026-12-17, after review of PR #569)
+- Hoist the 30 s default into one local constant beside `hangTimeout` (e.g. `let guardTimeout: Duration = .seconds(30)`), used by both `settings` and `expectRefusal` defaults.
+- `swift format --in-place` then `swift format lint --strict` must be clean on every changed file.

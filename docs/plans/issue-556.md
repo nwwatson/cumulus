@@ -249,3 +249,6 @@ and for line 365 the exact count stays pinned by `pids`.
 
 low — three assertion lines in one test file, no source change, no API, and a
 deterministic forced-race proof that fails before and passes after.
+
+## Amendment (2026-12-17, after review of PR #569)
+- Line ~294 (`aHungVariantDoesNotStallOthersPastTheDeadline`): replace the positive `contains("limit-w300-webp80")` filter with the negated form, so it cannot pass vacuously if c's transform string drifts. Assert that no `count` line is for anything other than a's or b's specs: `fake.lines("count").filter { !$0.contains(<a's spec>) && !$0.contains(<b's spec>) }.isEmpty`, using the exact spec strings the test's variants produce.

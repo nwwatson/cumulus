@@ -291,7 +291,10 @@ struct VariantBuilderTests {
             // No child ran for c. a's and b's lines are not counted: a loaded child
             // may not have written its line yet (#556). That a and b were still
             // building when c was answered is the `load` below.
-            #expect(fake.lines("count").filter { $0.contains("limit-w300-webp80") }.isEmpty)
+            #expect(
+                fake.lines("count").filter {
+                    !$0.contains("limit-w100-webp80") && !$0.contains("limit-w200-webp80")
+                }.isEmpty)
             let during = await builder.load
             #expect(during == (2, 0, 2, 0), "\(during)")
 

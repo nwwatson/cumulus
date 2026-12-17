@@ -32,7 +32,8 @@ private func logForm(_ req: Request, _ action: String) throws(FormError) -> Avat
     let hex32 = spoolName.utf8.count == 32 && spoolName.utf8.allSatisfy("0123456789abcdef".utf8.contains)
     req.adminLog(
         "name=\(draft.name) file=\(file.filename) \(file.byteCount) spooled=\(size == file.byteCount)"
-            + " inSpool=\(file.spoolPath.hasPrefix(spool)) hex32=\(hex32) nameFree=\(!spoolName.contains(stem))")
+            + " inSpool=\(file.spoolPath.hasPrefix(spool)) hex32=\(hex32) nameFree=\(!spoolName.contains(stem))"
+    )
     return draft
 }
 
@@ -146,7 +147,8 @@ private func avatarForm(
     MultipartFixture.body(
         before + [
             MultipartFixture.text("name", name),
-            MultipartFixture.file("avatar", filename: "portrait.png", bytes: Array(repeating: 65, count: size)),
+            MultipartFixture.file(
+                "avatar", filename: "portrait.png", bytes: Array(repeating: 65, count: size)),
         ] + after)
 }
 
@@ -641,7 +643,8 @@ struct MultipartRequestTests {
             }
             #expect(
                 log.all == [
-                    "create data=set", "name=boom file=portrait.png 100 spooled=true inSpool=true hex32=true nameFree=true",
+                    "create data=set",
+                    "name=boom file=portrait.png 100 spooled=true inSpool=true hex32=true nameFree=true",
                 ])
             #expect(spoolContents(spool).isEmpty)
             try await app.testing().test(
