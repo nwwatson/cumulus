@@ -1,17 +1,48 @@
 # Issue #471: Port: reader handles — handle rules, PATCH /handle and the availability check
 
+## Amendment 2026-12-17
+
+The owner's instruction: use `req.back`. What changed in this plan:
+
+- **Gap G1 is resolved.** It was filed as cumulus #548 and fixed by ADR 0089
+  (`req.back(or:)`, PR #555, merge `f6ea85d`). The HTML fallback of
+  `PATCH /handle` is now `orRedirect: req.back(or: Routes.root.path())`,
+  Prose's `redirect_back fallback_location: root_path`. Criterion 3 is met
+  in full; nothing is carried by a gap.
+- **Removed:** the "file gap G1" step, the "stop and wait for the owner"
+  condition, the doc comment naming the gap, the test pinning that a
+  same-origin `Referer` is *not* followed, and the G1 ledger box (#548
+  already has its ticked box in `docs/issues/m5/README.md`).
+- **Added:** tests of the redirect back (same-origin `Referer` plus `Host`
+  followed, with the notice and with the alert; no `Referer` and an
+  other-host `Referer` go to `/`). A test must send `Host` itself: the
+  in-memory tester sends none, and without it `back(or:)` gives the
+  fallback.
+- **New step 0 (prerequisites):** the shared `../cumulus` checkout must
+  hold `f6ea85d` (it did not when this was written: it was at `6b657ae`),
+  and the prose-swift worktree must be fast-forwarded to prose-swift
+  `origin/master` (`6cb459b`, 12 commits ahead of the worktree's `42164bb`).
+- **Stale notes fixed:** prose-swift now type-checks on Linux Swift 6.2
+  (cumulus #543, prose-swift#58, is on prose-swift `origin/master`); the
+  ledger line for #471 moved to line 496.
+
+Everything else (the rules, both endpoints, the views, the script, the
+seven interpretations) is unchanged.
+
 ## Where the work happens
 
 - **Code:** the prose-swift worktree
   `/Users/nwwatson/Projects/full-stack-vapor/prose-swift-471` (branch
-  `issue-471-reader-handles`, cut from prose-swift `origin/master`
-  `42164bb`). Every path below that starts with `app/` or `Tests/` is in
+  `issue-471-reader-handles`, cut from prose-swift `42164bb`, with no
+  commits of its own yet; step 0 fast-forwards it to `origin/master`
+  `6cb459b`). Every path below that starts with `app/` or `Tests/` is in
   that worktree.
 - **Framework:** prose-swift builds against the shared checkout
   `/Users/nwwatson/Projects/full-stack-vapor/cumulus` (`../cumulus`). Read
-  it; never modify, move, pull or rebuild it. It is at `f41194c`, 7 commits
-  behind cumulus `origin/master`; it already holds #439 (`JSONResponse`,
-  `TestBrowser.jsonHeaders`), which is all this issue needs.
+  it; never modify, move, pull or rebuild it. **It must contain cumulus
+  `f6ea85d`** (the merge of #555, which adds `req.back(or:)`); the
+  coordinator moves it there. Step 0 checks this. It also holds #439
+  (`JSONResponse`, `TestBrowser.jsonHeaders`).
 - **Cumulus worktree**
   (`/Users/nwwatson/Projects/full-stack-vapor/cumulus/.claude/worktrees/issue-471-reader-handles-6f6d55`):
   this plan file and the ledger edit in `docs/issues/m5/README.md`. No
@@ -26,8 +57,10 @@
   `/Users/nwwatson/Projects/full-stack-vapor/.m5-gate/run-gated.sh 471 bin/check`
   from the prose-swift worktree (the wrapper limits the machine to two
   heavy runs at once). Use the same wrapper for any `swift test` run.
-- **Not in scope:** prose-swift `master` does not type-check on Linux Swift
-  6.2 until cumulus #543 lands. Do not run or fix a Linux build here.
+- **Linux:** no Linux run is asked for here. (prose-swift `origin/master`
+  type-checks on Swift 6.2 again since prose-swift#58, cumulus #543.) Keep
+  new code clear of the pattern that broke it: long chained expressions
+  the 6.2 type-checker cannot finish; type them in steps.
 
 ## Understanding
 
@@ -46,42 +79,39 @@ Three things are ported from Prose:
 No page renders the handle form, in Prose or here. The endpoints are ported
 because owner decision 1 (2026-12-15) keeps every feature.
 
-### FRAMEWORK GAP G1: Cumulus cannot express `redirect_back`
+### Framework gap G1 (`redirect_back`): resolved
 
-**This is a real gap and it touches acceptance criterion 3.** Prose's HTML
-fallback is `redirect_back fallback_location: root_path, notice: …`
-(`handles_controller.rb:8,13`; the only `redirect_back` in Prose). In
-Cumulus:
+**Resolved 2026-12-17 by #548 / ADR 0089 (PR #555, merge `f6ea85d`).**
 
-- `FormOutcome.stream(_:orRedirect:notice:alert:)` and
-  `FormOutcome.redirect(to:…)` take a `RoutePath`, and `RoutePath.init` is
-  internal (`Sources/CumulusCore/Routing/RoutePath.swift:13`), so app code
-  cannot build one from the `Referer` header.
-- `FormOutcome.redirect(toExternal:)` takes a URL but carries no flash and
-  has no stream twin (ADR 0077).
-- `Request.acceptsTurboStream` is internal on purpose
-  (`TurboStreamNegotiation.swift`), so an action cannot branch on the
-  request kind and throw `Abort.redirect(to: String)` itself.
+History: Prose's HTML fallback is `redirect_back fallback_location:
+root_path, notice: …` (`handles_controller.rb:8,13`; the only
+`redirect_back` in Prose). When this plan was first written Cumulus could
+not say that: `FormOutcome` redirects take a `RoutePath`, `RoutePath.init`
+is internal, and the app must not read `Referer` itself. The first version
+of this plan redirected to the root and carried the "back" half of
+criterion 3 under the gap. That workaround is withdrawn.
 
-No accepted ADR covers it. ADR 0032 rejects redirect-back for the
-form-token failure page because the `Referer` is attacker-controlled; a
-general API needs Rails' same-origin rule (`redirect_back` falls back when
-the `Referer` host is not the request's). **To file in `nwwatson/cumulus`:**
-"Gap: `FormOutcome` cannot redirect back to the `Referer`
-(`redirect_back fallback_location:`), found planning #471", labels
-`kind:gap`, `area:core`, `needs-adr`, M5. It needs `/design-api` before any
-code.
+What the framework now gives
+(`../cumulus/Sources/CumulusCore/Routing/Request+Back.swift`, ADR 0089):
 
-**What this plan does about it.** The app must not read `Referer` itself;
-that would be the workaround the port rules forbid. The plan redirects to
-`Routes.root.path()`, which is Prose's own `fallback_location`: the answer
-Rails gives whenever the `Referer` is absent or off-site. Because no page
-holds the form, no reader can observe the difference today. The "back" half
-of criterion 3 stays open under G1: a ledger box is added for the gap, a doc
-comment on the action names it, and a test pins that a same-origin `Referer`
-is not followed, so the pin must change when G1 lands. **If the owner will
-not close #471 with that half carried by G1, stop after step 1 of Order of
-Operations (the gap filing) and wait for the gap's ADR and fix.**
+```swift
+extension Request {
+    public func back(or fallback: RoutePath) -> RoutePath
+}
+```
+
+It returns the `Referer`'s path (plus `?query`, never the host or the
+fragment) when all of these hold, else `fallback`:
+
+1. exactly one `Referer` header, parsing strictly (RFC 3986) as an absolute
+   `http` or `https` URL;
+2. its host equals the host of the request's single `Host` header, without
+   case and ignoring any port; **no `Host` header means the fallback**;
+3. its path starts with `/` and its second character is neither `/` nor `\`.
+
+Two differences from Rails, both accepted by ADR 0089 and not to be worked
+around: the `Location` is a path only (Rails sends the whole `Referer`), and
+the status is 303 (Rails' `redirect_back` defaults to 302).
 
 ### Interpretations this plan is written against
 
@@ -160,9 +190,8 @@ covered by an accepted ADR:
 - The JSON answer: ADR 0070 decisions 1 and 9 (which names #471), ADR 0081;
   `TestBrowser.jsonHeaders`: ADR 0070 decision 12.
 
-**Gap G1 (`redirect_back`) has no ADR and needs `/design-api`.** It is not
-API this plan introduces, but the "redirects back" half of criterion 3
-cannot be met until it lands. See Understanding.
+- The redirect back: **ADR 0089** (`req.back(or:)`, accepted 2026-12-17,
+  built by #548). Its sample code is this issue's `update` action.
 
 ## Files to Touch
 
@@ -204,8 +233,8 @@ Cumulus worktree:
 
 - `docs/plans/issue-471.md` — this plan.
 - `docs/issues/m5/README.md` — tick `#471 (44-port-reader-handles)` (line
-  487) with the prose-swift PR number, and add an unticked box under it for
-  gap G1 with its issue number.
+  496) with the prose-swift PR number. No other box: #548 is already
+  ticked at line 468.
 
 Not touched, and why: `Tests/AppTests/ModelDeclarationTests.swift` (the
 index does not change); `app/assets/tailwind/components/_handle-display.css`
@@ -216,9 +245,20 @@ or no database, and `insert` runs no hooks and no rules.
 
 ## Order of Operations
 
-1. **File gap G1** in `nwwatson/cumulus` with the title and labels given in
-   Understanding, and note its number. If the owner has said #471 must wait
-   for it, stop here.
+0. **Prerequisites. Stop if either fails; do not fix them yourself.**
+   - The shared cumulus checkout holds `req.back(or:)`:
+     `git -C /Users/nwwatson/Projects/full-stack-vapor/cumulus merge-base --is-ancestor f6ea85d HEAD`
+     must exit 0. (It exited 1 on 2026-12-17: the checkout was at `6b657ae`,
+     22 commits behind cumulus `origin/master`.) If it exits non-zero, stop
+     and tell the coordinator; never pull, switch or rebuild that checkout.
+   - Bring the prose-swift worktree up to date. It has no commits of its
+     own, so: `git -C /Users/nwwatson/Projects/full-stack-vapor/prose-swift-471 fetch origin`
+     then `git -C … merge --ff-only origin/master`. If the fast-forward is
+     refused (someone committed there), rebase onto `origin/master` instead.
+     The 12 commits it brings (#450 featured image, prose-swift#58) touch
+     none of the files this plan edits, but the newer cumulus checkout is
+     what that master was built against, so build on it.
+1. *(Removed 2026-12-17: gap G1 was filed as #548 and is fixed.)*
 2. **Rules.** Write `Identity+Handle.swift`:
    - `handleFormat`: `/[a-zA-Z0-9_]+/` (Prose's `\A[a-zA-Z0-9_]+\z`; the
      rule and the check both use `wholeMatch`).
@@ -270,17 +310,21 @@ or no database, and `insert` runs no hooks and no rules.
    `params[:handle]` does). Assign and `save(on: req.db)`.
    - `ValidationFailed<Identity>`: `.stream(.replace("handle_form",
      HandleForm(handle: <the refused value, as normalised>, error: <first
-     full message>)), orRedirect: Routes.root.path(), alert: "Handle could
-     not be updated.")`.
-   - Success with a handle: `.replace("handle_form",
-     HandleDisplay(identity:))`, `notice: "Handle updated."`.
+     full message>)), orRedirect: req.back(or: Routes.root.path()), alert:
+     "Handle could not be updated.")`.
+   - Success with a handle: `.stream(.replace("handle_form",
+     HandleDisplay(identity:)), orRedirect: req.back(or:
+     Routes.root.path()), notice: "Handle updated.")`.
    - Success with nil: `.replace("handle_form", HandleForm(handle: nil,
-     error: nil))`, the same notice. Write the two success answers as
+     error: nil))`, the same `orRedirect` and notice. Compute
+     `let back = req.back(or: Routes.root.path())` once and use it in all
+     three answers. Write the two success answers as
      separate `return`s: `.replace` takes `some Template`, so a ternary over
      two component types does not compile.
-   The doc comment names the Rails analogue, interpretation 3 and 4, and
-   that the redirect goes to the root, Prose's `fallback_location`, until
-   gap G1 (by number) lands.
+   The doc comment names the Rails analogue (`redirect_back
+   fallback_location: root_path`, here `req.back(or:)`, cumulus ADR 0089)
+   and interpretations 3 and 4. The app reads no `Referer` or `Host` header
+   itself.
 5. **`HandleAvailabilitiesController.show`**, returning
    `JSONResponse<Availability>`: read `req.query[String.self, at:
    "handle"]`, call `Identity.isHandleAvailable` with
@@ -307,7 +351,7 @@ or no database, and `insert` runs no hooks and no rules.
    `CUMULUS_TEST_MONGO_URL` set; all suites must run, not skip. State the
    result in the PR body.
 10. **Ledger** in the cumulus worktree: tick #471 with the prose-swift PR
-    number and add the G1 box. Commit messages say the work serves M5.
+    number (line 496). Commit messages say the work serves M5.
 
 ## Test Strategy
 
@@ -356,10 +400,32 @@ subscriber sign-in: `prose_swift_identity_handle_test` and
   form with "Handle has already been taken". Nothing is stored. The streamed
   form carries the `_method` and token fields, and posting it again works.
 - Cleared, Turbo: a blank handle answers the form and stores nil.
-- Without Turbo: success is a 303 to `/` and the next page shows "Handle
-  updated."; failure is a 303 to `/` and shows "Handle could not be
-  updated.". One case sends a same-origin `Referer` and still gets `/`,
-  with a comment naming gap G1: this pin changes when the gap lands.
+- Without Turbo (`browser.headers`), the redirect back. The in-memory
+  tester sends no `Host` header, and `back(or:)` gives the fallback without
+  one, so these cases add both headers themselves. Write one private helper
+  in the test file, as cumulus's `RequestBackTests` does:
+  `backHeaders(_ headers: HTTPHeaders, referer: String, host: String =
+  "example.test")`, which calls `replaceOrAdd(name: .host, …)` and
+  `replaceOrAdd(name: .referer, …)`. `TestBrowser` has no such helper and
+  needs none.
+  - Success, `Referer: https://example.test/?from=handle`, `Host:
+    example.test`: 303, `Location` exactly `/?from=handle` (a path, not the
+    URL); absorbing the answer and then getting that location shows "Handle
+    updated."; the handle is stored.
+  - Failure (`ab`), same headers: 303 to `/?from=handle`; the next page
+    shows "Handle could not be updated."; nothing is stored.
+  - A deeper page: `Referer: https://example.test/posts/hello?x=1` gives
+    `Location: /posts/hello?x=1` (the location only; the page need not
+    exist).
+  - `Host` with a port (`example.test:8080`) and the same `Referer` host
+    still follows it.
+  - No `Referer` (with `Host` sent): 303 to `/`, for success and failure.
+  - Another host (`Referer: https://evil.example/posts/hello`, `Host:
+    example.test`): 303 to `/`, and the flash still shows on `/`.
+  - The Turbo answer is unaffected: the same `Referer` and `Host` on
+    `browser.turboStreamHeaders` still answer 200 with the stream.
+  The parsing edge cases (`//evil.example`, `/\evil`, `javascript:`,
+  repeated headers) are cumulus's and are tested there; do not repeat them.
 - Anonymous with a valid form token: 303 to `/`, "Please sign in to
   continue.", nothing stored (as `LovesTests.anonymousRefused`).
 - No form token (`AdminBrowser.cookiesOnly`): 422, nothing stored, for a
@@ -402,8 +468,14 @@ and say so in the PR body.
 
 ## Non-Goals
 
-- **Reading `Referer` in app code**, or any other stand-in for
-  `redirect_back`. That is gap G1 and is fixed in cumulus.
+- **Reading `Referer` or `Host` in app code**, or sending the whole
+  `Referer` URL or a 302 to match Rails byte for byte. `req.back(or:)` is
+  the whole of it (ADR 0089 decisions 3 and 4).
+- Making `back(or:)` consult `Current.baseURL` or `APP_URL` for a proxy
+  that rewrites `Host`. ADR 0089 defers that; behind such a proxy the
+  reader lands on `/`, which is safe.
+- A `TestBrowser` helper for `Host`/`Referer` in cumulus. The few lines
+  live in the test file.
 - **Any change under `../cumulus/Sources`**, or pulling the shared checkout.
 - A page that shows the handle form, or rendering `HandleForm` or
   `HandleDisplay` on any existing page (Prose has none).
@@ -423,12 +495,18 @@ and say so in the PR body.
   and valid.
 - Editing the Stimulus controller, including to send `X-CSRF-Token` or to
   use `lib/request`.
-- Fixing the Linux Swift 6.2 type-check failure (cumulus #543).
+- Linux build work of any kind (cumulus #543 is closed).
 
 ## Risks
 
-- **Gap G1** leaves half of one criterion open. The decision to close #471
-  with it carried belongs to the owner, not the implementer.
+- **The shared cumulus checkout must hold `f6ea85d`.** Without it
+  `req.back` does not exist and the app does not compile. Step 0 checks;
+  the coordinator, not the implementer, moves the checkout.
+- **A redirect-back test that forgets `Host` passes for the wrong reason
+  or fails confusingly**: every answer is `/`. Each "followed" case must
+  assert a `Location` other than `/`.
+- **Strict `Referer` parsing**: a raw `[`, `]`, `|`, `^` or `\` in the
+  referring URL means the fallback. No Prose link has one; noted only.
 - **Merge conflict with #449** (worktree `prose-swift-449`, not started),
   which adds `validations` and probably `beforeValidation` to `Identity`.
   Keeping the handle rules in `Identity+Handle.swift` and exposing
@@ -448,7 +526,7 @@ and say so in the PR body.
   `text-green-600`, `text-red-600`) cannot be checked locally (no Tailwind
   v4 binary; the CSS is built in the image), and no page shows the form.
   They are Prose's classes, unchanged.
-- **The shared cumulus checkout lags `origin/master`.** If another session
+- **The shared cumulus checkout moves under you.** If another session
   pulls it during the build, `Package.resolved` or the build cache may move;
   rerun the gate rather than debugging a cumulus compile error.
 
@@ -457,5 +535,5 @@ and say so in the PR body.
 low to medium — the code is small and uses only shipped API (one model
 extension, two short controllers, two components, one copied script), which
 matches the `complexity:low` label; the test surface (two sign-in kinds,
-stream and redirect answers, cookie checks) and the open gap G1 are what
-push it toward medium.
+stream and redirect answers, the redirect back with its `Host` header,
+cookie checks) is what pushes it toward medium.
