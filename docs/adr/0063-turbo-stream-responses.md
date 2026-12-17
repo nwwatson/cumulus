@@ -234,6 +234,12 @@ and its flash, which is how a test covers the JavaScript-off path.
 - No `Vary: Accept`. These are answers to non-GET requests, which no shared
   cache stores.
 
+*Amended 2026-12-17 (#487): the stream answer also carries
+`Cache-Control: no-store`. It renders with one browser's form token and
+answers a write, so no cache may keep it; ADR 0070 decision 11 shows a
+secret in it. The 303, the 422 page and the JSON twin are unchanged. No new
+API.*
+
 *Rejected:* the controller branching on `req.acceptsTurboStream` and
 returning one of two outcomes. Every Prose action would write the same `if`,
 and forgetting the HTML branch compiles.

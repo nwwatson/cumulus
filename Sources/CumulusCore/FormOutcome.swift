@@ -19,7 +19,7 @@ import Vapor
 /// | ``redirect(to:notice:alert:)`` | 303 | 303 | 303, or 200 `json:` if given |
 /// | ``redirect(toExternal:)`` | 303, plus a `warning` log | 303 | 303 |
 /// | ``invalid(_:)`` | 422 page | 422 page | 422 page, or 422 `json:` if given |
-/// | ``stream(_:orRedirect:notice:alert:)`` | 200 stream | 303 | 303 |
+/// | ``stream(_:orRedirect:notice:alert:)`` | 200 stream, `no-store` | 303 | 303 |
 ///
 /// (ADR 0063 decision 3, ADR 0077 decision 5.) With `json:`, a request
 /// whose `Accept` ranks `application/json` above `text/html` gets the
@@ -208,7 +208,9 @@ public struct FormOutcome: AsyncResponseEncodable, Sendable {
     ///   with `Content-Type: text/vnd.turbo-stream.html; charset=utf-8` and
     ///   the streams written back to back. It is 200 for a failure too
     ///   (a form replaced with its errors): Turbo applies a stream at any
-    ///   status. Each template renders with the request's `RenderContext`
+    ///   status. The 200 also carries `Cache-Control: no-store`, so it is safe
+    ///   for a value shown once; the 303 fallback does not carry it and must
+    ///   not carry the secret. Each template renders with the request's `RenderContext`
     ///   — asset paths and the form token, so a streamed form still posts —
     ///   and no layout.
     /// - Otherwise (JavaScript off, no `Accept`, `*/*`) it is exactly
@@ -285,6 +287,10 @@ public struct FormOutcome: AsyncResponseEncodable, Sendable {
     /// The 200 stream answer. The context's flash is empty and the incoming
     /// flash is not consumed: no page follows a stream (ADR 0063
     /// decision 4). The bytes go straight into the body, as `Rendered`'s do.
+    ///
+    /// It carries `Cache-Control: no-store`: it renders with one browser's
+    /// form token and answers a write, so no cache may keep it (ADR 0063
+    /// decision 2, amended #487).
     private func streamResponse(_ streams: [TurboStream], for request: Request) throws -> Response {
         let context = try request.application.assets.renderContext(
             for: request, csrfToken: request.signedCookies[FormToken.cookieName])
@@ -295,6 +301,7 @@ public struct FormOutcome: AsyncResponseEncodable, Sendable {
         let body = buffer.withUnsafeBytes { request.byteBufferAllocator.buffer(bytes: $0) }
         let response = Response(status: .ok, body: .init(buffer: body))
         response.headers.contentType = .turboStream
+        response.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
         return response
     }
 }

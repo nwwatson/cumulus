@@ -175,10 +175,12 @@ struct TurboStreamOutcomeTests {
                         response.headers.first(name: .contentType)
                             == "text/vnd.turbo-stream.html; charset=utf-8")
                     #expect(response.headers.contentType == .turboStream)
+                    #expect(response.headers[.cacheControl] == ["no-store"])
                     #expect(response.body.string == shoutedStream)
                 } else {
                     #expect(response.status == .seeOther)
                     #expect(response.headers.first(name: .location) == "/page")
+                    #expect(response.headers[.cacheControl].isEmpty)
                     #expect(response.body.readableBytes == 0)
                 }
             }
@@ -191,6 +193,7 @@ struct TurboStreamOutcomeTests {
             let browser = try await formTokenBrowser(app.testing())
             try await app.testing().test(.POST, "/shouts", headers: browser.turboStreamHeaders) { response in
                 #expect(response.status == .ok)
+                #expect(response.headers[.cacheControl] == ["no-store"])
                 let streams = try RenderedTurboStreams(response.body.string)
                 #expect(streams.map(\.action) == ["append"])
             }
@@ -199,6 +202,7 @@ struct TurboStreamOutcomeTests {
                 #expect(response.status == .ok)
                 #expect(
                     response.headers.first(name: .contentType) == "text/vnd.turbo-stream.html; charset=utf-8")
+                #expect(response.headers[.cacheControl] == ["no-store"])
                 let streams = try RenderedTurboStreams(response.body.string)
                 #expect(streams.map(\.action) == ["replace"])
                 #expect(streams.map(\.target) == ["shout_form"])
@@ -208,6 +212,7 @@ struct TurboStreamOutcomeTests {
                 response in
                 #expect(response.status == .unprocessableEntity)
                 #expect(response.headers.first(name: .contentType) == "text/html; charset=utf-8")
+                #expect(response.headers[.cacheControl].isEmpty)
                 #expect(response.body.string.hasPrefix(#"<form id="shout_form">"#))
                 #expect(!response.body.string.contains("turbo-stream"))
             }
@@ -216,6 +221,7 @@ struct TurboStreamOutcomeTests {
             ) { response in
                 #expect(response.status == .seeOther)
                 #expect(response.headers.first(name: .location) == "/page")
+                #expect(response.headers[.cacheControl].isEmpty)
                 #expect(response.body.readableBytes == 0)
             }
         }
@@ -315,6 +321,7 @@ struct TurboStreamOutcomeTests {
                 #expect(response.status == .ok)
                 #expect(
                     response.headers.first(name: .contentType) == "text/vnd.turbo-stream.html; charset=utf-8")
+                #expect(response.headers[.cacheControl] == ["no-store"])
                 let streams = try RenderedTurboStreams(response.body.string)
                 #expect(streams.map(\.action) == ["append"])
                 #expect(streams[0].target == "replies")
@@ -343,6 +350,7 @@ struct TurboStreamOutcomeTests {
                 #expect(response.status == .ok)
                 #expect(
                     response.headers.first(name: .contentType) == "text/vnd.turbo-stream.html; charset=utf-8")
+                #expect(response.headers[.cacheControl] == ["no-store"])
                 #expect(response.body.readableBytes == 0)
                 let streams = try RenderedTurboStreams(response.body.string)
                 #expect(streams.isEmpty)
