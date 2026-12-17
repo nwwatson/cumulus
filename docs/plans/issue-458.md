@@ -604,3 +604,15 @@ high — no framework work and no new API, but about thirty files: two models,
 a job with retry and race rules, the port's first broadcast route and
 stream-authorization tests, an owner-decided validation that reads stored
 state, and six shared files and pins that parallel sessions also edit.
+
+## Amendment 2026-12-17: review fixes (owner approved "Fix them")
+
+Fixes for the non-blocking findings and nits from the review comment on prose-swift#60. All in prose-swift; no framework change.
+
+1. **Sync race.** In `SyncMembershipTierJob` and `MembershipTier+Syncable.swift`, the conditional write that stores `stripePriceID` must also match the `priceCents`, `currency` and `interval` that were sent to Stripe, not only `stripePriceID == nil`. When the claim loses because an admin edited those fields mid-call, the tier stays unsynced and the job ends without error. A later save enqueues a fresh sync, which creates a new price on the same product; the orphan price is accepted and covered by #549. Test: change the tier's price between the stubbed product/price calls (or before the claim) and assert the tier is left without a `stripePriceID`, and the broadcast still shows it unsynced, or no broadcast is sent; choose one and document it. Update the job's doc comment and the README.
+2. **Stripe env leak in admin suites.** Neutralise Stripe (`configureStripe(app) { _ in nil }` or equivalent) in the shared test-database setup that admin suites use, so no admin suite reads the developer's `STRIPE_*` variables. Tests that need payments on opt in explicitly. Verify by running the gate once with placeholder `STRIPE_SECRET_KEY` and `STRIPE_PUBLISHABLE_KEY` exported.
+3. **Stream wording.** README's tiers section and the PR body: a writer is refused because no page signs them a token; a writer replaying an admin's signed URL is admitted until it expires (ADR 0071 decision 6, owner-approved).
+4. **Nits.**
+   - Change "retried five times" to "tried up to five times (four retries)" in `README.md` and `SyncMembershipTierJob.swift`.
+   - Add a route-level test for the half-synced tier (product id set, no price id): the badge shows, and a save enqueues one job.
+   - The `destroy` test asserts that the refusal is an alert flash, not a notice.
