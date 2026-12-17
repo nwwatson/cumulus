@@ -174,21 +174,25 @@ struct VariantBuilderTests {
 
     @Test("the child gets the four fixed variables and none of the server's")
     func childEnvironmentCarriesNoSecrets() async throws {
-        let sentinel = "CUMULUS_438_SENTINEL_\(UUID().uuidString.replacingOccurrences(of: "-", with: "_"))"
-        setenv(sentinel, "secret", 1)
-        defer { unsetenv(sentinel) }
+        // The server's own variables (PATH, HOME, and in production the
+        // secrets) stand in for a secret. Never `setenv` here: on Linux,
+        // corelibs' `Process.run()` on another test's thread reads `environ`
+        // while `setenv` may move it, and the test process crashes.
+        let fixed: Set = ["VIPS_CONCURRENCY", "VIPS_BLOCK_UNTRUSTED", "TMPDIR", "LANG"]
+        let addedByShell: Set = ["PWD", "SHLVL", "_", "OLDPWD"]
+        let servers = Set(ProcessInfo.processInfo.environment.keys).subtracting(fixed).subtracting(
+            addedByShell)
+        #expect(servers.contains("PATH"))
         try await withFake(.env) { app, root, fake in
             let image = try await storePNG(app)
             #expect(
                 try await app.testing().sendRequest(.GET, image.url(BuilderVariant.a).description).status
                     == .ok)
             let lines = fake.lines("env.last")
-            #expect(!lines.contains { $0.hasPrefix(sentinel) })
             let keys = Set(lines.compactMap { $0.split(separator: "=", maxSplits: 1).first.map(String.init) })
+            #expect(keys.isDisjoint(with: servers), "\(keys.intersection(servers))")
             // What /bin/sh adds by itself is allowed; nothing else is.
-            #expect(
-                keys.subtracting(["PWD", "SHLVL", "_", "OLDPWD"])
-                    == ["VIPS_CONCURRENCY", "VIPS_BLOCK_UNTRUSTED", "TMPDIR", "LANG"], "\(lines)")
+            #expect(keys.subtracting(addedByShell) == fixed, "\(lines)")
             #expect(lines.contains("VIPS_CONCURRENCY=1"))
             #expect(lines.contains("VIPS_BLOCK_UNTRUSTED=1"))
             #expect(lines.contains("LANG=C"))

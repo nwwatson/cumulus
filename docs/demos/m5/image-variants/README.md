@@ -11,7 +11,7 @@ ADR 0084.
 | `probe` | the script: half R runs raw vips in a probe-only image; half A builds `app/` and drives it over HTTP |
 | `app/` | a minimal app on Cumulus's public API: the nine Prose variants (ADR 0069's enum), `GET /ping`, and an `App probe-store <file> --copies N` command. Its `Dockerfile` builds once and has two runtime targets, without and with `libvips-tools` |
 | `transcript.txt` | one full run of `probe`, unedited (2026-12-17T00:38Z, 22 passed, 0 failed) |
-| `linux-tests.txt` | the framework's attachment and variant tests (`--filter "Variant\|Vips\|Attachment\|ImageSniffer"`) in `swift:6.2-noble` (Swift 6.2.4) with `libvips-tools`, uid 1000, on a named volume: 85 tests in 18 suites passed, the five real-vips tests among them. On a Mac without vips they skip. The two Mongo suites skip because the container has no MongoDB. After this run, swift-format rewrapped one test's lines; no test changed |
+| `linux-tests.txt` | the framework's attachment and variant tests (`--filter "Variant\|Vips\|Attachment\|ImageSniffer"`) in `swift:6.2-noble` (Swift 6.2.4) with `libvips-tools`, uid 1000, on a named volume: 85 tests in 18 suites passed, the five real-vips tests among them. On a Mac without vips they skip. The two Mongo suites skip because the container has no MongoDB. |
 
 **Architecture: arm64 only.** Everything was measured on Docker Desktop on
 an Apple-silicon Mac (`linux/arm64` images, 10 CPUs, 8 GB VM). amd64 was
