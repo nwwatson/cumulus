@@ -80,6 +80,14 @@ template sees. Here it adds one, as ADR 0060 did.
   `ObjectId`'s.
 - A test shows a template naming `Attachment` and `Attachment?` in its
   header compiles: a fixture or compiled-golden template.
+- A scoped re-export wins over a whole-module import of another module, so
+  this adds one collision that ADR 0051 decision 3 doesn't cover. In a
+  file that imports both `Testing` and `CumulusData`, as a generated app's
+  test files do, the bare name `Attachment` means CumulusCore's type, not
+  Swift Testing's. `Attachment.record(…)` then fails with "type
+  'Attachment' has no member 'record'", which doesn't name the clash.
+  Write `Testing.Attachment` there. The same holds for any third-party
+  module with a top-level `Attachment`.
 - `PublicTypeNameTests` and the generator are unaffected. A generated app
   sees the name through `Cumulus`'s CumulusData.
 - Unblocks #450's `ResponsiveImage` and `BlobFigure`, and the image props of
