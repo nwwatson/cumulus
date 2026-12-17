@@ -1,0 +1,332 @@
+#!/usr/bin/env bash
+# Opt-in Linux proof with a persistent build cache (#564). NOT part of
+# bin/check and never run by it: it needs a Docker daemon and, cold, a
+# multi-minute `swift:6.2-noble` build. Portable to macOS's bash 3.2 — no
+# `timeout(1)`, no `date +%N`, no `sed -i`, no associative arrays.
+#
+# Usage:
+#   bin/linux-check [--app <dir>] [--cumulus <dir>] [--clean] [-- <test command...>]
+#   bin/linux-check [--app <dir>] --drop
+#   bin/linux-check --list
+#
+# Runs `swift build --build-tests`, then the test command (default
+# `swift test --skip-build`; everything after `--` replaces it), inside a
+# `swift:6.2-noble` container. Without --app it checks the cumulus checkout
+# this script lives in (or the one --cumulus names). With --app <dir> it
+# checks that app, built against the cumulus checkout; the app's
+# Package.swift must depend on cumulus as `path: "../cumulus"`.
+#
+# Cache: one Docker volume per checked directory, named
+# `cumulus-linux-<directory name>-<8 hex digits of the path's cksum>` and
+# labelled with the absolute path. The volume holds a synced mirror of the
+# sources (NOT a bind mount: the files live on the container's own
+# case-sensitive filesystem) with `.build` inside it. Every run brings the
+# mirror to exactly the host's working tree (tracked plus untracked-not-
+# ignored files; changed files are copied, removed files deleted) and never
+# writes an unchanged file, so SwiftPM's stat-based rebuild decisions see
+# only real edits. In the container the volume is /work, cumulus is
+# /work/cumulus and the app is /work/app.
+#
+# Knobs (env vars, all optional):
+#   CUMULUS_LINUX_MEMORY  --memory for the container (default 4g)
+#   CUMULUS_LINUX_JOBS    adds `-j N` to `swift build` (digits only)
+#   CUMULUS_*             every other CUMULUS_* variable is passed through;
+#                         CUMULUS_TEST_MONGO_URL has localhost/127.0.0.1
+#                         rewritten to host.docker.internal (unset means
+#                         mongodb://host.docker.internal:27017/cumulus_test).
+#                         Mongo suites skip themselves when it is unreachable.
+#
+# A cold build may print `Internal Error: dataCorrupted ... "Corrupted JSON"`
+# from the @Model macro plugin; that line is harmless (ADR 0017) and is not
+# filtered. The container is named after its volume, which is the lock: a
+# second run refuses while one is live. Cleanup is `docker rm -f <that exact
+# name>` from the EXIT trap; nothing is ever killed by pattern. If the build
+# starts failing with a module-version error after the image was re-pulled,
+# run with --clean (or --drop).
+set -euo pipefail
+
+IMAGE="swift:6.2-noble"
+LABEL="cumulus.linux-check.path"
+
+die() {
+  echo "error: $*" >&2
+  exit 1
+}
+
+usage() {
+  die "usage: bin/linux-check [--app <dir>] [--cumulus <dir>] [--clean] [-- <test command...>] | [--app <dir>] --drop | --list"
+}
+
+APP=""
+CUMULUS=""
+CLEAN=0
+DROP=0
+LIST=0
+TEST_CMD=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --app)
+      [ $# -ge 2 ] || usage
+      APP="$2"
+      shift 2
+      ;;
+    --cumulus)
+      [ $# -ge 2 ] || usage
+      CUMULUS="$2"
+      shift 2
+      ;;
+    --clean)
+      CLEAN=1
+      shift
+      ;;
+    --drop)
+      DROP=1
+      shift
+      ;;
+    --list)
+      LIST=1
+      shift
+      ;;
+    --)
+      shift
+      TEST_CMD=("$@")
+      break
+      ;;
+    *) die "unknown option '$1' (see the header of bin/linux-check)" ;;
+  esac
+done
+[ "${#TEST_CMD[@]}" -gt 0 ] || TEST_CMD=(swift test --skip-build)
+
+if [ "$LIST" = 1 ]; then
+  if [ -n "$APP" ] || [ -n "$CUMULUS" ] || [ "$CLEAN" = 1 ] || [ "$DROP" = 1 ]; then
+    die "--list takes no other option"
+  fi
+fi
+[ "$CLEAN" = 0 ] || [ "$DROP" = 0 ] || die "--clean and --drop cannot be combined"
+
+MEMORY="${CUMULUS_LINUX_MEMORY:-4g}"
+JOBS="${CUMULUS_LINUX_JOBS:-}"
+case "$JOBS" in
+  *[!0-9]*) die "CUMULUS_LINUX_JOBS must be digits only; got '$JOBS'" ;;
+esac
+[ -z "${CUMULUS_UPDATE_GOLDENS:-}" ] \
+  || die "CUMULUS_UPDATE_GOLDENS is set: goldens written in the mirror never reach the host; refresh them with bin/check on the host"
+
+resolve_dir() { # <label> <dir>
+  [ -d "$2" ] || die "$1 directory '$2' does not exist"
+  [ -f "$2/Package.swift" ] || die "$1 directory '$2' has no Package.swift"
+  (cd "$2" && pwd -P)
+}
+
+if [ "$LIST" = 0 ]; then
+  if [ -n "$CUMULUS" ]; then
+    CUMULUS_DIR="$(resolve_dir --cumulus "$CUMULUS")"
+  else
+    CUMULUS_DIR="$(resolve_dir cumulus "$(dirname "$0")/..")"
+  fi
+  if [ -n "$APP" ]; then
+    APP_DIR="$(resolve_dir --app "$APP")"
+    grep -q 'path: "../cumulus"' "$APP_DIR/Package.swift" \
+      || die "$APP_DIR/Package.swift does not contain path: \"../cumulus\"; the in-container layout (/work/app beside /work/cumulus) depends on it"
+    PRIMARY="$APP_DIR"
+  else
+    APP_DIR=""
+    PRIMARY="$CUMULUS_DIR"
+  fi
+  base="$(printf '%s' "$(basename "$PRIMARY")" | tr -c 'A-Za-z0-9_.-' '-')"
+  sum="$(printf '%s' "$PRIMARY" | cksum | awk '{print $1}')"
+  VOLUME="$(printf 'cumulus-linux-%s-%08x' "$base" "$sum")"
+fi
+
+command -v docker >/dev/null 2>&1 || die "docker not found on PATH"
+docker info >/dev/null 2>&1 || die "the docker daemon is not answering"
+
+if [ "$LIST" = 1 ]; then
+  for v in $(docker volume ls -q --filter "label=$LABEL"); do
+    p="$(docker volume inspect --format "{{ index .Labels \"$LABEL\" }}" "$v")"
+    if [ -d "$p" ]; then
+      printf '%s\t%s\n' "$v" "$p"
+    else
+      printf '%s\t%s\tmissing\n' "$v" "$p"
+    fi
+  done
+  exit 0
+fi
+
+volume_exists() { docker volume inspect "$VOLUME" >/dev/null 2>&1; }
+
+if [ "$DROP" = 1 ]; then
+  if volume_exists; then
+    docker volume rm "$VOLUME" >/dev/null
+    echo "dropped $VOLUME"
+  else
+    echo "no volume $VOLUME"
+  fi
+  exit 0
+fi
+
+# The container name is the lock.
+if docker container inspect "$VOLUME" >/dev/null 2>&1; then
+  die "a container named $VOLUME exists (another run, or a leftover); if it is a leftover: docker rm -f $VOLUME"
+fi
+
+if [ "$CLEAN" = 1 ] && volume_exists; then
+  docker volume rm "$VOLUME" >/dev/null
+fi
+if volume_exists; then
+  STATE=warm
+  have="$(docker volume inspect --format "{{ index .Labels \"$LABEL\" }}" "$VOLUME")"
+  [ "$have" = "$PRIMARY" ] \
+    || die "volume $VOLUME is labelled for '$have' but this run is for '$PRIMARY'; drop it with: docker volume rm $VOLUME"
+else
+  STATE=cold
+  docker volume create --label "$LABEL=$PRIMARY" "$VOLUME" >/dev/null
+fi
+
+SYNC_T="-"
+BUILD_T="-"
+TEST_T="-"
+STARTED=0
+TIMES="$(mktemp "${TMPDIR:-/tmp}/linux-check-times.XXXXXX")"
+
+cleanup() {
+  status=$?
+  set +e
+  if [ "$STARTED" = 1 ]; then
+    docker cp "$VOLUME:/tmp/linux-check-times" "$TIMES" >/dev/null 2>&1
+    oom="$(docker inspect --format '{{.State.OOMKilled}}' "$VOLUME" 2>/dev/null)"
+    docker rm -f "$VOLUME" >/dev/null 2>&1
+    if [ "$oom" = true ]; then
+      echo "linux-check: the container was OOM-killed at --memory $MEMORY; a killed compiler reads as a build error. Raise CUMULUS_LINUX_MEMORY or lower CUMULUS_LINUX_JOBS." >&2
+    fi
+    for kv in $(cat "$TIMES" 2>/dev/null); do
+      case "$kv" in
+        build=*) BUILD_T="${kv#build=}" ;;
+        test=*) TEST_T="${kv#test=}" ;;
+      esac
+    done
+  fi
+  rm -f "$TIMES"
+  echo "linux-check: $STATE volume=$VOLUME sync=${SYNC_T}s build=${BUILD_T}s test=${TEST_T}s"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+read -r -d '' SYNC <<'EOF' || true
+set -eu
+dest="$1"
+stage="$(mktemp -d /tmp/stage.XXXXXX)"
+trap 'rm -rf "$stage"' EXIT
+tar -xf - -C "$stage"
+mkdir -p "$dest"
+copied=0
+deleted=0
+cd "$stage"
+while IFS= read -r -d '' f; do
+  s="$stage/$f"
+  d="$dest/$f"
+  need=0
+  if [ ! -e "$d" ] && [ ! -L "$d" ]; then
+    need=1
+  elif [ -L "$s" ] || [ -L "$d" ]; then
+    need=1
+    if [ -L "$s" ] && [ -L "$d" ] && [ "$(readlink "$s")" = "$(readlink "$d")" ]; then
+      need=0
+    fi
+  elif ! cmp -s "$s" "$d"; then
+    need=1
+  elif { [ -x "$s" ] && [ ! -x "$d" ]; } || { [ ! -x "$s" ] && [ -x "$d" ]; }; then
+    chmod --reference="$s" "$d"
+  fi
+  if [ "$need" = 1 ]; then
+    mkdir -p "$(dirname "$d")"
+    rm -rf "$d"
+    cp -P "$s" "$d"
+    copied=$((copied + 1))
+  fi
+done < <(find . \( -type f -o -type l \) -print0)
+cd "$dest"
+while IFS= read -r -d '' f; do
+  if [ ! -e "$stage/$f" ] && [ ! -L "$stage/$f" ]; then
+    rm -f "$dest/$f"
+    deleted=$((deleted + 1))
+  fi
+done < <(find . -path ./.build -prune -o \( -type f -o -type l \) -print0)
+find . -mindepth 1 -depth -type d -empty ! -path ./.build ! -path './.build/*' -delete
+echo "copied $copied, deleted $deleted"
+EOF
+
+existing_only() { # NUL list on stdin -> NUL list of paths that still exist
+  while IFS= read -r -d '' f; do
+    if [ -e "$f" ] || [ -L "$f" ]; then
+      printf '%s\0' "$f"
+    fi
+  done
+}
+
+sync_tree() { # <host dir> <container dir>
+  local out
+  out="$(
+    cd "$1"
+    git ls-files -co --exclude-standard -z | existing_only \
+      | COPYFILE_DISABLE=1 tar --no-xattrs --null -T - -cf - \
+      | docker run --rm -i --memory 512m -v "$VOLUME:/work" "$IMAGE" bash -c "$SYNC" sync "$2"
+  )"
+  echo "sync $2: $out"
+}
+
+SECONDS=0
+echo "== sync ($STATE) =="
+sync_tree "$CUMULUS_DIR" /work/cumulus
+if [ -n "$APP_DIR" ]; then
+  sync_tree "$APP_DIR" /work/app
+  WORKDIR=/work/app
+else
+  WORKDIR=/work/cumulus
+fi
+SYNC_T=$SECONDS
+
+url="${CUMULUS_TEST_MONGO_URL:-mongodb://host.docker.internal:27017/cumulus_test}"
+url="$(printf '%s' "$url" | sed -E 's#(://|@)(localhost|127\.0\.0\.1)([:/?,]|$)#\1host.docker.internal\3#')"
+echo "CUMULUS_TEST_MONGO_URL=$url"
+ENVARGS=(-e "CUMULUS_TEST_MONGO_URL=$url")
+for name in $(compgen -e); do
+  case "$name" in
+    CUMULUS_LINUX_* | CUMULUS_TEST_MONGO_URL) ;;
+    CUMULUS_*) ENVARGS+=(-e "$name") ;;
+  esac
+done
+
+read -r -d '' RUN <<'EOF' || true
+jobs="$1"
+shift
+times=/tmp/linux-check-times
+: >"$times"
+build=(swift build --build-tests)
+[ -z "$jobs" ] || build+=(-j "$jobs")
+echo "== build =="
+SECONDS=0
+set +e
+"${build[@]}"
+status=$?
+set -e
+echo "build=$SECONDS" >>"$times"
+[ "$status" -eq 0 ] || exit "$status"
+echo "== test =="
+SECONDS=0
+set +e
+"$@"
+status=$?
+set -e
+echo "test=$SECONDS" >>"$times"
+exit "$status"
+EOF
+
+STARTED=1
+set +e
+docker run --name "$VOLUME" --init --memory "$MEMORY" -v "$VOLUME:/work" -w "$WORKDIR" \
+  "${ENVARGS[@]}" "$IMAGE" bash -c "$RUN" linux-check "$JOBS" "${TEST_CMD[@]}"
+status=$?
+set -e
+exit "$status"
