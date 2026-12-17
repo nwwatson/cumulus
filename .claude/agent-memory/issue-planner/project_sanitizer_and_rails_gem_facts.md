@@ -104,3 +104,19 @@ byte-sensitive parsing to a runtime target. Related:
 - Probed on 6.4.4 only: a method of a `Sendable` struct converts to an
   `@escaping @Sendable` closure parameter; enum cases take defaulted
   associated values.
+
+## Sanitizer oracle (planned 2026-12-15, #409)
+
+- `tools/review/sanitizer-oracle/` reads a JSONL dump written by
+  `SanitizerPropertyTests/oracleDump` (no-op without
+  `CUMULUS_SANITIZER_ORACLE_OUT`). `tools/` is not linted by `bin/check`.
+- **A planner cannot run it without consent:** worktrees have no
+  `.build/oracle-venv`, the main checkout has none either, and html5lib is
+  not on the system python (3.14.0). The pip install needs the user's yes,
+  so plan the counts as "expected, unmeasured" and make the install a
+  gated step. This overrides [[spec-anchored-grammar]]'s "run the oracle
+  yourself while planning" when the venv is absent.
+- `baseline.txt` records the tool's first run (622 corpus entries); the
+  corpus is 624 now. Baselines are point-in-time records, not refreshed.
+- #408's reviewer's "60,666 outputs" came from a scratch generator that is
+  not in the repo; in-repo comment input is 42 + 624 + 2 x 20,000.

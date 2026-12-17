@@ -42,6 +42,29 @@ of the plan does not wait on it. When an older criterion and an ADR-added test s
 conflict (413 vs 415 for multipart on a plain route), tabulate by request shape: size decided
 which answer comes first, and both held.
 
+**Added 2026-12-16 (planning #502, Vapor 4.122.1 / MultipartKit 4.7.1; source reading plus
+standalone scripts, the real reader not run):**
+
+- **A part with only `filename*=` is a file part**, display name the raw undecoded value:
+  Vapor's `ContentDisposition.init` sets `filename` for `filename*` too (last one wins). The #490
+  review and #502's body say "text part"; re-probe an issue's behaviour claims against the source.
+- An unknown `Content-Disposition` parameter (`; foo=bar`) makes `headers.contentDisposition` nil,
+  so the reader answers `unreadable`.
+- Vapor's parser can be probed without a build: copy `HTTPHeaders+Directive.swift`'s parser and
+  private extensions into a script and run `swift file.swift`.
+- **`decodeIfPresent` witnesses:** one generic `decodeIfPresent<T>` on a keyed container is called
+  only for non-primitive `T?` (`URL?`, enums, `UploadedFile?`); `String?`/`Int?`/`Bool?` use the
+  stdlib typed defaults, which call `decodeNil(forKey:)`. A generic `decode<T>` does witness all.
+- `FormDecoder`'s `Keyed` cannot tell a multipart body with no file parts from a URL-encoded one
+  (`files` empty in both), so a multipart-only decode rule there also changes URL-encoded forms.
+- `events = []` leaves array capacity 0; `removeAll(keepingCapacity: true)` keeps it even when a
+  returned copy shares the buffer (6.4.4 macOS). A capacity pin needs a positive control.
+- `MultipartParser` in its header-name state accepts `--x--` at end of stream (no events) and
+  throws on a following CR; a delimiter followed by a byte other than CR or `-` is `Error.syntax`.
+- `UploadedFile.displayName` is also called by `AttachmentStore.store(bytes:)`/`storePrivate`.
+- Doc sentences repeated across sites: give the exact text plus a whitespace-normalising
+  `sed | tr | grep -o | sort | uniq -c` identity check, dry-run on master first.
+
 **Why:** each of these changed a design line or a test method in the #436 plan.
 
 **How to apply:** cite for #437 (spool rename, boot sweep), #439 (`acceptingBody`, the unread
