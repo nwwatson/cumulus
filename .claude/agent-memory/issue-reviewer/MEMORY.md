@@ -89,3 +89,5 @@
 - [Post ownership port probes](cumulus-post-ownership-port-probes.md) — #483 (prose-swift #42) no Blocking; one all-sites mutant, dead private Mongo = skipped pass, gh check for "siblings cite this" claims.
 - [Admin dashboard port probes](cumulus-admin-dashboard-port-probes.md) — #456 (prose-swift #50) no Blocking; `Post.live` unpinned in top engaged, slug `new` 404s nested dashboard link, query-count read.
 - [Newsletter settings port probes](cumulus-newsletter-settings-port-probes.md) — #448 (prose-swift #57) r1/r2 no Blocking; framework-side upload checks, regex probe, r2 deploy-delta recipe (volume-claim grep, sibling Dockerfile cmp), lost-logo 404 in mail.
+- [RenderedForm upload probes](cumulus-rendered-form-upload-probes.md) — #538 (#527, ADR 0085 multipart + file inputs) no Blocking; shared-decoder parity read, `method` never read, mutant list for the scanner.
+- [Scoped re-export probes](cumulus-scoped-reexport-probes.md) — #541 (#537, ADR 0086 `Attachment`) no Blocking; read-only swiftc wrapper, all-names probe from the template import set, silent shadow beside Testing missing from the ADR.
