@@ -15,7 +15,8 @@ that violate them, don't relitigate them silently.
    runtime metaprogramming is not available. Use `/design-api`; record the
    result as an ADR. Only then implement.
 2. **No speculative features.** Every change serves a named milestone
-   (M0–M5, PRD §5) pulled by a real Prose need. No SQL adapters, no i18n,
+   (M0–M6, PRD §5) pulled by a real Prose need — or, for M6, by a guide
+   that cannot be written honestly without it. No SQL adapters, no i18n,
    no "someone might want" APIs.
 3. **Honest about gaps.** If a Swift package for something doesn't exist,
    say so and record the plan; never invent a dependency.
@@ -59,10 +60,31 @@ that violate them, don't relitigate them silently.
   the CLI generator changes, also run
   `CUMULUS_GENERATOR_BUILD=1 swift test --filter CumulusCLITests`. Linux-only
   faults (case-sensitive paths, Glibc) are no longer caught for you — probe
-  them in a `swift:6.2-noble` container on its native filesystem. A clean
+  them with `bin/linux-check` (`--app <dir>` for an app beside a cumulus
+  checkout; `-- <command>` replaces the default `swift test --skip-build`),
+  which builds and tests in a `swift:6.2-noble` container. It copies the
+  working tree onto the container's own case-sensitive filesystem (synced,
+  not mounted) and keeps the sources and `.build` in the Docker volume
+  `cumulus-linux-<directory name>-<8 hex of the path's checksum>`, so reruns
+  rebuild only what changed. `bin/linux-check --list` shows the volumes;
+  drop one with `bin/linux-check --drop` from the live worktree (an app's
+  volume with `--app <dir> --drop`) after the image is re-pulled
+  (`--clean` rebuilds from scratch). `--drop` resolves the directory, so
+  once a worktree is removed only `docker volume rm <name>` works: find the
+  name with `--list`. A clean
   container build may print `Internal Error: dataCorrupted … "Corrupted
   JSON"` from the `@Model` macro plugin; that line is harmless, explained
   in ADR 0017. Re-enable with `gh workflow enable CI`.
+- Docs-only fast path (2026-12-17, #565): when every path changed
+  against `origin/master` (committed since the merge base, staged,
+  unstaged and untracked) is under `docs/` or `.claude/`, or is the root
+  `CLAUDE.md` or `README.md`, `bin/check` skips lint, build, tests and the
+  soak, and prints the paths. `docs/cli/` is not docs-only (tests read it).
+  Any other path, an empty diff, a missing `origin/master` or a diff git
+  cannot compute runs the full gate; `CUMULUS_FULL_GATE=1` forces it. A PR
+  body that reports a fast-path run says so. A test that starts reading a
+  file under `docs/` or `.claude/` adds that directory to the carve-out in
+  `bin/check`.
 - Before any commit: `/preflight` (swift format lint → swift build →
   swift test).
 - Issue flow: `/expand-milestone <n>` turns the CURRENT milestone's epic

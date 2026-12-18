@@ -44,8 +44,8 @@ shape.
 - `FormOutcome.streamResponse` builds its context with the request's form
   token, so forms inside a stream carry `authenticity_token`. The leak test
   did not pin that.
-- TurboStream has only `append` and `replace` (no `update`), so "keep the
-  wrapper" fixes must be done in the component's markup.
+- TurboStream had only `append` and `replace` then (`remove` arrived with #568; still no
+  `update`), so "keep the wrapper" fixes must be done in the component's markup.
 - Prose has its own `clipboard_controller.js` (label target, "Copied!");
   the port wrote a different one under the same name. Diff ported Stimulus
   controllers against `prose-rails/app/javascript/controllers/` by name.

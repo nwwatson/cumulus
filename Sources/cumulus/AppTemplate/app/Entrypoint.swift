@@ -26,9 +26,10 @@ enum Entrypoint {
             try await app.execute()
         } catch {
             // A boot check that refuses (a missing APP_URL, a `.log` mail
-            // delivery once a sender is set) throws here; shut down and exit
-            // as above, or Vapor traps on an application never shut down.
-            app.logger.report(error: error)
+            // delivery once a sender is set) throws here. Vapor's
+            // `execute()` logged the error before rethrowing it, so it is
+            // not logged again (#529). Shut down and exit as above, or
+            // Vapor traps on an application never shut down.
             try? await app.asyncShutdown()
             exit(1)
         }

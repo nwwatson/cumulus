@@ -6,7 +6,8 @@ Feature to design: $ARGUMENTS
 Follow CLAUDE.md's prime directive — DX before plumbing:
 
 1. Restate the feature as the Prose-port need that pulls it in (name the
-   milestone M0–M5 from docs/PRD.md §5). If no Prose need exists, stop and
+   milestone M0–M6 from docs/PRD.md §5; for M6 the need is a guide that
+   cannot be written honestly without it). If no such need exists, stop and
    say so — the feature shouldn't be built.
 2. Write the code an app developer would write: controller/model/template/CLI
    usage, exactly as it would appear in the prose app. Make it compile-worthy
