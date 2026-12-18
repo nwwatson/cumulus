@@ -71,3 +71,16 @@ standalone scripts, the real reader not run):**
 body named check), and any later streamed-body route. Related:
 [[cumulus-form-decoding-facts]], [[cumulus-csrf-and-turbo-facts]],
 [[cumulus-swift62-existential-hang]].
+
+**Added 2026-12-17 (planning #530, a chance failure in a test):**
+
+- A test that compares a fixed string against a random name needs the string to lie outside the
+  name's alphabet (spool names are 32 lowercase hex digits; `ada` is hex). Plan both halves: a
+  fixture value outside the alphabet, and an asserted field that pins the alphabet, so a later
+  change of the generator fails every run instead of bringing the chance back.
+- Measure a chance-failure rate by running the production generator expression in a standalone
+  `swift file.swift` loop (200,000 draws took seconds); say in the plan that repeated suite runs
+  cannot prove a fix for a rate of a few percent, and give mutants that must fail every run.
+- Issue bodies' line numbers for this file were stale; re-grep before citing.
+- Under-load runs: two `swift test` processes in one worktree share the `.build` lock (not
+  probed), so plan CPU load (`yes` per core, killed by recorded pid) around one gated loop.

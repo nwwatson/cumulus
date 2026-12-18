@@ -288,8 +288,13 @@ struct VariantBuilderTests {
 
             let c = image.url(BuilderVariant.c).description
             #expect(try await app.testing().sendRequest(.GET, c).status == .serviceUnavailable)
-            // No child ran for c, and a and b were still building when c was answered.
-            #expect(fake.lines("count").count == 2)
+            // No child ran for c. a's and b's lines are not counted: a loaded child
+            // may not have written its line yet (#556). That a and b were still
+            // building when c was answered is the `load` below.
+            #expect(
+                fake.lines("count").filter {
+                    !$0.contains("limit-w100-webp80") && !$0.contains("limit-w200-webp80")
+                }.isEmpty)
             let during = await builder.load
             #expect(during == (2, 0, 2, 0), "\(during)")
 
@@ -324,7 +329,10 @@ struct VariantBuilderTests {
             }
             #expect(waited.count == 4)
             #expect(waited.allSatisfy { $0 == .slotWaitTimedOut }, "\(waited)")
-            #expect(fake.lines("count").count == 1)
+            // No child ran for b, c or d: each would have written a `count` line.
+            // a's line is not counted: the fake records its pid before it writes
+            // `count`, so a loaded child may not have written it yet (#556).
+            #expect(fake.lines("count").filter { !$0.contains("limit-w100-webp80") }.isEmpty)
             let during = await builder.load
             #expect(during == (1, 0, 1, 0), "\(during)")
 
@@ -362,7 +370,9 @@ struct VariantBuilderTests {
             #expect(statuses == Array(repeating: .serviceUnavailable, count: 9))
             #expect(await outcome(builder, .a, image.key) == .timedOutRecently)
             #expect(fake.lines("pids").count == 1)
-            #expect(fake.lines("count").filter { $0.contains("limit-w100-webp80") }.count == 1)
+            // At most one: a child killed under load can die before it writes its
+            // `count` line. `pids` above is what proves a single child (#556).
+            #expect(fake.lines("count").filter { $0.contains("limit-w100-webp80") }.count <= 1)
             let load = await builder.load
             #expect(load.running == 0 && load.rememberedTimeouts == 1, "\(load)")
             // The memory is per variant.

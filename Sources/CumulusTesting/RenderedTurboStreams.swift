@@ -20,11 +20,15 @@
 /// target with the five character references CumulusView writes decoded,
 /// and the markup inside `<template>` exactly as written, which
 /// ``RenderedForm`` can read in turn (`RenderedForm(streams[0].html, id: …)`).
+/// A `remove` has no `<template>` and reads back with an empty `html`; tell
+/// it from an empty `append` by `action`.
 ///
 /// It reads the markup `TurboStream` writes and nothing else; it is not an
 /// HTML parser. The body is zero or more
 /// `<turbo-stream action="…" target="…"><template>…</template></turbo-stream>`
-/// elements back to back. Anything else throws: text before, between or
+/// elements back to back, or, for `remove`,
+/// `<turbo-stream action="remove" target="…"></turbo-stream>`. A `remove` with
+/// a `<template>` and any other action without one both throw. Anything else throws: text before, between or
 /// after the streams (whitespace included), an HTML page, or a stream cut
 /// short. An empty body is an empty collection.
 ///
@@ -86,6 +90,7 @@ private struct TurboStreamScanner {
     private static let actionOpening = Array(#"<turbo-stream action=""#.utf8)
     private static let targetOpening = Array(#"" target=""#.utf8)
     private static let templateOpening = Array(#""><template>"#.utf8)
+    private static let removeClosing = Array(#""></turbo-stream>"#.utf8)
     private static let templateStart = Array("<template".utf8)
     private static let templateClose = Array("</template>".utf8)
     private static let streamClose = Array("</turbo-stream>".utf8)
@@ -99,6 +104,11 @@ private struct TurboStreamScanner {
             let action = try readAttributeValue()
             try expect(Self.targetOpening, named: #"" target=""#)
             let target = TestBrowser.decodeReferences(Substring(try readAttributeValue()))
+            if action == "remove" {
+                try expect(Self.removeClosing, named: #""></turbo-stream>"#)
+                streams.append((action, target, ""))
+                continue
+            }
             try expect(Self.templateOpening, named: #""><template>"#)
             let html = try readTemplateContent()
             try expect(Self.templateClose, named: "</template>")

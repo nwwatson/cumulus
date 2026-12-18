@@ -14,8 +14,9 @@ import VaporTesting
 ///
 /// The limit is 3 a minute, and the in-memory tester has no client address,
 /// so every request counts in one `fixture_api:unknown:…` window: the suite
-/// is serialized and each test removes the `fixture_api` windows first and
-/// sends at most three API requests. Each test seeds its own token and
+/// is serialized and each test clears the `fixture_api` windows first with
+/// `app.cumulus.rateLimits.reset(named:)` (ADR 0090) and sends at most three
+/// API requests, or fixes the limiter's clock with `rateLimits.at(_:)`. Each test seeds its own token and
 /// notes and deletes them by `_id`; `notes` is shared, so nothing empties
 /// it.
 @Suite(
@@ -36,7 +37,7 @@ struct ApiNotesRequestTests {
     ) async throws {
         try await withApp(configure: CumulusFixtures.configure) { app in
             let db = try #require(app.cumulus.database.current)
-            try await RateLimit.removeWindows(named: "fixture_api", on: db)
+            try await app.cumulus.rateLimits.reset(named: "fixture_api")
             let raw = "fixture_\(UUID().uuidString)"
             let token = ApiToken(
                 id: ObjectID(), name: "cli-\(UUID().uuidString)", tokenDigest: ApiToken.digest(raw))
@@ -55,7 +56,7 @@ struct ApiNotesRequestTests {
             }
             try await token.delete(on: db)
             try await revoked.delete(on: db)
-            try await RateLimit.removeWindows(named: "fixture_api", on: db)
+            try await app.cumulus.rateLimits.reset(named: "fixture_api")
         }
     }
 
@@ -175,25 +176,37 @@ struct ApiNotesRequestTests {
     @Test("rateLimitCountsBeforeAuth: four tokenless requests are 401, 401, 401, then 429 with Retry-After")
     func rateLimitCountsBeforeAuth() async throws {
         try await withAPI { app, _, _, _ in
-            let window = Int(Date().timeIntervalSince1970 / 60)
+            // 2100-01-01 00:00 UTC, a minute boundary far in the future, so
+            // the TTL index never removes the window mid-test.
+            let noon = Date(timeIntervalSince1970: 4_102_444_800)
             var statuses: [HTTPStatus] = []
             var answers: [JSONErrorBody] = []
             var retryAfter: String?
-            for _ in 1...4 {
-                try await app.testing().test(.POST, "api/api_notes", headers: TestBrowser().jsonHeaders) {
-                    res in
-                    statuses.append(res.status)
-                    answers.append(try res.content.decode(JSONErrorBody.self))
-                    if res.status == .tooManyRequests { retryAfter = res.headers.first(name: "Retry-After") }
+            try await app.cumulus.rateLimits.at(noon.addingTimeInterval(5)) {
+                for _ in 1...4 {
+                    try await app.testing().test(.POST, "api/api_notes", headers: TestBrowser().jsonHeaders) {
+                        res in
+                        statuses.append(res.status)
+                        answers.append(try res.content.decode(JSONErrorBody.self))
+                        if res.status == .tooManyRequests {
+                            retryAfter = res.headers.first(name: "Retry-After")
+                        }
+                    }
                 }
             }
-            // A window boundary between requests resets the count; only
-            // then may the fourth be allowed through to the token check.
-            guard Int(Date().timeIntervalSince1970 / 60) == window else { return }
             #expect(statuses == [.unauthorized, .unauthorized, .unauthorized, .tooManyRequests])
             #expect(answers.last == JSONErrorBody(error: "Too Many Requests"))
-            let seconds = try #require(retryAfter.flatMap { Int($0) })
-            #expect((1...60).contains(seconds))
+            #expect(retryAfter == "55")
+
+            // The next window starts from zero: the limiter lets it through
+            // to the token check.
+            var next: HTTPStatus?
+            _ = try await app.cumulus.rateLimits.at(noon.addingTimeInterval(60)) {
+                try await app.testing().test(.POST, "api/api_notes", headers: TestBrowser().jsonHeaders) {
+                    res in next = res.status
+                }
+            }
+            #expect(next == .unauthorized)
         }
     }
 

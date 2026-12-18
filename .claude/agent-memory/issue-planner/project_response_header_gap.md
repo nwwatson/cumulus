@@ -36,3 +36,23 @@ reading `FormOutcome.swift`, since the ADR said none existed.
 **How to apply:** any port issue that needs a header on a POST/PATCH/DELETE answer (#469 signing
 secret reuses the reveal), and any M5 port plan run alongside other sessions. Related:
 [[cumulus-csrf-and-turbo-facts]], [[cumulus-port-admin-layout-facts]], [[cumulus-port-auth-facts]].
+
+**#487 planned 2026-12-17 (master 1e478ea): the gap is closed by a default, not an API.**
+- Plan: every `FormOutcome.stream` 200 sets `Cache-Control: no-store` in `streamResponse`; no new
+  API, so no `/design-api`; dated `*Amended …*` notes on ADR 0063 decision 2 and ADR 0070
+  decision 11. Any other response header on a write answer is still impossible and still needs an ADR.
+- Arguments that carried it: the stream renders with one browser's form token (per-session by
+  construction); ADR 0063 d2 already says "no shared cache stores" it and declines `Vary`;
+  `Get` accepts any `AsyncResponseEncodable`, so `.stream` can answer a GET, where the missing
+  `Vary` is a real fault; vendored Turbo never reads a response's `Cache-Control` (only the
+  `turbo-cache-control` meta tag).
+- There is no general Cache-Control ADR: every use is a per-answer string literal (assets,
+  attachments, SSE). No test read `Cache-Control` on a `FormOutcome` answer before #487.
+- Unverified: whether Chrome's `JsNetworkRequestReceivedCacheControlNoStoreResource` bfcache
+  reason applies to pages whose own document is not `no-store`. State it as unverified.
+- A cumulus issue with a prose-swift criterion: the cumulus PR says "Part of", the prose-swift
+  half gets its own issue there plus a ledger note, and the cumulus box is ticked when it lands.
+  prose-swift's waiver comment is `AdminApiTokensTests.swift` `createStreamsTheTokenOnce`;
+  webhooks use `AdminWebhooksTests.checkSecretLeaksNowhere`.
+- A `kind:gap` issue may name a port issue (#462) instead of a Prose file; follow it to the file
+  and check whether Rails has the behaviour at all (here it did not: flash + redirect).

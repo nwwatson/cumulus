@@ -18,6 +18,13 @@ demo script, and each has a tracking epic listing its issues.
 | M3 — Jobs, mail, subscribers | [#20](https://github.com/nwwatson/cumulus/issues/20) | a scheduled newsletter reaches a real inbox |
 | M4 — Interactivity | [#21](https://github.com/nwwatson/cumulus/issues/21) | comment/love flows without full page loads; version restore works |
 | M5 — The long tail | [#22](https://github.com/nwwatson/cumulus/issues/22) | Rails Prose can be turned off |
+| M6 — Cumulus Guides | [#560](https://github.com/nwwatson/cumulus/issues/560) | a reader follows Getting Started to a running blog unaided; the site is published; every guide sample builds in `bin/check` |
+
+M6 is the one rung not pulled by Prose: it was added by the owner on
+2026-12-17 and follows M5. The guides pull it instead, under the same rule
+(see PRD §5): a guide that hits a framework gap stops, files the gap, and
+continues once the framework is fixed. Its ledger is
+[docs/issues/m6/README.md](issues/m6/README.md).
 
 ## How deep the backlog goes
 
