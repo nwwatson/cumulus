@@ -784,3 +784,87 @@ high — a hand-written streaming HTTP client and byte-level SSE parser, a
 non-idempotent job with cancellation and rerun rules, a broadcast-driven
 editor panel, two new models, a settings-list change that touches stored
 data, and a dozen shared pins, all blocked behind one small framework gap.
+
+## Amendment 1: review fixes (2026-12-17)
+
+The owner chose to fix the review's Should Fix and all four nits before the
+Linux rerun (review: nwwatson/prose-swift#72, comment 7828361584). This is a
+build re-run on branch `issue-466-ai-chat` in `../prose-swift-466`, on top
+of `f8eb581`. Nothing else in the plan changes. One commit per item, in this
+order; each commit adds or updates its test first.
+
+### R1. Log every AI failure, with the redacted detail (Should Fix)
+
+- `AnthropicError` (`app/services/AI/AnthropicMessages.swift`):
+  `description` stays `userMessage` (it is what an error box or a generic
+  `"\(error)"` shows). `debugDescription` becomes the operator's line: the
+  case name plus its already-redacted payload, e.g.
+  `transport: <detail>`, `invalid: <detail>`,
+  `rejected: HTTP 400 invalid_request_error: <message>`,
+  `streamError: overloaded_error: <message>`, `refused`. Every string it
+  shows was redacted at construction; it adds none of its own.
+- `AiResponseJob.perform`:
+  - In the `catch` for `AnthropicError`, before the error box broadcast:
+    `job.logger.warning("AI answer failed", metadata: ["chat": "\(chat.id)", "error": "\(String(reflecting: failure))"])`.
+  - The empty-answer path logs a warning too (`"AI answer had no text"`,
+    with the chat id).
+  - The missing-key return (`guard let key …`) logs
+    `job.logger.warning("ANTHROPIC_API_KEY is not set; the question is left unanswered", metadata: ["chat": …])`.
+    It still broadcasts nothing (unchanged behaviour: the panel only shows
+    when a key is configured, so this is the key-removed-between-enqueue-
+    and-run case).
+  - Cancellation logs nothing (the queue re-runs it).
+- Tests (`AiResponseJobTests`, extending the existing capturing-logger
+  test at `:259-320`): a transport failure, a 400 rejection and a missing
+  key each produce exactly one `.warning` record, with the chat id in its
+  metadata and the redacted detail in the error metadata; no record at any
+  level contains the stub's key. A successful run logs no warning.
+
+### R2. Say why an empty title or subtitle never arrives (nit)
+
+`app/controllers/admin/AiMessagesController.swift:43`: a one-line comment
+where `input.title`/`input.subtitle` are passed: `req.form` reads an empty
+field as nil, so a cleared title or subtitle is not an override; autosave
+stores it within seconds. `PostContext`'s "an empty override wins" rule and
+its tests stay (they document the builder's contract); the comment says the
+route cannot reach it. No behaviour change, no test change.
+
+### R3. `customMirror` on `AnthropicError` (nit, ADR 0074 decision 6)
+
+`AnthropicError: CustomReflectable` with
+`customMirror` = `Mirror(self, children: ["detail": debugDescription], displayStyle: .enum)`,
+so `dump(error)` and `Mirror(reflecting:)` show only the redacted line, never
+the associated values directly. Test in `AnthropicMessagesTests`: an error
+produced by the stub path whose raw cause contained the key — `dump` output,
+`String(reflecting:)` and `"\(error)"` contain no key, and `dump` shows the
+redacted detail.
+
+### R4. Find the SSE field colon on bytes (nit)
+
+`app/services/AI/ServerSentEvents.swift:91-97` (`endLine`): detect the
+comment line (`bytes.first == 0x3A`), split field and value at the first
+byte `0x3A`, and drop one leading byte `0x20` from the value, all on the
+byte slice; decode field and value to `String` separately afterwards. This
+matches the WHATWG algorithm, which works on code points (an ASCII colon is
+one byte in UTF-8, so the byte split is exact). Test in
+`ServerSentEventParserTests`: `data:\u{301}x\n\n` dispatches one event whose
+data is `"\u{301}x"`; `data: \u{301}x` drops only the space;
+`:\u{301}comment` is a comment.
+
+### R5. Build the request before the placeholder (nit)
+
+`AiResponseJob.perform`: move `SiteSetting.current` and
+`MessagesRequest.chat(…)` above the
+`.append("ai-messages", AdminAiAssistantStreaming(chat:))` broadcast, as
+Prose builds the context first. If building throws (post deleted
+meanwhile), nothing has been broadcast. Test: delete the post after
+enqueue, run the job, expect the error to propagate as before and
+`RenderedTurboStreams` on the chat's stream to hold no broadcast at all.
+Existing ordering tests (placeholder, then chunks, then replace) still pass
+unchanged.
+
+### Gate for the amendment
+
+Format lint, then the six AI suites against `mongo-466` (port 27051), then
+the full macOS `bin/check` (gated), then the Linux rerun when the
+coordinator gives the slot.
