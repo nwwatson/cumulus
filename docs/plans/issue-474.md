@@ -421,3 +421,21 @@ the ledger line.
 medium — delivery, signing, the Article and the test harness exist from #473, so this is
 two small documents, one job, one model extension and seven call sites; the care is in the
 coalescing rule (D1) and in clock-driven tests, not in volume.
+
+## Amendment after review (owner, 2026-12-18)
+
+The review of prose-swift#73 (head 1141097) found nothing blocking. The owner chose two fixes:
+
+- **R1. Gated-post teaser, said and tested.** A members-only or paid post's Article carries
+  `seoDescription` and a link: the meta description, else the subtitle, else the first 155
+  characters of the plain body (Rails `post.rb:30`, `article_serializer.rb:31-40`). The
+  criterion "carries no body text" is read as "never the full body". Reword the README's
+  Fediverse paragraph (`README.md` ~line 802, "never its body") to say this exactly. In
+  `FederatePostJobTests`, add one gated case with no `metaDescription` and no `subtitle`, a
+  body longer than 155 characters: assert `object.content` holds at most the 155-character
+  truncation and not the text after it. No production code change.
+- **R2. Note on cumulus#515.** Comment on cumulus#515 naming
+  `FediverseActor.followerInboxes(on:)` (prose-swift#73) as a caller that loads whole
+  documents where a projection would do. The comment is posted from the orchestrating session.
+
+Re-gate after R1: macOS `bin/check`, Linux (now `swift:6.4-noble` per cumulus#599), `bin/demo-m1`.
