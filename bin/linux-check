@@ -28,7 +28,9 @@
 # /work/cumulus and the app is /work/app.
 #
 # Knobs (env vars, all optional):
-#   CUMULUS_LINUX_MEMORY  --memory for the container (default 4g)
+#   CUMULUS_LINUX_MEMORY  --memory for the container (default 6g: on Swift
+#                         6.4 a cold build at 4g was OOM-killed even at
+#                         -j 1 --clean, linking swift-syntax, #474's run)
 #   CUMULUS_LINUX_JOBS    `-j N` for `swift build` (digits only; empty
 #                         means SwiftPM's default of one job per CPU).
 #                         Unset, it is 1 while swift-syntax is not yet built
@@ -118,7 +120,7 @@ if [ "$LIST" = 1 ]; then
 fi
 [ "$CLEAN" = 0 ] || [ "$DROP" = 0 ] || die "--clean and --drop cannot be combined"
 
-MEMORY="${CUMULUS_LINUX_MEMORY:-4g}"
+MEMORY="${CUMULUS_LINUX_MEMORY:-6g}"
 # "auto" lets the container pick 1 (cold) or 2 (warm); see the knob above.
 JOBS="${CUMULUS_LINUX_JOBS-auto}"
 case "$JOBS" in
@@ -364,7 +366,7 @@ if [ -e "$unfinished" ]; then
   rm -rf /work/cumulus/.build /work/app/.build
 fi
 # Cold means swift-syntax is not built yet: compiling it from source is what
-# exceeds 4g at -j 2 on Swift 6.4, so a cold build runs one job at a time.
+# exceeded 4g at -j 2 on Swift 6.4, so a cold build runs one job at a time.
 if [ "$jobs" = auto ]; then
   if compgen -G ".build/debug/SwiftSyntax.swiftmodule*" >/dev/null; then
     jobs=2
