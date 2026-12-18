@@ -155,3 +155,4 @@
 - [REST API port probes](cumulus-rest-api-port-probes.md) — #463 (prose-swift #71) no Blocking; scope grep + writer row per count, schedule same-time hole, errors outside the JSON group.
 - [Admin profile port probes](cumulus-admin-profile-port-probes.md) — #449 (prose-swift #62) no Blocking; `.comment` preset vs Rails `sanitize`, absent form key clears field, E11000 read in `Model.save`.
 - [MCP port probes](cumulus-mcp-port-probes.md) — #464 (prose-swift #76) no Blocking; size-claim arithmetic, updateAll skips webhooks, merge-tree trap with #474.
+- [Paste embeds port probes](cumulus-paste-embeds-port-probes.md) — #452 (prose-swift #74) no Blocking; Foundation-vs-browser host (`\@`), redirect default, dup-key = ValidationFailed.
