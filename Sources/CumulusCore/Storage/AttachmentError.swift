@@ -9,7 +9,7 @@
 /// decision 4's pattern), and so does a registered variant set with no
 /// `vips` to build it. Each description names the setting and the fix.
 public enum AttachmentError: Error, Sendable, Equatable, CustomStringConvertible {
-    /// `store`, `storePrivate` or `download` was used before
+    /// `store`, `storePrivate`, `read` or `download` was used before
     /// `app.cumulus.attachments.configure(root:)`.
     case notConfigured
     /// The root given to `configure` is not an absolute path.
@@ -24,6 +24,10 @@ public enum AttachmentError: Error, Sendable, Equatable, CustomStringConvertible
     /// read-only or missing root, or a full disk. What the call made is
     /// removed.
     case writeFailed(path: String, reason: String)
+    /// `read` could not read a public original that is there: an open or
+    /// read error other than "no such file", or an original that is not a
+    /// regular file (ADR 0091).
+    case readFailed(path: String, reason: String)
     /// `download` was called on `app.cumulus.attachments`, which has no
     /// request to stream through; call it on `req.attachments`.
     case downloadOutsideRequest
@@ -51,6 +55,9 @@ public enum AttachmentError: Error, Sendable, Equatable, CustomStringConvertible
         case .writeFailed(let path, let reason):
             "An attachment could not be written at \(path) (\(reason)). Check that the attachment root "
                 + "exists, is writable by the app's user, and has free space."
+        case .readFailed(let path, let reason):
+            "An attachment could not be read at \(path) (\(reason)). Check that the attachment root is "
+                + "readable by the app's user and that nothing but the store writes under it."
         case .downloadOutsideRequest:
             "download(_:) streams through a request: call it on req.attachments, not app.cumulus.attachments."
         case .vipsUnavailable(let reason, let environment):
