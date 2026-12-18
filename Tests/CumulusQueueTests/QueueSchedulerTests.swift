@@ -3,6 +3,7 @@ import CumulusData
 import CumulusTesting
 import Foundation
 import MongoKitten
+import Synchronization
 import Testing
 import Vapor
 import VaporTesting
@@ -72,6 +73,49 @@ private func twoMoreClaims(_ worker: QueueWorker, sourceLocation: SourceLocation
         worker.claimsIssued >= base + 2
     }
 }
+
+/// One run of a ``TickJob``: its job id, from the runner's logger metadata,
+/// and the schedule it was enqueued for.
+private struct TickRun: Sendable, Equatable {
+    var id: String
+    var slot: String
+}
+
+/// What each case's ``TickJob``s ran, keyed by the per-case token.
+private let tickJournal = Mutex<[String: [TickRun]]>([:])
+
+private func tickRuns(_ token: String) -> [TickRun] {
+    tickJournal.withLock { $0[token] ?? [] }
+}
+
+private struct MissingJobID: Error, CustomStringConvertible {
+    var description: String { "the runner put no job.id in the job's logger metadata" }
+}
+
+/// A scheduled job that journals its own id and its schedule's `slot`, after
+/// the driver read ``RecordingJob`` makes, so a job can be counted by
+/// identity: stored, run, or both.
+private struct TickJob: Job {
+    var token: String
+    var slot: String
+
+    func perform(_ job: JobContext) async throws {
+        guard let id = job.logger[metadataKey: "job.id"] else { throw MissingJobID() }
+        _ = try await JobRecord.count(on: job.db)
+        tickJournal.withLock { $0[token, default: []].append(TickRun(id: "\(id)", slot: slot)) }
+    }
+}
+
+/// The suite's timings with a 30 s shutdown margin, so no `stop()` gives up
+/// under load (#603).
+private func patientTimings() -> WorkerTimings {
+    WorkerTimings(
+        heartbeatInterval: .milliseconds(50), shutdownGrace: .milliseconds(200), shutdownMargin: .seconds(30),
+        schedulerSlice: .milliseconds(10))
+}
+
+/// The warning a worker logs for a job it released at the end of the grace.
+private let releasedText = "released to run again without using an attempt"
 
 @Suite(
     "Queue scheduler",
@@ -288,6 +332,9 @@ struct QueueSchedulerTests {
         }
     }
 
+    // A job still in `perform` when the grace ends is released, may then
+    // finish, and runs again (ADR 0040 §7, #603). So a job both run and
+    // stored is allowed only with its release warning and the released shape.
     @Test("shutdown during a pass never leaves a claimed tick without its job")
     func shutdownNeverSplitsClaimFromEnqueue() async throws {
         let days: [Recurring.Weekday] = [
@@ -298,11 +345,15 @@ struct QueueSchedulerTests {
             let token = newToken()
             // 40 distinct (day, hour) pairs: 40 keys, all due at start.
             let schedules = (0..<40).map {
-                Recurring.weekly(on: days[$0 % 7], hour: $0 / 7, RecordingJob(token: token))
+                Recurring.weekly(on: days[$0 % 7], hour: $0 / 7, TickJob(token: token, slot: "\($0)"))
             }
             let clock = TestClock()
             try await withServingApps(
-                jobs: [], recurring: schedules, configure: { $0.cumulus.queue.clock = clock.now }
+                jobs: [], recurring: schedules,
+                configure: {
+                    $0.cumulus.queue.clock = clock.now
+                    $0.cumulus.queue.timings = patientTimings()
+                }
             ) { apps, db in
                 for schedule in schedules {
                     try await db.mongo[RecurringStore.collection].insert([
@@ -314,17 +365,117 @@ struct QueueSchedulerTests {
                 // Poll without sleeping, so shutdown lands while the pass
                 // is still working through the 40 schedules.
                 let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-                while runs(token).isEmpty, try await JobRecord.count(on: db) == 0 {
+                while tickRuns(token).isEmpty, try await JobRecord.count(on: db) == 0 {
                     try #require(ContinuousClock.now < deadline, "round \(round): no scheduled job appeared")
                 }
                 try await served.app.asyncShutdown()
+                #expect(
+                    served.logs.entries(.error, containing: "did not stop within").isEmpty,
+                    "round \(round): a stop gave up")
 
                 let documents = try await db.mongo[RecurringStore.collection].find().drain()
-                let moved = documents.filter { $0["lastRunAt"] as? Date != old }.count
-                let jobs = try await JobRecord.count(on: db)
-                #expect(moved == runs(token).count + jobs, "round \(round): \(moved) claimed")
-                #expect(moved >= 1)
+                let movedKeys = Set(
+                    documents.filter { $0["lastRunAt"] as? Date != old }.compactMap { $0["_id"] as? String })
+                let stored = try await db.mongo[JobRecord.collection].find().drain()
+                var storedByID: [String: Document] = [:]
+                for record in stored {
+                    if let id = record["_id"] as? ObjectID { storedByID[id.hexString] = record }
+                }
+                let journaled = tickRuns(token)
+                let released = Set(
+                    served.logs.entries(.warning, containing: releasedText).compactMap {
+                        $0.metadata["job.id"]
+                    })
+
+                // Per schedule, by job id: a claimed tick has exactly one
+                // job, stored or run or both; an unclaimed one has none.
+                for (index, schedule) in schedules.enumerated() {
+                    let slot = "\(index)"
+                    let ids = Set(
+                        storedByID.filter { ($0.value["payload"] as? Document)?["slot"] as? String == slot }
+                            .keys
+                    ).union(journaled.filter { $0.slot == slot }.map(\.id))
+                    let expected = movedKeys.contains(schedule.key) ? 1 : 0
+                    #expect(
+                        ids.count == expected, "round \(round): schedule \(slot) has jobs \(ids.sorted())")
+                }
+                let journaledIDs = journaled.map(\.id)
+                #expect(Set(journaledIDs).count == journaledIDs.count, "round \(round): a job ran twice")
+                for id in Set(journaledIDs) {
+                    guard let record = storedByID[id] else { continue }
+                    #expect(
+                        released.contains(id),
+                        "round \(round): job \(id) ran and is still stored, unreleased: \(record)")
+                    #expect(
+                        record["state"] as? String == "ready" && record["attempts"] as? Int == 0
+                            && record["claim"] == nil,
+                        "round \(round): job \(id) ran and is still stored as \(record)")
+                }
+                #expect(movedKeys.count >= 1)
             }
+        }
+    }
+
+    @Test("a scheduled job still running when the grace ends has run, is released, and runs again")
+    func scheduledJobReleasedAtShutdownRunsAgain() async throws {
+        let token = newToken()
+        let schedule = Recurring.everyMinute(GatedJob(token: token, stubborn: true))
+        let clock = TestClock()
+        try await withServingApps(
+            2, jobs: [], recurring: [schedule],
+            configure: {
+                $0.cumulus.queue.clock = clock.now
+                $0.cumulus.queue.timings = patientTimings()
+            }
+        ) { apps, db in
+            // First, so no failure below leaves the stubborn job holding a
+            // shutdown open for the 30 s margin.
+            defer { openGateForAll(token) }
+            try await db.mongo[RecurringStore.collection].insert([
+                "_id": schedule.key, "lastRunAt": seconds(-60 * 86_400),
+            ])
+            let first = apps[0]
+            try await first.app.startup()
+            try #require(
+                await eventually(within: .seconds(30), "the scheduled job started") {
+                    gate(token).inFlight == 1
+                })
+
+            let app = first.app
+            let shutdown = Task { try await app.asyncShutdown() }
+            try #require(
+                await eventually(within: .seconds(60), "the job was released at the end of the grace") {
+                    !first.logs.entries(.warning, containing: releasedText).isEmpty
+                })
+            openGateForAll(token)
+            try await shutdown.value
+
+            // The body ran to completion after its release…
+            #expect(gate(token).finished == 1)
+            // …and the job is still stored as released: ready, unclaimed,
+            // the attempt taken back.
+            let warning = try #require(first.logs.entries(.warning, containing: releasedText).first)
+            let stored = try await db.mongo[JobRecord.collection].find().drain()
+            #expect(stored.count == 1)
+            let record = try #require(stored.first)
+            #expect((record["_id"] as? ObjectID)?.hexString == warning.metadata["job.id"])
+            #expect(record["state"] as? String == "ready")
+            #expect(record["attempts"] as? Int == 0)
+            #expect(record["claim"] == nil)
+            #expect(try await lastRunAt(schedule.key, on: db) == t0)
+            #expect(first.logs.entries(.error, containing: "did not stop within").isEmpty)
+
+            // The next process runs it again, from the stored record: the
+            // tick is not enqueued a second time.
+            let second = apps[1]
+            try await second.app.startup()
+            try #require(
+                await eventually(within: .seconds(30), "the released job ran again") {
+                    let count = try await JobRecord.count(on: db)
+                    return gate(token).finished == 2 && count == 0
+                })
+            #expect(try await lastRunAt(schedule.key, on: db) == t0)
+            try await second.app.asyncShutdown()
         }
     }
 

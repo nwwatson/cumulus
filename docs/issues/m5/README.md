@@ -466,7 +466,7 @@ Already folded into the facts above and into the drafts:
 - [x] #556 — Chore: theSlotQueueDeadlineFires reads the fake's count line before a loaded child writes it (found building #536)
 - [x] #557 — Chore: bootRefusesWithoutVips gives every row a 0.3 s version timeout, which load trips (found building #536)
 - [x] #558 — Gap: a request racing a purge answers 500 instead of 404 (found reviewing #536)
-- [ ] #603 — Queue: a shutdown mid-pass may leave a scheduled job both run and still recorded (QueueSchedulerTests, seen once on master by cumulus#601's stress runs)
+- [x] #603 — Queue: a shutdown mid-pass may leave a scheduled job both run and still recorded (QueueSchedulerTests, seen once on master by cumulus#601's stress runs)
 - [ ] #604 — Chore: VariantBuilderTests' `.empty` failed-build case failed once on swift:6.4-noble (found re-gating #594)
 - [ ] #580 — Gap: a private download racing a purge answers 500 (`AttachmentStore.download`; found fixing #558)
 - [x] #582 — Chore: `hungVipsIsKilled`'s 5 s wall-clock bound trips under gate load (found re-gating #569/#574/#581)
@@ -536,7 +536,7 @@ Already folded into the facts above and into the drafts:
 **Wave 6: production.**
 - [ ] #346 — MongoKitten upstream report (any time)
 - [x] #564 — persistent Linux build cache (bin/linux-check)
-- [ ] #593 — move the Linux toolchain to swift:6.4-noble (swift-webauthn 1.0.0-beta.4 for GHSA-6hhq-f689-wcc5 needs swift-tools 6.3; lands before #465)
+- [x] #593 — move the Linux toolchain to swift:6.4-noble (swift-webauthn 1.0.0-beta.4 for GHSA-6hhq-f689-wcc5 needs swift-tools 6.3; lands before #465)
 - [ ] #254 — `parameterize`: triage into or out of M5
 - [x] #388 — fresh database answers 500 (blocks 51) (prose-swift#37; app-only, no framework gap: public pages fall back to the unsaved default settings)
 - [ ] #477 (51-port-production-deploy)

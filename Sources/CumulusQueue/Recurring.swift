@@ -15,11 +15,17 @@ import Foundation
 /// Every schedule is in UTC. A schedule's job type is registered by being
 /// scheduled: it need not also be in ``JobQueue/jobs``.
 ///
+/// Each tick enqueues one job, across processes (ADR 0040 §6); that job is
+/// then delivered at-least-once like any other (see ``Job``). In particular a
+/// scheduled job still in `perform` when shutdown's 8-second grace ends is
+/// put back and runs again on the next boot, whether or not it finished.
+///
 /// Rails analogue: an entry in Solid Queue's `config/recurring.yml`. The
 /// divergences: the cadence is a typed value, not a cron or natural-language
 /// string, and the job is a value, so a schedule naming a deleted job or
 /// passing the wrong argument does not compile; and a tick missed while the
-/// app was down runs once, late, where Solid Queue drops it.
+/// app was down runs once, late, where Solid Queue drops it. Solid Queue's
+/// recurring tasks are at-least-once on a crash in the same way.
 public struct Recurring: Sendable {
     /// A day of the week, for ``weekly(on:hour:minute:_:)``.
     public enum Weekday: Sendable, Hashable, CaseIterable {
