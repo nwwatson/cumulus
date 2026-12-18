@@ -29,14 +29,15 @@
 #
 # Knobs (env vars, all optional):
 #   CUMULUS_LINUX_MEMORY  --memory for the container (default 4g)
-#   CUMULUS_LINUX_JOBS    `-j N` for `swift build` (digits only; default 2;
-#                         set it empty for SwiftPM's default of one job per
-#                         CPU). A cold build at that default was OOM-killed
-#                         at 4g on a 10-CPU VM (#564); on Swift 6.4, which
-#                         compiles swift-syntax from source on Linux, -j 4
-#                         at 4g was OOM-killed too while other sessions'
-#                         Mongo containers shared the VM, and -j 2 was not
-#                         (cold build 291 s, #593)
+#   CUMULUS_LINUX_JOBS    `-j N` for `swift build` (digits only; empty
+#                         means SwiftPM's default of one job per CPU).
+#                         Unset, it is 1 while swift-syntax is not yet built
+#                         in the volume (cold, --clean, or a dropped .build)
+#                         and 2 for a warm incremental build. On Swift 6.4
+#                         swift-syntax compiles from source on Linux, and a
+#                         cold build at 4g was OOM-killed at -j 4 (#593) and
+#                         at -j 2 (#470's run on 9fb2529) while other
+#                         sessions' containers shared the Docker VM
 #   CUMULUS_*             every other CUMULUS_* variable is passed through;
 #                         CUMULUS_TEST_MONGO_URL has localhost/127.0.0.1
 #                         rewritten to host.docker.internal (unset means
@@ -118,8 +119,10 @@ fi
 [ "$CLEAN" = 0 ] || [ "$DROP" = 0 ] || die "--clean and --drop cannot be combined"
 
 MEMORY="${CUMULUS_LINUX_MEMORY:-4g}"
-JOBS="${CUMULUS_LINUX_JOBS-2}"
+# "auto" lets the container pick 1 (cold) or 2 (warm); see the knob above.
+JOBS="${CUMULUS_LINUX_JOBS-auto}"
 case "$JOBS" in
+  auto) ;;
   *[!0-9]*) die "CUMULUS_LINUX_JOBS must be digits only; got '$JOBS'" ;;
 esac
 [ -z "${CUMULUS_UPDATE_GOLDENS:-}" ] \
@@ -193,7 +196,7 @@ cleanup() {
     oom="$(docker inspect --format '{{.State.OOMKilled}}' "$RUN_ID" 2>/dev/null)"
     docker rm -f "$RUN_ID" >/dev/null 2>&1
     if [ "$oom" = true ]; then
-      echo "linux-check: the container was OOM-killed at --memory $MEMORY; a killed compiler reads as a build error. Raise CUMULUS_LINUX_MEMORY or lower CUMULUS_LINUX_JOBS, and rerun with --clean: swiftbuild can record the killed jobs as done, so a warm rerun fails linking missing .o files (#593)." >&2
+      echo "linux-check: the container was OOM-killed at --memory $MEMORY; a killed compiler reads as a build error. swiftbuild can record the killed jobs as done, so the next run drops the volume's .build before building (a build left unfinished always does). Raise CUMULUS_LINUX_MEMORY or set CUMULUS_LINUX_JOBS=1, and rerun; --clean starts over by hand." >&2
     fi
     for kv in $(cat "$TIMES" 2>/dev/null); do
       case "$kv" in
@@ -350,14 +353,35 @@ if [ "$have" != "$want" ]; then
   rm -rf /work/cumulus/.build /work/app/.build
   printf '%s' "$want" >"$stamp"
 fi
+# A build that never returned (OOM-killed, or the container stopped) can
+# leave swiftbuild's state recording jobs as done whose outputs were never
+# written; a warm rerun then fails linking missing .o files. The marker is
+# written before the build and removed once it returns, whatever its status,
+# so finding it means the last build was killed: drop every .build.
+unfinished=/work/.linux-check-building
+if [ -e "$unfinished" ]; then
+  echo "the last build did not finish (OOM-killed or stopped); dropping /work/*/.build"
+  rm -rf /work/cumulus/.build /work/app/.build
+fi
+# Cold means swift-syntax is not built yet: compiling it from source is what
+# exceeds 4g at -j 2 on Swift 6.4, so a cold build runs one job at a time.
+if [ "$jobs" = auto ]; then
+  if compgen -G ".build/debug/SwiftSyntax.swiftmodule*" >/dev/null; then
+    jobs=2
+  else
+    jobs=1
+  fi
+fi
 build=(swift build --build-tests)
 [ -z "$jobs" ] || build+=(-j "$jobs")
-echo "== build =="
+echo "== build (-j ${jobs:-default}) =="
 SECONDS=0
+: >"$unfinished"
 set +e
 "${build[@]}"
 status=$?
 set -e
+rm -f "$unfinished"
 echo "build=$SECONDS" >>"$times"
 [ "$status" -eq 0 ] || exit "$status"
 echo "== test =="
