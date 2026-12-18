@@ -519,6 +519,7 @@ Already folded into the facts above and into the drafts:
 - [x] #473 (46-port-activitypub-actor-and-inbox) — nwwatson/prose-swift#61 (phase A, merged), #63 (phase B, merged), #64 (phase C, merged); Mastodon manual check pending a public https host (#477)
 - [ ] #550 — Gap: routing cannot choose a route by request header (found by #473; interim app filter in prose-swift)
 - [ ] #474 (47-port-activitypub-post-federation)
+- [x] #563 — shrink the prose-swift test suite's Mongo footprint — nwwatson/prose-swift#66
 
 **Wave 6: production.**
 - [ ] #346 — MongoKitten upstream report (any time)
