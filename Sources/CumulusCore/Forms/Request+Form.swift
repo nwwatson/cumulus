@@ -58,7 +58,13 @@ extension Request {
     ///   as a blank value is; for a required field each is
     ///   ``FormError/invalid(field:)``.
     ///
-    /// The Draft must be flat: no nested `post[title]` keys and no arrays.
+    /// A field declared as an array reads the repeated `key[]` fields, one
+    /// element each, in the order sent: `tags[]=a&tags[]=c` is `["a", "c"]`
+    /// for `var tags: [String]`. When no `tags[]` is sent, a `[String]` is
+    /// empty and a `[String]?` is `nil`. Apart from that the Draft is flat
+    /// (ADR 0027 decision 3): a field is named `title`, not `post[title]`,
+    /// and nested keys are not supported.
+    ///
     /// Routes registered through `app.cumulus.routes(_:)` accept a POST,
     /// PATCH or PUT body of up to 1 MiB; an upload route accepts a multipart
     /// body up to its declared limit, file parts spooled to disk and text
