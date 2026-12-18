@@ -396,3 +396,5 @@ would still be unchanged.
 - `createCustomer`, a `StripeEvent` type, the webhook route, idempotency
   keys, retries, pagination, expansion and an admin settings page for the
   keys.
+  *Amended 2026-12-18 (#549): the two create calls now send one; see
+  above.*
