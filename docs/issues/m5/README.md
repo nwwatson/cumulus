@@ -468,6 +468,8 @@ Already folded into the facts above and into the drafts:
 - [ ] #580 — Gap: a private download racing a purge answers 500 (`AttachmentStore.download`; found fixing #558)
 - [ ] #582 — Chore: `hungVipsIsKilled`'s 5 s wall-clock bound trips under gate load (found re-gating #569/#574/#581)
 - [ ] #583 — Chore: QueueWorkerTests' "stop gives up on a job that ignores cancellation" fails under load, claim not released when read (found re-gating #569 and in #570's noble runs)
+- [ ] #588 — Chore: TestScriptTests' opt-in spawn stress test passes against the old writer too (found in #570's noble runs)
+- [ ] #589 — Chore: `keepaliveIntervalReachesStream` expects a keepalive inside a fixed 100 ms sleep, which load misses (found re-gating #570)
 - [x] #527 — Gap: `RenderedForm` reads an upload form (found planning #450; blocks the forms of #450, #447, #448, #449; #526 is a duplicate) — ADR 0085 accepted
 - [x] #537 — Gap: a template cannot name `Attachment` in its header (found building #450) — ADR 0086
 - [x] #548 — Gap: `FormOutcome` cannot redirect back to the `Referer` (found planning #471; blocks the "back" half of #471) — ADR 0089
