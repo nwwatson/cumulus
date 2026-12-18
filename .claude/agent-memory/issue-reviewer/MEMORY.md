@@ -150,6 +150,7 @@
 - [Gate fast-path probes](cumulus-gate-fast-path-probes.md) — #565 (#572) no Blocking; throwaway-repo probe loop for bin/check's path classifier, fail-closed inputs, local opt-outs that slip through.
 - [Linux check probes](cumulus-linux-check-probes.md) — #564 (#577) no Blocking; no-container recipe for the embedded sync, the lock race and two sync gaps, what to re-check.
 - [TurboStream action probes](cumulus-turbo-stream-action-probes.md) — #578 (#568 `remove`) clean; vendored Turbo as oracle, ADR 0063 "same rendering" trap, master-throws row check.
+- [AI chat port probes](cumulus-ai-chat-port-probes.md) — #466 (prose-swift #72) code clean, process Blocking only; follow escaped text into markdown.js, AHC deadline, empty-field-as-nil.
 - [Rate-limit test seam probes](cumulus-rate-limit-test-seam-probes.md) — #579 (#567, ADR 0090) no Blocking; ADR sample instant expires 2027-01-15, check #463/#464 use a far-future one.
 - [REST API port probes](cumulus-rest-api-port-probes.md) — #463 (prose-swift #71) no Blocking; scope grep + writer row per count, schedule same-time hole, errors outside the JSON group.
 - [Admin profile port probes](cumulus-admin-profile-port-probes.md) — #449 (prose-swift #62) no Blocking; `.comment` preset vs Rails `sanitize`, absent form key clears field, E11000 read in `Model.save`.

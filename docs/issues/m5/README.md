@@ -517,7 +517,7 @@ Already folded into the facts above and into the drafts:
 
 **Wave 5: integrations.**
 - [ ] #464 (37-port-mcp-endpoint)
-- [ ] #466 (39-port-ai-chat)
+- [x] #466 (39-port-ai-chat) — nwwatson/prose-swift#72
 - [ ] #467 (40-port-ai-featured-images)
 - [x] #370 — Mail custom metadata (before 41)
 - [x] #468 (41-port-sendgrid-event-webhook-and-newsletter-analytics) — nwwatson/prose-swift#46; SendGrid console check pending the owner
