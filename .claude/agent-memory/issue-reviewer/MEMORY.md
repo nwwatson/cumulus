@@ -157,3 +157,4 @@
 - [Post federation port probes](cumulus-post-federation-port-probes.md) — #474 (prose-swift #73) no Blocking; seoDescription 155-char fallback behind "no body text", sibling merge-tree check.
 - [MCP port probes](cumulus-mcp-port-probes.md) — #464 (prose-swift #76) no Blocking; size-claim arithmetic, updateAll skips webhooks, merge-tree trap with #474.
 - [Paste embeds port probes](cumulus-paste-embeds-port-probes.md) — #452 (prose-swift #74) no Blocking; Foundation-vs-browser host (`\@`), redirect default, dup-key = ValidationFailed.
+- [Passkeys port probes](cumulus-passkeys-port-probes.md) — #465 (prose-swift #75) one process Blocking (manual browser check); swift-webauthn beta.4 facts, boot-check case/port gaps.

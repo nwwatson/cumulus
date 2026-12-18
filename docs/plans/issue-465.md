@@ -1082,3 +1082,47 @@ it is authentication built on a beta library with an open owner decision
 about the toolchain, a single-use store whose ordering is the security
 property, a production boot check, recorded cryptographic fixtures with
 eight negative paths, and edits to four files other ports are changing.
+
+## Review fixes (2026-12-18, owner-approved)
+
+The review on nwwatson/prose-swift#75 found no Blocking defect in the
+code. The owner chose to fix Should-fix 3 and 4 and to keep Should-fix 5
+as Prose parity. Each fix is built on the same branch, as a new commit.
+
+- **R1 (review 3): the boot check refuses values that can never pass a
+  ceremony.** In `WebAuthnSettings`, these are refused with a message
+  naming the variable:
+  - an RP id or origin host that is not all lower-case;
+  - an RP id or origin host that ends in a dot;
+  - an explicit default port (`:443` with https, `:80` with http).
+
+  Refused in every environment, not only production, so a bad value in
+  development fails just as loudly. The values are rejected, never
+  normalised: the stored string has to be exactly what the browser
+  reports. The `WebAuthnSettingsTests` row that accepts
+  `https://EXAMPLE.com` becomes a refusal, and refusal rows are added
+  for each case above. The doc comment stays true.
+- **R2 (review 4): pin the sign-count race guard.** The conditional
+  update is extracted into `Passkey.claim(from:to:usedAt:on:) async
+  throws -> Bool`, with the same `where(\.credentialID == …, \.signCount
+  == from)` and `updateAll`. The controller calls it, and the behaviour
+  is unchanged. A Mongo-gated test (`.testDatabases`) shows:
+  - a claim from the stored count returns true and writes the new
+    count and `lastUsedAt`;
+  - a claim from a stale count returns false and writes nothing;
+  - two claims from the same count: exactly one succeeds.
+
+  Also add tests for:
+  - the "passkey's user is gone" arm of verify (422, no session);
+  - the unique-index race arm of create, if a seam already makes it
+    reachable without new production code.
+
+  If not, leave a comment saying why it is untested. The rethrow that
+  keeps a Mongo failure a 500 stays documented by its comment; it is not
+  tested.
+- **R3 (review 5): user verification stays "preferred", as in Prose.**
+  This is an owner decision. Record it in the README's passkeys
+  "same as Prose" list, with the consequence: a security key with no
+  PIN signs a staff user in on possession alone. No code change.
+- **Nits:** fix the one log comment that overclaims. Leave the others
+  as they are.
