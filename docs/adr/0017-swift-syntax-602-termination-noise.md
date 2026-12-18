@@ -122,3 +122,32 @@ a redirect to `swift.org/404.html` is not.
 Bumping to 603.0.1 or 603.0.2 (table above). Moving the Linux toolchain
 now (a #119-sized change for a log line). Any `grep -v`, `2>/dev/null`, or
 wrapper around build output.
+
+## Amendment — 2026-12-18: the Linux image moves to `swift:6.4-noble` (#593)
+
+Observations only; the decision above is unchanged until its own revisit
+issue says otherwise.
+
+- **The line.** Two clean builds of cumulus in `swift:6.4-noble`
+  (`swift-6.4.4-RELEASE`, aarch64, `bin/linux-check --clean`) printed it
+  zero times: one OOM-killed at `-j 4`, one complete at `-j 2`. The cause
+  is still present: `head -c 8 /dev/zero | .build/debug/CumulusDataMacros`
+  prints `Internal Error: DecodingError.dataCorrupted … Corrupted JSON …
+  unexpected end of file` and exits 1 (the wording of the error changed;
+  plain EOF still exits 0), and 6.4 keeps the termination message. So the
+  line can still appear on a busy clean build; it stays harmless for the
+  reasons above.
+- **Layout.** SwiftPM 6.4 on Linux builds with swiftbuild (`.build/debug`
+  → `out/Products/Debug-linux-aarch64`, plugin `CumulusDataMacros`, module
+  maps under `out/Intermediates.noindex/GeneratedModuleMaps-linux-aarch64`),
+  not the native build system 6.2.4 used. `CompileFailTests` reads that
+  layout and was adjusted in #593.
+- **The prebuilt.** No prebuilt swift-syntax 602.0.0 was used for
+  `swift-6.4.4-RELEASE` on Linux: `.build/prebuilts/swift-syntax/602.0.0/`
+  is empty and swift-syntax compiled from source (it was the module being
+  linked when the `-j 4` build was OOM-killed). The owner's macOS `swiftlang-6.4.4.3.6`
+  build shows the same (empty bundle directory, a `swift-syntax.build`
+  intermediates tree). The "keep 602.0.0 so the
+  deploy image gets a prebuilt" half of the cost table therefore no longer
+  holds on Linux; whether a 603.x bump now costs nothing there is the
+  revisit trigger's question and belongs to its own issue.

@@ -491,10 +491,16 @@ struct CompileFailTests {
         let debug = build.appending(path: "debug").resolvingSymlinksInPath()
 
         var moduleMaps: [String] = []
-        let generated = build.appending(path: "out/Intermediates.noindex/GeneratedModuleMaps")
-        for name in (try? manager.contentsOfDirectory(atPath: generated.path)) ?? []
-        where name.hasSuffix(".modulemap") {
-            moduleMaps.append(generated.appending(path: name).path)
+        // `GeneratedModuleMaps` on macOS, `GeneratedModuleMaps-linux-<arch>`
+        // under Swift 6.4's swiftbuild on Linux (#593).
+        let intermediates = build.appending(path: "out/Intermediates.noindex")
+        for directory in (try? manager.contentsOfDirectory(atPath: intermediates.path)) ?? []
+        where directory.hasPrefix("GeneratedModuleMaps") {
+            let generated = intermediates.appending(path: directory)
+            for name in (try? manager.contentsOfDirectory(atPath: generated.path)) ?? []
+            where name.hasSuffix(".modulemap") {
+                moduleMaps.append(generated.appending(path: name).path)
+            }
         }
         for name in (try? manager.contentsOfDirectory(atPath: debug.path)) ?? []
         where name.hasSuffix(".build") {

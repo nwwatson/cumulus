@@ -57,7 +57,7 @@ command -v swift >/dev/null 2>&1 || {
   exit 1
 }
 command -v curl >/dev/null 2>&1 || {
-  echo "error: curl not found on PATH (in swift:6.2-noble: apt-get install -y curl)" >&2
+  echo "error: curl not found on PATH (in swift:6.4-noble: apt-get install -y curl)" >&2
   exit 1
 }
 

@@ -440,7 +440,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #575 — Gap: `req.form` splits a `key[]` value on a raw `,` or `|` (Vapor's default `arraySeparators`; found reviewing #522)
 - [x] #451 (24-port-editor-layout-preview-and-drawer) — nwwatson/prose-swift#48
 - [x] #251 — mobile admin sidebar (closed by 24's PR) — nwwatson/prose-swift#48
-- [ ] #452 (25-port-x-and-youtube-embeds)
+- [x] #452 (25-port-x-and-youtube-embeds) — nwwatson/prose-swift#74
 - [x] #453 (26-port-post-visibility-and-paywall) — nwwatson/prose-swift#47
 - [x] #454 (27-port-page-view-tracking) — nwwatson/prose-swift#43
 - [x] #462 (35-port-api-tokens-admin) — nwwatson/prose-swift#38; `Cache-Control: no-store` waived by the owner, moved to #487
@@ -516,7 +516,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #461 (34-port-memberships-admin-comps-and-revenue)
 
 **Wave 5: integrations.**
-- [ ] #464 (37-port-mcp-endpoint)
+- [x] #464 (37-port-mcp-endpoint) — nwwatson/prose-swift#76
 - [x] #466 (39-port-ai-chat) — nwwatson/prose-swift#72
 - [ ] #467 (40-port-ai-featured-images)
 - [x] #370 — Mail custom metadata (before 41)
@@ -531,6 +531,7 @@ Already folded into the facts above and into the drafts:
 **Wave 6: production.**
 - [ ] #346 — MongoKitten upstream report (any time)
 - [x] #564 — persistent Linux build cache (bin/linux-check)
+- [ ] #593 — move the Linux toolchain to swift:6.4-noble (swift-webauthn 1.0.0-beta.4 for GHSA-6hhq-f689-wcc5 needs swift-tools 6.3; lands before #465)
 - [ ] #254 — `parameterize`: triage into or out of M5
 - [x] #388 — fresh database answers 500 (blocks 51) (prose-swift#37; app-only, no framework gap: public pages fall back to the unsaved default settings)
 - [ ] #477 (51-port-production-deploy)
