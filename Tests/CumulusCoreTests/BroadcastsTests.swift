@@ -375,6 +375,18 @@ struct BroadcastsTests {
         }
     }
 
+    @Test("a broadcast carries a remove, read back from a recording")
+    func broadcastCarriesARemove() async throws {
+        try await withStreamApp { app in
+            let recording = app.cumulus.streams.record(.alpha)
+            app.cumulus.streams.broadcast(to: .alpha, .remove("gone"), .append("a", text: "x"))
+            let streams = try recording.received()
+            #expect(streams.map(\.action) == ["remove", "append"])
+            #expect(streams.map(\.target) == ["gone", "a"])
+            #expect(streams.map(\.html) == ["", "x"])
+        }
+    }
+
     @Test("after close a valid subscribe gets 200, the retry preamble and an end; shutdown ends open streams")
     func subscribeAfterCloseGetsRetryAndEnd() async throws {
         try await withStreamApp { app in
