@@ -27,6 +27,22 @@
 # below, and run instead as CI's own generator-linux/generator-macos
 # jobs, so this file's "the guard plus the same four steps" stays
 # literally true.
+#
+# Docs-only fast path (#565, owner-approved 2026-12-17). When every path the
+# checkout changes against the merge base with origin/master (committed,
+# staged, unstaged and untracked, ignored files excluded) is docs-only, the
+# gate runs the golden-env guard, prints the paths and skips lint, build,
+# test and soak. Docs-only is an allowlist: docs/**, .claude/**, and the
+# root CLAUDE.md and README.md. docs/cli/ is carved out because
+# NewCommandTests reads files there; a test that starts reading another file
+# under docs/ or .claude/ must add its directory to the carve-out below in
+# the same change. The full gate runs when CUMULUS_FULL_GATE is set to any
+# non-empty value (document it as CUMULUS_FULL_GATE=1), when origin/master
+# or the diff cannot be computed, when the diff is empty, and for any path
+# off the allowlist. The base is the merge base, and the gate never fetches
+# (a stale origin/master only makes the diff larger). The fast path is local
+# only: ci.yml (disabled) has no equivalent, so "the guard plus the same
+# four steps" still describes the full gate.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -36,6 +52,62 @@ if [ -n "${CUMULUS_UPDATE_GOLDENS:-}" ]; then
   echo "hint: unset CUMULUS_UPDATE_GOLDENS, or run 'CUMULUS_UPDATE_GOLDENS=1 swift test' outside the gate and commit what it wrote." >&2
   exit 1
 fi
+
+gate_changed=""
+gate_reason=""
+docs_only() {
+  if [ -n "${CUMULUS_FULL_GATE:-}" ]; then
+    gate_reason="CUMULUS_FULL_GATE is set"
+    return 1
+  fi
+  local base
+  base=$(git merge-base origin/master HEAD 2>/dev/null) || {
+    gate_reason="no merge base with origin/master"
+    return 1
+  }
+  gate_changed=$(
+    {
+      git diff --name-only --no-renames "$base" &&
+        git diff --name-only --no-renames --cached "$base" &&
+        git ls-files --others --exclude-standard
+    } 2>/dev/null | LC_ALL=C sort -u
+  ) || {
+    gate_reason="the changed paths could not be computed"
+    return 1
+  }
+  if [ -z "$gate_changed" ]; then
+    gate_reason="no changed paths against origin/master"
+    return 1
+  fi
+  local path
+  while IFS= read -r path; do
+    case "$path" in
+      docs/cli/*)
+        gate_reason="$path is read by the test suite"
+        return 1
+        ;;
+      docs/* | .claude/* | CLAUDE.md | README.md) ;;
+      *)
+        gate_reason="$path is not a docs-only path"
+        return 1
+        ;;
+    esac
+  done <<LIST
+$gate_changed
+LIST
+  return 0
+}
+
+if docs_only; then
+  echo "== docs-only fast path (#565) =="
+  echo "Every changed path against origin/master is docs-only:"
+  printf '%s\n' "$gate_changed" | sed 's/^/  /'
+  echo "skipped: swift format lint, build, test, queue soak"
+  echo "hint: CUMULUS_FULL_GATE=1 bin/check runs the full gate."
+  echo "Gate passed (docs-only fast path; nothing was built or tested)."
+  exit 0
+fi
+echo "== full gate: $gate_reason =="
 
 echo "== swift format lint =="
 swift format lint --strict --recursive Sources Tests Plugins || {

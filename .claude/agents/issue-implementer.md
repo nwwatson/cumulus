@@ -30,7 +30,8 @@ Process:
    in your report with a justification for every hunk — an unexplained
    hunk is a bug, not a refresh.
 6. Before reporting back, run `bin/check` — the same gate /preflight and
-   CI use (format lint, build with tests, test). If the lint step fails,
+   CI use (format lint, build with tests, test, or the docs-only fast path,
+   which the report must name). If the lint step fails,
    run `swift format --in-place --recursive Sources Tests Plugins` and
    re-run the gate. Note any Mongo-dependent suites that skipped because
    MongoDB wasn't running.

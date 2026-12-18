@@ -71,6 +71,10 @@ private struct ShoutsController: Controller {
             return .invalid(render(ShoutForm(errors: ["Invalid."])))
         case "redirect":
             return .redirect(to: RoutePath("/page"), notice: "Redirected.")
+        case "remove":
+            return .stream(
+                .remove("shout_empty"), .append("shouts", ShoutRow(text: "hi")),
+                orRedirect: RoutePath("/page"))
         case "empty":
             return .stream(orRedirect: RoutePath("/page"))
         default:
@@ -217,6 +221,30 @@ struct TurboStreamOutcomeTests {
                 #expect(response.status == .seeOther)
                 #expect(response.headers.first(name: .location) == "/page")
                 #expect(response.body.readableBytes == 0)
+            }
+        }
+    }
+
+    @Test("a remove in a stream answer reaches the body before the stream that follows it")
+    func streamAnswersARemove() async throws {
+        try await withShoutApp { app, _ in
+            let browser = try await formTokenBrowser(app.testing())
+            try await app.testing().test(.POST, "/shouts?kind=remove", headers: browser.turboStreamHeaders) {
+                response in
+                #expect(response.status == .ok)
+                #expect(
+                    response.headers.first(name: .contentType) == "text/vnd.turbo-stream.html; charset=utf-8")
+                let body = response.body.string
+                #expect(
+                    body.hasPrefix(#"<turbo-stream action="remove" target="shout_empty"></turbo-stream>"#))
+                let streams = try RenderedTurboStreams(body)
+                #expect(streams.map(\.action) == ["remove", "append"])
+                #expect(streams.map(\.target) == ["shout_empty", "shouts"])
+                #expect(streams[0].html == "")
+            }
+            try await app.testing().test(.POST, "/shouts?kind=remove", headers: browser.headers) { response in
+                #expect(response.status == .seeOther)
+                #expect(response.headers.first(name: .location) == "/page")
             }
         }
     }

@@ -31,22 +31,28 @@ import Vapor
 /// - One counter per `name`, not per controller as in Rails.
 /// - If MongoDB fails, the filter throws and the request is a 500: it
 ///   fails closed.
+/// - In tests, `app.cumulus.rateLimits` (CumulusTesting) clears windows and
+///   sets the clock the limiter reads (ADR 0090).
 public struct RateLimit: BeforeFilter, RouteBootHook {
     let limit: Int
     let seconds: Double
     let name: String
-    let now: @Sendable () -> Date
+    let now: (@Sendable () -> Date)?
 
     /// Allows `limit` requests per client per `period` under `name`.
     /// `limit` and `period` must be positive and `name` not empty; anything
     /// else stops the app, a programmer error in a declaration.
     public init(_ limit: Int, per period: Duration, name: String) {
-        self.init(limit, per: period, name: name, now: { Date() })
+        self.init(limit: limit, period: period, name: name, clock: nil)
     }
 
     /// The same, reading the time from `now`, for tests that move the
-    /// clock.
+    /// clock. It wins over the application's clock (ADR 0090 decision 2).
     package init(_ limit: Int, per period: Duration, name: String, now: @escaping @Sendable () -> Date) {
+        self.init(limit: limit, period: period, name: name, clock: now)
+    }
+
+    private init(limit: Int, period: Duration, name: String, clock: (@Sendable () -> Date)?) {
         let components = period.components
         let seconds = Double(components.seconds) + Double(components.attoseconds) / 1e18
         precondition(limit > 0, "RateLimit(\(limit), per:, name: \"\(name)\"): the limit must be positive")
@@ -55,13 +61,13 @@ public struct RateLimit: BeforeFilter, RouteBootHook {
         self.limit = limit
         self.seconds = seconds
         self.name = name
-        self.now = now
+        self.now = clock
     }
 
     /// Counts the request in its window; over the limit, throws
     /// `Abort(.tooManyRequests)` with `Retry-After`.
     public func before(_ req: Request) async throws {
-        let instant = now().timeIntervalSince1970
+        let instant = (now?() ?? req.application.cumulus.rateLimitClock?() ?? Date()).timeIntervalSince1970
         let window = (instant / seconds).rounded(.down)
         let end = (window + 1) * seconds
         let key = "\(name):\(req.clientIP ?? "unknown"):\(Int(window))"
@@ -127,10 +133,32 @@ public struct RateLimit: BeforeFilter, RouteBootHook {
     }
 
     /// Removes every window counted under `name`, for tests that share the
-    /// collection; other names are untouched.
+    /// collection; other names are untouched. `rateLimits.reset(named:)` in
+    /// CumulusTesting calls it.
     package static func removeWindows(named name: String, on db: Database) async throws {
         let prefix = "^" + NSRegularExpression.escapedPattern(for: name + ":")
         try await db.mongo[RateLimitWindow.collection].deleteAll(
             where: ["_id": ["$regex": prefix] as Document] as Document)
     }
+
+    /// Removes every window of every limiter. Only `rateLimits.reset()` in
+    /// CumulusTesting calls it (ADR 0090 decision 3). Indexes stay.
+    package static func removeAllWindows(on db: Database) async throws {
+        try await db.mongo[RateLimitWindow.collection].deleteAll(where: [:] as Document)
+    }
+}
+
+extension Application.Cumulus {
+    /// The clock every `RateLimit` in this application reads when it was
+    /// built without its own; `nil`, the default, means the wall clock.
+    /// Package-scoped: only CumulusTesting's `rateLimits.at(_:perform:)`
+    /// sets it (ADR 0090 decision 2). No app can.
+    package var rateLimitClock: (@Sendable () -> Date)? {
+        get { application.storage[RateLimitClockKey.self] }
+        nonmutating set { application.storage[RateLimitClockKey.self] = newValue }
+    }
+}
+
+private struct RateLimitClockKey: StorageKey {
+    typealias Value = @Sendable () -> Date
 }
