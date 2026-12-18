@@ -631,15 +631,10 @@ struct NewCommandTests {
                 contentsOf: destination.appendingPathComponent("Dockerfile"), encoding: .utf8
             )
             .split(separator: "\n").map(String.init)
-            // `-no-whole-module-optimization` is #194's workaround for a
-            // swift-frontend hang on swift:6.2-noble; pinned so dropping it
-            // is a deliberate edit.
+            // A whole-module release build: #194's 6.2 workaround,
+            // `-no-whole-module-optimization`, breaks swift:6.4-noble (#593).
             let build = try #require(
-                lines.firstIndex(
-                    of:
-                        "RUN swift build -c release --static-swift-stdlib"
-                        + " -Xswiftc -no-whole-module-optimization --product App"
-                ))
+                lines.firstIndex(of: "RUN swift build -c release --static-swift-stdlib --product App"))
             let assets = try #require(lines.firstIndex(of: "RUN .build/release/App assets build"))
             let runtime = try #require(lines.firstIndex { $0.hasPrefix("FROM ubuntu") })
             let copyPublic = try #require(lines.firstIndex(of: "COPY --from=build /build/public ./public"))

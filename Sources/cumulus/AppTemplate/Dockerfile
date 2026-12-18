@@ -32,13 +32,10 @@ ARG TAILWINDCSS_SHA256_ARM64=7a7702db6c93718a9b6655d455304edda18600f5a4f19524234
 RUN case "$TARGETARCH" in amd64) sum="$TAILWINDCSS_SHA256_X64" ;; arm64) sum="$TAILWINDCSS_SHA256_ARM64" ;; *) echo "no tailwindcss checksum for $TARGETARCH" >&2; exit 1 ;; esac && echo "$sum  bin/tailwindcss" | sha256sum -c -
 # A clean build may print `Internal Error: dataCorrupted … "Corrupted
 # JSON"` from Cumulus's model-macro plugin. Harmless; see Cumulus ADR 0017.
-# -no-whole-module-optimization works around Cumulus issue #194: on
-# swift:6.2-noble a whole-module release build hangs swift-frontend in
-# SILGen, building the function-conversion thunk for a `static let` route
-# that passes a `some AsyncResponseEncodable` action to an optional
-# parameter (`Resources(index:show:)`). Drop the flag once the base image's
-# toolchain builds that shape without it (#194 records the versions checked).
-RUN swift build -c release --static-swift-stdlib -Xswiftc -no-whole-module-optimization --product App
+# A plain whole-module release build. Swift 6.2's workaround for Cumulus
+# #194 (`-Xswiftc -no-whole-module-optimization`) breaks a swift:6.4-noble
+# release build, and 6.4 builds #194's route shape without it (#593).
+RUN swift build -c release --static-swift-stdlib --product App
 # Builds Tailwind (--minify), then digests app/assets/*, app/javascript and
 # vendor/javascript into public/assets/ and writes its manifest, which a
 # production server requires. Needs no MONGO_URL: the assets command skips
