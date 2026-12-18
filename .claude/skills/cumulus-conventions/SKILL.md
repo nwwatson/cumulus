@@ -746,7 +746,12 @@ json: { error: }`, Rails 8 `rate_limit`.
   `BeforeFilter` in CumulusData counting per `req.clientIP` and window in
   `cumulus_rate_limits` (shared across processes; `db prepare` creates its
   TTL index). List it **before** the auth filter so unauthenticated
-  requests count. Over the limit is a 429 with `Retry-After`.
+  requests count. Over the limit is a 429 with `Retry-After`. In tests
+  (`.testing` only; the in-memory tester has no client address, so all
+  requests share one bucket): `try await app.cumulus.rateLimits.reset(named:
+  "api")` in a suite's setup (`reset()` for every limiter) and `try await
+  app.cumulus.rateLimits.at(instant) { … }` to fix the limiter's clock; pick
+  an instant whose window ends in the future (ADR 0090).
 - **Client IP:** `req.clientIP` is the peer address unless
   `app.cumulus.trustedProxies = try TrustedProxies("10.0.0.0/8")` names the
   peer; only then is `X-Forwarded-For` walked right to left. Default: no
