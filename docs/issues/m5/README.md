@@ -464,7 +464,10 @@ Already folded into the facts above and into the drafts:
 - [x] #536 — Gap: a purge racing a variant's first build leaves the variant served without its original (found reviewing #532; ADR 0084 amended 2026-12-17)
 - [x] #556 — Chore: theSlotQueueDeadlineFires reads the fake's count line before a loaded child writes it (found building #536)
 - [x] #557 — Chore: bootRefusesWithoutVips gives every row a 0.3 s version timeout, which load trips (found building #536)
-- [ ] #558 — Gap: a request racing a purge answers 500 instead of 404 (found reviewing #536)
+- [x] #558 — Gap: a request racing a purge answers 500 instead of 404 (found reviewing #536)
+- [ ] #580 — Gap: a private download racing a purge answers 500 (`AttachmentStore.download`; found fixing #558)
+- [ ] #582 — Chore: `hungVipsIsKilled`'s 5 s wall-clock bound trips under gate load (found re-gating #569/#574/#581)
+- [ ] #583 — Chore: QueueWorkerTests' "stop gives up on a job that ignores cancellation" fails under load, claim not released when read (found re-gating #569 and in #570's noble runs)
 - [x] #527 — Gap: `RenderedForm` reads an upload form (found planning #450; blocks the forms of #450, #447, #448, #449; #526 is a duplicate) — ADR 0085 accepted
 - [x] #537 — Gap: a template cannot name `Attachment` in its header (found building #450) — ADR 0086
 - [x] #548 — Gap: `FormOutcome` cannot redirect back to the `Referer` (found planning #471; blocks the "back" half of #471) — ADR 0089

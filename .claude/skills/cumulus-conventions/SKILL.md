@@ -1226,7 +1226,9 @@ return try await req.attachments.download(file)
   original, vips error) is logged with key, spec and stderr and answers the
   500 page; nothing partial is ever left, and the next request tries again.
   A variant is never served without its original (`purge` removes the
-  original first); a purge during a build is a 404.
+  original first); a purge during a build is a 404. A served file is opened
+  once and streamed from that descriptor, so a request racing a purge gets
+  a 404 or the whole file, never a 500 (ADR 0084, amended 2026-12-17).
   Variants drop EXIF/GPS/ICC (sRGB
   first), apply EXIF orientation, and an animated GIF gives its first
   frame. The child's environment is four fixed variables, none of the

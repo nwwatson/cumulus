@@ -623,6 +623,10 @@ decision 9's explicit helper is three lines.
   before any filesystem access), maps it to the sharded path under
   `storage/public/`, and streams with `req.fileio.asyncStreamFile(at:)` (as
   `AssetMiddleware.swift:42-43` does). It never reads `storage/private/`.
+
+  *Amended 2026-12-17 (#558): it no longer calls `asyncStreamFile`; it opens
+  the file once and streams from that descriptor. See ADR 0084's amendment
+  of the same date.*
 - **Headers on every served file:** `Content-Type` from the extension
   (four raster types only), `X-Content-Type-Options: nosniff`,
   `Content-Disposition: inline`, and in production

@@ -1,6 +1,6 @@
 ---
 name: cumulus-form-decoding-probes
-description: How PR #233 (issue #208, req.form / FormDecoder / body limit / Abort.redirect(to: RoutePath) / Root+Get any overloads) was reviewed — the probe table worth re-running on #211 and M5 multipart, the five mutants and which one no test catches, and the gaps left open (arrays not CRLF-normalized, Decimal, package-in-internal)
+description: PR #571 (#522 array doc comment) no Blocking, facts below; how PR #233 (issue #208, req.form / FormDecoder / body limit / Abort.redirect(to: RoutePath) / Root+Get any overloads) was reviewed — the probe table worth re-running on #211 and M5 multipart, the five mutants and which one no test catches, and the gaps left open (arrays not CRLF-normalized, Decimal, package-in-internal)
 metadata:
   type: project
 ---
@@ -46,5 +46,24 @@ M5 multipart) will reopen the same questions. These are settled or known:
 - Never `tail`/`grep error` an xcbuild failure log without `cut -c1-300`:
   one failed-frontend line is ~15 KB.
 
-Related: [[cumulus-routes-dsl-probes]], [[cumulus-request-scope-probes]],
+**PR #571 (issue #522, 2026-12-17, doc comment only): no Blocking.** The
+first bullet above is stale: arrays are now wrapped (`Unkeyed`), CRLF is
+normalized in them, and `Decimal` is parsed strictly. Facts read in Vapor
+4.122.1, none pinned by a test, to reuse on the next form PR:
+
+- `FormDecoder` leaves Vapor's `arraySeparators` at `[",", "|"]`, so a raw
+  `tags[]=a,b` is two elements; `%2C` is one. Browsers, `URLSearchParams`
+  and the multipart path always encode it. No issue was filed at review time.
+- A bare `tags=a` and an indexed `tags[0]=a` also fill an array.
+- Nested keys decode (`links[0][title]` is pinned); "not supported" in the
+  doc is a convention from ADR 0027 d3, not a refusal.
+- `[UploadedFile]` with `photos[]` file parts decodes to `[]` silently:
+  files are matched by the Draft key, top level only.
+- A multipart `key[]` text part works by reading (`parseKey` percent-decodes
+  before splitting on `[`); no test sends one.
+
+For a comment-only PR the review is a sentence-by-sentence table: decoder
+path, pinning row, and whether the row would fail if the sentence were false.
+
+Related: [[cumulus-doc-contract-review]], [[cumulus-routes-dsl-probes]], [[cumulus-request-scope-probes]],
 [[cumulus-controller-bridge-review]], [[cumulus-review-workflow]].
