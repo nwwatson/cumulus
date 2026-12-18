@@ -500,7 +500,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #463 (36-port-rest-api-v1)
 - [ ] #465 (38-port-passkeys)
 - [x] #471 (44-port-reader-handles) — nwwatson/prose-swift#65
-- [ ] #472 (45-port-reading-list)
+- [x] #472 (45-port-reading-list) — nwwatson/prose-swift#69
 
 **Wave 4: money.**
 - [x] #457 (30-design-stripe-integration) — ADR 0083; nwwatson/prose-swift#55
