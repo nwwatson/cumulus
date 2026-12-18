@@ -851,3 +851,30 @@ converter over the sanitizer's element set, a YAML emitter), a
 secrets-sensitive JSON document over eleven collections, moves about ten
 shared pins, and cannot start until a framework gap (G1) has gone through
 `/design-api` and its own PR.
+
+## Amendment 2026-12-18: review fixes (owner-approved)
+
+The review of nwwatson/prose-swift#77 (issuecomment-7853963981) had no
+blocking findings. The owner chose to fix non-blocking findings 1–3
+before merge. Findings 4 (the archive is built in memory) and 5 (the
+converter is quadratic on a pathological paragraph) and the nits stay
+as documented known limits.
+
+1. **Percent-encode `href` and `src` in the converter**, as Nokogiri's
+   serialization does for the gem: at least the space, and the other
+   characters Nokogiri encodes, with already-encoded `%XX` left alone.
+   Add a golden pair, generated from the gem with
+   `script/rails-oracle/html_to_markdown.rb`, for a link and an image
+   whose URL holds a space (and a non-ASCII character).
+2. **No orphaned private export file:**
+   - The job purges the file it stored when `complete` (or anything
+     after `storePrivate`) throws.
+   - A retry of an export that is already `completed` does no work and
+     stores no second file (it may re-broadcast the row).
+   - Prune and destroy purge the `file` of the document as deleted.
+     Re-read it, or delete and purge in an order that cannot drop a
+     file the job set in between. Each path gets a test that checks no
+     file is left under `private/`.
+3. **Test the cancellation path:** a builder that throws
+   `CancellationError` leaves the export `processing` with no error
+   stored, and the error propagates out of `perform`.
