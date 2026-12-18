@@ -32,7 +32,11 @@
 #   CUMULUS_LINUX_JOBS    `-j N` for `swift build` (digits only; default 4,
 #                         because a cold cumulus build at SwiftPM's default
 #                         of one job per CPU was OOM-killed at 4g on a
-#                         10-CPU VM; set it empty for SwiftPM's default)
+#                         10-CPU VM; set it empty for SwiftPM's default;
+#                         on Swift 6.4, which compiles swift-syntax from
+#                         source on Linux, -j 4 at 4g was OOM-killed once
+#                         with five Mongo containers sharing the VM and
+#                         -j 2 was not, #593)
 #   CUMULUS_*             every other CUMULUS_* variable is passed through;
 #                         CUMULUS_TEST_MONGO_URL has localhost/127.0.0.1
 #                         rewritten to host.docker.internal (unset means
@@ -189,7 +193,7 @@ cleanup() {
     oom="$(docker inspect --format '{{.State.OOMKilled}}' "$RUN_ID" 2>/dev/null)"
     docker rm -f "$RUN_ID" >/dev/null 2>&1
     if [ "$oom" = true ]; then
-      echo "linux-check: the container was OOM-killed at --memory $MEMORY; a killed compiler reads as a build error. Raise CUMULUS_LINUX_MEMORY or lower CUMULUS_LINUX_JOBS." >&2
+      echo "linux-check: the container was OOM-killed at --memory $MEMORY; a killed compiler reads as a build error. Raise CUMULUS_LINUX_MEMORY or lower CUMULUS_LINUX_JOBS, and rerun with --clean: swiftbuild can record the killed jobs as done, so a warm rerun fails linking missing .o files (#593)." >&2
     fi
     for kv in $(cat "$TIMES" 2>/dev/null); do
       case "$kv" in
