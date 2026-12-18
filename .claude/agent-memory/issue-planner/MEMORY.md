@@ -84,3 +84,5 @@
 - [Gate script facts](project_gate_script_facts.md) — #565: tests read only `docs/cli/`, two `bin/check` files, fail-closed git idioms, stub-`swift` test, sandbox rm guard.
 - [Linux container run facts](project_linux_container_run_facts.md) — #564: no rsync in swift:6.2-noble, cmp sync, host.docker.internal, gate wrapper, VM limits.
 - [Port test Mongo facts](project_port_test_mongo_facts.md) — #563: drop/recreate churn drives mongod memory, trait evaluated per test, TestScoping suite hook, run a bundle without building.
+- [Port REST API facts](project_port_rest_api_facts.md) — #463: RateLimit untestable from an app (G1), real-socket 413s, probed Commonmarker defaults, local Ruby.
+- [Rate limit testing facts](project_rate_limit_testing_facts.md) — #567/ADR 0090: TTL eats past-instant windows, rethrows vs `try`, no CumulusTestingTests target, type-count pin.
