@@ -90,3 +90,4 @@
 - [Rate limit testing facts](project_rate_limit_testing_facts.md) — #567/ADR 0090: TTL eats past-instant windows, rethrows vs `try`, no CumulusTestingTests target, type-count pin.
 - [Port post lifecycle facts](project_port_post_lifecycle_facts.md) — #474: every save moves updatedAt, post write sites, wall-clock `.now` in drains.
 - [Port MCP facts](project_port_mcp_facts.md) — #464: filter refusals cannot shape a JSON body (G1), mcp gem as standalone oracle, swift-sdk 1.0.0 shape, Resource for GET/POST/DELETE.
+- [Port passkeys facts](project_port_passkeys_facts.md) — #465: read advisories before pinning, swift-webauthn traps, Ruby FakeClient oracle, 6.3/6.4 images.
