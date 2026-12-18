@@ -456,7 +456,8 @@ Already folded into the facts above and into the drafts:
 - [x] prose-swift: the `uploads` volume moves to `/app/storage` (#437's criterion). #448 turned storage on after `FileMiddleware`, and the `Dockerfile` creates `/app/storage` with no volume yet; #450 remounts the `uploads` volume at `/app/storage` and moves `configure` above `FileMiddleware` (backup in #477) — nwwatson/prose-swift#59
 - [x] #438 (11-risk-image-variants-with-vips) — the `vips` variant builder; probe and numbers in `docs/demos/m5/image-variants/`; spellings and results in ADR 0084
 - [x] prose-swift: the runtime image adds `libvips-tools` and the README documents `brew install vips` (#438's finding; carried by #450) — nwwatson/prose-swift#59
-- [ ] #529 — Gap: a generated app logs every boot refusal twice (Vapor's `execute()` already reports it; found by #438's probe)
+- [x] #529 — Gap: a generated app logs every boot refusal twice (Vapor's `execute()` already reports it; found by #438's probe)
+- [ ] prose-swift: drop the second `report` in `app/Entrypoint.swift`'s `execute()` catch, as #529 did in the template (#529's follow-up) — nwwatson/prose-swift#67
 - [ ] #530 — Chore: MultipartRequestTests' `nameFree` check fails by chance (the stem "ada" is hex; found running #438's suite)
 - [ ] #531 — Chore: Linux test runs can fail with ETXTBSY when a test runs a script it just wrote (DevRunnerTests, FakeVips; found running #438's suite in noble)
 - [x] #535 — Gap: a slow-failing variant build holds build slots and the slot wait has no deadline (found reviewing #532; ADR 0084 amended 2026-12-16)
