@@ -15,7 +15,8 @@ that violate them, don't relitigate them silently.
    runtime metaprogramming is not available. Use `/design-api`; record the
    result as an ADR. Only then implement.
 2. **No speculative features.** Every change serves a named milestone
-   (M0–M5, PRD §5) pulled by a real Prose need. No SQL adapters, no i18n,
+   (M0–M6, PRD §5) pulled by a real Prose need — or, for M6, by a guide
+   that cannot be written honestly without it. No SQL adapters, no i18n,
    no "someone might want" APIs.
 3. **Honest about gaps.** If a Swift package for something doesn't exist,
    say so and record the plan; never invent a dependency.
