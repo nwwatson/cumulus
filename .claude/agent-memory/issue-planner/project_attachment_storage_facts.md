@@ -128,3 +128,26 @@ Reasoned from POSIX and the code, not run; re-check before citing.
   manual browser check in the PR plus request tests of the JSON contract.
 - prose-swift `Package.swift` uses `path: "../cumulus"` (the main checkout). "Gate against cumulus master" means
   ff-pull that checkout first, and only if it is clean.
+
+## Serving a file by descriptor (#558, 2026-12-17)
+
+Read from `.build/checkouts` (Vapor 4.122.1, swift-nio 2.102.0), not run; re-check before citing.
+
+- **`asyncStreamFile` touches the path twice after the caller's own check:** `FileSystem.info` (nil
+  for a missing file ⇒ a bare `Abort(.internalServerError)`, there is no "no such file" error to
+  match), then the open, which runs lazily inside the body closure after the 200 head is sent.
+  An error mapping can only cover the first window. `FileIO.init` is internal and nothing in Vapor
+  streams a descriptor the caller holds.
+- **NIO handles trap when dropped open:** `_NIOFileSystem`'s `SystemFileHandle.deinit` is a
+  `fatalError`, and `NIOFileHandle` likewise; its descriptor initialisers are deprecated. A `HEAD`
+  response never runs its body closure (`HTTPServerResponseEncoder`), so a handle captured by the
+  closure is dropped unclosed. Plan a raw descriptor in a `final class` with a closing `deinit`.
+- **Deterministic race tests without a production seam:** the in-memory tester calls the responder
+  and then collects the body, so a test middleware at `.beginning` can unlink between "response
+  made" and "body read"; a fake `vips --version` that removes a file sits in the dev-fallback's
+  `await`. `flock` on two opens of one path proves a `deinit` closed a descriptor without guessing
+  descriptor numbers (untried).
+- `LogRecorder`/`CapturingLogHandler` in `Tests/CumulusCoreTests/AssetsTests.swift` are
+  non-private; set `app.logger` to capture request logs in any CumulusCore suite.
+- `purge(_: PrivateAttachment?)` exists, so `download` shares any check-then-stream race.
+- ADR 0069 decision 7 names `asyncStreamFile`: a mechanism change there needs a dated note too.

@@ -143,3 +143,6 @@
 - [Off-site redirect probes](cumulus-off-site-redirect-probes.md) — #519 (#482, ADR 0077 `FormOutcome.redirect(toExternal:)`) no Blocking; standalone Foundation URL probe for header-injection claims…
 - [Featured image port probes](cumulus-featured-image-port-probes.md) — #450 (prose-swift #59) no Blocking; autosave re-upload churn, any-422 file refusal, ignore lines, restore race.
 - [Reader handles port probes](cumulus-reader-handles-port-probes.md) — #471 (prose-swift #65) no Blocking; two ports adding rules to one model, resume-filter writes on a "read-only" GET.
+- [Test script ETXTBSY probes](cumulus-test-script-etxtbsy-probes.md) — #570 (#531) no Blocking, read-only; site grep + non-sites, merge-tree overlap check, stress stop flag needs defer.
+- [Stream no-store probes](cumulus-stream-no-store-probes.md) — #574 (#487) no Blocking; default header without ADR, `Get` returning `.stream` unpinned, unfiled prose-swift follow-up.
+- [Single boot refusal log probes](cumulus-single-boot-refusal-log-probes.md) — #576 (#529) code clean, gate run pending; Vapor floor-tag check, once-per-line needles.
