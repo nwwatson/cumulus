@@ -479,7 +479,7 @@ Already folded into the facts above and into the drafts:
 - [x] #548 — Gap: `FormOutcome` cannot redirect back to the `Referer` (found planning #471; blocks the "back" half of #471) — ADR 0089
 - [x] #568 — Gap: `TurboStream.remove` (ADR 0063 decision 1; found planning #466; blocks #466)
 - [x] #439 (12-core-json-and-bearer-auth) — ADR 0070 built; spellings in ADR 0081
-- [ ] prose-swift: `app/models/Session.swift:40` records `req.clientIP` instead of `req.remoteAddress?.ipAddress`, as `cumulus g auth` now does (follow-up from #439) — nwwatson/prose-swift#51
+- [x] prose-swift: `app/models/Session.swift:40` records `req.clientIP` instead of `req.remoteAddress?.ipAddress`, as `cumulus g auth` now does (follow-up from #439) — nwwatson/prose-swift#51 (fixed in nwwatson/prose-swift#81, #477)
 - [x] #440 (13-core-websocket-turbo-streams)
 - [x] #441 (14-core-webhook-signature-verification)
 - [x] #442 (15-odm-encrypted-fields) — `EncryptedString` + `configureEncryption()` (ADR 0073)
@@ -539,7 +539,8 @@ Already folded into the facts above and into the drafts:
 - [ ] #593 — move the Linux toolchain to swift:6.4-noble (swift-webauthn 1.0.0-beta.4 for GHSA-6hhq-f689-wcc5 needs swift-tools 6.3; lands before #465)
 - [ ] #254 — `parameterize`: triage into or out of M5
 - [x] #388 — fresh database answers 500 (blocks 51) (prose-swift#37; app-only, no framework gap: public pages fall back to the unsaved default settings)
-- [ ] #477 (51-port-production-deploy)
+- [x] #477 (51-port-production-deploy) — nwwatson/prose-swift#81 (Kamal 2.12 + kamal-proxy v0.9.2, backups, restore drill, local rehearsal); owner's host checks, including the Mastodon checks owed by #473 and #474, recorded before this closes
+- [ ] prose-swift: send HSTS in production (follow-up from #477, owner decision 7) — nwwatson/prose-swift#80
 - [ ] #478 (52-port-parity-inventory)
 - [ ] #479 (53-m5-demo-first-production-deploy) — run the milestone demo
 - [x] #565 — docs-only fast path for bin/check
