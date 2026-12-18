@@ -84,6 +84,11 @@ private struct ShoutsController: Controller {
         }
     }
 
+    /// A `Get` returning a stream outcome.
+    func streamed(_ req: Request) async throws -> FormOutcome {
+        .stream(.append("shouts", ShoutRow(text: "a<b")), orRedirect: RoutePath("/page"))
+    }
+
     func page(_ req: Request) async throws -> Rendered<ShoutPage> {
         render(ShoutPage())
     }
@@ -112,6 +117,7 @@ private enum ShoutRoutes: RouteDefinition {
     static var body: some RouteContent {
         Resources(create: ShoutsController.create)
         Get("page", ShoutsController.page)
+        Get("shout_stream", ShoutsController.streamed)
         boards
         replies
     }
@@ -179,10 +185,12 @@ struct TurboStreamOutcomeTests {
                         response.headers.first(name: .contentType)
                             == "text/vnd.turbo-stream.html; charset=utf-8")
                     #expect(response.headers.contentType == .turboStream)
+                    #expect(response.headers[.cacheControl] == ["no-store"])
                     #expect(response.body.string == shoutedStream)
                 } else {
                     #expect(response.status == .seeOther)
                     #expect(response.headers.first(name: .location) == "/page")
+                    #expect(response.headers[.cacheControl].isEmpty)
                     #expect(response.body.readableBytes == 0)
                 }
             }
@@ -195,6 +203,7 @@ struct TurboStreamOutcomeTests {
             let browser = try await formTokenBrowser(app.testing())
             try await app.testing().test(.POST, "/shouts", headers: browser.turboStreamHeaders) { response in
                 #expect(response.status == .ok)
+                #expect(response.headers[.cacheControl] == ["no-store"])
                 let streams = try RenderedTurboStreams(response.body.string)
                 #expect(streams.map(\.action) == ["append"])
             }
@@ -203,6 +212,7 @@ struct TurboStreamOutcomeTests {
                 #expect(response.status == .ok)
                 #expect(
                     response.headers.first(name: .contentType) == "text/vnd.turbo-stream.html; charset=utf-8")
+                #expect(response.headers[.cacheControl] == ["no-store"])
                 let streams = try RenderedTurboStreams(response.body.string)
                 #expect(streams.map(\.action) == ["replace"])
                 #expect(streams.map(\.target) == ["shout_form"])
@@ -212,6 +222,7 @@ struct TurboStreamOutcomeTests {
                 response in
                 #expect(response.status == .unprocessableEntity)
                 #expect(response.headers.first(name: .contentType) == "text/html; charset=utf-8")
+                #expect(response.headers[.cacheControl].isEmpty)
                 #expect(response.body.string.hasPrefix(#"<form id="shout_form">"#))
                 #expect(!response.body.string.contains("turbo-stream"))
             }
@@ -220,6 +231,7 @@ struct TurboStreamOutcomeTests {
             ) { response in
                 #expect(response.status == .seeOther)
                 #expect(response.headers.first(name: .location) == "/page")
+                #expect(response.headers[.cacheControl].isEmpty)
                 #expect(response.body.readableBytes == 0)
             }
         }
@@ -343,6 +355,7 @@ struct TurboStreamOutcomeTests {
                 #expect(response.status == .ok)
                 #expect(
                     response.headers.first(name: .contentType) == "text/vnd.turbo-stream.html; charset=utf-8")
+                #expect(response.headers[.cacheControl] == ["no-store"])
                 let streams = try RenderedTurboStreams(response.body.string)
                 #expect(streams.map(\.action) == ["append"])
                 #expect(streams[0].target == "replies")
@@ -362,6 +375,20 @@ struct TurboStreamOutcomeTests {
         }
     }
 
+    @Test("a Get returning a stream answers 200 with no-store for the stream Accept")
+    func getReturningAStreamIsNoStore() async throws {
+        try await withShoutApp { app, _ in
+            let browser = try await formTokenBrowser(app.testing())
+            try await app.testing().test(.GET, "/shout_stream", headers: browser.turboStreamHeaders) {
+                response in
+                #expect(response.status == .ok)
+                #expect(response.headers.contentType == .turboStream)
+                #expect(response.headers[.cacheControl] == ["no-store"])
+                #expect(response.body.string == shoutedStream)
+            }
+        }
+    }
+
     @Test("a stream with no streams answers 200 with an empty body")
     func emptyStreamListAnswersAnEmptyBody() async throws {
         try await withShoutApp { app, _ in
@@ -371,6 +398,7 @@ struct TurboStreamOutcomeTests {
                 #expect(response.status == .ok)
                 #expect(
                     response.headers.first(name: .contentType) == "text/vnd.turbo-stream.html; charset=utf-8")
+                #expect(response.headers[.cacheControl] == ["no-store"])
                 #expect(response.body.readableBytes == 0)
                 let streams = try RenderedTurboStreams(response.body.string)
                 #expect(streams.isEmpty)

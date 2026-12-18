@@ -656,10 +656,12 @@ private key).
   `text/vnd.turbo-stream.html` (Turbo sends it with every non-GET form) gets
   200 with the streams, success or failure (`.replace("comment_form",
   CommentForm(…errors…))`); every other request gets exactly the
-  `.redirect` 303. Only `TurboStream.append(_:_:)`, `.replace(_:_:)` and
-  `.remove(_:)` (no `<template>`; it reads back from `RenderedTurboStreams`
-  with an empty `html`, so tell it from an empty append by `action`);
-  the target is the `id` the page's template wrote. Stream components, not
+  `.redirect` 303. The 200 carries `Cache-Control: no-store` (a write action
+  returning `FormOutcome` cannot set response headers itself). Only
+  `TurboStream.append(_:_:)`, `.replace(_:_:)` and `.remove(_:)` (no
+  `<template>`; it reads back from `RenderedTurboStreams` with an empty
+  `html`, so tell it from an empty append by `action`); the target is the
+  `id` the page's template wrote. Stream components, not
   pages: a template with `@layout` renders its layout inside `<template>`.
   Streamed templates get the request's form token and asset paths and an
   empty `context.flash`; `notice:`/`alert:` are for the redirect only (the
@@ -833,7 +835,9 @@ json: { error: }`, Rails 8 `rate_limit`.
     `.stream` action send `browser.turboStreamHeaders` (Turbo's exact
     `Accept`) and read the body with `RenderedTurboStreams(res.body.string)`
     — `streams.map(\.action)`, `streams[0].target`, `streams[0].html` — and
-    check `res.headers.contentType == .turboStream`; `browser.headers` on
+    check `res.headers.contentType == .turboStream`; a test of a
+    secret-bearing stream answer also checks
+    `res.headers[.cacheControl] == ["no-store"]`; `browser.headers` on
     the same request covers the JavaScript-off 303.
 - Passwords: Vapor's `req.password.async` directly — there is no Cumulus
   password wrapper. In `configure.swift`:
