@@ -133,6 +133,94 @@ struct AttachmentStoreTests {
         }
     }
 
+    @Test("read returns a public original's bytes, from a job's store and a request's")
+    func readReturnsTheBytes() async throws {
+        try await withApp { app in
+            try app.cumulus.attachments.configureTemporaryRoot()
+            let stored = try await app.cumulus.attachments.store(
+                Data(TestImages.webp), filename: "a.webp", accepting: .images)
+            #expect(try await app.cumulus.attachments.read(stored) == Data(TestImages.webp))
+            app.get("read", ":key") { req async throws -> Response in
+                let key = try #require(AttachmentKey(try req.parameters.require("key")))
+                let attachment = CumulusCore.Attachment(
+                    key: key, filename: "a.webp", contentType: .webp, byteSize: 0)
+                let bytes = try await req.attachments.read(attachment)
+                return Response(status: .ok, body: .init(data: bytes ?? Data()))
+            }
+            try await app.testing().test(.GET, "/read/\(stored.key)") { response in
+                #expect(Data(buffer: response.body) == Data(TestImages.webp))
+            }
+        }
+    }
+
+    @Test("read is nil for an unknown, purged, private or wrong-type key")
+    func readMissingIsNil() async throws {
+        try await withApp { app in
+            let store = app.cumulus.attachments
+            try store.configureTemporaryRoot()
+            let stray = try #require(AttachmentKey("0123456789abcdef0123456789abcdef"))
+            #expect(
+                try await store.read(
+                    CumulusCore.Attachment(key: stray, filename: "a.png", contentType: .png, byteSize: 1))
+                    == nil)
+            let stored = try await store.store(Data(TestImages.png), filename: "a.png", accepting: .images)
+            #expect(
+                try await store.read(
+                    CumulusCore.Attachment(
+                        key: stored.key, filename: "a.jpg", contentType: .jpeg, byteSize: 1))
+                    == nil)
+            await store.purge(stored)
+            #expect(try await store.read(stored) == nil)
+            let secret = try await store.storePrivate(Data([1, 2, 3]), filename: "a.png", contentType: .png)
+            #expect(
+                try await store.read(
+                    CumulusCore.Attachment(key: secret.key, filename: "a.png", contentType: .png, byteSize: 3)
+                )
+                    == nil)
+        }
+    }
+
+    @Test(
+        "read before configure is notConfigured; a directory, a FIFO or an unreadable original is readFailed")
+    func readFailuresAreTyped() async throws {
+        try await withApp { app in
+            let store = app.cumulus.attachments
+            let stray = try #require(AttachmentKey("0123456789abcdef0123456789abcdef"))
+            let attachment = CumulusCore.Attachment(
+                key: stray, filename: "a.png", contentType: .png, byteSize: 1)
+            await #expect(throws: AttachmentError.notConfigured) { try await store.read(attachment) }
+            let root = try store.configureTemporaryRoot()
+            let key = stray.description
+            let original = root + "public/\(key.prefix(2))/\(key.dropFirst(2).prefix(2))/\(key)/original.png"
+            try FileManager.default.createDirectory(atPath: original, withIntermediateDirectories: true)
+            let error = await #expect(throws: AttachmentError.self) { try await store.read(attachment) }
+            #expect(error == .readFailed(path: original, reason: "not a regular file"))
+            #expect(error?.description.contains(original) == true)
+
+            // A FIFO is refused without waiting for a writer (`O_NONBLOCK`).
+            try FileManager.default.removeItem(atPath: original)
+            #expect(mkfifo(original, 0o600) == 0)
+            let fifo = await #expect(throws: AttachmentError.self) { try await store.read(attachment) }
+            #expect(fifo == .readFailed(path: original, reason: "not a regular file"))
+            try FileManager.default.removeItem(atPath: original)
+
+            // An unreadable file is a failure, not `nil`. Root reads a mode
+            // 000 file anyway (the Linux container runs as root), so the row
+            // only means something for another user.
+            let stored = try await store.store(Data(TestImages.png), filename: "a.png", accepting: .images)
+            let storedKey = stored.key.description
+            let storedPath =
+                root
+                + "public/\(storedKey.prefix(2))/\(storedKey.dropFirst(2).prefix(2))/\(storedKey)/original.png"
+            #expect(chmod(storedPath, 0) == 0)
+            defer { _ = chmod(storedPath, 0o600) }
+            if geteuid() != 0 {
+                let denied = await #expect(throws: AttachmentError.self) { try await store.read(stored) }
+                #expect(denied == .readFailed(path: storedPath, reason: String(cString: strerror(EACCES))))
+            }
+        }
+    }
+
     @Test("purge removes the key's directory and leaves the shards; nil and a missing key do nothing")
     func purge() async throws {
         try await withApp { app in

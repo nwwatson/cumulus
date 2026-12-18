@@ -38,7 +38,8 @@ import Vapor
 /// partial file is ever under `public/` or `private/`. Directories are made
 /// mode `0700` and files `0600`. The file calls are direct POSIX calls on
 /// the calling task, as the multipart reader's are: storing a large `Data`
-/// blocks one thread for the write.
+/// blocks one thread for the write, and ``read(_:)`` blocks one for the
+/// read.
 public struct AttachmentStore: Sendable {
     /// The application whose storage this is.
     public let application: Application
@@ -211,6 +212,53 @@ public struct AttachmentStore: Sendable {
     public func exists(_ attachment: Attachment) async -> Bool {
         guard let configuration else { return false }
         return Self.isRegularFile(configuration.layout.publicOriginal(attachment.key, attachment.contentType))
+    }
+
+    /// The bytes of `attachment`'s public original, or `nil` when it is not
+    /// on disk (ADR 0091): a key nothing was stored under, a purged key, a
+    /// private file's key, or a `contentType` that is not the stored one.
+    /// In each of those cases ``exists(_:)`` is `false` too, but the reverse
+    /// does not hold: anything at the path that is not a regular file (a
+    /// directory, a FIFO) throws rather than reading as `nil`, because only
+    /// something writing under the root by hand can put it there. A variant
+    /// is never read. No `Request` is
+    /// needed, so a job reads through `app.cumulus.attachments`.
+    ///
+    /// Rails analogue: `blob.download` with no block. Where it differs: a
+    /// missing file is `nil`, not `ActiveStorage::FileNotFoundError`, and
+    /// the whole file is read into memory. Throws
+    /// ``AttachmentError/notConfigured`` before `configure`, and
+    /// ``AttachmentError/readFailed(path:reason:)`` for any other failure.
+    ///
+    /// ```swift
+    /// guard let bytes = try await job.application.cumulus.attachments.read(image) else {
+    ///     job.logger.warning("Skipping missing file for attachment \(image.key)")
+    ///     continue
+    /// }
+    /// ```
+    public func read(_ attachment: Attachment) async throws -> Data? {
+        let path = try layout().publicOriginal(attachment.key, attachment.contentType)
+        let descriptor = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK)
+        guard descriptor >= 0 else {
+            let code = errno
+            if code == ENOENT || code == ENOTDIR { return nil }
+            throw AttachmentError.readFailed(path: path, reason: String(cString: strerror(code)))
+        }
+        // `O_NONBLOCK` keeps the open from waiting on a FIFO's writer; the
+        // `fstat` below then refuses it. A regular file ignores the flag.
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var status = stat()
+        guard fstat(descriptor, &status) == 0 else {
+            throw AttachmentError.readFailed(path: path, reason: String(cString: strerror(errno)))
+        }
+        guard (status.st_mode & S_IFMT) == S_IFREG else {
+            throw AttachmentError.readFailed(path: path, reason: "not a regular file")
+        }
+        do {
+            return try handle.readToEnd() ?? Data()
+        } catch {
+            throw AttachmentError.readFailed(path: path, reason: "\(error)")
+        }
     }
 
     /// Streams a private file to the browser as a download, without reading
