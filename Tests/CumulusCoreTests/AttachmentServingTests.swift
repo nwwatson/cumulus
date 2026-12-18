@@ -38,7 +38,7 @@ struct AttachmentServingTests {
     ) async throws {
         let fake = try FakeVips()
         defer { fake.remove() }
-        try fake.write(.copy())
+        try await fake.write(.copy())
         let app = try await Application.make(environment)
         do {
             let root = try app.cumulus.attachments.configureTemporaryRoot(variants: ServingVariant.self)
@@ -236,7 +236,7 @@ struct AttachmentServingTests {
             let original = DiskLayout(root: root).publicOriginal(image.key, .gif)
             // The availability check runs between the original's `stat` and
             // its open: the fake's `--version` is the purge.
-            try fake.write(.versionFailsRemoving(path: original))
+            try await fake.write(.versionFailsRemoving(path: original))
             try await app.testing().test(.GET, image.url(ServingVariant.wide).description) { response in
                 #expect(response.status == .notFound)
                 #expect(response.body.readableBytes == 0)
@@ -260,7 +260,7 @@ struct AttachmentServingTests {
             // The build succeeds and renames a link into place that names
             // nothing there: what a purge between the build and the open
             // leaves the middleware to find.
-            try fake.write(.danglingOutput)
+            try await fake.write(.danglingOutput)
             try await app.testing().test(.GET, image.url(ServingVariant.thumb).description) { response in
                 #expect(response.status == .notFound)
                 #expect(response.body.readableBytes == 0)
