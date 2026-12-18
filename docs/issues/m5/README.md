@@ -436,7 +436,8 @@ Already folded into the facts above and into the drafts:
 - [x] #444 (17-port-categories-admin-and-tag-picker) — nwwatson/prose-swift#52
 - [x] #445 (18-port-pages-admin) — nwwatson/prose-swift#39
 - [x] #446 (19-port-navigation-items) — nwwatson/prose-swift#53
-- [ ] #522 — Chore: `Request.form` doc comment still says Drafts cannot hold arrays (found in #446)
+- [x] #522 — Chore: `Request.form` doc comment still says Drafts cannot hold arrays (found in #446)
+- [ ] #575 — Gap: `req.form` splits a `key[]` value on a raw `,` or `|` (Vapor's default `arraySeparators`; found reviewing #522)
 - [x] #451 (24-port-editor-layout-preview-and-drawer) — nwwatson/prose-swift#48
 - [x] #251 — mobile admin sidebar (closed by 24's PR) — nwwatson/prose-swift#48
 - [ ] #452 (25-port-x-and-youtube-embeds)
@@ -455,7 +456,8 @@ Already folded into the facts above and into the drafts:
 - [x] prose-swift: the `uploads` volume moves to `/app/storage` (#437's criterion). #448 turned storage on after `FileMiddleware`, and the `Dockerfile` creates `/app/storage` with no volume yet; #450 remounts the `uploads` volume at `/app/storage` and moves `configure` above `FileMiddleware` (backup in #477) — nwwatson/prose-swift#59
 - [x] #438 (11-risk-image-variants-with-vips) — the `vips` variant builder; probe and numbers in `docs/demos/m5/image-variants/`; spellings and results in ADR 0084
 - [x] prose-swift: the runtime image adds `libvips-tools` and the README documents `brew install vips` (#438's finding; carried by #450) — nwwatson/prose-swift#59
-- [ ] #529 — Gap: a generated app logs every boot refusal twice (Vapor's `execute()` already reports it; found by #438's probe)
+- [x] #529 — Gap: a generated app logs every boot refusal twice (Vapor's `execute()` already reports it; found by #438's probe)
+- [ ] prose-swift: drop the second `report` in `app/Entrypoint.swift`'s `execute()` catch, as #529 did in the template (#529's follow-up) — nwwatson/prose-swift#67
 - [ ] #530 — Chore: MultipartRequestTests' `nameFree` check fails by chance (the stem "ada" is hex; found running #438's suite)
 - [ ] #531 — Chore: Linux test runs can fail with ETXTBSY when a test runs a script it just wrote (DevRunnerTests, FakeVips; found running #438's suite in noble)
 - [x] #535 — Gap: a slow-failing variant build holds build slots and the slot wait has no deadline (found reviewing #532; ADR 0084 amended 2026-12-16)
@@ -466,6 +468,7 @@ Already folded into the facts above and into the drafts:
 - [x] #527 — Gap: `RenderedForm` reads an upload form (found planning #450; blocks the forms of #450, #447, #448, #449; #526 is a duplicate) — ADR 0085 accepted
 - [x] #537 — Gap: a template cannot name `Attachment` in its header (found building #450) — ADR 0086
 - [x] #548 — Gap: `FormOutcome` cannot redirect back to the `Referer` (found planning #471; blocks the "back" half of #471) — ADR 0089
+- [x] #568 — Gap: `TurboStream.remove` (ADR 0063 decision 1; found planning #466; blocks #466)
 - [x] #439 (12-core-json-and-bearer-auth) — ADR 0070 built; spellings in ADR 0081
 - [ ] prose-swift: `app/models/Session.swift:40` records `req.clientIP` instead of `req.remoteAddress?.ipAddress`, as `cumulus g auth` now does (follow-up from #439) — nwwatson/prose-swift#51
 - [x] #440 (13-core-websocket-turbo-streams)
@@ -493,6 +496,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #546 — Port: expand body attachments in pages, the feed and newsletter mail (follow-up from #450)
 - [ ] #554 — Attachments: a stale whole-document save can write back an image an upload just purged (the ADR 0069 sample; found in #450's review; `defaultOGImage`, `email.headerLogo`, `Identity.avatar`)
 - [ ] #255 — the Lexxy editor (after 10, 16, 25)
+- [x] #567 — Gap: CumulusTesting clears `RateLimit` windows and sets its clock (`app.cumulus.rateLimits`; found planning #463; blocks #463 and #464) — ADR 0090
 - [ ] #463 (36-port-rest-api-v1)
 - [ ] #465 (38-port-passkeys)
 - [x] #471 (44-port-reader-handles) — nwwatson/prose-swift#65
@@ -500,7 +504,8 @@ Already folded into the facts above and into the drafts:
 
 **Wave 4: money.**
 - [x] #457 (30-design-stripe-integration) — ADR 0083; nwwatson/prose-swift#55
-- [ ] #458 (31-port-membership-tiers-and-stripe-sync)
+- [x] #458 (31-port-membership-tiers-and-stripe-sync) — nwwatson/prose-swift#60
+- [ ] #549 — prose-swift: Stripe create calls send no `Idempotency-Key`; a retried tier sync after a lost answer can leave an orphan product or price (found planning #458)
 - [ ] #459 (32-port-public-memberships-checkout-and-portal)
 - [ ] #460 (33-port-stripe-webhook-and-daily-sync)
 - [ ] #461 (34-port-memberships-admin-comps-and-revenue)
@@ -516,14 +521,17 @@ Already folded into the facts above and into the drafts:
 - [x] #473 (46-port-activitypub-actor-and-inbox) — nwwatson/prose-swift#61 (phase A, merged), #63 (phase B, merged), #64 (phase C, merged); Mastodon manual check pending a public https host (#477)
 - [ ] #550 — Gap: routing cannot choose a route by request header (found by #473; interim app filter in prose-swift)
 - [ ] #474 (47-port-activitypub-post-federation)
+- [x] #563 — shrink the prose-swift test suite's Mongo footprint — nwwatson/prose-swift#66
 
 **Wave 6: production.**
 - [ ] #346 — MongoKitten upstream report (any time)
+- [x] #564 — persistent Linux build cache (bin/linux-check)
 - [ ] #254 — `parameterize`: triage into or out of M5
 - [x] #388 — fresh database answers 500 (blocks 51) (prose-swift#37; app-only, no framework gap: public pages fall back to the unsaved default settings)
 - [ ] #477 (51-port-production-deploy)
 - [ ] #478 (52-port-parity-inventory)
 - [ ] #479 (53-m5-demo-first-production-deploy) — run the milestone demo
+- [x] #565 — docs-only fast path for bin/check
 - [ ] Tick epic #22 and close it
 - [ ] Next: PRD §5 has no M6. After the first production deploy, decide what the ladder becomes (a PLAN.md update)
 
@@ -575,7 +583,7 @@ draft with `depends_on` got a `## Blocked By` section. Bodies say
 | 36 | #463 | #439, #462, #437, #483 |
 | 37 | #464 | #462, #463, #450, #483 |
 | 38 | #465 | #439 |
-| 39 | #466 | #433, #440, #447 |
+| 39 | #466 | #433, #440, #447, #568 |
 | 40 | #467 | #466, #450 |
 | 41 | #468 | #441, #370 |
 | 42 | #469 | #442 |

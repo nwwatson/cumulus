@@ -658,7 +658,10 @@ private key).
   CommentForm(…errors…))`); every other request gets exactly the
   `.redirect` 303. The 200 carries `Cache-Control: no-store` (a write action
   returning `FormOutcome` cannot set response headers itself). Only
-  `TurboStream.append(_:_:)` and `.replace(_:_:)`; the target is the `id` the page's template wrote. Stream components, not
+  `TurboStream.append(_:_:)`, `.replace(_:_:)` and `.remove(_:)` (no
+  `<template>`; it reads back from `RenderedTurboStreams` with an empty
+  `html`, so tell it from an empty append by `action`); the target is the
+  `id` the page's template wrote. Stream components, not
   pages: a template with `@layout` renders its layout inside `<template>`.
   Streamed templates get the request's form token and asset paths and an
   empty `context.flash`; `notice:`/`alert:` are for the redirect only (the
@@ -747,7 +750,12 @@ json: { error: }`, Rails 8 `rate_limit`.
   `BeforeFilter` in CumulusData counting per `req.clientIP` and window in
   `cumulus_rate_limits` (shared across processes; `db prepare` creates its
   TTL index). List it **before** the auth filter so unauthenticated
-  requests count. Over the limit is a 429 with `Retry-After`.
+  requests count. Over the limit is a 429 with `Retry-After`. In tests
+  (`.testing` only; the in-memory tester has no client address, so all
+  requests share one bucket): `try await app.cumulus.rateLimits.reset(named:
+  "api")` in a suite's setup (`reset()` for every limiter) and `try await
+  app.cumulus.rateLimits.at(instant) { … }` to fix the limiter's clock; pick
+  an instant whose window ends in the future (ADR 0090).
 - **Client IP:** `req.clientIP` is the peer address unless
   `app.cumulus.trustedProxies = try TrustedProxies("10.0.0.0/8")` names the
   peer; only then is `X-Forwarded-For` walked right to left. Default: no
