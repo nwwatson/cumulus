@@ -441,6 +441,7 @@ Already folded into the facts above and into the drafts:
 - [x] #451 (24-port-editor-layout-preview-and-drawer) — nwwatson/prose-swift#48
 - [x] #251 — mobile admin sidebar (closed by 24's PR) — nwwatson/prose-swift#48
 - [x] #452 (25-port-x-and-youtube-embeds) — nwwatson/prose-swift#74
+- [ ] #605 — Port: re-fetch X/YouTube embeds whose oEmbed fetch came back empty (follow-up from #452's review)
 - [x] #453 (26-port-post-visibility-and-paywall) — nwwatson/prose-swift#47
 - [x] #454 (27-port-page-view-tracking) — nwwatson/prose-swift#43
 - [x] #462 (35-port-api-tokens-admin) — nwwatson/prose-swift#38; `Cache-Control: no-store` waived by the owner, moved to #487
@@ -465,6 +466,8 @@ Already folded into the facts above and into the drafts:
 - [x] #556 — Chore: theSlotQueueDeadlineFires reads the fake's count line before a loaded child writes it (found building #536)
 - [x] #557 — Chore: bootRefusesWithoutVips gives every row a 0.3 s version timeout, which load trips (found building #536)
 - [x] #558 — Gap: a request racing a purge answers 500 instead of 404 (found reviewing #536)
+- [ ] #603 — Queue: a shutdown mid-pass may leave a scheduled job both run and still recorded (QueueSchedulerTests, seen once on master by cumulus#601's stress runs)
+- [ ] #604 — Chore: VariantBuilderTests' `.empty` failed-build case failed once on swift:6.4-noble (found re-gating #594)
 - [ ] #580 — Gap: a private download racing a purge answers 500 (`AttachmentStore.download`; found fixing #558)
 - [ ] #582 — Chore: `hungVipsIsKilled`'s 5 s wall-clock bound trips under gate load (found re-gating #569/#574/#581)
 - [ ] #583 — Chore: QueueWorkerTests' "stop gives up on a job that ignores cancellation" fails under load, claim not released when read (found re-gating #569 and in #570's noble runs)
