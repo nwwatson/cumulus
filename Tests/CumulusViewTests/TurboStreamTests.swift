@@ -54,6 +54,31 @@ struct TurboStreamTests {
         )
     }
 
+    @Test("remove renders a turbo-stream element with no template")
+    func removeRendersWithNoTemplate() {
+        #expect(
+            rendered(.remove("ai-empty-state"))
+                == #"<turbo-stream action="remove" target="ai-empty-state"></turbo-stream>"#
+        )
+    }
+
+    @Test("remove's target is attribute-escaped")
+    func removeTargetIsAttributeEscaped() {
+        #expect(
+            rendered(.remove(#"a"b<c&d"#))
+                == #"<turbo-stream action="remove" target="a&quot;b&lt;c&amp;d"></turbo-stream>"#
+        )
+    }
+
+    @Test("a remove and an append render back to back, in order")
+    func removeRendersInOrderWithOthers() {
+        #expect(
+            rendered(.remove("e"), .append("a", Row(text: "1")))
+                == #"<turbo-stream action="remove" target="e"></turbo-stream>"#
+                + #"<turbo-stream action="append" target="a"><template><li>1</li></template></turbo-stream>"#
+        )
+    }
+
     @Test("the template's markup is written raw, and a value it escaped stays escaped once")
     func templateHTMLIsWrittenRaw() {
         let html = rendered(.replace("t", Row(text: "a<b & c")))
