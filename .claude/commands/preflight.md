@@ -7,6 +7,10 @@ Run the repo's verification gate from the root:
    order: a guard that refuses to proceed if `CUMULUS_UPDATE_GOLDENS` is
    set, `swift format lint --strict --recursive Sources Tests Plugins`,
    `swift build --build-tests`, `swift test --skip-build`.
+   A docs-only diff (only `docs/` outside `docs/cli/`, `.claude/`, root
+   `CLAUDE.md` or `README.md`) takes the fast path: the guard only, then
+   "Gate passed (docs-only fast path…)". Say so in the report and name the
+   paths it listed. `CUMULUS_FULL_GATE=1 bin/check` forces the full gate.
 2. If the lint step fails: run
    `swift format --in-place --recursive Sources Tests Plugins`, review
    the resulting diff, and run `bin/check` again.

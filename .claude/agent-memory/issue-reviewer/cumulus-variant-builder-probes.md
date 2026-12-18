@@ -118,3 +118,27 @@ the instant between a builder's rename and its take-back.
   "no line names the other specs" instead.
 - A timeout test that must act between the child's start and its timeout
   (purge, then expect a mapped outcome) is a wall-clock race at 1 s.
+
+## PR #569 (#556, #557, #530 — flaky-test bundle)
+
+Reviewed 2026-12-17 as a read-only code review (no build, no gate): one
+Blocking, and it was formatting.
+
+**Why:** test-only PRs that lengthen string literals or add a parameter
+slip past the 110-column limit, and `bin/check` stops at
+`swift format lint --strict` before any test runs.
+
+**How to apply:**
+
+- Run `swift format lint --strict <changed files>` on every PR, even when
+  told not to build. It is read-only and takes seconds. Lint the
+  `git show origin/master:<file>` copies with `--configuration
+  .swift-format` to prove the warnings are new.
+- Grading a "no child ran" filter over the fake's `count` file: it is
+  sound only for specs not in `hangOn` (their child finishes and writes
+  the line before the outcome returns). A positive filter
+  (`contains(spec).isEmpty`) passes vacuously if the spec string drifts;
+  the negated form fails loudly. Ask for a later `count == 1` on the same
+  string when the test builds that variant afterwards.
+- `count == N` after a `hangOn` child is the fault class; after `.hold`
+  or an exited child it is fine.

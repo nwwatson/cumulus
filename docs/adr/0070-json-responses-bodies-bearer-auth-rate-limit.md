@@ -920,6 +920,10 @@ Group(before: RateLimit(60, per: .seconds(60), name: "mcp"), RequireAPIToken(), 
 - No framework change. #469 (outgoing webhooks) may reuse it for a
   signing secret.
 
+  *Amended 2026-12-17 (#487): the stream answer carries
+  `Cache-Control: no-store`, set by `FormOutcome.stream` for every stream
+  answer (ADR 0063 decision 2).*
+
 *Rejected:*
 - **A short-lived server-side reveal record** (bound to the session,
   deleted on first read). It stores the raw secret, if briefly, in every

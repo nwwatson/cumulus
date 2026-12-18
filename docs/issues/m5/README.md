@@ -436,14 +436,15 @@ Already folded into the facts above and into the drafts:
 - [x] #444 (17-port-categories-admin-and-tag-picker) — nwwatson/prose-swift#52
 - [x] #445 (18-port-pages-admin) — nwwatson/prose-swift#39
 - [x] #446 (19-port-navigation-items) — nwwatson/prose-swift#53
-- [ ] #522 — Chore: `Request.form` doc comment still says Drafts cannot hold arrays (found in #446)
+- [x] #522 — Chore: `Request.form` doc comment still says Drafts cannot hold arrays (found in #446)
+- [ ] #575 — Gap: `req.form` splits a `key[]` value on a raw `,` or `|` (Vapor's default `arraySeparators`; found reviewing #522)
 - [x] #451 (24-port-editor-layout-preview-and-drawer) — nwwatson/prose-swift#48
 - [x] #251 — mobile admin sidebar (closed by 24's PR) — nwwatson/prose-swift#48
 - [ ] #452 (25-port-x-and-youtube-embeds)
 - [x] #453 (26-port-post-visibility-and-paywall) — nwwatson/prose-swift#47
 - [x] #454 (27-port-page-view-tracking) — nwwatson/prose-swift#43
 - [x] #462 (35-port-api-tokens-admin) — nwwatson/prose-swift#38; `Cache-Control: no-store` waived by the owner, moved to #487
-- [ ] #487 — Gap: a write action's Turbo Stream answer cannot carry `Cache-Control: no-store` (found in #462)
+- [ ] #487 — Gap: a write action's Turbo Stream answer cannot carry `Cache-Control: no-store` (found in #462) — framework half done (every `.stream` 200 answers `no-store`); open for the prose-swift assertion (its second criterion) — nwwatson/prose-swift#68
 - [x] #483 (57-port-writers-edit-only-their-own-posts) (before 36, 37) — nwwatson/prose-swift#42; #456, #450, #466, #467 now cite it
 - [x] #475 (48-port-comment-replies-and-reply-mail) — nwwatson/prose-swift#40
 
@@ -455,14 +456,18 @@ Already folded into the facts above and into the drafts:
 - [x] prose-swift: the `uploads` volume moves to `/app/storage` (#437's criterion). #448 turned storage on after `FileMiddleware`, and the `Dockerfile` creates `/app/storage` with no volume yet; #450 remounts the `uploads` volume at `/app/storage` and moves `configure` above `FileMiddleware` (backup in #477) — nwwatson/prose-swift#59
 - [x] #438 (11-risk-image-variants-with-vips) — the `vips` variant builder; probe and numbers in `docs/demos/m5/image-variants/`; spellings and results in ADR 0084
 - [x] prose-swift: the runtime image adds `libvips-tools` and the README documents `brew install vips` (#438's finding; carried by #450) — nwwatson/prose-swift#59
-- [ ] #529 — Gap: a generated app logs every boot refusal twice (Vapor's `execute()` already reports it; found by #438's probe)
-- [ ] #530 — Chore: MultipartRequestTests' `nameFree` check fails by chance (the stem "ada" is hex; found running #438's suite)
+- [x] #529 — Gap: a generated app logs every boot refusal twice (Vapor's `execute()` already reports it; found by #438's probe)
+- [ ] prose-swift: drop the second `report` in `app/Entrypoint.swift`'s `execute()` catch, as #529 did in the template (#529's follow-up) — nwwatson/prose-swift#67
+- [x] #530 — Chore: MultipartRequestTests' `nameFree` check fails by chance (the stem "ada" is hex; found running #438's suite)
 - [ ] #531 — Chore: Linux test runs can fail with ETXTBSY when a test runs a script it just wrote (DevRunnerTests, FakeVips; found running #438's suite in noble)
 - [x] #535 — Gap: a slow-failing variant build holds build slots and the slot wait has no deadline (found reviewing #532; ADR 0084 amended 2026-12-16)
 - [x] #536 — Gap: a purge racing a variant's first build leaves the variant served without its original (found reviewing #532; ADR 0084 amended 2026-12-17)
-- [ ] #556 — Chore: theSlotQueueDeadlineFires reads the fake's count line before a loaded child writes it (found building #536)
-- [ ] #557 — Chore: bootRefusesWithoutVips gives every row a 0.3 s version timeout, which load trips (found building #536)
-- [ ] #558 — Gap: a request racing a purge answers 500 instead of 404 (found reviewing #536)
+- [x] #556 — Chore: theSlotQueueDeadlineFires reads the fake's count line before a loaded child writes it (found building #536)
+- [x] #557 — Chore: bootRefusesWithoutVips gives every row a 0.3 s version timeout, which load trips (found building #536)
+- [x] #558 — Gap: a request racing a purge answers 500 instead of 404 (found reviewing #536)
+- [ ] #580 — Gap: a private download racing a purge answers 500 (`AttachmentStore.download`; found fixing #558)
+- [ ] #582 — Chore: `hungVipsIsKilled`'s 5 s wall-clock bound trips under gate load (found re-gating #569/#574/#581)
+- [ ] #583 — Chore: QueueWorkerTests' "stop gives up on a job that ignores cancellation" fails under load, claim not released when read (found re-gating #569 and in #570's noble runs)
 - [x] #527 — Gap: `RenderedForm` reads an upload form (found planning #450; blocks the forms of #450, #447, #448, #449; #526 is a duplicate) — ADR 0085 accepted
 - [x] #537 — Gap: a template cannot name `Attachment` in its header (found building #450) — ADR 0086
 - [x] #548 — Gap: `FormOutcome` cannot redirect back to the `Referer` (found planning #471; blocks the "back" half of #471) — ADR 0089
@@ -519,14 +524,17 @@ Already folded into the facts above and into the drafts:
 - [x] #473 (46-port-activitypub-actor-and-inbox) — nwwatson/prose-swift#61 (phase A, merged), #63 (phase B, merged), #64 (phase C, merged); Mastodon manual check pending a public https host (#477)
 - [ ] #550 — Gap: routing cannot choose a route by request header (found by #473; interim app filter in prose-swift)
 - [ ] #474 (47-port-activitypub-post-federation)
+- [x] #563 — shrink the prose-swift test suite's Mongo footprint — nwwatson/prose-swift#66
 
 **Wave 6: production.**
 - [ ] #346 — MongoKitten upstream report (any time)
+- [x] #564 — persistent Linux build cache (bin/linux-check)
 - [ ] #254 — `parameterize`: triage into or out of M5
 - [x] #388 — fresh database answers 500 (blocks 51) (prose-swift#37; app-only, no framework gap: public pages fall back to the unsaved default settings)
 - [ ] #477 (51-port-production-deploy)
 - [ ] #478 (52-port-parity-inventory)
 - [ ] #479 (53-m5-demo-first-production-deploy) — run the milestone demo
+- [x] #565 — docs-only fast path for bin/check
 - [ ] Tick epic #22 and close it
 - [ ] Next: PRD §5 has no M6. After the first production deploy, decide what the ladder becomes (a PLAN.md update)
 
