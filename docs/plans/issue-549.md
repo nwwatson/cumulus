@@ -461,3 +461,29 @@ No golden files, generators or framework tests are involved.
 low — two small source edits, one computed property, tests on an existing
 stub and docs; it stays low only with OD1's recommended answer, and becomes
 medium if the owner picks rotation.
+
+## Amendment 2026-12-18: review fixes (owner-approved)
+
+The review on nwwatson/prose-swift#78 found nothing blocking. The owner
+asked for its three non-blocking findings to be fixed before merge:
+
+1. **N1, prose-swift `README.md` (sync paragraph, "The badge stays; …").**
+   The recovery after a saved `500` depends on which create failed. For the
+   product: change the tier's name or description, or save it again after
+   a day. For the price: change its price, currency or interval, or save
+   it again after a day. Say both. Check that the doc comment on
+   `SyncMembershipTierJob` and the "Idempotency" section of
+   `StripeClient` do not give the wrong recovery either.
+2. **N2, cumulus `docs/adr/0083-stripe-integration-is-app-code.md`, "Out of
+   scope".** Add a dated italic note after the bullet that lists
+   "idempotency keys", in the same form as the other two notes:
+   *Amended 2026-12-18 (#549): the two create calls now send one; see
+   above.* Do not rewrite the accepted text.
+3. **N3, prose-swift `Tests/AppTests/SyncMembershipTierJobTests.swift`,
+   `retryAfterLostPrice`.** Pin that the price create's key starts with
+   `"membership-tier-" + <the tier's id hex> + "-"`, as
+   `retryAfterLostProduct` does for the product. A constant scope in the
+   job must then fail this test.
+
+The nit about duplicated tests in `StripeClientTests` is left as is.
+Re-run all three gates on the new head.
