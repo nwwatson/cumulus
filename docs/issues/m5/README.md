@@ -516,7 +516,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #461 (34-port-memberships-admin-comps-and-revenue)
 
 **Wave 5: integrations.**
-- [ ] #464 (37-port-mcp-endpoint)
+- [x] #464 (37-port-mcp-endpoint) — nwwatson/prose-swift#76
 - [x] #466 (39-port-ai-chat) — nwwatson/prose-swift#72
 - [ ] #467 (40-port-ai-featured-images)
 - [x] #370 — Mail custom metadata (before 41)
