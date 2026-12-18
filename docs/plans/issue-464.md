@@ -738,3 +738,12 @@ Other rows of the table come from the same `call`, for example
 `params: { name: "get_post", arguments: {} }`. A tool body that needs a
 database (anything past argument checking) cannot run here; those
 answers come from reading `app/services/mcp/tools/*.rb`.
+
+## Amendment: review fixes (owner, 2026-12-18)
+
+The review of prose-swift#76 (comment 7843531586) found nothing blocking. The owner chose to fix two non-blocking findings before the PRs leave draft:
+
+- **N1, the 12 MiB claim.** `README.md` (`## MCP`) and `app/config/mcp_routes.swift` say a 12 MiB image fits as base64. It does not: 12 MiB encodes to exactly 16,777,216 base64 characters, so the JSON-RPC envelope is over the 16 MiB limit (413). Reword both to the truth: an image up to about 12 MiB of base64 text (about 9 MiB of image bytes) fits; the request body, envelope included, is capped at 16 MiB. Make the size test's name and comment say the same, and add one row pinning that 12 MiB of image bytes, base64-encoded, is a 413.
+- **N2, `set_featured_image` and webhooks.** Today it writes `featuredImage` with a targeted `updateAll`, so a published post sends no `post.updated` webhook and keeps its `updatedAt`. Make it change the image the way the admin does: through the post's save path with `updatedAt` bumped and the same webhook emission as the admin's featured-image change (find the admin code and reuse it; do not invent a second emission path). The lookup stays `Post.editable(by:)`. Tests: a published post's image change through MCP emits one `post.updated` and bumps `updatedAt`; a draft's emits none. If #474's federation is not on master, add no federation call (the image is not a federated field).
+
+Gates afterwards: macOS `bin/check`, Linux (through the coordinator's slot; `bin/linux-check` is now `swift:6.4-noble`), `bin/demo-m1`, all on the same head.
