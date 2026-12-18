@@ -1,5 +1,36 @@
 # Issue #472: Port: reading list — bookmarks in localStorage or the account, JSON endpoints and the import on sign-in
 
+## Amendment 2026-12-17: review fixes
+
+The owner asked for three "should fix" items from the review (prose-swift#69, comment 7826835295) to be
+fixed before the PR is marked ready. The rest of the plan is unchanged. Do these in the prose-swift
+worktree, on branch `issue-472-reading-list`, as one new commit:
+
+1. **The import's millisecond stamps** (`app/models/Identity+ReadingList.swift`, `importReadingList`).
+   - **Problem:** `Double(nowMillis - position) / 1000` is not exact in binary. BSON stores a `Date` as
+     whole milliseconds by truncating, so from 2038-01-19 neighbouring stamps can land on the same
+     millisecond and lose the list order.
+   - **Fix:** build each stamp from the middle of its millisecond, `(Double(ms) + 0.5) / 1000`, so the
+     truncation always gives `ms`. Keep the 1 ms spacing.
+   - **Test:** first find the exact conversion the BSON encoder uses for `Date` in `../cumulus`'s
+     checkouts. Add a pure test that, for a run of millisecond values in 2026 and in mid-2038, the
+     stamp goes through that same conversion back to the same millisecond. If the stamp is built in a
+     small static helper, the test can call it.
+2. **Bound the import** (`importReadingList`, or the imports controller before it).
+   - After removing repeated ids, keep only the first `ReadingListItem.maxItems` (500), newest first
+     as the browser sends them, before any query. The browser's own list never needs more.
+   - Say so in the doc comment and in the README's reading-list paragraph.
+   - **Test:** an import of 600 distinct ids (500 unknown first, then real live ones) stores nothing,
+     and is answered normally, not as an error.
+3. **Test the three untested card sites.** Add a markup test that `GET /authors/<handle>`,
+   `/tags/<slug>` and `/categories/<slug>` each render a `BookmarkButton` for a listed post: the
+   bookmark controller, `hidden`, `aria-pressed="false"` and that post's hex id. Follow the existing
+   reading-list view or request tests and the seed fixtures they use.
+
+Then run `swift format`, build, and run the touched suites only (`ReadingListItemTests`,
+`ReadingListTests`, `ReadingListViewTests` and the suite the new test lands in). The full gate is run
+separately.
+
 ## Where the work happens
 
 - **Code:** the prose-swift worktree
