@@ -767,3 +767,13 @@ thin controllers, two components and one short script, all on patterns
 already in the port (`AdminTagsController`, `StripeClient`, `StubClient`);
 the weight is in the URL tables, the provider-failure cases and the six
 shared pins, and there is no framework work.
+
+## Review fixes (2026-12-18, owner-approved)
+
+The review of prose-swift#74 at `f7f5e4a` found nothing blocking. The owner asked for three of its non-blocking items before merge:
+
+1. **X host check and backslash URLs.** `XPost.normalizedURL` (`app/models/XPost.swift`) accepts `https://evil.example\@x.com/a`: Foundation reports the host as `x.com`, but a browser follows the fallback link to `evil.example`. Refuse any input that, after trimming, contains a `\`, whitespace or an ASCII control character, before parsing. Add these cases to `EmbedURLTests`' refused table: the backslash form, an inner space, a tab and a `%`-free control character. Check that the README's "http(s) on `x.com`" sentence stays true. YouTube's id grammar already refuses these characters, so `YouTubeVideo` needs no change. Assert that with one table row.
+2. **The redirect wording.** `OEmbed.fetch`'s doc comment (`app/services/OEmbed.swift`) and the README's paste-embeds section say a non-200 stores the record empty and that redirects are not asked for. The shared client follows up to 5 redirects by default, so in production a provider's 301 is followed and its final answer decoded. Make the comment and the README say that. The code stays as it is, because the endpoints are the providers' final hosts, chosen by the app and never by input.
+3. **The ledger tick.** In `docs/issues/m5/README.md`, #452's line gains ` — nwwatson/prose-swift#74`, as its siblings have. This goes in the cumulus ledger PR (#596), not prose-swift.
+
+All three gates re-run on the new prose-swift head.

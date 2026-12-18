@@ -440,7 +440,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #575 — Gap: `req.form` splits a `key[]` value on a raw `,` or `|` (Vapor's default `arraySeparators`; found reviewing #522)
 - [x] #451 (24-port-editor-layout-preview-and-drawer) — nwwatson/prose-swift#48
 - [x] #251 — mobile admin sidebar (closed by 24's PR) — nwwatson/prose-swift#48
-- [x] #452 (25-port-x-and-youtube-embeds)
+- [x] #452 (25-port-x-and-youtube-embeds) — nwwatson/prose-swift#74
 - [x] #453 (26-port-post-visibility-and-paywall) — nwwatson/prose-swift#47
 - [x] #454 (27-port-page-view-tracking) — nwwatson/prose-swift#43
 - [x] #462 (35-port-api-tokens-admin) — nwwatson/prose-swift#38; `Cache-Control: no-store` waived by the owner, moved to #487
