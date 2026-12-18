@@ -150,3 +150,4 @@
 - [Gate fast-path probes](cumulus-gate-fast-path-probes.md) — #565 (#572) no Blocking; throwaway-repo probe loop for bin/check's path classifier, fail-closed inputs, local opt-outs that slip through.
 - [Linux check probes](cumulus-linux-check-probes.md) — #564 (#577) no Blocking; no-container recipe for the embedded sync, the lock race and two sync gaps, what to re-check.
 - [TurboStream action probes](cumulus-turbo-stream-action-probes.md) — #578 (#568 `remove`) clean; vendored Turbo as oracle, ADR 0063 "same rendering" trap, master-throws row check.
+- [AI chat port probes](cumulus-ai-chat-port-probes.md) — #466 (prose-swift #72) code clean, process Blocking only; follow escaped text into markdown.js, AHC deadline, empty-field-as-nil.
