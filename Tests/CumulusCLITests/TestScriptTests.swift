@@ -1,6 +1,5 @@
 import CumulusTestSubprocess
 import Foundation
-import Synchronization
 import Testing
 
 @Suite("TestScript (#531)")
@@ -82,42 +81,15 @@ struct TestScriptTests {
         }
     }
 
-    @Test(
-        "a script runs at once while other threads spawn",
-        .enabled(
-            if: ProcessInfo.processInfo.environment["CUMULUS_SPAWN_STRESS"] == "1",
-            "set CUMULUS_SPAWN_STRESS=1 to run the spawn stress"))
-    func aScriptRunsAtOnceWhileOtherThreadsSpawn() async throws {
-        let directory = try Self.temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let stop = Mutex(false)
-        defer { stop.withLock { $0 = true } }
-        for _ in 0..<8 {
-            Thread.detachNewThread {
-                while !stop.withLock({ $0 }) {
-                    let semaphore = DispatchSemaphore(value: 0)
-                    let process = Process()
-                    process.executableURL = URL(fileURLWithPath: "/usr/bin/true")
-                    process.terminationHandler = { _ in semaphore.signal() }
-                    do {
-                        try process.run()
-                        semaphore.wait()
-                    } catch {}
-                }
-            }
-        }
-        var failures = 0
-        var firstBad: String?
-        for round in 0..<300 {
-            let url = directory.appending(path: "script-\(round)")
-            try await TestScript.write("#!/bin/sh\nexit 0\n", to: url)
-            let result = try await TestSubprocess.run([url.path])
-            if result.status != 0 {
-                failures += 1
-                if firstBad == nil { firstBad = result.output }
-            }
-        }
-        stop.withLock { $0 = true }
-        #expect(failures == 0, "first bad output: \(firstBad ?? "")")
-    }
+    // No spawn stress (#588). An opt-in test that ran scripts while other
+    // threads spawned children passed against the pre-#531 in-process writer
+    // too. Tuned in swift:6.4-noble, eight spawner threads with up to 16
+    // 50 ms children in flight each, the in-process writer hit ETXTBSY about
+    // once in a few hundred rounds, at irregular points: a mutant
+    // `TestScript` that writes in-process failed 2 of 5 runs, and a 300-round
+    // in-process control arm missed in 1 of 5. A test that cannot fail
+    // reliably against the fault it guards proves nothing, so there is none.
+    // `TestScript` rests on its structure, not on a timing test: this process
+    // never opens a script for writing (see its doc comment). The tests
+    // above pin its contract: the bytes, mode 0755, and a new inode per write.
 }

@@ -245,18 +245,33 @@ struct BroadcastsTests {
     @Test("the keepalive is 15 s by default, and streams.keepaliveInterval reaches the route's stream")
     func keepaliveIntervalReachesStream() async throws {
         #expect(ServerSentEvents.defaultKeepaliveInterval == .seconds(15))
-        try await withStreamApp { app in
-            #expect(app.cumulus.streams.keepaliveInterval == .seconds(15))
-            app.cumulus.streams.keepaliveInterval = .milliseconds(5)
-            let responses = try await openStreams(app, ["/live/streams?s=" + (try token(app, ["alpha"]))]) {
-                // The in-memory body is read only once the stream ends, so
-                // there is nothing to poll: wait out twenty intervals.
-                try await Task.sleep(for: .milliseconds(100))
+        // The in-memory body is read only once the stream ends, so there is
+        // no keepalive to wait on while it is open. Under load a fixed 100 ms
+        // window can pass before the keepalive task first runs (#589), so
+        // each round opens a stream on a fresh app (closing the broker is
+        // final) for a longer window, until one carries a keepalive. Every
+        // window, and all of them together (8.5 s), stay under the 15 s
+        // default, so a keepalive in any round can only come from the 5 ms
+        // setting.
+        var response: StreamResponse?
+        for window: Duration in [
+            .milliseconds(100), .milliseconds(400), .milliseconds(1600), .milliseconds(6400),
+        ] {
+            try await withStreamApp { app in
+                #expect(app.cumulus.streams.keepaliveInterval == .seconds(15))
+                app.cumulus.streams.keepaliveInterval = .milliseconds(5)
+                let responses = try await openStreams(app, ["/live/streams?s=" + (try token(app, ["alpha"]))])
+                {
+                    try await Task.sleep(for: window)
+                }
+                response = responses[0]
             }
-            #expect(responses[0].status == .ok)
-            #expect(responses[0].parsed.comments >= 1)
-            #expect(responses[0].body.contains("\n\n:\n\n"))
+            if let response, response.parsed.comments >= 1 { break }
         }
+        let last = try #require(response)
+        #expect(last.status == .ok)
+        #expect(last.parsed.comments >= 1)
+        #expect(last.body.contains("\n\n:\n\n"))
     }
 
     @Test("record() with no names traps, as subscription(to:) does")

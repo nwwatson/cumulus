@@ -116,29 +116,25 @@ struct VariantBuilderTests {
 
     @Test("a hung vips is killed at the timeout: 503, nothing left, and the server keeps answering")
     func hungVipsIsKilled() async throws {
-        try await withFake(.hang, timeout: .milliseconds(500)) { app, root, fake in
+        // No wall-clock bound (#582): the 503 together with the remembered
+        // timeout in the builder's load is what proves the timeout fired,
+        // rather than the child finishing. The 2 s timeout only has to
+        // outlast the fake's first line, which records its pid.
+        try await withFake(.hang, timeout: .seconds(2)) { app, root, fake in
             let image = try await storePNG(app)
             let url = image.url(BuilderVariant.a).description
-            let started = ContinuousClock.now
             let hung = Task { try await app.testing().sendRequest(.GET, url).status }
             // While the child hangs, the original is served.
-            while !fake.exists("pid"), ContinuousClock.now - started < .seconds(5) {
-                try await Task.sleep(for: .milliseconds(20))
-            }
+            try #require(await waitFor("the fake recorded its pid") { fake.exists("pid") })
             #expect(try await app.testing().sendRequest(.GET, image.url.description).status == .ok)
             #expect(try await hung.value == .serviceUnavailable)
-            #expect(ContinuousClock.now - started < .seconds(5))
+            let builder = try #require(app.cumulus.attachments.configuration).builder
+            let load = await builder.load
+            #expect(load == (0, 0, 0, 1), "\(load)")
 
             let pid = try #require(fake.lines("pid").first.flatMap { pid_t($0) })
-            var gone = false
-            for _ in 0..<100 {
-                if kill(pid, 0) == -1, errno == ESRCH {
-                    gone = true
-                    break
-                }
-                try await Task.sleep(for: .milliseconds(20))
-            }
-            #expect(gone, "pid \(pid) still exists")
+            let gone = try await waitFor("pid \(pid) is gone") { kill(pid, 0) == -1 && errno == ESRCH }
+            #expect(gone)
             #expect(try keyDirectoryContents(root, image.key) == ["original.png"])
             #expect(scratchContents(root) == [])
         }
