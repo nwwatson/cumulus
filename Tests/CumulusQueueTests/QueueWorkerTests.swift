@@ -462,6 +462,21 @@ struct QueueWorkerTests {
             #expect(elapsed >= .milliseconds(800))
             #expect(served.logs.entries(.error, containing: "the worker did not stop within").count == 1)
 
+            // The loop writes the release after the grace, and `stop()` gives
+            // up at grace + margin whether or not that write has been
+            // acknowledged (its documented limit). Under load the write can
+            // land after `stop()` returns (#583), so wait for the warning the
+            // loop logs once MongoDB has acknowledged it, with the job still
+            // held by the gate.
+            try #require(
+                await eventually(within: .seconds(60), "the stubborn job's release was acknowledged") {
+                    !served.logs.entries(
+                        .warning, containing: "released to run again without using an attempt"
+                    )
+                    .isEmpty
+                })
+            #expect(gate(token).inFlight == 1)
+
             let raw = try await db.mongo[JobRecord.collection].find().drain()
             #expect(raw.count == 1)
             #expect(raw.first?["state"] as? String == "ready")

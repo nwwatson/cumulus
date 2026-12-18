@@ -1,5 +1,6 @@
 import CumulusTestSubprocess
 import Foundation
+import Testing
 
 @testable import CumulusCore
 
@@ -171,8 +172,10 @@ struct FakeVips {
                 rm -f "$D/running.$$"
                 """
         case .hang:
+            prologue = """
+                echo $$ > "\(directory)/pid"
+                """
             action = """
-                echo $$ > "$D/pid"
                 exec /bin/sleep 600
                 """
         case .hangOn(let specs):
@@ -280,6 +283,23 @@ extension AttachmentStore {
                 versionTimeout: .seconds(5), slotWait: slotWait, retryAfterTimeout: retryAfterTimeout,
                 rememberedTimeouts: rememberedTimeouts))
     }
+}
+
+/// Polls `condition` every 20 ms until it holds, recording an issue and
+/// returning `false` when `within` passes first. The limit is a generous
+/// ceiling for a loaded host, not a bound under test (#582).
+func waitFor(
+    within limit: Duration = .seconds(60), _ comment: Comment,
+    sourceLocation: SourceLocation = #_sourceLocation, _ condition: () async throws -> Bool
+) async throws -> Bool {
+    let deadline = ContinuousClock.now.advanced(by: limit)
+    while ContinuousClock.now < deadline {
+        if try await condition() { return true }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    if try await condition() { return true }
+    Issue.record("timed out after \(limit): \(comment)", sourceLocation: sourceLocation)
+    return false
 }
 
 /// The files in the key directory of `key` under `root`, sorted.

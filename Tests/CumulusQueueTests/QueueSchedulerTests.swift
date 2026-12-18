@@ -47,13 +47,19 @@ private func setRecurringValidator(_ validator: Document, on db: Database) async
     ).assertOK()
 }
 
-/// Waits until `scheduler` has finished more than `count` passes.
+/// Waits until `scheduler` has finished more than `count` passes, ending
+/// the test when it has not within 30 s: the steps after a pass depend on
+/// what it wrote (#592). Under gate load a startup pass has taken over 10 s.
 private func passes(
     _ scheduler: RecurringScheduler, beyond count: Int, sourceLocation: SourceLocation = #_sourceLocation
 ) async throws {
-    try await eventually("the scheduler finished a pass", sourceLocation: sourceLocation) {
-        scheduler.passesCompleted > count
-    }
+    try #require(
+        await eventually(
+            within: .seconds(30), "the scheduler finished a pass", sourceLocation: sourceLocation
+        ) {
+            scheduler.passesCompleted > count
+        },
+        sourceLocation: sourceLocation)
 }
 
 /// Waits until `worker` has issued two more claims — enough time for a job
@@ -384,15 +390,24 @@ struct QueueSchedulerTests {
             try await served.app.startup()
             let scheduler = try #require(served.app.cumulus.queue.scheduler)
             try await passes(scheduler, beyond: 0)
+            // `collMod` needs the collection, which the startup pass creates
+            // when it records the schedule (#592): wait for that record
+            // rather than assume the pass that finished was the one that
+            // wrote it.
+            try #require(
+                await eventually(within: .seconds(30), "the startup pass recorded the schedule") {
+                    try await recurringCount(db) == 1
+                })
 
             // The server refuses every claim — a validator `lastRunAt` cannot
             // meet. Not `db.close()`: the test needs the server to refuse and
             // then accept again, and a closed database never comes back.
             try await setRecurringValidator(["lastRunAt": ["$type": "string"] as Document], on: db)
             clock.set(seconds(60))
-            try await eventually("two failed passes were logged") {
-                served.logs.entries(.error, containing: "recurring scheduler pass failed").count >= 2
-            }
+            try #require(
+                await eventually(within: .seconds(30), "two failed passes were logged") {
+                    served.logs.entries(.error, containing: "recurring scheduler pass failed").count >= 2
+                })
             let failures = served.logs.entries(.error, containing: "recurring scheduler pass failed")
             #expect(failures.allSatisfy { $0.message.contains("trying again in") })
             #expect(failures.allSatisfy { $0.message.contains("RecordingJob everyMinute") })
@@ -400,7 +415,9 @@ struct QueueSchedulerTests {
             #expect(try await lastRunAt(schedule.key, on: db) == t0)
 
             try await setRecurringValidator([:], on: db)
-            try await eventually("the tick ran once the server accepted the claim") { runs(token).count == 1 }
+            try await eventually(within: .seconds(30), "the tick ran once the server accepted the claim") {
+                runs(token).count == 1
+            }
             #expect(try await lastRunAt(schedule.key, on: db) == seconds(60))
             try await served.app.asyncShutdown()
         }
