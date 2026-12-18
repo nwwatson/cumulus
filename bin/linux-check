@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Opt-in Linux proof with a persistent build cache (#564). NOT part of
 # bin/check and never run by it: it needs a Docker daemon and, cold, a
-# multi-minute `swift:6.2-noble` build. Portable to macOS's bash 3.2 — no
+# multi-minute `swift:6.4-noble` build. Portable to macOS's bash 3.2 — no
 # `timeout(1)`, no `date +%N`, no `sed -i`, no associative arrays.
 #
 # Usage:
@@ -11,7 +11,7 @@
 #
 # Runs `swift build --build-tests`, then the test command (default
 # `swift test --skip-build`; everything after `--` replaces it), inside a
-# `swift:6.2-noble` container. Without --app it checks the cumulus checkout
+# `swift:6.4-noble` container (IMAGE below). Without --app it checks the cumulus checkout
 # this script lives in (or the one --cumulus names). With --app <dir> it
 # checks that app, built against the cumulus checkout; the app's
 # Package.swift must depend on cumulus as `path: "../cumulus"`.
@@ -48,12 +48,13 @@
 # THIS run created, from the EXIT trap; nothing is ever removed by name alone
 # or killed by pattern. The test container runs with
 # `--add-host host.docker.internal:host-gateway` so the Mongo address resolves
-# on a Linux host too (harmless under Docker Desktop). If the build starts
-# failing with a module-version error after the image was re-pulled, run with
-# --clean (or --drop).
+# on a Linux host too (harmless under Docker Desktop). A volume whose .build
+# came from another toolchain (IMAGE changed, or the image was re-pulled)
+# drops it before building (#593); --clean (or --drop) still starts over.
 set -euo pipefail
 
-IMAGE="swift:6.2-noble"
+# The one place the Linux toolchain is named (#593).
+IMAGE="swift:6.4-noble"
 LABEL="cumulus.linux-check.path"
 
 die() {
@@ -334,6 +335,17 @@ jobs="$1"
 shift
 times=/tmp/linux-check-times
 : >"$times"
+# A .build from another toolchain fails with module-version errors, so the
+# volume remembers which `swift --version` built it and drops every .build
+# when that changes (an IMAGE change, or a re-pull to a new patch release).
+stamp=/work/.linux-check-toolchain
+have="$(cat "$stamp" 2>/dev/null || true)"
+want="$(swift --version 2>/dev/null)"
+if [ "$have" != "$want" ]; then
+  [ -z "$have" ] || echo "toolchain changed; dropping /work/*/.build"
+  rm -rf /work/cumulus/.build /work/app/.build
+  printf '%s' "$want" >"$stamp"
+fi
 build=(swift build --build-tests)
 [ -z "$jobs" ] || build+=(-j "$jobs")
 echo "== build =="

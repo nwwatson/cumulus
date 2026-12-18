@@ -12,7 +12,7 @@
 #     --build-arg CUMULUS_PATH=../<dir> .
 FROM scratch AS cumulus
 
-FROM swift:6.2-noble AS build
+FROM swift:6.4-noble AS build
 WORKDIR /build
 
 COPY . .
