@@ -515,7 +515,7 @@ Already folded into the facts above and into the drafts:
 **Wave 4: money.**
 - [x] #457 (30-design-stripe-integration) — ADR 0083; nwwatson/prose-swift#55
 - [x] #458 (31-port-membership-tiers-and-stripe-sync) — nwwatson/prose-swift#60
-- [ ] #549 — prose-swift: Stripe create calls send no `Idempotency-Key`; a retried tier sync after a lost answer can leave an orphan product or price (found planning #458)
+- [x] #549 — prose-swift: Stripe create calls send no `Idempotency-Key`; a retried tier sync after a lost answer can leave an orphan product or price (found planning #458)
 - [ ] #459 (32-port-public-memberships-checkout-and-portal)
 - [ ] #460 (33-port-stripe-webhook-and-daily-sync)
 - [ ] #461 (34-port-memberships-admin-comps-and-revenue)

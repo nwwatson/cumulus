@@ -147,6 +147,11 @@ func configureStripe(_ app: Application, environment: (String) -> String? = { En
   id is encoded the same way as one path segment.
 - No idempotency key and no retry: Prose has neither, and the jobs that call
   this are already safe to run twice (ADR 0040 decision 4).
+  *Amended 2026-12-18 (#549): `createProduct` and `createPrice` now send an
+  `Idempotency-Key` made of the tier's id and a SHA-256 of the request, so a
+  queue retry after a lost answer gets the object Stripe already made. "Safe
+  to run twice" did not hold for a lost answer. The session calls still send
+  none. See docs/plans/issue-549.md.*
 
 ## Decisions
 
@@ -257,8 +262,10 @@ func configureStripe(_ app: Application, environment: (String) -> String? = { En
      keys. Controllers and jobs in #458–#461 are tested through it, with no
      production-only seam such as a `baseURL`. The fixtures in
      `Tests/AppTests/Fixtures/stripe/` are Stripe's answers at the pin.
-   - The tests pin what the port owns: method, URL, the three headers, the
-     exact form bytes, decoding and the error texts. The wire is Vapor's.
+   - The tests pin what the port owns: method, URL, the three headers
+     *(amended 2026-12-18, #549: and `Idempotency-Key` on the two create
+     calls)*, the exact form bytes, decoding and the error texts. The wire
+     is Vapor's.
    - ADR 0074's stub server is not used: that client calls AsyncHTTPClient
      directly, so a server was its only seam; this one goes through Vapor's
      `Client`, which has a provider hook. A shared outbound-HTTP stub in
