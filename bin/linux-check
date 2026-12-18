@@ -29,14 +29,14 @@
 #
 # Knobs (env vars, all optional):
 #   CUMULUS_LINUX_MEMORY  --memory for the container (default 4g)
-#   CUMULUS_LINUX_JOBS    `-j N` for `swift build` (digits only; default 4,
-#                         because a cold cumulus build at SwiftPM's default
-#                         of one job per CPU was OOM-killed at 4g on a
-#                         10-CPU VM; set it empty for SwiftPM's default;
-#                         on Swift 6.4, which compiles swift-syntax from
-#                         source on Linux, -j 4 at 4g was OOM-killed once
-#                         with five Mongo containers sharing the VM and
-#                         -j 2 was not, #593)
+#   CUMULUS_LINUX_JOBS    `-j N` for `swift build` (digits only; default 2;
+#                         set it empty for SwiftPM's default of one job per
+#                         CPU). A cold build at that default was OOM-killed
+#                         at 4g on a 10-CPU VM (#564); on Swift 6.4, which
+#                         compiles swift-syntax from source on Linux, -j 4
+#                         at 4g was OOM-killed too while other sessions'
+#                         Mongo containers shared the VM, and -j 2 was not
+#                         (cold build 291 s, #593)
 #   CUMULUS_*             every other CUMULUS_* variable is passed through;
 #                         CUMULUS_TEST_MONGO_URL has localhost/127.0.0.1
 #                         rewritten to host.docker.internal (unset means
@@ -118,7 +118,7 @@ fi
 [ "$CLEAN" = 0 ] || [ "$DROP" = 0 ] || die "--clean and --drop cannot be combined"
 
 MEMORY="${CUMULUS_LINUX_MEMORY:-4g}"
-JOBS="${CUMULUS_LINUX_JOBS-4}"
+JOBS="${CUMULUS_LINUX_JOBS-2}"
 case "$JOBS" in
   *[!0-9]*) die "CUMULUS_LINUX_JOBS must be digits only; got '$JOBS'" ;;
 esac
