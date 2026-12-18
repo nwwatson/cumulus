@@ -127,11 +127,12 @@ echo "== cumulus new hello =="
 grep -q "path: \"../$CHECKOUT\"" "$SCRATCH/hello/Package.swift" || fail "Package.swift does not point at ../$CHECKOUT"
 
 # #194 regression fixture: the route shape that hung swift-frontend's
-# release (whole-module) build on swift:6.2-noble. `static let` routes whose
-# actions return `some AsyncResponseEncodable` and are passed to
-# `Resources`' optional `@Sendable` function parameters make SILGen build a
-# function-conversion thunk inside a lazy global initializer. The opaque
-# type must be generic, as `render(_:)`'s `Rendered<Page>` is: an action
+# release (whole-module) build on swift:6.2-noble; 6.4 builds it (#593).
+# `static let` routes whose actions return `some AsyncResponseEncodable`
+# and are passed to `Resources`' optional `@Sendable` function parameters
+# make SILGen build a function-conversion thunk inside a lazy global
+# initializer. The opaque type must be generic, as `render(_:)`'s
+# `Rendered<Page>` is: an action
 # returning `String` builds fine. The template's own routes lack the shape,
 # so it is added here and the image build below (the template Dockerfile's
 # release `swift build`) is the check.
