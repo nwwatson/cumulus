@@ -361,6 +361,10 @@ of 0069 (lazy, a CLI child, bounded, coalesced) is unchanged.
   `stat` when the purge lands can still be answered with the file, or fail
   with a 500 when Vapor's own `stat` or open finds the file gone; that is
   true of the original too, and #558 tracks it.
+
+  *Amended 2026-12-17 (#558): the middleware opens a served file once and
+  streams from that descriptor, so the 500 is gone; see the amendment at the
+  end.*
 - **The disk guarantee: write, then look.** The purge unlinks every type's
   original (not only the stored `contentType`'s: a rebuilt `Attachment` may
   carry a wrong one), then lists the directory and unlinks what it lists
@@ -417,3 +421,74 @@ of 0069 (lazy, a CLI child, bounded, coalesced) is unchanged.
 - **Not measured:** nothing was run against real vips for this amendment.
   The behaviour is the builder's own and is proven with the fake vips, on
   macOS and in `swift:6.2-noble`.
+
+## Amendment, 2026-12-17 (#558): a served file is opened once
+
+Found reviewing #536. The serving guarantee above left one residual: a
+request already past the middleware's `stat` when a purge lands. The
+middleware handed the *path* to Vapor's `request.fileio.asyncStreamFile(at:)`
+(Vapor 4.122.1, `Utilities/FileIO.swift:485-590`), which did two more things
+by path. It `stat`ed the file again and, finding nothing, threw a bare
+`Abort(.internalServerError)`: the 500 page and a log line (window W1). Then,
+inside the body closure, which runs only once the 200 head with its
+`Content-Length` has gone out, it opened the file by name; a failure there
+cut the body partway (window W2, the longer one). A purge from any process
+could land in either.
+
+- **The fix: open once, stream from that descriptor.** `OpenedFile`
+  (internal to CumulusCore) `open(2)`s the file with `O_RDONLY | O_CLOEXEC |
+  O_NONBLOCK`, `fstat(2)`s the descriptor, builds the headers from that
+  `fstat`, and streams the body with `pread(2)` in 128 KiB chunks on the
+  application's blocking thread pool (`threadPool.runIfActive`), as Vapor
+  read before. Its `deinit` closes the descriptor and nothing else does, so
+  a response dropped in any way (a `HEAD`, a response an outer middleware
+  replaces, a client gone before the write) closes it. `O_CLOEXEC` keeps it
+  out of a `vips` child spawned meanwhile (#531); `O_NONBLOCK` does nothing
+  for a regular file and keeps the open from hanging on a FIFO, which the
+  old `stat`-first check refused.
+- **Two outcomes, no third.** A file removed before the open is a 404 with
+  nothing logged (`ENOENT` or `ENOTDIR`; a directory or other non-regular
+  file is a 404 too). A file removed after the open is sent whole with a
+  200: the descriptor still names the inode. Every path that requires its
+  file (an original, the development fallback's original, a variant just
+  built) answers through one function that returns the 404 itself; a
+  variant already on disk is opened once in place of its old `stat`. The
+  serving guarantee is unchanged: the original is still looked for before
+  any variant, and a purge between that look and the variant's open gives a
+  404 or the whole variant, never a 500. Any other open failure (`EMFILE`,
+  `EACCES`, …) stays a logged 500, as it was.
+- **Refused: mapping Vapor's error to a 404.** It could cover W1 (catch,
+  look again, answer 404) but never W2, where the status line is already
+  sent, and it would rest on a bare 500 `Abort` that Vapor throws for a
+  missing file and documents nowhere. Vapor offers no way to stream a
+  descriptor the caller holds (`FileIO.init` is internal; every streaming
+  call takes a path), so CumulusCore builds the response itself.
+- **Refused: NIO's file handles.** `_NIOFileSystem`'s handle (what Vapor
+  uses) traps with `fatalError` in `deinit` when dropped unclosed, which
+  every `HEAD` would do (NIO's response encoder skips the body), and it is
+  an underscored module of a package we do not declare. `NIOFileHandle`
+  traps the same way and its descriptor initialisers are deprecated
+  (warnings are errors here). Plain POSIX cannot trap.
+- **Unchanged:** the ETag (`"<mtime seconds>-<size>"`, Vapor's format byte
+  for byte, so caches from before the deploy still revalidate),
+  `Last-Modified`, the `If-None-Match` 304 with its `Content-Length`, and
+  the headers of 0069 decision 7.
+- **Changed: `Range` is not honoured on `/uploads/`.** A ranged request gets
+  the whole image with a 200 (RFC 9110 lets a server ignore `Range`); Vapor
+  answered one byte range with 206 and a malformed one with 400, but never
+  advertised ranges there (no `Accept-Ranges`), and no ADR or test asked for
+  them. A test pins the 200.
+- **Not changed: `req.attachments.download(_:)`.** Private files have the
+  same check-then-stream shape and the same race with `purge`, and they keep
+  Vapor's `asyncStreamFile` (and its `Range`, which a large export needs).
+  Follow-up: #580, "Gap: a private download racing a purge answers
+  500".
+- **No lock, no cache, no in-flight table** between serving and purging.
+  The open is the existence check.
+- **Not measured:** no timing was taken. The read path is the same chunk
+  size on the same thread pool as Vapor's. The race is proven
+  deterministically with no production seam: a test middleware unlinks the
+  file after the response exists and before its body is read (W2), and a
+  fake `vips --version` unlinks the original inside the development
+  fallback's availability check (between a look and an open). Both failed
+  before the fix (a broken body; a 500 with an `Abort.500` log line).

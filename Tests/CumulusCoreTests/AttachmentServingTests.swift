@@ -223,4 +223,112 @@ struct AttachmentServingTests {
             }
         }
     }
+
+    // MARK: - A request racing a purge (#558, ADR 0084 amended 2026-12-17)
+
+    @Test("an original removed during the fallback's vips check is a 404 with nothing logged")
+    func originalRemovedDuringTheFallbackCheckIs404() async throws {
+        try await withStorage { app, root, fake in
+            let logs = LogRecorder()
+            app.logger = Logger(label: "cumulus.serving.test") { _ in CapturingLogHandler(recorder: logs) }
+            let image = try await app.cumulus.attachments.store(
+                Data(TestImages.gif), filename: "a.gif", accepting: .images)
+            let original = DiskLayout(root: root).publicOriginal(image.key, .gif)
+            // The availability check runs between the original's `stat` and
+            // its open: the fake's `--version` is the purge.
+            try fake.write(.versionFailsRemoving(path: original))
+            try await app.testing().test(.GET, image.url(ServingVariant.wide).description) { response in
+                #expect(response.status == .notFound)
+                #expect(response.body.readableBytes == 0)
+            }
+            #expect(!FileManager.default.fileExists(atPath: original))  // the script ran
+            #expect(logs.errors.isEmpty, "\(logs.errors)")
+            #expect(logs.warnings.isEmpty, "\(logs.warnings)")
+            #expect(fake.lines("count").isEmpty)  // no thumbnail ran
+        }
+    }
+
+    @Test(
+        "a file removed after the response exists and before its body is read is still sent whole",
+        arguments: [false, true])
+    func fileRemovedBeforeTheBodyIsReadIsStillSentWhole(variant: Bool) async throws {
+        try await withStorage { app, root, _ in
+            let logs = LogRecorder()
+            app.logger = Logger(label: "cumulus.serving.test") { _ in CapturingLogHandler(recorder: logs) }
+            let image = try await app.cumulus.attachments.store(
+                Data(TestImages.png), filename: "a.png", accepting: .images)
+            let layout = DiskLayout(root: root)
+            let url: String
+            let file: String
+            let bytes: Data
+            if variant {
+                // What the builder leaves, written by hand: no vips runs.
+                file = layout.publicVariant(image.key, ServingVariant.thumb.transform, .webp)
+                bytes = Data(TestImages.webp)
+                try bytes.write(to: URL(fileURLWithPath: file))
+                url = image.url(ServingVariant.thumb).description
+            } else {
+                file = layout.publicOriginal(image.key, .png)
+                bytes = Data(TestImages.png)
+                url = image.url.description
+            }
+            // Outside `AttachmentMiddleware`: it unlinks the served file once
+            // the response exists, before the tester reads one byte of it.
+            app.middleware.use(UnlinkAfterResponding(path: file), at: .beginning)
+            try await app.testing().test(.GET, url) { response in
+                #expect(response.status == .ok)
+                #expect(Data(response.body.readableBytesView) == bytes)
+            }
+            #expect(!FileManager.default.fileExists(atPath: file))  // the unlink ran
+            #expect(logs.errors.isEmpty, "\(logs.errors)")
+        }
+    }
+
+    @Test("HEAD on an original has GET's status and headers")
+    func headRequestHasTheHeadersAndLeavesNothingOpen() async throws {
+        // The in-memory tester does not strip a HEAD body; that the
+        // descriptor closes when the body is never read is
+        // `OpenedFileTests.droppingItClosesTheDescriptor`.
+        try await withStorage { app, _, _ in
+            let image = try await app.cumulus.attachments.store(
+                Data(TestImages.png), filename: "a.png", accepting: .images)
+            let get = try await app.testing().sendRequest(.GET, image.url.description)
+            let head = try await app.testing().sendRequest(.HEAD, image.url.description)
+            #expect(head.status == .ok)
+            for name: HTTPHeaders.Name in [
+                .contentType, .contentLength, .eTag, .lastModified, .cacheControl, .contentDisposition,
+                "X-Content-Type-Options",
+            ] {
+                #expect(head.headers.first(name: name) != nil, "\(name)")
+                #expect(head.headers.first(name: name) == get.headers.first(name: name), "\(name)")
+            }
+        }
+    }
+
+    @Test("Range is not honoured on /uploads/: the whole image, 200")
+    func rangeIsNotHonoured() async throws {
+        try await withStorage { app, _, _ in
+            let image = try await app.cumulus.attachments.store(
+                Data(TestImages.png), filename: "a.png", accepting: .images)
+            try await app.testing().test(.GET, image.url.description, headers: ["Range": "bytes=0-9"]) {
+                response in
+                #expect(response.status == .ok)
+                #expect(response.headers.first(name: .contentRange) == nil)
+                #expect(Array(response.body.readableBytesView) == TestImages.png)
+            }
+        }
+    }
+}
+
+/// Unlinks `path` after the rest of the chain has answered and before the
+/// body is read: the window in which Vapor used to open the file again.
+private struct UnlinkAfterResponding: AsyncMiddleware {
+    let path: String
+
+    func respond(to request: Request, chainingTo next: any AsyncResponder) async throws -> Response {
+        let response = try await next.respond(to: request)
+        #expect(response.body.buffer == nil)  // a stream, not yet read
+        #expect(unlink(path) == 0)
+        return response
+    }
 }

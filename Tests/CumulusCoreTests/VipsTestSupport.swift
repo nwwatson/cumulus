@@ -102,6 +102,9 @@ struct FakeVips {
         case versionFails
         /// `--version` sleeps 600 s.
         case versionHangs
+        /// `--version` removes `path`, then exits 1: a purge landing inside
+        /// the development fallback's availability check (#558).
+        case versionFailsRemoving(path: String)
 
         var description: String {
             switch self {
@@ -115,6 +118,7 @@ struct FakeVips {
             case .env: "env"
             case .versionFails: "versionFails"
             case .versionHangs: "versionHangs"
+            case .versionFailsRemoving: "versionFailsRemoving"
             }
         }
     }
@@ -141,6 +145,7 @@ struct FakeVips {
         switch mode {
         case .versionFails: version = "exit 1"
         case .versionHangs: version = "exec /bin/sleep 600"
+        case .versionFailsRemoving(let path): version = "/bin/rm -f \"\(path)\"; exit 1"
         default: version = "exit 0"
         }
         let action: String
@@ -208,7 +213,7 @@ struct FakeVips {
             action = """
                 cat "$2" > "$out" && chmod 644 "$out"
                 """
-        case .versionFails, .versionHangs:
+        case .versionFails, .versionHangs, .versionFailsRemoving:
             action = "cat \"$2\" > \"$out\" && chmod 644 \"$out\""
         }
         let script = """
