@@ -500,7 +500,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #554 — Attachments: a stale whole-document save can write back an image an upload just purged (the ADR 0069 sample; found in #450's review; `defaultOGImage`, `email.headerLogo`, `Identity.avatar`)
 - [ ] #255 — the Lexxy editor (after 10, 16, 25)
 - [x] #567 — Gap: CumulusTesting clears `RateLimit` windows and sets its clock (`app.cumulus.rateLimits`; found planning #463; blocks #463 and #464) — ADR 0090
-- [ ] #463 (36-port-rest-api-v1)
+- [x] #463 (36-port-rest-api-v1) — nwwatson/prose-swift#71; rate-limit tests on #567 (ADR 0090)
 - [ ] #465 (38-port-passkeys)
 - [x] #471 (44-port-reader-handles) — nwwatson/prose-swift#65
 - [ ] #472 (45-port-reading-list)
