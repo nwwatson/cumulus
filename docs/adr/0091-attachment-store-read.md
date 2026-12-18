@@ -74,8 +74,6 @@ Where Cumulus differs:
 
 - A missing file is a value, not `ActiveStorage::FileNotFoundError`. The
   optional makes the caller handle the case that Prose rescues.
-- It also keeps app code clear of a `catch .case` pattern on an async path.
-  Swift 6.2 release builds crash on that pattern.
 - A private file cannot be read this way. `download(_:)` remains the only
   way out for one.
 
@@ -85,8 +83,8 @@ Where Cumulus differs:
   `DiskLayout`). It exposes the disk layout, which ADR 0069 keeps private.
   It also lets app code write or remove files outside the store's rules.
 - **Throw `fileNotFound`, as Rails does.** For the one caller a missing
-  file is an expected case, not an error. A throw would push the caller
-  toward the `catch .case` pattern that 6.2 release builds crash on.
+  file is an expected case, not an error, and a throw would make the
+  caller tell it apart from a real failure with a `catch`.
 - **Return an `AsyncSequence` of chunks.** That mirrors `blob.download { }`,
   but the only consumer holds the whole archive in memory. More magic than
   it's worth.

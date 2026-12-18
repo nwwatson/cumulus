@@ -1146,7 +1146,7 @@ try await mailer.digest(subscriber, posts: posts)?.deliverLater(on: req.queue) /
 - **A mail template must not read a `RequestLocal`** (`Current.site`): there
   is no request, and the read traps. Pass what the layout needs as props.
 
-## Attachments (CumulusCore and CumulusData, ADR 0069 and ADR 0082)
+## Attachments (CumulusCore and CumulusData, ADR 0069, ADR 0082 and ADR 0091)
 
 #437 landed Disk storage, public and private attachments, the `/uploads/`
 middleware and `attach`; #438 the `vips` variant builder (ADR 0084). Rails
@@ -1192,6 +1192,9 @@ if try await post.delete(on: req.db) { await req.attachments.purge(post.featured
 export.file = try await job.application.cumulus.attachments.storePrivate(data, filename: "x.zip", contentType: .zip)
 // the admin download, behind its filter: streamed, Content-Disposition: attachment
 return try await req.attachments.download(file)
+
+// a public original's bytes (ADR 0091), e.g. to copy an image into an export
+guard let bytes = try await job.application.cumulus.attachments.read(image) else { continue }  // nil: not on disk
 ```
 
 ```html
@@ -1245,6 +1248,12 @@ return try await req.attachments.download(file)
   app: `FileMiddleware` would serve private files.
 - A rich-text image: `Attachment(rebuiltFrom: reference)` (nil for a bad
   key or type), then `await req.attachments.exists(image)` before rendering.
+- **Reading bytes:** `read(_:) async throws -> Data?` takes a public
+  `Attachment` only and reads the original, never a variant, whole into
+  memory. A file not on disk (stray, purged or private key, wrong type) is
+  `nil`; anything else (unreadable, a directory or FIFO at the path) throws
+  `AttachmentError.readFailed`, and `notConfigured` before `configure`.
+  A private file has no read: `download(_:)` is its only way out.
 - In tests: `try app.cumulus.attachments.configureTemporaryRoot()` (or
   `(variants:)`) — a fresh temp root removed at shutdown. Framework tests
   that build real variants skip without vips (`.enabled(…) { await

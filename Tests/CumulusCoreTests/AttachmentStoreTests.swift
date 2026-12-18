@@ -180,7 +180,8 @@ struct AttachmentStoreTests {
         }
     }
 
-    @Test("read before configure is notConfigured; an original that is not a file is readFailed")
+    @Test(
+        "read before configure is notConfigured; a directory, a FIFO or an unreadable original is readFailed")
     func readFailuresAreTyped() async throws {
         try await withApp { app in
             let store = app.cumulus.attachments
@@ -195,6 +196,28 @@ struct AttachmentStoreTests {
             let error = await #expect(throws: AttachmentError.self) { try await store.read(attachment) }
             #expect(error == .readFailed(path: original, reason: "not a regular file"))
             #expect(error?.description.contains(original) == true)
+
+            // A FIFO is refused without waiting for a writer (`O_NONBLOCK`).
+            try FileManager.default.removeItem(atPath: original)
+            #expect(mkfifo(original, 0o600) == 0)
+            let fifo = await #expect(throws: AttachmentError.self) { try await store.read(attachment) }
+            #expect(fifo == .readFailed(path: original, reason: "not a regular file"))
+            try FileManager.default.removeItem(atPath: original)
+
+            // An unreadable file is a failure, not `nil`. Root reads a mode
+            // 000 file anyway (the Linux container runs as root), so the row
+            // only means something for another user.
+            let stored = try await store.store(Data(TestImages.png), filename: "a.png", accepting: .images)
+            let storedKey = stored.key.description
+            let storedPath =
+                root
+                + "public/\(storedKey.prefix(2))/\(storedKey.dropFirst(2).prefix(2))/\(storedKey)/original.png"
+            #expect(chmod(storedPath, 0) == 0)
+            defer { _ = chmod(storedPath, 0o600) }
+            if geteuid() != 0 {
+                let denied = await #expect(throws: AttachmentError.self) { try await store.read(stored) }
+                #expect(denied == .readFailed(path: storedPath, reason: String(cString: strerror(EACCES))))
+            }
         }
     }
 
