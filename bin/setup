@@ -19,6 +19,7 @@ else
 fi
 
 echo "== Running the verification gate =="
-bin/check
+# A docs-only branch would take the fast path and verify nothing.
+CUMULUS_FULL_GATE=1 bin/check
 
 echo "Setup complete."

@@ -89,7 +89,7 @@
 - [Post ownership port probes](cumulus-post-ownership-port-probes.md) — #483 (prose-swift #42) no Blocking; one all-sites mutant, dead private Mongo = skipped pass, gh check for "siblings cite this" claims.
 - [Admin dashboard port probes](cumulus-admin-dashboard-port-probes.md) — #456 (prose-swift #50) no Blocking; `Post.live` unpinned in top engaged, slug `new` 404s nested dashboard link, query-count read.
 - [Newsletter settings port probes](cumulus-newsletter-settings-port-probes.md) — #448 (prose-swift #57) r1/r2 no Blocking; framework-side upload checks, regex probe, r2 deploy-delta recipe (volume-claim grep, sibling Dockerfile cmp), lost-logo 404 in mail.
-- [Variant builder probes](cumulus-variant-builder-probes.md) — #532/#542/#551 (#536 purge race) no Blocking; purge stress probe, stream-after-purge 500, fake-vips record order.
+- [Variant builder probes](cumulus-variant-builder-probes.md) — #532/#542/#551 no Blocking; #569 flake bundle: strict-lint Blocking, vacuous positive `count` filter.
 - [Site settings port probes](cumulus-site-settings-port-probes.md) — #447 (prose-swift #56) r1 one process Blocking (manual Stimulus check unrecorded), r2 clean; label `for` + click action double-toggles; marker must reach the value-holding struct; stale ignored dev CSS; PR-body-only inherited defect.
 - [RenderedForm upload probes](cumulus-rendered-form-upload-probes.md) — #538 (#527, ADR 0085 multipart + file inputs) no Blocking; shared-decoder parity read, `method` never read, mutant list for the scanner.
 - [Attachment re-export probes](cumulus-attachment-reexport-probes.md) — #541 (#537, ADR 0086 `Attachment`) no Blocking; read-only swiftc wrapper, all-names probe from the template import set, silent shadow beside Testing missing from the ADR.
@@ -117,7 +117,6 @@
 - [Post ownership port probes](cumulus-post-ownership-port-probes.md) — #483 (prose-swift #42) no Blocking; one all-sites mutant, dead private Mongo = skipped pass, gh check for "siblings cite this"…
 - [Admin dashboard port probes](cumulus-admin-dashboard-port-probes.md) — #456 (prose-swift #50) no Blocking; `Post.live` unpinned in top engaged, slug `new` 404s nested dashboard link, query-count…
 - [Newsletter settings port probes](cumulus-newsletter-settings-port-probes.md) — #448 (prose-swift #57) r1/r2 no Blocking; framework-side upload checks, regex probe, r2 deploy-delta recipe…
-- [Variant builder probes](cumulus-variant-builder-probes.md) — #532 (#438, ADR 0084 vips child process) and #542 (#535, slot-wait deadline + timeout memory), both no Blocking; ChildCommand replica…
 - [Site settings port probes](cumulus-site-settings-port-probes.md) — #447 (prose-swift #56) r1 one process Blocking (manual Stimulus check unrecorded), r2 clean; label `for` + click action…
 - [RenderedForm upload probes](cumulus-rendered-form-upload-probes.md) — #538 (#527, ADR 0085 multipart + file inputs) no Blocking; shared-decoder parity read, `method` never read, mutant list for…
 - [Attachment re-export probes](cumulus-attachment-reexport-probes.md) — #541 (#537, ADR 0086 `Attachment`) no Blocking; read-only swiftc wrapper, all-names probe from the template import set, silent…
@@ -134,6 +133,7 @@
 - [Subscriber port probes](cumulus-subscriber-port-probes.md) — prose-swift #19 (#307) one Blocking: production boot needs SENDGRID/MAIL_FROM that compose.yaml lacks; built-binary boot probe; merged-PR diff base; claim predicate unpinned.
 - [Aggregation terminal probes](cumulus-aggregation-terminal-probes.md) — #492 (#480, ADR 0076 date buckets, countDistinct) no Blocking; mongosh pipeline probe instead of mutants, TZ runs, 6.2 overload-replica wording check.
 - [Off-site redirect probes](cumulus-off-site-redirect-probes.md) — #519 (#482, ADR 0077 `FormOutcome.redirect(toExternal:)`) no Blocking; standalone Foundation URL probe for header-injection claims; what #459's review should re-check.
+- [Membership tiers port probes](cumulus-membership-tiers-port-probes.md) — #458 (prose-swift #60) no Blocking; edit-during-sync hole, dead private Mongo = 5 s "pass".
 - [ActivityPub port probes](cumulus-activitypub-port-probes.md) — #473 r1 one Blocking (try?-probing JSON value), r2 clean: hand-parser fuzz, key-id prefix binding.
 - [Redirect-back probes](cumulus-redirect-back-probes.md) — #555 (#548, ADR 0089) no Blocking; replica URL fuzz on both platforms, strict parse makes `\` guard unreachable.
 - [Admin moderation port probes](cumulus-admin-moderation-port-probes.md) — #401 (prose-swift) no Blocking; "Approve" matches the "Approved" tab, hand-built posts leave row forms unpinned, Rails…
@@ -142,3 +142,7 @@
 - [Off-site redirect probes](cumulus-off-site-redirect-probes.md) — #519 (#482, ADR 0077 `FormOutcome.redirect(toExternal:)`) no Blocking; standalone Foundation URL probe for header-injection claims…
 - [Featured image port probes](cumulus-featured-image-port-probes.md) — #450 (prose-swift #59) no Blocking; autosave re-upload churn, any-422 file refusal, ignore lines, restore race.
 - [Reader handles port probes](cumulus-reader-handles-port-probes.md) — #471 (prose-swift #65) no Blocking; two ports adding rules to one model, resume-filter writes on a "read-only" GET.
+- [Test DB lifecycle probes](cumulus-test-db-lifecycle-probes.md) — #563 no Blocking; actor await-loop on a finished Task livelocks; sampler-file checks.
+- [Gate fast-path probes](cumulus-gate-fast-path-probes.md) — #565 (#572) no Blocking; throwaway-repo probe loop for bin/check's path classifier, fail-closed inputs, local opt-outs that slip through.
+- [Linux check probes](cumulus-linux-check-probes.md) — #564 (#577) no Blocking; no-container recipe for the embedded sync, the lock race and two sync gaps, what to re-check.
+- [TurboStream action probes](cumulus-turbo-stream-action-probes.md) — #578 (#568 `remove`) clean; vendored Turbo as oracle, ADR 0063 "same rendering" trap, master-throws row check.

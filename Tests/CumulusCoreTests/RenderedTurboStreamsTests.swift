@@ -41,6 +41,30 @@ struct RenderedTurboStreamsTests {
         #expect(streams.map(\.html) == ["<li>1</li>", "<p>2</p>"])
     }
 
+    @Test("a remove reads back as its action and target, with empty html")
+    func removeReadsBack() throws {
+        let streams = try RenderedTurboStreams(rendered(.remove("ai-empty-state")))
+        #expect(streams.count == 1)
+        #expect(streams[0].action == "remove")
+        #expect(streams[0].target == "ai-empty-state")
+        #expect(streams[0].html == "")
+    }
+
+    @Test("a remove between other streams reads back in order")
+    func removeAmongOthers() throws {
+        let streams = try RenderedTurboStreams(
+            rendered(.append("a", Markup("<li>1</li>")), .remove("e"), .replace("b", Markup("<p>2</p>"))))
+        #expect(streams.map(\.action) == ["append", "remove", "replace"])
+        #expect(streams.map(\.target) == ["a", "e", "b"])
+        #expect(streams.map(\.html) == ["<li>1</li>", "", "<p>2</p>"])
+    }
+
+    @Test("a remove's escaped target is decoded")
+    func removeEscapedTargetIsDecoded() throws {
+        let streams = try RenderedTurboStreams(rendered(.remove(#"a"b<c&d'e>"#)))
+        #expect(streams[0].target == #"a"b<c&d'e>"#)
+    }
+
     @Test("an escaped target is decoded, and the html is returned as written")
     func escapedTargetIsDecoded() throws {
         let streams = try RenderedTurboStreams(rendered(.replace(#"a"b<c&d'e>"#, Markup("<b>a&amp;b</b>"))))
@@ -84,6 +108,10 @@ struct RenderedTurboStreamsTests {
             #"<turbo-stream action="append" target="a"><template><template>x</template></turbo-stream>"#,
             #"<turbo-stream action="append" target="a"#,
             #"<turbo-stream target="a" action="append"><template>x</template></turbo-stream>"#,
+            #"<turbo-stream action="remove" target="a"><template>x</template></turbo-stream>"#,
+            #"<turbo-stream action="append" target="a"></turbo-stream>"#,
+            #"<turbo-stream action="remove" target="a">"#,
+            #"<turbo-stream action="remove" target="a"></turbo-stream>tail"#,
         ])
     func notStreamsThrows(body: String) {
         #expect(throws: (any Error).self) { try RenderedTurboStreams(body) }

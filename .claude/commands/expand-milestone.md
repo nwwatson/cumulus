@@ -1,6 +1,6 @@
 ---
 description: Expand the current milestone's epic into drafted or filed GitHub issues
-argument-hint: [milestone-number 0-5] [draft|file]
+argument-hint: [milestone-number 0-6] [draft|file]
 allowed-tools: Read, Write, Grep, Glob, Bash(gh:*), Bash(ls:*), Bash(git:*), Bash(echo:*), Bash(tr:*), Bash(head:*), Agent
 model: fable
 ---
@@ -18,7 +18,7 @@ model: fable
 
 Expand milestone M$0 into GitHub issues. Mode is `$1`; if `$1` is
 blank, the mode is `draft`. If `$0` is not a milestone number 0–5, stop
-and show usage: `/expand-milestone <0-5> [draft|file]`.
+and show usage: `/expand-milestone <0-6> [draft|file]`.
 
 `draft` writes issue files to `docs/issues/m$0/` for review and files
 nothing. `file` reads those drafts and creates the issues. Always run
