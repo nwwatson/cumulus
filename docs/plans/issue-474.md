@@ -439,3 +439,30 @@ The review of prose-swift#73 (head 1141097) found nothing blocking. The owner ch
   documents where a projection would do. The comment is posted from the orchestrating session.
 
 Re-gate after R1: macOS `bin/check`, Linux (now `swift:6.4-noble` per cumulus#599), `bin/demo-m1`.
+
+## Amendment: integrate with #464 (MCP) after it merged (2026-12-18)
+
+Owner's merge order: #452, then #464, then #474. #464 (prose-swift#76, 3ec6e68) moved the
+REST API's post writes into shared operations in `app/controllers/api/ApiV1+Operations.swift`
+(`createPost`, `updatePost`, `destroyPost`, `publishPost`, `schedulePost`, `unpublishPost`,
+private `statusChanged`), called by both `ApiPostsController` and the MCP tools in
+`app/services/mcp/McpTool+Posts.swift`.
+
+- **I1. Bring master in by merge, not rebase.** Merge `origin/master` (3ec6e68) into
+  `issue-474-ap-federation`; force pushes are not allowed here. The one conflict is in
+  `ApiPostsController.swift`: keep master's thin controller, which calls `ApiV1.*`.
+- **I2. Federation moves into the operations**, beside the existing webhook and mail calls,
+  with the same arguments it had in the controller: `updatePost` → `federate(from: before)`,
+  `destroyPost` → `federateDeleted`, `statusChanged` → `federate(from: previous post)`. That
+  means `statusChanged` takes the whole previous `Post`, as the #474 branch already had it.
+  `createPost` federates only if a create can produce a published post. Check master: if
+  the MCP `create_post` tool can create a published post, call `federate(from: nil)` as
+  the admin does (D2); if both callers create drafts only, add a comment saying so.
+  `ApiPostsController` keeps no federation calls of its own. MCP `set_featured_image`
+  needs no call, since the featured image is not a federated field (D1).
+- **I3. Tests.** The REST federation test from #474 must still pass unchanged. Add one MCP
+  test: an MCP `publish_post` call on a draft enqueues exactly one `.create`
+  `FederatePostJob`. Follow the MCP test suites' existing harness. The test carries
+  `.testDatabases`.
+- Re-gate all three on the merged head. cumulus#595 also takes a merge of master, not a
+  rebase.
