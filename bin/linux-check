@@ -41,11 +41,16 @@
 #
 # A cold build may print `Internal Error: dataCorrupted ... "Corrupted JSON"`
 # from the @Model macro plugin; that line is harmless (ADR 0017) and is not
-# filtered. The container is named after its volume, which is the lock: a
-# second run refuses while one is live. Cleanup is `docker rm -f <that exact
-# name>` from the EXIT trap; nothing is ever killed by pattern. If the build
-# starts failing with a module-version error after the image was re-pulled,
-# run with --clean (or --drop).
+# filtered. The lock is a placeholder container named after the volume,
+# taken atomically with `docker create --name` BEFORE anything is synced, so
+# two runs started together cannot both proceed: the loser refuses and leaves
+# the winner's container alone. Cleanup is `docker rm -f` of the container ids
+# THIS run created, from the EXIT trap; nothing is ever removed by name alone
+# or killed by pattern. The test container runs with
+# `--add-host host.docker.internal:host-gateway` so the Mongo address resolves
+# on a Linux host too (harmless under Docker Desktop). If the build starts
+# failing with a module-version error after the image was re-pulled, run with
+# --clean (or --drop).
 set -euo pipefail
 
 IMAGE="swift:6.2-noble"
@@ -168,8 +173,45 @@ if [ "$DROP" = 1 ]; then
   exit 0
 fi
 
-# The container name is the lock.
-if docker container inspect "$VOLUME" >/dev/null 2>&1; then
+SYNC_T="-"
+BUILD_T="-"
+TEST_T="-"
+LOCK_ID=""
+RUN_ID=""
+TIMES="$(mktemp "${TMPDIR:-/tmp}/linux-check-times.XXXXXX")"
+
+cleanup() {
+  status=$?
+  set +e
+  if [ -n "$RUN_ID" ]; then
+    docker cp "$RUN_ID:/tmp/linux-check-times" "$TIMES" >/dev/null 2>&1
+    oom="$(docker inspect --format '{{.State.OOMKilled}}' "$RUN_ID" 2>/dev/null)"
+    docker rm -f "$RUN_ID" >/dev/null 2>&1
+    if [ "$oom" = true ]; then
+      echo "linux-check: the container was OOM-killed at --memory $MEMORY; a killed compiler reads as a build error. Raise CUMULUS_LINUX_MEMORY or lower CUMULUS_LINUX_JOBS." >&2
+    fi
+    for kv in $(cat "$TIMES" 2>/dev/null); do
+      case "$kv" in
+        build=*) BUILD_T="${kv#build=}" ;;
+        test=*) TEST_T="${kv#test=}" ;;
+      esac
+    done
+  fi
+  [ -z "$LOCK_ID" ] || docker rm -f "$LOCK_ID" >/dev/null 2>&1
+  rm -f "$TIMES"
+  echo "linux-check: $STATE volume=$VOLUME sync=${SYNC_T}s build=${BUILD_T}s test=${TEST_T}s"
+  exit "$status"
+}
+STATE=-
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+# The lock: a placeholder container named after the volume. `docker create
+# --name` is atomic, so exactly one of two simultaneous runs gets it; the
+# loser dies here, before syncing or cleaning anything, and its trap holds no
+# id, so the winner's container is never touched.
+if ! LOCK_ID="$(docker create --name "$VOLUME" --label "$LABEL.lock=1" "$IMAGE" true 2>/dev/null)"; then
+  LOCK_ID=""
   die "a container named $VOLUME exists (another run, or a leftover); if it is a leftover: docker rm -f $VOLUME"
 fi
 
@@ -186,36 +228,6 @@ else
   docker volume create --label "$LABEL=$PRIMARY" "$VOLUME" >/dev/null
 fi
 
-SYNC_T="-"
-BUILD_T="-"
-TEST_T="-"
-STARTED=0
-TIMES="$(mktemp "${TMPDIR:-/tmp}/linux-check-times.XXXXXX")"
-
-cleanup() {
-  status=$?
-  set +e
-  if [ "$STARTED" = 1 ]; then
-    docker cp "$VOLUME:/tmp/linux-check-times" "$TIMES" >/dev/null 2>&1
-    oom="$(docker inspect --format '{{.State.OOMKilled}}' "$VOLUME" 2>/dev/null)"
-    docker rm -f "$VOLUME" >/dev/null 2>&1
-    if [ "$oom" = true ]; then
-      echo "linux-check: the container was OOM-killed at --memory $MEMORY; a killed compiler reads as a build error. Raise CUMULUS_LINUX_MEMORY or lower CUMULUS_LINUX_JOBS." >&2
-    fi
-    for kv in $(cat "$TIMES" 2>/dev/null); do
-      case "$kv" in
-        build=*) BUILD_T="${kv#build=}" ;;
-        test=*) TEST_T="${kv#test=}" ;;
-      esac
-    done
-  fi
-  rm -f "$TIMES"
-  echo "linux-check: $STATE volume=$VOLUME sync=${SYNC_T}s build=${BUILD_T}s test=${TEST_T}s"
-  exit "$status"
-}
-trap cleanup EXIT
-trap 'exit 130' INT TERM
-
 read -r -d '' SYNC <<'EOF' || true
 set -eu
 dest="$1"
@@ -225,10 +237,26 @@ tar -xf - -C "$stage"
 mkdir -p "$dest"
 copied=0
 deleted=0
+last_parent=""
 cd "$stage"
 while IFS= read -r -d '' f; do
   s="$stage/$f"
   d="$dest/$f"
+  parent="$(dirname "$f")"
+  if [ "$parent" != "$last_parent" ]; then
+    # An ancestor that is a file or a symlink in the mirror (the host has a
+    # real directory there now) must go before anything is checked or made.
+    acc="$dest"
+    IFS=/ read -r -a parts <<<"$parent"
+    for c in "${parts[@]}"; do
+      [ "$c" != . ] || continue
+      acc="$acc/$c"
+      if [ -L "$acc" ] || { [ -e "$acc" ] && [ ! -d "$acc" ]; }; then
+        rm -f "$acc"
+      fi
+    done
+    last_parent="$parent"
+  fi
   need=0
   if [ ! -e "$d" ] && [ ! -L "$d" ]; then
     need=1
@@ -326,15 +354,15 @@ echo "test=$SECONDS" >>"$times"
 exit "$status"
 EOF
 
-STARTED=1
 set +e
 # In the background, then `wait`: bash runs a trap only after a foreground
 # child returns, and inside the container Ctrl-C reaches `bash -c`, not the
 # build or test it is running, so a foreground `docker run` kept going until
 # the test command finished on its own. A trapped INT/TERM interrupts `wait`
 # at once; the EXIT trap's `docker rm -f` then stops the container.
-docker run --name "$VOLUME" --init --memory "$MEMORY" -v "$VOLUME:/work" -w "$WORKDIR" \
-  "${ENVARGS[@]}" "$IMAGE" bash -c "$RUN" linux-check "$JOBS" "${TEST_CMD[@]}" &
+RUN_ID="$(docker create --init --memory "$MEMORY" --add-host host.docker.internal:host-gateway \
+  -v "$VOLUME:/work" -w "$WORKDIR" "${ENVARGS[@]}" "$IMAGE" bash -c "$RUN" linux-check "$JOBS" "${TEST_CMD[@]}")"
+docker start -a "$RUN_ID" &
 wait "$!"
 status=$?
 set -e

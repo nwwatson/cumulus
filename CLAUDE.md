@@ -66,9 +66,11 @@ that violate them, don't relitigate them silently.
   not mounted) and keeps the sources and `.build` in the Docker volume
   `cumulus-linux-<directory name>-<8 hex of the path's checksum>`, so reruns
   rebuild only what changed. `bin/linux-check --list` shows the volumes;
-  drop one with `bin/linux-check --drop` (or `docker volume rm <name>`) when
-  its worktree is removed or after the image is re-pulled (`--clean` rebuilds
-  from scratch). A clean
+  drop one with `bin/linux-check --drop` from the live worktree (an app's
+  volume with `--app <dir> --drop`) after the image is re-pulled
+  (`--clean` rebuilds from scratch). `--drop` resolves the directory, so
+  once a worktree is removed only `docker volume rm <name>` works: find the
+  name with `--list`. A clean
   container build may print `Internal Error: dataCorrupted … "Corrupted
   JSON"` from the `@Model` macro plugin; that line is harmless, explained
   in ADR 0017. Re-enable with `gh workflow enable CI`.

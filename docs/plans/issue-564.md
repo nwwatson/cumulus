@@ -346,3 +346,15 @@ medium — one new shell script with no Swift changes, but it has a sync
 algorithm, volume and container lifecycle, signal handling, and an acceptance
 criterion that can only be met by four long, gated Docker builds on a
 memory- and disk-constrained shared machine.
+
+## Amendment: review fixes (owner-approved 2026-12-17)
+
+From the review on cumulus#577 (https://github.com/nwwatson/cumulus/pull/577#issuecomment-7825814323):
+
+1. **Lock race.** Take the lock before the sync, atomically (for example `docker create --name "$VOLUME"` up front, or another atomic primitive the script already relies on), so two runs started together cannot both pass. Cleanup removes only a container this run created, matched by the container id it got back, never by name alone.
+2. **File replaced by a directory of the same name.** The sync must replace the mirror's file with the directory instead of failing on `mkdir -p` every run.
+3. **Symlink-to-directory replaced by a real directory.** The sync must replace the stale symlink so the mirror equals the host tree.
+4. **CLAUDE.md `--drop` wording.** `--drop` resolves the directory, so after a worktree is removed only `docker volume rm <name>` works (find the name with `--list`); say so, and say an app volume is dropped with `--app <dir> --drop`.
+5. **Linux-host Mongo address.** Pass `--add-host host.docker.internal:host-gateway` to `docker run` (harmless under Docker Desktop) and note it in the script header.
+
+Tests: reproduce 2 and 3 against the embedded sync locally (scratch trees) before and after; reason through 1 and probe it without a full build (e.g. `-- true` runs started together, after a warm volume). No new dependencies.
