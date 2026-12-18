@@ -82,36 +82,42 @@ struct TestScriptTests {
         }
     }
 
-    /// Runs `round` `count` times while eight threads spawn children that
-    /// each live 50 ms, and returns how many runs did not exit 0 and the
-    /// first such output.
+    /// Runs `round` `count` times while eight threads keep spawning children
+    /// that each live 50 ms, up to 16 in flight per thread, and returns how
+    /// many runs did not exit 0 and the first such output.
     ///
-    /// The children live, rather than exit at once like `/bin/true`, because
-    /// of how the fault happens (#588). corelibs' `Process.run()` lists the
-    /// parent's open descriptors and closes each in the child before the
-    /// exec. A descriptor the writer opens after that list is made, and
-    /// without `O_CLOEXEC` (every Foundation write path), survives the exec
-    /// and stays open for the child's whole life. A `/bin/true` child drops
-    /// it within about a millisecond, so the in-process writer seldom lost
-    /// the race and the test passed against it too. A 50 ms child holds it
+    /// Why children that live, many at once (#588): corelibs'
+    /// `Process.run()` lists the parent's open descriptors and closes each
+    /// one in the child before the exec. A descriptor the writer opens after
+    /// that list is made, without `O_CLOEXEC` (every Foundation write
+    /// path), survives the exec and stays open for the child's whole life,
+    /// so the script's own exec fails with ETXTBSY. The old stress spawned
+    /// `/bin/true`, which drops such a descriptor within about a
+    /// millisecond, so the in-process writer seldom lost and the test passed
+    /// against it too. Waiting for each 50 ms child cut the spawn rate to
+    /// about 160 a second, which on Swift 6.4 hit ETXTBSY only at the first
+    /// round, when every thread spawns at once. Keeping 16 children in
+    /// flight per thread gives both a high spawn rate and descriptors held
     /// across the script's exec.
     private static func underSpawnStress(
-        rounds count: Int, _ round: @escaping (Int) async throws -> (status: Int32, output: String)
+        rounds count: Int, _ round: (Int) async throws -> (status: Int32, output: String)
     ) async throws -> (failures: Int, firstBad: String?) {
         let stop = Mutex(false)
         defer { stop.withLock { $0 = true } }
         for _ in 0..<8 {
             Thread.detachNewThread {
+                let inFlight = DispatchSemaphore(value: 16)
                 while !stop.withLock({ $0 }) {
-                    let semaphore = DispatchSemaphore(value: 0)
+                    inFlight.wait()
                     let process = Process()
                     process.executableURL = URL(fileURLWithPath: "/bin/sleep")
                     process.arguments = ["0.05"]
-                    process.terminationHandler = { _ in semaphore.signal() }
+                    process.terminationHandler = { _ in inFlight.signal() }
                     do {
                         try process.run()
-                        semaphore.wait()
-                    } catch {}
+                    } catch {
+                        inFlight.signal()
+                    }
                 }
             }
         }
