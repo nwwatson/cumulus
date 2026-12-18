@@ -456,7 +456,9 @@ could land in either.
   serving guarantee is unchanged: the original is still looked for before
   any variant, and a purge between that look and the variant's open gives a
   404 or the whole variant, never a 500. Any other open failure (`EMFILE`,
-  `EACCES`, …) stays a logged 500, as it was.
+  `EACCES`, …) is now a logged 500. Before, a `stat` failure was a silent
+  404, and `EMFILE` or `EACCES` at Vapor's open cut a body already
+  started.
 - **Refused: mapping Vapor's error to a 404.** It could cover W1 (catch,
   look again, answer 404) but never W2, where the status line is already
   sent, and it would rest on a bare 500 `Abort` that Vapor throws for a
@@ -465,8 +467,9 @@ could land in either.
   call takes a path), so CumulusCore builds the response itself.
 - **Refused: NIO's file handles.** `_NIOFileSystem`'s handle (what Vapor
   uses) traps with `fatalError` in `deinit` when dropped unclosed, which
-  every `HEAD` would do (NIO's response encoder skips the body), and it is
-  an underscored module of a package we do not declare. `NIOFileHandle`
+  every `HEAD` would do (Vapor's `HTTPServerResponseEncoder` skips the
+  body), and it is an underscored module of a package we do not declare.
+  `NIOFileHandle`
   traps the same way and its descriptor initialisers are deprecated
   (warnings are errors here). Plain POSIX cannot trap.
 - **Unchanged:** the ETag (`"<mtime seconds>-<size>"`, Vapor's format byte

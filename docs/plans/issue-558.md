@@ -356,7 +356,7 @@ deterministic interleaving from outside:
   open, so the first test above covers all three. The post-build open has
   no outside hook (the builder's own look runs after the child exits), and
   a seam was not added for a call site that shares the one tested function.
-- `headRequestHasTheHeadersAndLeavesNothingOpen` — `HEAD` on the original:
+- `headRequestHasTheStatusAndHeadersOfGet` — `HEAD` on the original:
   200 and the same headers as `GET`. (The in-memory tester does not strip
   `HEAD` bodies; the descriptor claim is carried by the unit test above.)
 - `rangeIsNotHonoured` — `Range: bytes=0-9` on an original answers 200 with
@@ -436,3 +436,10 @@ medium — about 120 lines of new internal code that replace a Vapor call
 with our own open, headers and chunked read on two platforms, plus race
 tests that need no seam; the risk is in matching Vapor's headers exactly
 and in the Linux-only spellings, not in the design.
+
+## Amendment (2026-12-17, after review of PR #581)
+1. `OpenedFileTests`: a parity row that serves one file through `OpenedFile.response` and through `request.fileio.asyncStreamFile`, and asserts equal `ETag`, `Last-Modified` and `Content-Length`. This pins Vapor's format so client caches survive.
+2. The 404 after a build: add a deterministic `AttachmentServingTests` row if one exists without a production seam (for example, a FakeVips mode whose thumbnail step exits 0 without writing the output file, so the post-build open finds nothing). If none exists, add no seam; say so in the PR body.
+3. ADR 0084 amendment: drop "as it was" from "stays a logged 500". Say instead that a `stat` failure used to be a silent 404, and `EMFILE` or `EACCES` used to cut the body; now a non-`ENOENT` open failure is a logged 500. Replace "NIO's response encoder" with Vapor's `HTTPServerResponseEncoder`.
+4. Rename `headRequestHasTheStatusAndHeadersOfGet` to describe what it asserts (header parity between HEAD and GET).
+5. `OpenedFileError.description`: use `String(validatingCString: strerror_r…)` or Foundation's `POSIXErrorCode` description rather than bare `strerror`, portable on Darwin and Glibc. If no warning-free portable spelling exists, print the errno number and name only.

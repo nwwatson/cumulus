@@ -248,6 +248,31 @@ struct AttachmentServingTests {
         }
     }
 
+    @Test("a variant built and then not there when opened is a 404 with nothing logged")
+    func variantGoneAfterItsBuildIs404() async throws {
+        try await withStorage { app, root, fake in
+            let logs = LogRecorder()
+            app.logger = Logger(label: "cumulus.serving.test") { _ in CapturingLogHandler(recorder: logs) }
+            let image = try await app.cumulus.attachments.store(
+                Data(TestImages.png), filename: "a.png", accepting: .images)
+            let variant = DiskLayout(root: root).publicVariant(
+                image.key, ServingVariant.thumb.transform, .webp)
+            // The build succeeds and renames a link into place that names
+            // nothing there: what a purge between the build and the open
+            // leaves the middleware to find.
+            try fake.write(.danglingOutput)
+            try await app.testing().test(.GET, image.url(ServingVariant.thumb).description) { response in
+                #expect(response.status == .notFound)
+                #expect(response.body.readableBytes == 0)
+            }
+            #expect(fake.lines("count").count == 1)  // the build ran
+            let link = try FileManager.default.destinationOfSymbolicLink(atPath: variant)
+            #expect(!FileManager.default.fileExists(atPath: variant), "\(link)")  // and left nothing to open
+            #expect(logs.errors.isEmpty, "\(logs.errors)")
+            #expect(logs.warnings.isEmpty, "\(logs.warnings)")
+        }
+    }
+
     @Test(
         "a file removed after the response exists and before its body is read is still sent whole",
         arguments: [false, true])
@@ -285,7 +310,7 @@ struct AttachmentServingTests {
     }
 
     @Test("HEAD on an original has GET's status and headers")
-    func headRequestHasTheHeadersAndLeavesNothingOpen() async throws {
+    func headRequestHasTheStatusAndHeadersOfGet() async throws {
         // The in-memory tester does not strip a HEAD body; that the
         // descriptor closes when the body is never read is
         // `OpenedFileTests.droppingItClosesTheDescriptor`.

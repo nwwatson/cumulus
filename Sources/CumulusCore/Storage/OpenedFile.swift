@@ -161,8 +161,8 @@ private func openReadOnly(_ path: String) -> Int32 {
 }
 
 /// A served file could not be opened, examined or read for a reason other
-/// than its absence. Internal: the middleware lets it become a logged 500,
-/// as Vapor's own failures were.
+/// than its absence. Internal: the middleware lets it become a logged 500
+/// (ADR 0084, amended for #558).
 struct OpenedFileError: Error, CustomStringConvertible {
     enum Operation: String, Sendable {
         case open, fstat, pread
@@ -172,7 +172,19 @@ struct OpenedFileError: Error, CustomStringConvertible {
     let operation: Operation
     let code: Int32
 
+    /// The errno by name and number, not `strerror`'s message: `strerror` is
+    /// not thread-safe, and `strerror_r` is spelled differently on Darwin
+    /// and Glibc.
     var description: String {
-        "\(operation.rawValue) \(path) failed: \(String(cString: strerror(code)))"
+        let name = Self.names.first { $0.code == code }.map { "\($0.name) " } ?? ""
+        return "\(operation.rawValue) \(path) failed: \(name)(errno \(code))"
     }
+
+    /// The errnos `open`, `fstat` and `pread` give that are not a missing
+    /// file; any other is printed by number alone.
+    private static let names: [(code: Int32, name: String)] = [
+        (EACCES, "EACCES"), (EPERM, "EPERM"), (EMFILE, "EMFILE"), (ENFILE, "ENFILE"), (EIO, "EIO"),
+        (ELOOP, "ELOOP"), (ENAMETOOLONG, "ENAMETOOLONG"), (ENOMEM, "ENOMEM"), (EOVERFLOW, "EOVERFLOW"),
+        (EBADF, "EBADF"),
+    ]
 }

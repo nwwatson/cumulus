@@ -146,3 +146,4 @@
 - [Test script ETXTBSY probes](cumulus-test-script-etxtbsy-probes.md) — #570 (#531) no Blocking, read-only; site grep + non-sites, merge-tree overlap check, stress stop flag needs defer.
 - [Stream no-store probes](cumulus-stream-no-store-probes.md) — #574 (#487) no Blocking; default header without ADR, `Get` returning `.stream` unpinned, unfiled prose-swift follow-up.
 - [Single boot refusal log probes](cumulus-single-boot-refusal-log-probes.md) — #576 (#529) code clean, gate run pending; Vapor floor-tag check, once-per-line needles.
+- [OpenedFile probes](cumulus-opened-file-probes.md) — #581 (#558) no Blocking in code, gate pending; Vapor parity checklist, ETag value unpinned, stat-404 became open-500.

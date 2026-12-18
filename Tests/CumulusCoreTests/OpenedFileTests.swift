@@ -110,6 +110,33 @@ struct OpenedFileTests {
         }
     }
 
+    @Test("its ETag, Last-Modified and Content-Length are Vapor's asyncStreamFile's, byte for byte")
+    func headersMatchVaporsStreamFile() async throws {
+        // A changed ETag format would send every cached image back as a
+        // full 200 once, so the format is pinned against Vapor itself.
+        try await withDirectory { directory in
+            let path = directory + "a.png"
+            try Data(TestImages.png).write(to: URL(fileURLWithPath: path))
+            try await withApp { app in
+                app.get("ours") { request in
+                    guard let opened = try OpenedFile.open(path) else { return Response(status: .notFound) }
+                    return opened.response(mediaType: .png, on: request)
+                }
+                app.get("vapor") { request in
+                    try await request.fileio.asyncStreamFile(at: path, mediaType: .png)
+                }
+                let ours = try await app.testing().sendRequest(.GET, "/ours")
+                let vapor = try await app.testing().sendRequest(.GET, "/vapor")
+                #expect(ours.status == .ok)
+                #expect(vapor.status == .ok)
+                for name: HTTPHeaders.Name in [.eTag, .lastModified, .contentLength] {
+                    #expect(ours.headers.first(name: name) != nil, "\(name)")
+                    #expect(ours.headers.first(name: name) == vapor.headers.first(name: name), "\(name)")
+                }
+            }
+        }
+    }
+
     @Test("If-None-Match equal to the ETag is a 304 with the ETag, Last-Modified and the length")
     func notModifiedCarriesTheLength() async throws {
         try await withDirectory { directory in

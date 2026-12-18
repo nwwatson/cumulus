@@ -105,6 +105,11 @@ struct FakeVips {
         /// `--version` removes `path`, then exits 1: a purge landing inside
         /// the development fallback's availability check (#558).
         case versionFailsRemoving(path: String)
+        /// Exits 0 with the output a relative symlink to a full copy beside
+        /// it: the builder's checks find a regular file in `tmp/variants/`,
+        /// and once renamed into the key's directory it names nothing, so
+        /// the build succeeds and its variant cannot be opened (#558).
+        case danglingOutput
 
         var description: String {
             switch self {
@@ -119,6 +124,7 @@ struct FakeVips {
             case .versionFails: "versionFails"
             case .versionHangs: "versionHangs"
             case .versionFailsRemoving: "versionFailsRemoving"
+            case .danglingOutput: "danglingOutput"
             }
         }
     }
@@ -209,6 +215,10 @@ struct FakeVips {
             action = "kill -9 $$"
         case .empty:
             action = ": > \"$out\""
+        case .danglingOutput:
+            action = """
+                cat "$2" > "$out.target" && ln -s "${out##*/}.target" "$out"
+                """
         case .env:
             action = """
                 cat "$2" > "$out" && chmod 644 "$out"
