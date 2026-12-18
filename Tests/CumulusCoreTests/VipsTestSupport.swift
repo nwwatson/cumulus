@@ -145,8 +145,10 @@ struct FakeVips {
         directory = url.path
     }
 
-    /// Writes (or replaces) the script for `mode`, mode `0755`.
-    func write(_ mode: Mode) throws {
+    /// Writes (or replaces) the script for `mode`, mode `0755`, through
+    /// `TestScript` so this process never holds a write descriptor on a script
+    /// it is about to run (ETXTBSY on Linux, #531).
+    func write(_ mode: Mode) async throws {
         let version: String
         switch mode {
         case .versionFails: version = "exit 1"
@@ -238,10 +240,7 @@ struct FakeVips {
             out="${3%%\\[*}"
             \(action)
             """
-        guard
-            FileManager.default.createFile(
-                atPath: path, contents: Data(script.utf8), attributes: [.posixPermissions: 0o755])
-        else { throw CocoaError(.fileWriteUnknown) }
+        try await TestScript.write(script, to: URL(fileURLWithPath: path))
     }
 
     /// The lines of the record file `name`, or `[]` when it does not exist.

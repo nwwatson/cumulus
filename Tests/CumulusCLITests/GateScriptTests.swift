@@ -38,9 +38,7 @@ import Testing
             let source = repoRoot.appendingPathComponent("bin/check")
             try fileManager.copyItem(at: source, to: repo.appendingPathComponent("bin/check"))
             let swiftStub = stub.appendingPathComponent("swift")
-            try "#!/bin/sh\necho \"$@\" >> swiftlog\nexit 0\n".write(
-                to: swiftStub, atomically: true, encoding: .utf8)
-            try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: swiftStub.path)
+            try await TestScript.write("#!/bin/sh\necho \"$@\" >> swiftlog\nexit 0\n", to: swiftStub)
 
             var environment = ProcessInfo.processInfo.environment
             for key in [
@@ -244,14 +242,14 @@ import Testing
             let gitStub = fixture.root.appendingPathComponent("gitstub", isDirectory: true)
             try FileManager.default.createDirectory(at: gitStub, withIntermediateDirectories: true)
             let script = gitStub.appendingPathComponent("git")
-            try """
-            #!/bin/sh
-            for argument in "$@"; do
-              if [ "$argument" = ls-files ]; then exit 128; fi
-            done
-            exec \(realGit) "$@"
-            """.appending("\n").write(to: script, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+            let text = """
+                #!/bin/sh
+                for argument in "$@"; do
+                  if [ "$argument" = ls-files ]; then exit 128; fi
+                done
+                exec \(realGit) "$@"
+                """.appending("\n")
+            try await TestScript.write(text, to: script)
             path = [gitStub]
         }
 
