@@ -64,6 +64,16 @@ that violate them, don't relitigate them silently.
   container build may print `Internal Error: dataCorrupted … "Corrupted
   JSON"` from the `@Model` macro plugin; that line is harmless, explained
   in ADR 0017. Re-enable with `gh workflow enable CI`.
+- Docs-only fast path (2026-12-17, #565): when every path changed
+  against `origin/master` (committed since the merge base, staged,
+  unstaged and untracked) is under `docs/` or `.claude/`, or is the root
+  `CLAUDE.md` or `README.md`, `bin/check` skips lint, build, tests and the
+  soak, and prints the paths. `docs/cli/` is not docs-only (tests read it).
+  Any other path, an empty diff, a missing `origin/master` or a diff git
+  cannot compute runs the full gate; `CUMULUS_FULL_GATE=1` forces it. A PR
+  body that reports a fast-path run says so. A test that starts reading a
+  file under `docs/` or `.claude/` adds that directory to the carve-out in
+  `bin/check`.
 - Before any commit: `/preflight` (swift format lint → swift build →
   swift test).
 - Issue flow: `/expand-milestone <n>` turns the CURRENT milestone's epic

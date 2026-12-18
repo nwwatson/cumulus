@@ -116,3 +116,16 @@ autosave (JSON clients get the HTML 422), M4 Turbo Streams. Related:
   (NestedRoutesTests.swift); new test files there need private or distinct names.
 - An issue labelled `complexity:high` before its design ADR can come out medium once the ADR
   cuts scope (same pattern as #302); list each ADR-vs-criteria disagreement in a table.
+
+**Adding a `TurboStream` action (#568, planned 2026-12-17):**
+- ADR 0063 decision 1 pre-authorises `remove`, `prepend`, `update`, `before`, `after` as "one
+  more case": no ADR, no `/design-api`. `refresh`, custom actions and a `dom_id` helper are out.
+- `FormOutcome.stream` and `Streams.broadcast` only loop over `TurboStream.render`; a new action
+  touches `TurboStream.swift` plus the `RenderedTurboStreams` scanner, which hard-codes the
+  `"><template>` shape and does not validate action names.
+- Vendored Turbo 8.0.23 `remove` never reads the `<template>` and is a no-op for a missing
+  target; turbo-rails writes it with no `<template>` child.
+- Docs that list the available actions: the `TurboStream` type comment and
+  `.claude/skills/cumulus-conventions/SKILL.md` (the "Only `TurboStream.append…`" sentence).
+- CumulusQueueTests does not link CumulusView (text broadcasts only); broadcast tests with
+  templates go in CumulusCoreTests/BroadcastsTests.

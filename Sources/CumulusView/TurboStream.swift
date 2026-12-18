@@ -1,5 +1,5 @@
-/// One `<turbo-stream>` element: an action, a target element id and a
-/// template to render inside its `<template>`.
+/// One `<turbo-stream>` element: an action, a target element id and, for
+/// every action but `remove`, a template to render inside its `<template>`.
 ///
 /// Rails analogue: turbo-rails' `turbo_stream` tag builder,
 /// `turbo_stream.append("comments", partial: "comments/comment")`. A write
@@ -34,19 +34,21 @@
 /// `SafeHTML` overload; streamed text goes through ``append(_:text:)``,
 /// which escapes it.
 ///
-/// Only `append` and `replace`, the two actions M4 uses. Others are added
-/// when an app needs one.
+/// Only `append`, `replace` and `remove`, the actions the ports have pulled.
+/// Others are added when an app needs one (ADR 0063 decision 1).
 public struct TurboStream: Sendable {
     private enum Action: Sendable {
         case append
         case replace
+        case remove
     }
 
     private let action: Action
     private let target: String
-    private let content: any Template
+    /// `nil` only for `remove`, which has no `<template>`.
+    private let content: (any Template)?
 
-    private init(action: Action, target: String, content: any Template) {
+    private init(action: Action, target: String, content: (any Template)?) {
         self.action = action
         self.target = target
         self.content = content
@@ -77,10 +79,22 @@ public struct TurboStream: Sendable {
         TurboStream(action: .replace, target: target, content: content)
     }
 
+    /// Removes the element whose id is `target`. Nothing happens when the
+    /// page has no such element, so a `remove` is safe to send unconditionally.
+    ///
+    /// Rails analogue: `turbo_stream.remove(target)`. It renders
+    /// `<turbo-stream action="remove" target="…"></turbo-stream>`, with no
+    /// `<template>`.
+    public static func remove(_ target: String) -> TurboStream {
+        TurboStream(action: .remove, target: target, content: nil)
+    }
+
     /// Writes
     /// `<turbo-stream action="…" target="…"><template>…</template></turbo-stream>`
     /// into `buffer`, the target attribute-escaped and the template's own
-    /// markup written straight into the same buffer (ADR 0004).
+    /// markup written straight into the same buffer (ADR 0004). A `remove`
+    /// writes `<turbo-stream action="remove" target="…"></turbo-stream>`
+    /// instead.
     ///
     /// `package`: `FormOutcome` (CumulusCore) and the framework's tests call
     /// it; an app hands the value to `.stream` instead.
@@ -88,8 +102,13 @@ public struct TurboStream: Sendable {
         switch action {
         case .append: buffer.raw(#"<turbo-stream action="append" target=""#)
         case .replace: buffer.raw(#"<turbo-stream action="replace" target=""#)
+        case .remove: buffer.raw(#"<turbo-stream action="remove" target=""#)
         }
         buffer.escaped(target)
+        guard let content else {
+            buffer.raw(#""></turbo-stream>"#)
+            return
+        }
         buffer.raw(#""><template>"#)
         content.render(into: &buffer, context: context)
         buffer.raw("</template></turbo-stream>")

@@ -115,3 +115,17 @@ warnings-as-errors and applies template diffs by hand). Related:
   the import. Do not rebuild a shared checkout; use the scratch recipe.
 - `App --help` boots `configure`, so it needs a reachable Mongo
   (`MONGO_URL`).
+
+## #471 amendment (2026-12-17): plans that wait on a framework gap
+
+- When a gap a port plan carried is fixed, the port plan needs a step 0 that
+  checks the shared `../cumulus` checkout holds the fix
+  (`git -C ../cumulus merge-base --is-ancestor <merge> HEAD`) and stops if
+  not; the coordinator moves that checkout, never the implementer.
+- A per-issue prose-swift worktree with no commits falls behind fast
+  (12 commits in two days here). Re-fetch on every amendment and plan a
+  `merge --ff-only origin/master` before the build.
+- `req.back(or:)` (ADR 0089) needs a `Host` header; the in-memory tester
+  sends none. App tests add `Host` and `Referer` with `replaceOrAdd`
+  (pattern: `backHeaders` in cumulus `RequestBackTests`); every "followed"
+  case must assert a `Location` other than the fallback.
