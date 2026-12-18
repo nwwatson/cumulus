@@ -1,6 +1,5 @@
 import CumulusTestSubprocess
 import Foundation
-import Synchronization
 import Testing
 
 @Suite("TestScript (#531)")
@@ -82,89 +81,15 @@ struct TestScriptTests {
         }
     }
 
-    /// Runs `round` `count` times while eight threads keep spawning children
-    /// that each live 50 ms, up to 16 in flight per thread, and returns how
-    /// many runs did not exit 0 and the first such output.
-    ///
-    /// Why children that live, many at once (#588): corelibs'
-    /// `Process.run()` lists the parent's open descriptors and closes each
-    /// one in the child before the exec. A descriptor the writer opens after
-    /// that list is made, without `O_CLOEXEC` (every Foundation write
-    /// path), survives the exec and stays open for the child's whole life,
-    /// so the script's own exec fails with ETXTBSY. The old stress spawned
-    /// `/bin/true`, which drops such a descriptor within about a
-    /// millisecond, so the in-process writer seldom lost and the test passed
-    /// against it too. Waiting for each 50 ms child cut the spawn rate to
-    /// about 160 a second, which on Swift 6.4 hit ETXTBSY only at the first
-    /// round, when every thread spawns at once. Keeping 16 children in
-    /// flight per thread gives both a high spawn rate and descriptors held
-    /// across the script's exec.
-    private static func underSpawnStress(
-        rounds count: Int, _ round: (Int) async throws -> (status: Int32, output: String)
-    ) async throws -> (failures: Int, firstBad: String?) {
-        let stop = Mutex(false)
-        defer { stop.withLock { $0 = true } }
-        for _ in 0..<8 {
-            Thread.detachNewThread {
-                let inFlight = DispatchSemaphore(value: 16)
-                while !stop.withLock({ $0 }) {
-                    inFlight.wait()
-                    let process = Process()
-                    process.executableURL = URL(fileURLWithPath: "/bin/sleep")
-                    process.arguments = ["0.05"]
-                    process.terminationHandler = { _ in inFlight.signal() }
-                    do {
-                        try process.run()
-                    } catch {
-                        inFlight.signal()
-                    }
-                }
-            }
-        }
-        var failures = 0
-        var firstBad: String?
-        for index in 0..<count {
-            let result = try await round(index)
-            if result.status != 0 {
-                failures += 1
-                if firstBad == nil { firstBad = result.output }
-            }
-        }
-        return (failures, firstBad)
-    }
-
-    @Test(
-        "a script runs at once while other threads spawn, where an in-process writer's does not",
-        .enabled(
-            if: ProcessInfo.processInfo.environment["CUMULUS_SPAWN_STRESS"] == "1",
-            "set CUMULUS_SPAWN_STRESS=1 to run the spawn stress"))
-    func aScriptRunsAtOnceWhileOtherThreadsSpawn() async throws {
-        let directory = try Self.temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        #if os(Linux)
-            // The control: the write `FakeVips` used before #531, in this
-            // process. It must hit ETXTBSY here, or the stress cannot tell
-            // the two writers apart and the check below proves nothing.
-            // macOS has no ETXTBSY, so the control runs on Linux only.
-            let control = try await Self.underSpawnStress(rounds: 300) { round in
-                let url = directory.appending(path: "in-process-\(round)")
-                guard
-                    FileManager.default.createFile(
-                        atPath: url.path, contents: Data("#!/bin/sh\nexit 0\n".utf8),
-                        attributes: [.posixPermissions: 0o755])
-                else { throw CocoaError(.fileWriteUnknown) }
-                return try await TestSubprocess.run([url.path])
-            }
-            #expect(
-                control.failures > 0,
-                "the in-process writer never hit ETXTBSY: the stress does not reproduce the fault")
-            #expect(control.firstBad?.contains("Text file busy") ?? true, "\(control.firstBad ?? "")")
-        #endif
-        let fixed = try await Self.underSpawnStress(rounds: 300) { round in
-            let url = directory.appending(path: "script-\(round)")
-            try await TestScript.write("#!/bin/sh\nexit 0\n", to: url)
-            return try await TestSubprocess.run([url.path])
-        }
-        #expect(fixed.failures == 0, "first bad output: \(fixed.firstBad ?? "")")
-    }
+    // No spawn stress (#588). An opt-in test that ran scripts while other
+    // threads spawned children passed against the pre-#531 in-process writer
+    // too. Tuned in swift:6.4-noble, eight spawner threads with up to 16
+    // 50 ms children in flight each, the in-process writer hit ETXTBSY about
+    // once in a few hundred rounds, at irregular points: a mutant
+    // `TestScript` that writes in-process failed 2 of 5 runs, and a 300-round
+    // in-process control arm missed in 1 of 5. A test that cannot fail
+    // reliably against the fault it guards proves nothing, so there is none.
+    // `TestScript` rests on its structure, not on a timing test: this process
+    // never opens a script for writing (see its doc comment). The tests
+    // above pin its contract: the bytes, mode 0755, and a new inode per write.
 }
