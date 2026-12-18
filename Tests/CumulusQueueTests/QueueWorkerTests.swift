@@ -455,7 +455,9 @@ struct QueueWorkerTests {
                 try await served.app.asyncShutdown()
             }
             // An unbounded `stop()` is a recorded issue here, not a hung run.
-            let returned = try await eventually("shutdown returned with the job still running") {
+            let returned = try await eventually(
+                within: .seconds(60), "shutdown returned with the job still running"
+            ) {
                 done.withLock { $0 }
             }
             let elapsed = start.duration(to: .now)
