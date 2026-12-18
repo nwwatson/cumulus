@@ -143,4 +143,7 @@
 - [Off-site redirect probes](cumulus-off-site-redirect-probes.md) — #519 (#482, ADR 0077 `FormOutcome.redirect(toExternal:)`) no Blocking; standalone Foundation URL probe for header-injection claims…
 - [Featured image port probes](cumulus-featured-image-port-probes.md) — #450 (prose-swift #59) no Blocking; autosave re-upload churn, any-422 file refusal, ignore lines, restore race.
 - [Reader handles port probes](cumulus-reader-handles-port-probes.md) — #471 (prose-swift #65) no Blocking; two ports adding rules to one model, resume-filter writes on a "read-only" GET.
+- [Test DB lifecycle probes](cumulus-test-db-lifecycle-probes.md) — #563 no Blocking; actor await-loop on a finished Task livelocks; sampler-file checks.
+- [Gate fast-path probes](cumulus-gate-fast-path-probes.md) — #565 (#572) no Blocking; throwaway-repo probe loop for bin/check's path classifier, fail-closed inputs, local opt-outs that slip through.
+- [Linux check probes](cumulus-linux-check-probes.md) — #564 (#577) no Blocking; no-container recipe for the embedded sync, the lock race and two sync gaps, what to re-check.
 - [TurboStream action probes](cumulus-turbo-stream-action-probes.md) — #578 (#568 `remove`) clean; vendored Turbo as oracle, ADR 0063 "same rendering" trap, master-throws row check.

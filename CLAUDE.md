@@ -60,7 +60,18 @@ that violate them, don't relitigate them silently.
   the CLI generator changes, also run
   `CUMULUS_GENERATOR_BUILD=1 swift test --filter CumulusCLITests`. Linux-only
   faults (case-sensitive paths, Glibc) are no longer caught for you — probe
-  them in a `swift:6.2-noble` container on its native filesystem. A clean
+  them with `bin/linux-check` (`--app <dir>` for an app beside a cumulus
+  checkout; `-- <command>` replaces the default `swift test --skip-build`),
+  which builds and tests in a `swift:6.2-noble` container. It copies the
+  working tree onto the container's own case-sensitive filesystem (synced,
+  not mounted) and keeps the sources and `.build` in the Docker volume
+  `cumulus-linux-<directory name>-<8 hex of the path's checksum>`, so reruns
+  rebuild only what changed. `bin/linux-check --list` shows the volumes;
+  drop one with `bin/linux-check --drop` from the live worktree (an app's
+  volume with `--app <dir> --drop`) after the image is re-pulled
+  (`--clean` rebuilds from scratch). `--drop` resolves the directory, so
+  once a worktree is removed only `docker volume rm <name>` works: find the
+  name with `--list`. A clean
   container build may print `Internal Error: dataCorrupted … "Corrupted
   JSON"` from the `@Model` macro plugin; that line is harmless, explained
   in ADR 0017. Re-enable with `gh workflow enable CI`.

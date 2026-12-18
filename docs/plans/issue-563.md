@@ -468,3 +468,12 @@ medium — the code is one small actor, one trait and a changed default in
 a single helper, but it alters the setup of about 1,300 tests that could
 not be run while planning, needs two full measured gate runs, and lands
 across two repositories while other sessions edit the same helper files.
+
+## Amendment: review fixes (owner-approved 2026-12-17)
+
+From the review on prose-swift#66 (https://github.com/nwwatson/prose-swift/pull/66#issuecomment-7825835941). Both changes land in prose-swift's test support:
+
+1. **Duplicate-database-name hang.** In `Tests/AppTests/Support/TestDatabases.swift`, `begin` loops `while let pending = ending[name] { await pending.value }`. Awaiting a finished task does not suspend, so the loop never ends. `begin` must clear (or re-check by identity) the entry it awaited, so a suite beginning while another's end is in flight waits once and proceeds. Add a test that calls `begin` for a name whose `end` is in flight and completes.
+2. **Per-suite trait guard.** `TestDatabasesTests`' pin test checks files, not suites. Make it check each `@Suite` declaration that uses a Mongo test database carries `.testDatabases`, so a file with two suites and one trait fails, and a mention in a comment does not count.
+
+The 1 GiB result stands as the perf doc reads it (owner-accepted 2026-12-17); no perf-doc change is required beyond that note.
