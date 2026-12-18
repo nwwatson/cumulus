@@ -466,6 +466,7 @@ Already folded into the facts above and into the drafts:
 - [x] #527 — Gap: `RenderedForm` reads an upload form (found planning #450; blocks the forms of #450, #447, #448, #449; #526 is a duplicate) — ADR 0085 accepted
 - [x] #537 — Gap: a template cannot name `Attachment` in its header (found building #450) — ADR 0086
 - [x] #548 — Gap: `FormOutcome` cannot redirect back to the `Referer` (found planning #471; blocks the "back" half of #471) — ADR 0089
+- [x] #568 — Gap: `TurboStream.remove` (ADR 0063 decision 1; found planning #466; blocks #466)
 - [x] #439 (12-core-json-and-bearer-auth) — ADR 0070 built; spellings in ADR 0081
 - [ ] prose-swift: `app/models/Session.swift:40` records `req.clientIP` instead of `req.remoteAddress?.ipAddress`, as `cumulus g auth` now does (follow-up from #439) — nwwatson/prose-swift#51
 - [x] #440 (13-core-websocket-turbo-streams)
@@ -575,7 +576,7 @@ draft with `depends_on` got a `## Blocked By` section. Bodies say
 | 36 | #463 | #439, #462, #437, #483 |
 | 37 | #464 | #462, #463, #450, #483 |
 | 38 | #465 | #439 |
-| 39 | #466 | #433, #440, #447 |
+| 39 | #466 | #433, #440, #447, #568 |
 | 40 | #467 | #466, #450 |
 | 41 | #468 | #441, #370 |
 | 42 | #469 | #442 |
