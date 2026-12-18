@@ -656,8 +656,12 @@ private key).
   `text/vnd.turbo-stream.html` (Turbo sends it with every non-GET form) gets
   200 with the streams, success or failure (`.replace("comment_form",
   CommentForm(…errors…))`); every other request gets exactly the
-  `.redirect` 303. Only `TurboStream.append(_:_:)` and `.replace(_:_:)`;
-  the target is the `id` the page's template wrote. Stream components, not
+  `.redirect` 303. The 200 carries `Cache-Control: no-store` (a write action
+  returning `FormOutcome` cannot set response headers itself). Only
+  `TurboStream.append(_:_:)`, `.replace(_:_:)` and `.remove(_:)` (no
+  `<template>`; it reads back from `RenderedTurboStreams` with an empty
+  `html`, so tell it from an empty append by `action`); the target is the
+  `id` the page's template wrote. Stream components, not
   pages: a template with `@layout` renders its layout inside `<template>`.
   Streamed templates get the request's form token and asset paths and an
   empty `context.flash`; `notice:`/`alert:` are for the redirect only (the
@@ -746,7 +750,12 @@ json: { error: }`, Rails 8 `rate_limit`.
   `BeforeFilter` in CumulusData counting per `req.clientIP` and window in
   `cumulus_rate_limits` (shared across processes; `db prepare` creates its
   TTL index). List it **before** the auth filter so unauthenticated
-  requests count. Over the limit is a 429 with `Retry-After`.
+  requests count. Over the limit is a 429 with `Retry-After`. In tests
+  (`.testing` only; the in-memory tester has no client address, so all
+  requests share one bucket): `try await app.cumulus.rateLimits.reset(named:
+  "api")` in a suite's setup (`reset()` for every limiter) and `try await
+  app.cumulus.rateLimits.at(instant) { … }` to fix the limiter's clock; pick
+  an instant whose window ends in the future (ADR 0090).
 - **Client IP:** `req.clientIP` is the peer address unless
   `app.cumulus.trustedProxies = try TrustedProxies("10.0.0.0/8")` names the
   peer; only then is `X-Forwarded-For` walked right to left. Default: no
@@ -826,7 +835,9 @@ json: { error: }`, Rails 8 `rate_limit`.
     `.stream` action send `browser.turboStreamHeaders` (Turbo's exact
     `Accept`) and read the body with `RenderedTurboStreams(res.body.string)`
     — `streams.map(\.action)`, `streams[0].target`, `streams[0].html` — and
-    check `res.headers.contentType == .turboStream`; `browser.headers` on
+    check `res.headers.contentType == .turboStream`; a test of a
+    secret-bearing stream answer also checks
+    `res.headers[.cacheControl] == ["no-store"]`; `browser.headers` on
     the same request covers the JavaScript-off 303.
 - Passwords: Vapor's `req.password.async` directly — there is no Cumulus
   password wrapper. In `configure.swift`:
@@ -1215,7 +1226,9 @@ return try await req.attachments.download(file)
   original, vips error) is logged with key, spec and stderr and answers the
   500 page; nothing partial is ever left, and the next request tries again.
   A variant is never served without its original (`purge` removes the
-  original first); a purge during a build is a 404.
+  original first); a purge during a build is a 404. A served file is opened
+  once and streamed from that descriptor, so a request racing a purge gets
+  a 404 or the whole file, never a 500 (ADR 0084, amended 2026-12-17).
   Variants drop EXIF/GPS/ICC (sRGB
   first), apply EXIF orientation, and an animated GIF gives its first
   frame. The child's environment is four fixed variables, none of the

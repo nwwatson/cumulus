@@ -684,6 +684,37 @@ struct NewCommandTests {
         }
     }
 
+    /// A boot refusal is logged once (#529): the entrypoint reports a
+    /// `configure` error itself, and leaves an `execute()` error to Vapor,
+    /// which logs it before rethrowing.
+    @Test("the entrypoint logs a configure error itself and leaves an execute error to Vapor")
+    func entrypointLogsEachBootRefusalOnce() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            let generator = AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus"))
+            _ = try generator.generate()
+
+            let text = try String(
+                contentsOf: destination.appendingPathComponent("app/Entrypoint.swift"), encoding: .utf8
+            )
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+            .joined(separator: "\n")
+
+            let parts = text.components(separatedBy: "try await app.execute()")
+            try #require(parts.count == 2)
+            func count(_ needle: String, in haystack: String) -> Int {
+                haystack.components(separatedBy: needle).count - 1
+            }
+            #expect(count("app.logger.report(error: error)", in: parts[0]) == 1)
+            #expect(count("report(error", in: parts[1]) == 0)
+            let shutdown = try #require(parts[1].range(of: "try? await app.asyncShutdown()"))
+            let exit = try #require(parts[1].range(of: "exit(1)"))
+            #expect(shutdown.lowerBound < exit.lowerBound)
+        }
+    }
+
     /// The runtime stage (#119): the process is uid 1000, the files it runs
     /// are root-owned (that is what makes `public/` read-only to it), and the
     /// entrypoint runs before the server.
@@ -1525,6 +1556,11 @@ struct NewCommandTests {
         #expect(
             result.output.contains("MONGO_URL is not set; the production environment requires it"),
             "\(result.output)")
+        // The `configure` path keeps the entrypoint's own `report` (#529).
+        let needle = "MONGO_URL is not set; the production environment requires it"
+        #expect(
+            result.output.components(separatedBy: needle).count - 1 == 1,
+            "the refusal is logged once:\n\(result.output)")
         #expect(!result.output.contains("Fatal error"), "\(result.output)")
     }
 
@@ -1649,7 +1685,8 @@ struct NewCommandTests {
     /// development boots without one, and staging refuses to boot on `.log`
     /// (#324, ADR 0052). Then the restored generated app, which has no sender,
     /// boots in production, and without `APP_URL` exits 1 (the entrypoint
-    /// catches a boot refusal). Needs the asset manifest `seedGeneratedDatabase`
+    /// catches a boot refusal). Each refusal is logged once (#529): Vapor's
+    /// `execute()` reports it and the entrypoint does not repeat it. Needs the asset manifest `seedGeneratedDatabase`
     /// built. Runs before `routesInGeneratedApp`, which leaves the app's
     /// routes file broken; the configure file is restored and the app rebuilt
     /// afterwards.
@@ -1698,6 +1735,9 @@ struct NewCommandTests {
             unsetting: ["SENDGRID_API_KEY"])
         #expect(staging.status == 1, "expected exit 1 for staging on .log:\n\(staging.output)")
         #expect(staging.output.contains("app.cumulus.mail.delivery"), "\(staging.output)")
+        #expect(
+            staging.output.components(separatedBy: "app.cumulus.mail.delivery is .log").count - 1 == 1,
+            "the refusal is logged once (#529):\n\(staging.output)")
         #expect(!staging.output.contains("Fatal error"), "\(staging.output)")
         #expect(!staging.output.contains("Assertion failed"), "\(staging.output)")
 
@@ -1718,6 +1758,9 @@ struct NewCommandTests {
             unsetting: ["APP_URL", "SENDGRID_API_KEY"])
         #expect(noBaseURL.status == 1, "expected exit 1 without APP_URL:\n\(noBaseURL.output)")
         #expect(noBaseURL.output.contains("app.cumulus.baseURL"), "\(noBaseURL.output)")
+        #expect(
+            noBaseURL.output.components(separatedBy: "app.cumulus.baseURL is not set").count - 1 == 1,
+            "the refusal is logged once (#529):\n\(noBaseURL.output)")
         #expect(!noBaseURL.output.contains("Fatal error"), "\(noBaseURL.output)")
         #expect(!noBaseURL.output.contains("Assertion failed"), "\(noBaseURL.output)")
     }

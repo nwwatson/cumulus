@@ -155,15 +155,28 @@ struct AttachmentBootTests {
     func bootRefusesWithoutVips() async throws {
         let fake = try FakeVips()
         defer { fake.remove() }
-        func settings(_ executable: VariantBuilderSettings.Executable) -> VariantBuilderSettings {
+        // Only the hanging row is short: the child never answers, so any value
+        // fires and load cannot change the outcome.
+        let hangTimeout: Duration = .milliseconds(300)
+        let guardTimeout: Duration = .seconds(30)
+        // The default is a liveness guard for rows that assert an exit status.
+        // The fake forks `/usr/bin/env` before `--version`, so a short value
+        // races process start (#557).
+        func settings(
+            _ executable: VariantBuilderSettings.Executable, versionTimeout: Duration = guardTimeout
+        ) -> VariantBuilderSettings {
             VariantBuilderSettings(
                 executable: executable, timeout: .seconds(30), concurrency: 2,
-                versionTimeout: .milliseconds(300))
+                versionTimeout: versionTimeout)
         }
-        func expectRefusal(_ executable: VariantBuilderSettings.Executable, _ reason: String) async throws {
+        func expectRefusal(
+            _ executable: VariantBuilderSettings.Executable, _ reason: String,
+            versionTimeout: Duration = guardTimeout
+        ) async throws {
             try await withEnvironment("production") { app in
                 try app.cumulus.attachments.configureTemporaryRoot(variants: BootVariant.self)
-                try app.cumulus.attachments.useVariantBuilder(settings(executable))
+                try app.cumulus.attachments.useVariantBuilder(
+                    settings(executable, versionTimeout: versionTimeout))
                 let error = #expect(throws: AttachmentError.self) { _ = try app.testing() }
                 guard case .vipsUnavailable(let actual, let environment) = error else {
                     Issue.record("unexpected \(String(describing: error))")
@@ -177,9 +190,8 @@ struct AttachmentBootTests {
         try await fake.write(.versionFails)
         try await expectRefusal(.path(fake.path), "exited with status 1")
         try await fake.write(.versionHangs)
-        let started = ContinuousClock.now
-        try await expectRefusal(.path(fake.path), "did not answer")
-        #expect(ContinuousClock.now - started < .seconds(5))
+        try await expectRefusal(
+            .path(fake.path), "did not answer within \(hangTimeout)", versionTimeout: hangTimeout)
 
         // Boots: no variant set; the assets command; the testing
         // environment; a vips whose --version exits 0.

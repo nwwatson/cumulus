@@ -38,6 +38,12 @@ import Vapor
 /// `X-Content-Type-Options: nosniff` and `Content-Disposition: inline`, and
 /// `Cache-Control: public, max-age=31536000, immutable` outside development
 /// and testing (`no-cache` there, revalidated with the ETag).
+///
+/// A served file is opened once and streamed from that descriptor
+/// (``OpenedFile``; ADR 0084, amended 2026-12-17, #558): one removed before
+/// it is opened, by a `purge` racing the request, is a 404 with nothing
+/// logged, and one removed after is sent whole. `Range` is not honoured: a
+/// ranged request gets the whole file with a 200.
 struct AttachmentMiddleware: AsyncMiddleware {
     /// Written as a literal: `HTTPHeaders.CacheControl.serialize()` orders
     /// its directives through dictionary iteration, which is not stable.
@@ -61,8 +67,7 @@ struct AttachmentMiddleware: AsyncMiddleware {
         switch served.name {
         case .original:
             let file = layout.publicOriginal(served.key, served.type)
-            guard AttachmentStore.isRegularFile(file) else { return Response(status: .notFound) }
-            return try await serve(file, as: served.type, cacheControl: cacheControl, on: request)
+            return try serve(file, as: served.type, cacheControl: cacheControl, on: request)
 
         case .variant(let transform):
             // The serving guarantee: no variant without its original, so a
@@ -74,8 +79,8 @@ struct AttachmentMiddleware: AsyncMiddleware {
                 })
             else { return Response(status: .notFound) }
             let file = layout.publicVariant(served.key, transform, served.type)
-            if AttachmentStore.isRegularFile(file) {
-                return try await serve(file, as: served.type, cacheControl: cacheControl, on: request)
+            if let opened = try OpenedFile.open(file) {
+                return respond(with: opened, as: served.type, cacheControl: cacheControl, on: request)
             }
             guard configuration.transforms.contains(transform),
                 transform.outputType(for: original) == served.type
@@ -87,7 +92,7 @@ struct AttachmentMiddleware: AsyncMiddleware {
                         "vips was not found on PATH or did not run, so attachment variants are not built; serving originals in their place, with no-cache. Install it with brew install vips (macOS) or apt-get install libvips-tools"
                     )
                 }
-                return try await serve(
+                return try serve(
                     layout.publicOriginal(served.key, original), as: original, cacheControl: "no-cache",
                     on: request)
             }
@@ -118,14 +123,27 @@ struct AttachmentMiddleware: AsyncMiddleware {
                     "Variant \(transform.spec) of attachment \(served.key) was not built: \(error)")
                 throw error
             }
-            return try await serve(file, as: served.type, cacheControl: cacheControl, on: request)
+            return try serve(file, as: served.type, cacheControl: cacheControl, on: request)
         }
     }
 
+    /// `file` opened once and streamed, or a 404 when it is not there when
+    /// opened (a `purge` that won the race), with nothing logged. Every path
+    /// that requires its file answers through here.
     private func serve(_ file: String, as type: ImageType, cacheControl: String, on request: Request)
-        async throws -> Response
+        throws(OpenedFileError) -> Response
     {
-        let response = try await request.fileio.asyncStreamFile(at: file, mediaType: type.mediaType)
+        guard let opened = try OpenedFile.open(file) else { return Response(status: .notFound) }
+        return respond(with: opened, as: type, cacheControl: cacheControl, on: request)
+    }
+
+    /// `opened`'s response with the headers every served file carries.
+    private func respond(
+        with opened: OpenedFile, as type: ImageType, cacheControl: String, on request: Request
+    )
+        -> Response
+    {
+        let response = opened.response(mediaType: type.mediaType, on: request)
         response.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
         response.headers.replaceOrAdd(name: .contentDisposition, value: "inline")
         response.headers.replaceOrAdd(name: .cacheControl, value: cacheControl)

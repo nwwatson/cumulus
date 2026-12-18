@@ -128,3 +128,48 @@ Reasoned from POSIX and the code, not run; re-check before citing.
   manual browser check in the PR plus request tests of the JSON contract.
 - prose-swift `Package.swift` uses `path: "../cumulus"` (the main checkout). "Gate against cumulus master" means
   ff-pull that checkout first, and only if it is clean.
+
+## FakeVips record ordering (#556, 2026-12-17)
+
+- The `hangOn` fake writes `pids` in its prologue, then forks `env > env.last`, then writes
+  `count`. A pid in `pids` does not imply a `count` line, and a killed child may never write one.
+  Plan tests to assert "no `count` line for the specs that must not run" (filter by spec), never an
+  exact total that includes a hung or killed child. `hold` and `copy` reads after the child exited
+  are safe. `VariantBuilderTests` uses no Mongo.
+- Forced-race proof for this class of flake: a temporary `/bin/sleep 2` before the fake's `count`
+  write makes the old assertion fail every time; pair it with loop runs, do not rely on loops alone.
+
+## Flaky-test planning (#557, 2026-12-17)
+
+- **Classify each row's timeout before touching it:** a row that asserts an exit status uses the
+  timeout as a liveness guard only (long is the honest value); a row whose child never answers is
+  deterministic at any short value. A wall-clock `<` bound on a whole boot is the fault, not a pin.
+- Rows with `.absent` never spawn a child, so their `versionTimeout` is inert.
+- A timed-out reason string is built from the setting, not from elapsed time; interpolate the
+  `Duration` in the expectation (`0.3 seconds`, `30.0 seconds` on 6.4, probed) instead of a literal.
+- **"Two runs side by side" in one worktree is not concurrent:** `swift test` holds `.build/.lock`.
+  Plan a second build directory (`cp -cR .build` + `--scratch-path`, untried) and a pre-edit control
+  run under the same load, or the green loops prove little.
+
+## Serving a file by descriptor (#558, 2026-12-17)
+
+Read from `.build/checkouts` (Vapor 4.122.1, swift-nio 2.102.0), not run; re-check before citing.
+
+- **`asyncStreamFile` touches the path twice after the caller's own check:** `FileSystem.info` (nil
+  for a missing file ⇒ a bare `Abort(.internalServerError)`, there is no "no such file" error to
+  match), then the open, which runs lazily inside the body closure after the 200 head is sent.
+  An error mapping can only cover the first window. `FileIO.init` is internal and nothing in Vapor
+  streams a descriptor the caller holds.
+- **NIO handles trap when dropped open:** `_NIOFileSystem`'s `SystemFileHandle.deinit` is a
+  `fatalError`, and `NIOFileHandle` likewise; its descriptor initialisers are deprecated. A `HEAD`
+  response never runs its body closure (`HTTPServerResponseEncoder`), so a handle captured by the
+  closure is dropped unclosed. Plan a raw descriptor in a `final class` with a closing `deinit`.
+- **Deterministic race tests without a production seam:** the in-memory tester calls the responder
+  and then collects the body, so a test middleware at `.beginning` can unlink between "response
+  made" and "body read"; a fake `vips --version` that removes a file sits in the dev-fallback's
+  `await`. `flock` on two opens of one path proves a `deinit` closed a descriptor without guessing
+  descriptor numbers (untried).
+- `LogRecorder`/`CapturingLogHandler` in `Tests/CumulusCoreTests/AssetsTests.swift` are
+  non-private; set `app.logger` to capture request logs in any CumulusCore suite.
+- `purge(_: PrivateAttachment?)` exists, so `download` shares any check-then-stream race.
+- ADR 0069 decision 7 names `asyncStreamFile`: a mechanism change there needs a dated note too.

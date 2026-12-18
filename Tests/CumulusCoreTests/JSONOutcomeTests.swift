@@ -151,6 +151,7 @@ struct JSONOutcomeTests {
                 if json {
                     #expect(response.status == .ok)
                     #expect(response.headers.contentType == .json)
+                    #expect(response.headers[.cacheControl].isEmpty)
                     let body = try JSONSerialization.jsonObject(with: Data(response.body.string.utf8))
                     #expect(body as? [String: String] == ["slug": "a", "edit_url": "/notes/a/edit"])
                 } else {
