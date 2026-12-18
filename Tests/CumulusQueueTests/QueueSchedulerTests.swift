@@ -415,9 +415,10 @@ struct QueueSchedulerTests {
             #expect(try await lastRunAt(schedule.key, on: db) == t0)
 
             try await setRecurringValidator([:], on: db)
-            try await eventually(within: .seconds(30), "the tick ran once the server accepted the claim") {
-                runs(token).count == 1
-            }
+            try #require(
+                await eventually(within: .seconds(30), "the tick ran once the server accepted the claim") {
+                    runs(token).count == 1
+                })
             #expect(try await lastRunAt(schedule.key, on: db) == seconds(60))
             try await served.app.asyncShutdown()
         }

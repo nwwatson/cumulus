@@ -172,8 +172,11 @@ struct FakeVips {
                 rm -f "$D/running.$$"
                 """
         case .hang:
+            // Not for `--version`, which the middleware runs first in
+            // `.testing`: that child exits at once, so its pid would satisfy
+            // a wait for the hung build's and then be "gone" vacuously.
             prologue = """
-                echo $$ > "\(directory)/pid"
+                [ "$1" = "--version" ] || echo $$ > "\(directory)/pid"
                 """
             action = """
                 exec /bin/sleep 600

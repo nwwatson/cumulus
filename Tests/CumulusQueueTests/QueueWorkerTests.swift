@@ -435,7 +435,11 @@ struct QueueWorkerTests {
             configure: {
                 $0.cumulus.queue.timings = WorkerTimings(
                     heartbeatInterval: .milliseconds(50), shutdownGrace: .milliseconds(200),
-                    shutdownMargin: .milliseconds(600), schedulerSlice: .milliseconds(10))
+                    // A margin of seconds, not 600 ms (#583): the release is
+                    // written after the grace, and `asyncShutdown` closes the
+                    // pool once `stop()` gives up, so a release still in
+                    // flight then fails. Under load 600 ms was not enough.
+                    shutdownMargin: .milliseconds(2800), schedulerSlice: .milliseconds(10))
             }
         ) { apps, db in
             let served = apps[0]
@@ -459,29 +463,50 @@ struct QueueWorkerTests {
             if !returned { openGateForAll(token) }
             try await shutdown.value
             #expect(jobStillRunning, "shutdown returned only after the job did")
-            #expect(elapsed >= .milliseconds(800))
+            #expect(elapsed >= .milliseconds(3000))
             #expect(served.logs.entries(.error, containing: "the worker did not stop within").count == 1)
 
-            // The loop writes the release after the grace, and `stop()` gives
-            // up at grace + margin whether or not that write has been
-            // acknowledged (its documented limit). Under load the write can
-            // land after `stop()` returns (#583), so wait for the warning the
-            // loop logs once MongoDB has acknowledged it, with the job still
-            // held by the gate.
+            // The loop writes the release after the grace; `stop()` gives up
+            // at grace + margin whether or not MongoDB has acknowledged it
+            // (its documented limit), and `asyncShutdown` then closes the
+            // pool. So the loop logs one of two lines, maybe after `stop()`
+            // returned (#583): the release acknowledged, or the release
+            // failed on the closed pool, the documented loss. Wait for
+            // whichever it logs, with the job still held by the gate.
+            let releasedLine = "released to run again without using an attempt"
+            let failedLine = "still running at shutdown: cancelled, but releasing it failed"
             try #require(
-                await eventually(within: .seconds(60), "the stubborn job's release was acknowledged") {
-                    !served.logs.entries(
-                        .warning, containing: "released to run again without using an attempt"
-                    )
-                    .isEmpty
+                await eventually(
+                    within: .seconds(60), "the loop logged the stubborn job's release or its failure"
+                ) {
+                    !served.logs.entries(.warning, containing: releasedLine).isEmpty
+                        || !served.logs.entries(.error, containing: failedLine).isEmpty
                 })
             #expect(gate(token).inFlight == 1)
 
             let raw = try await db.mongo[JobRecord.collection].find().drain()
             #expect(raw.count == 1)
-            #expect(raw.first?["state"] as? String == "ready")
-            #expect(raw.first?["attempts"] as? Int == 0)
-            #expect(raw.first?.keys.contains("claim") == false)
+            let state = raw.first?["state"] as? String
+            let attempts = raw.first?["attempts"] as? Int
+            let claimed = raw.first?.keys.contains("claim")
+            if !served.logs.entries(.warning, containing: releasedLine).isEmpty {
+                // Acknowledged: back in the queue, uncounted, unclaimed.
+                #expect(state == "ready")
+                #expect(attempts == 0)
+                #expect(claimed == false)
+            } else {
+                // The documented loss. A release whose reply was lost to the
+                // close may still have been applied, so the record is either
+                // still held (it comes back when its lease expires, with this
+                // attempt counted) or fully released, never in between.
+                // "shutdown releases running jobs' claims, uncounted, before
+                // they return" pins the release itself.
+                let held = state == "running" && attempts == 1 && claimed == true
+                let released = state == "ready" && attempts == 0 && claimed == false
+                #expect(
+                    held || released,
+                    "state \(state ?? "nil"), attempts \(attempts ?? -1), claim \(claimed ?? false)")
+            }
 
             openGateForAll(token)
             try await eventually("the job returned") { gate(token).inFlight == 0 }
