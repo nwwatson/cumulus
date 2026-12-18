@@ -68,7 +68,11 @@ that violate them, don't relitigate them silently.
   `cumulus-linux-<directory name>-<8 hex of the path's checksum>`, so reruns
   rebuild only what changed. The image is the script's one `IMAGE`
   variable (Swift 6.4 since #593); a volume whose `.build` came from
-  another toolchain drops it before building. `bin/linux-check --list`
+  another toolchain, or whose last build was killed (OOM), drops it before
+  building. The container gets 6g (`CUMULUS_LINUX_MEMORY`; a cold 6.4
+  build OOMed at 4g even at `-j 1`, swift-syntax compiles from source). A
+  cold build runs `-j 1`, a warm one `-j 2`; `CUMULUS_LINUX_JOBS`
+  overrides. `bin/linux-check --list`
   shows the volumes; drop one with `bin/linux-check --drop` from the live
   worktree (an app's volume with `--app <dir> --drop`; `--clean` rebuilds
   from scratch). `--drop` resolves the directory, so
