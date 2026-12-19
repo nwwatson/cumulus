@@ -374,7 +374,12 @@ test that `db prepare` starts no worker.
   (#335): this bullet gave "under Docker's default 10-second stop timeout"
   as the reason for 8 seconds. The grace is unchanged.* *Amended 2026-12-10
   (#345): the three figures were 15; see "Shutdown is bounded" for why they
-  are 30.*
+  are 30.* *Amended 2026-12-18 (#603): a job released when the grace ends
+  may already have finished its work, or may finish it after the
+  cancellation, since a driver call is not interrupted. It has then run and
+  is stored `ready`, and the next claim runs it again. That is decision 4's
+  at-least-once, not a new loss.
+  `QueueSchedulerTests.scheduledJobReleasedAtShutdownRunsAgain` pins it.*
 - **Shutdown is bounded.** `stop()` does not wait without limit for work
   that does not return. The scheduler waits 2 seconds for a pass in flight.
   The worker waits the 8-second grace, then 2 more seconds for the releases
