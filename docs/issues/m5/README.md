@@ -503,7 +503,8 @@ Already folded into the facts above and into the drafts:
 - [ ] #562 — Linux: SIGSEGV in `Process.run()` from `ChildCommand` when `VariantBuilder` spawns vips under parallel load (intermittent; found gating #449 on noble)
 - [x] #450 (23-port-featured-image-upload-and-variants) — nwwatson/prose-swift#59
 - [x] prose-swift: the seeds store `og-default.png` as `SiteSetting.defaultOGImage` (#447 dropped the path field and left it nil; carried by #450) — nwwatson/prose-swift#59
-- [ ] #546 — Port: expand body attachments in pages, the feed and newsletter mail (follow-up from #450)
+- [x] #546 — Port: expand body attachments in pages, the feed and newsletter mail (follow-up from #450) — nwwatson/prose-swift#79
+- [ ] #608 — Port: expand body attachments in the admin newsletter preview, API `content_html` and ActivityPub (follow-up from #546)
 - [ ] #554 — Attachments: a stale whole-document save can write back an image an upload just purged (the ADR 0069 sample; found in #450's review; `defaultOGImage`, `email.headerLogo`, `Identity.avatar`)
 - [ ] #255 — the Lexxy editor (after 10, 16, 25)
 - [x] #567 — Gap: CumulusTesting clears `RateLimit` windows and sets its clock (`app.cumulus.rateLimits`; found planning #463; blocks #463 and #464) — ADR 0090
@@ -528,7 +529,7 @@ Already folded into the facts above and into the drafts:
 - [x] #370 — Mail custom metadata (before 41)
 - [x] #468 (41-port-sendgrid-event-webhook-and-newsletter-analytics) — nwwatson/prose-swift#46; SendGrid console check pending the owner
 - [x] #469 (42-port-outgoing-webhooks) — nwwatson/prose-swift#54; request-bin check of a signed `ping` pending the owner
-- [ ] #470 (43-port-exports)
+- [x] #470 (43-port-exports) — nwwatson/prose-swift#77; manual check (live row update, ZIP opens in Finder) pending the owner
 - [x] #473 (46-port-activitypub-actor-and-inbox) — nwwatson/prose-swift#61 (phase A, merged), #63 (phase B, merged), #64 (phase C, merged); Mastodon manual check pending a public https host (#477)
 - [ ] #550 — Gap: routing cannot choose a route by request header (found by #473; interim app filter in prose-swift)
 - [x] #474 (47-port-activitypub-post-federation) — nwwatson/prose-swift#73; Mastodon manual check pending a public https host (#477)
