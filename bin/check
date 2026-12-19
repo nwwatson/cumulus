@@ -11,8 +11,18 @@
 # the machine while the main run's suites run in parallel; the main run
 # reports it skipped. Budget: about 15 s on the development machine
 # (10.9-13.3 s measured for #305).
-# CUMULUS_SKIP_SOAK=1 skips the step; without MongoDB the suite skips
-# itself.
+# CUMULUS_SKIP_SOAK=1 skips the step.
+#
+# MongoDB is required (#614). A skipped suite is not a failure to `swift
+# test`, so a gate run with no Mongo used to pass having run no ODM or queue
+# test. The full gate now (1) probes the host and port of
+# CUMULUS_TEST_MONGO_URL (default mongodb://localhost:27017/cumulus_test)
+# over TCP before lint and fails naming the URL, and (2) tees the test and
+# soak output and fails on any "MongoDB unreachable" skip line, which also
+# catches a Mongo that died after the probe. CUMULUS_TEST_REQUIRE_MONGO=0
+# turns both off (bin/setup does; a run made so is not a gate run, and the
+# last line says so). Plain `swift test` still skips Mongo suites cleanly.
+# Local only like the fast path: ci.yml has no equivalent.
 #
 # bin/bench-rebuild is measurement (#26), not part of this gate — it is
 # never run here. bin/check-docker is the opt-in Docker proof (#119), also
@@ -98,6 +108,83 @@ LIST
   return 0
 }
 
+# >>> mongo gate (#614): identical in bin/check and bin/linux-check; GateScriptTests pins it
+MONGO_SKIP_PATTERN='MongoDB unreachable (at |\()CUMULUS_TEST_MONGO_URL'
+mongo_shown() { # <url> with any credentials replaced
+  printf '%s' "$1" | sed -E 's#://[^@/]*@#://***@#'
+}
+mongo_endpoint() { # <url>; sets MONGO_HOST and MONGO_PORT, 1 when there is no single host:port to try
+  local rest="$1"
+  case "$rest" in
+    mongodb://*) rest="${rest#mongodb://}" ;;
+    *) return 1 ;;
+  esac
+  rest="${rest%%[/?]*}"
+  rest="${rest##*@}"
+  rest="${rest%%,*}"
+  case "$rest" in
+    \[*\]:*)
+      MONGO_HOST="${rest%%\]*}"
+      MONGO_HOST="${MONGO_HOST#\[}"
+      MONGO_PORT="${rest##*\]:}"
+      ;;
+    \[*\])
+      MONGO_HOST="${rest#\[}"
+      MONGO_HOST="${MONGO_HOST%\]}"
+      MONGO_PORT=27017
+      ;;
+    *:*)
+      MONGO_HOST="${rest%:*}"
+      MONGO_PORT="${rest##*:}"
+      ;;
+    *)
+      MONGO_HOST="$rest"
+      MONGO_PORT=27017
+      ;;
+  esac
+  case "$MONGO_PORT" in
+    '' | *[!0-9]*) return 1 ;;
+  esac
+  [ -n "$MONGO_HOST" ]
+}
+mongo_tcp_open() { # <host> <port>; gives up after 5 s (no timeout(1) on macOS)
+  (exec 3<>"/dev/tcp/$1/$2") 2>/dev/null &
+  local pid=$! ticks=0
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$ticks" -ge 50 ]; then
+      kill "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+      return 1
+    fi
+    sleep 0.1
+    ticks=$((ticks + 1))
+  done
+  wait "$pid"
+}
+mongo_listening() { # <url>; 1 when nothing accepts a TCP connection there
+  if ! mongo_endpoint "$1"; then
+    echo "note: $(mongo_shown "$1") has no single host:port to probe; the test output check still applies."
+    return 0
+  fi
+  if mongo_tcp_open "$MONGO_HOST" "$MONGO_PORT"; then
+    echo "MongoDB is listening at $(mongo_shown "$1")."
+    return 0
+  fi
+  echo "error: MongoDB is unreachable at $(mongo_shown "$1"): nothing accepts a connection on $MONGO_HOST port $MONGO_PORT." >&2
+  echo "hint: start MongoDB there, or set CUMULUS_TEST_REQUIRE_MONGO=0 for a run that is not a gate run." >&2
+  return 1
+}
+mongo_skips() { # <test output file> <url>; 1 when a Mongo suite skipped or ran without a database
+  local count
+  count="$(grep -Ec "$MONGO_SKIP_PATTERN" "$1" || true)"
+  [ "${count:-0}" -gt 0 ] || return 0
+  echo "error: $count line(s) of the test output say MongoDB was unreachable at $(mongo_shown "$2"); the gate does not pass on skipped Mongo suites:" >&2
+  grep -E "$MONGO_SKIP_PATTERN" "$1" | head -n 5 >&2 || true
+  echo "hint: start MongoDB there and rerun, or set CUMULUS_TEST_REQUIRE_MONGO=0 for a run that is not a gate run." >&2
+  return 1
+}
+# <<< mongo gate
+
 if docs_only; then
   echo "== docs-only fast path (#565) =="
   echo "Every changed path against origin/master is docs-only:"
@@ -109,6 +196,17 @@ if docs_only; then
 fi
 echo "== full gate: $gate_reason =="
 
+require_mongo="${CUMULUS_TEST_REQUIRE_MONGO:-1}"
+mongo_url="${CUMULUS_TEST_MONGO_URL:-mongodb://localhost:27017/cumulus_test}"
+echo "== MongoDB (#614) =="
+if [ "$require_mongo" = 0 ]; then
+  echo "skipped: CUMULUS_TEST_REQUIRE_MONGO=0 (not a gate run; Mongo suites may skip)"
+else
+  mongo_listening "$mongo_url" || exit 1
+  gate_log="$(mktemp "${TMPDIR:-/tmp}/cumulus-gate.XXXXXX")"
+  trap 'rm -f "$gate_log"' EXIT
+fi
+
 echo "== swift format lint =="
 swift format lint --strict --recursive Sources Tests Plugins || {
   echo "hint: swift format --in-place --recursive Sources Tests Plugins" >&2
@@ -119,13 +217,25 @@ echo "== build (with tests) =="
 swift build --build-tests
 
 echo "== test =="
-swift test --skip-build
+if [ "$require_mongo" = 0 ]; then
+  swift test --skip-build
+else
+  swift test --skip-build 2>&1 | tee "$gate_log"
+  mongo_skips "$gate_log" "$mongo_url" || exit 1
+fi
 
 echo "== queue soak (#305) =="
 if [ "${CUMULUS_SKIP_SOAK:-}" = "1" ]; then
   echo "skipped: CUMULUS_SKIP_SOAK=1"
-else
+elif [ "$require_mongo" = 0 ]; then
   CUMULUS_QUEUE_SOAK=1 swift test --skip-build --filter QueueSoakTests
+else
+  CUMULUS_QUEUE_SOAK=1 swift test --skip-build --filter QueueSoakTests 2>&1 | tee "$gate_log"
+  mongo_skips "$gate_log" "$mongo_url" || exit 1
 fi
 
-echo "Gate passed."
+if [ "$require_mongo" = 0 ]; then
+  echo "Gate passed (MongoDB not required: CUMULUS_TEST_REQUIRE_MONGO=0; Mongo suites may have skipped)."
+else
+  echo "Gate passed."
+fi

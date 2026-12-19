@@ -97,7 +97,8 @@ so the routing decision is visible in the transcript.
 4. When it returns, run the gate yourself and report the results — do not
    delegate verification to the agent that wrote the code: `bin/check`
    (format lint, build with tests, test, or the docs-only fast path, which
-   the report must name; note skipped Mongo suites).
+   the report must name; the gate fails when MongoDB is unreachable; report a
+   `CUMULUS_TEST_REQUIRE_MONGO=0` run as such).
 5. Tick the issue's box in the milestone checklist
    (`docs/issues/m<n>/README.md`, CLAUDE.md → Workflow) as part of the
    commit, and add boxes for any follow-up issues filed along the way.

@@ -48,6 +48,10 @@ import Testing
             ] {
                 environment[key] = nil
             }
+            // Existing cases run with the Mongo requirement off, so they pass on a
+            // machine without Mongo; the #614 cases turn it back on.
+            environment["CUMULUS_TEST_REQUIRE_MONGO"] = "0"
+            environment["CUMULUS_TEST_MONGO_URL"] = nil
             environment["PATH"] = stub.path + ":" + (environment["PATH"] ?? "/usr/bin:/bin")
             environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
             environment["GIT_CONFIG_NOSYSTEM"] = "1"
@@ -62,6 +66,12 @@ import Testing
             try await fixture.git("update-ref", "refs/remotes/origin/master", "HEAD")
             try await fixture.git("checkout", "-q", "-b", "work")
             return fixture
+        }
+
+        /// Makes the gate require Mongo (the script default) and point it at `url`.
+        mutating func requireMongo(at url: String) {
+            environment["CUMULUS_TEST_REQUIRE_MONGO"] = nil
+            environment["CUMULUS_TEST_MONGO_URL"] = url
         }
 
         func write(_ path: String, _ text: String) throws {
@@ -296,5 +306,150 @@ import Testing
                 )
             }
         }
+    }
+
+    static let refusingURL = "mongodb://127.0.0.1:1/cumulus_test"
+    /// No single host:port, so the early probe is skipped and needs no listener.
+    static let unprobedURL = "mongodb+srv://gate.invalid/cumulus_test"
+
+    /// Where the skip-printing stub says Mongo was unreachable.
+    enum SkipCase: String, CaseIterable, Sendable {
+        case mainTestStep, soakStepOnly, proseSwiftSpelling
+
+        var expectedCalls: [String] {
+            switch self {
+            case .mainTestStep: Array(GateScriptTests.fullGateCalls.prefix(3))
+            case .soakStepOnly, .proseSwiftSpelling: GateScriptTests.fullGateCalls
+            }
+        }
+
+        var line: String {
+            switch self {
+            case .proseSwiftSpelling: "MongoDB unreachable (CUMULUS_TEST_MONGO_URL)"
+            default: "MongoDB unreachable at CUMULUS_TEST_MONGO_URL"
+            }
+        }
+
+        /// The `swift` arguments after which the stub prints the skip line.
+        var printsOn: String {
+            switch self {
+            case .mainTestStep: "test --skip-build"
+            case .soakStepOnly, .proseSwiftSpelling: "test --skip-build --filter QueueSoakTests"
+            }
+        }
+    }
+
+    /// A `swift` that logs like the quiet stub and prints a skip line on one call.
+    func skippingStub(_ scenario: SkipCase, in fixture: Fixture) async throws -> URL {
+        let dir = fixture.root.appendingPathComponent("skipstub", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let text = """
+            #!/bin/sh
+            echo "$@" >> swiftlog
+            if [ "$*" = "\(scenario.printsOn)" ]; then
+              echo '\(scenario.line)'
+            fi
+            exit 0
+            """.appending("\n")
+        try await TestScript.write(text, to: dir.appendingPathComponent("swift"))
+        return dir
+    }
+
+    @Test func aRefusingMongoFailsBeforeAnythingIsBuilt() async throws {
+        var fixture = try await Fixture.make()
+        defer { fixture.remove() }
+        try fixture.write("Sources/a.swift", "let a = 2\n")
+        fixture.requireMongo(at: Self.refusingURL)
+
+        let result = try await fixture.check()
+
+        #expect(result.status == 1, "\(result.output)")
+        #expect(result.output.contains(Self.refusingURL), "\(result.output)")
+        #expect(!result.output.contains("== swift format lint =="))
+        #expect(try fixture.swiftCalls() == nil)
+    }
+
+    @Test func credentialsInTheUrlAreNotPrinted() async throws {
+        var fixture = try await Fixture.make()
+        defer { fixture.remove() }
+        try fixture.write("Sources/a.swift", "let a = 2\n")
+        fixture.requireMongo(at: "mongodb://user:secret@127.0.0.1:1/cumulus_test")
+
+        let result = try await fixture.check()
+
+        #expect(result.status == 1, "\(result.output)")
+        #expect(result.output.contains("mongodb://***@127.0.0.1:1/cumulus_test"), "\(result.output)")
+        #expect(!result.output.contains("secret"))
+    }
+
+    @Test(arguments: SkipCase.allCases)
+    func aMongoSkipInTheTestOutputFailsTheGate(_ scenario: SkipCase) async throws {
+        var fixture = try await Fixture.make()
+        defer { fixture.remove() }
+        try fixture.write("Sources/a.swift", "let a = 2\n")
+        fixture.requireMongo(at: Self.unprobedURL)
+        let stub = try await skippingStub(scenario, in: fixture)
+
+        let result = try await fixture.check(path: [stub])
+
+        #expect(result.status == 1, "\(result.output)")
+        #expect(result.output.contains(Self.unprobedURL), "\(result.output)")
+        #expect(try fixture.swiftCalls() == scenario.expectedCalls)
+    }
+
+    @Test func aReachableRunIsUnchanged() async throws {
+        var fixture = try await Fixture.make()
+        defer { fixture.remove() }
+        try fixture.write("Sources/a.swift", "let a = 2\n")
+        fixture.requireMongo(at: Self.unprobedURL)
+
+        let result = try await fixture.check()
+
+        #expect(result.status == 0, "\(result.output)")
+        #expect(try fixture.swiftCalls() == Self.fullGateCalls)
+        #expect(result.output.hasSuffix("Gate passed.\n"), "\(result.output)")
+    }
+
+    @Test func withTheRequirementOffNothingIsChecked() async throws {
+        var fixture = try await Fixture.make()
+        defer { fixture.remove() }
+        try fixture.write("Sources/a.swift", "let a = 2\n")
+        fixture.requireMongo(at: Self.refusingURL)
+        fixture.environment["CUMULUS_TEST_REQUIRE_MONGO"] = "0"
+        let stub = try await skippingStub(.mainTestStep, in: fixture)
+
+        let result = try await fixture.check(path: [stub])
+
+        #expect(result.status == 0, "\(result.output)")
+        #expect(try fixture.swiftCalls() == Self.fullGateCalls)
+        #expect(result.output.contains("CUMULUS_TEST_REQUIRE_MONGO=0"), "\(result.output)")
+    }
+
+    @Test func theFastPathNeverProbes() async throws {
+        var fixture = try await Fixture.make()
+        defer { fixture.remove() }
+        try fixture.write("docs/a.md", "b\n")
+        fixture.requireMongo(at: Self.refusingURL)
+
+        let result = try await fixture.check()
+
+        #expect(result.status == 0, "\(result.output)")
+        #expect(result.output.contains("docs-only fast path"))
+        #expect(!result.output.contains("== MongoDB"))
+        #expect(try fixture.swiftCalls() == nil)
+    }
+
+    @Test func theMongoGateBlockIsTheSameInBothScripts() throws {
+        func block(_ script: String) throws -> String {
+            let text = try String(
+                contentsOf: Self.repoRoot.appendingPathComponent(script), encoding: .utf8)
+            let lines = text.components(separatedBy: "\n")
+            let start = try #require(lines.firstIndex { $0.hasPrefix("# >>> mongo gate") })
+            let end = try #require(lines.firstIndex { $0.hasPrefix("# <<< mongo gate") })
+            return lines[start...end].joined(separator: "\n")
+        }
+        let check = try block("bin/check")
+        #expect(check.count > 100)
+        #expect(check == (try block("bin/linux-check")))
     }
 }

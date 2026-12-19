@@ -468,7 +468,7 @@ Already folded into the facts above and into the drafts:
 - [x] #558 — Gap: a request racing a purge answers 500 instead of 404 (found reviewing #536)
 - [x] #603 — Queue: a shutdown mid-pass may leave a scheduled job both run and still recorded (QueueSchedulerTests, seen once on master by cumulus#601's stress runs)
 - [ ] #604 — Chore: VariantBuilderTests' `.empty` failed-build case failed once on swift:6.4-noble (found re-gating #594)
-- [ ] #614 — Chore: the gate passes when MongoDB is unreachable (every Mongo suite skips; found re-gating #470)
+- [x] #614 — Chore: the gate passes when MongoDB is unreachable (every Mongo suite skips; found re-gating #470)
 - [ ] #580 — Gap: a private download racing a purge answers 500 (`AttachmentStore.download`; found fixing #558)
 - [x] #582 — Chore: `hungVipsIsKilled`'s 5 s wall-clock bound trips under gate load (found re-gating #569/#574/#581)
 - [x] #583 — Chore: QueueWorkerTests' "stop gives up on a job that ignores cancellation" fails under load, claim not released when read (found re-gating #569 and in #570's noble runs)
@@ -544,6 +544,7 @@ Already folded into the facts above and into the drafts:
 - [x] #477 (51-port-production-deploy) — nwwatson/prose-swift#81 (Kamal 2.12 + kamal-proxy v0.9.2, backups, restore drill, local rehearsal); the checks on the real host moved to #618 (owner, 2026-12-18)
 - [ ] prose-swift: send HSTS in production (follow-up from #477, owner decision 7) — nwwatson/prose-swift#80
 - [ ] prose-swift: replace the app's `ClientIP` helper with `req.clientIP` (follow-up from #477, review item 7) — nwwatson/prose-swift#82
+- [ ] prose-swift: its macOS `bin/check` fails when MongoDB is unreachable (follow-up from #614) — nwwatson/prose-swift#85
 - [ ] #478 (52-port-parity-inventory)
 - [ ] #479 (53-m5-demo-first-production-deploy) — run the milestone demo
 - [ ] #618 — first production deploy checks on the real host (follow-up from #477): the 13 README checks, including the Mastodon checks owed by #473 and #474; run with #479

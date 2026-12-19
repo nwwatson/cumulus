@@ -9,6 +9,12 @@ import Logging
 /// `.enabled("MongoDB unreachable at CUMULUS_TEST_MONGO_URL") { await
 /// TestDatabase.isReachable() }`.
 ///
+/// `bin/check` and `bin/linux-check` set `CUMULUS_TEST_REQUIRE_MONGO=1` and
+/// fail when the server is unreachable or any suite skipped with this reason
+/// (#614). This type does not read the variable, so plain `swift test` skips
+/// as before. The scripts match the skip reason string, so a suite that words
+/// it differently is invisible to the gate.
+///
 /// Rails analogue: the `test:` entry of `config/database.yml`. Kept free of
 /// `Testing` so it stays a plain library any test target (and the fixture
 /// app's `configure`) can link.
