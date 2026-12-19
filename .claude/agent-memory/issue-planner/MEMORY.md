@@ -91,4 +91,5 @@
 - [Port post lifecycle facts](project_port_post_lifecycle_facts.md) — #474: every save moves updatedAt, post write sites, wall-clock `.now` in drains.
 - [Port MCP facts](project_port_mcp_facts.md) — #464: filter refusals cannot shape a JSON body (G1), mcp gem as standalone oracle, swift-sdk 1.0.0 shape, Resource for GET/POST/DELETE.
 - [Port passkeys facts](project_port_passkeys_facts.md) — #465: read advisories before pinning, swift-webauthn traps, Ruby FakeClient oracle, 6.3/6.4 images.
+- [Kamal deploy facts](project_kamal_deploy_facts.md) — #477: Kamal cannot build path-dep image, stop_timeout, proxy source facts, untestable boot secrets, drill needs internal network.
 - [Port body attachment consumers](project_port_body_attachment_consumers_facts.md) — #546: unexpanded consumers, the one exists() guard, Rails URL forms, bodyPlain guard, vips now installed.
