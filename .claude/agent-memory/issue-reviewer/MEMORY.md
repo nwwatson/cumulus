@@ -1,4 +1,5 @@
 - [Cumulus review workflow](cumulus-review-workflow.md) — worktree + issue criteria + report-only; scratch-test loop; PR-body follow-ups check; agent-memory in PRs expected; never nit an accepted ADR.
+- [Stripe idempotency probes](cumulus-stripe-idempotency-probes.md) — #549 (prose-swift#78) no Blocking; shasum the pinned keys, per-request recovery text, count ADR notes.
 - [Comment replies port probes](cumulus-comment-replies-port-probes.md) — #475 (prose-swift #40) no Blocking; claim spent when the job refuses, canonical base64url check, generated-Swift read for…
 - [Golden review verification](golden-review-verification.md) — prefix-strip diff for format churn; companion-move normalised diff + R100 check (#73/#75); over-broad "no Name*" AC reading; PENDING…
 - [Lexer fragile areas](cumulus-lexer-fragile-areas.md) — SwiftSourceScanner brace-hiders to probe; silent truncation is the failure mode; isNumber over-reaches Swift identifier-head; exhaustive…
@@ -160,3 +161,5 @@
 - [Passkeys port probes](cumulus-passkeys-port-probes.md) — #465 (prose-swift #75) one process Blocking (manual browser check); swift-webauthn beta.4 facts, boot-check case/port gaps.
 - [Flaky-test fix probes](cumulus-flaky-test-fix-probes.md) — #601 r1 one Blocking (#583), r2 clean: wait on a log the closed pool cannot produce; delayed-release mutant; FakeVips prologue runs for --version.
 - [Shutdown replay probes](cumulus-shutdown-replay-probes.md) — #613 (#603) no Blocking; release-line text keys the allowance, W2 doc contradiction, unfiled follow-up.
+- [Production deploy probes](cumulus-production-deploy-probes.md) — prose-swift #81 (#477, Kamal) no Blocking; scratch `kamal config`, EXIT-trap errexit, operator-doc gaps.
+- [Body attachment consumer probes](cumulus-body-attachment-consumer-probes.md) — prose-swift #79 (#546) no Blocking; six-mutant set for #608, grep trap on plain-text lines, `width="0"` mail hole.

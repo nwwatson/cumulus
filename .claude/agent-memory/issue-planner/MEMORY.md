@@ -68,7 +68,7 @@
 - [Attachment storage facts](project_attachment_storage_facts.md) — `Attachment` clash, FileIO, #437/#438 split, fake-vips seam; #535 slot deadline; #536 write-then-look purge protocol, scratch in `tmp/`; #558: FileIO stat/open windows, NIO handle traps.
 - [Attachment storage facts](project_attachment_storage_facts.md) — `Attachment` clash, FileIO, #437/#438 split, fake-vips seam; #535: slot-queue deadline shape, state-not-clock tests; stale-save vs attach race (readonlyFields fix).
 - [Attachment storage facts](project_attachment_storage_facts.md) — `Attachment` clash, FileIO, fake-vips seam, #535/#536 protocols, stale-save race; #557: timeout-row classes, `.build/.lock` vs side-by-side runs.
-- [Port Stripe facts](project_port_stripe_facts.md) — API-version staleness, webhook endpoint version rule, `app.clients.use` stub, no indexed form arrays, `String(reflecting:)` error logs (#457).
+- [Port Stripe facts](project_port_stripe_facts.md) — #457: version staleness, webhook version rule, `app.clients.use` stub; #549: saved 500s replay 24 h, body-digest keys, ADR 0083 note.
 - [Port taxonomy and picker facts](project_port_taxonomy_and_picker_facts.md) — id arrays render in stored order, repeated-name test helper limit, `<template>` compiles, JS lib imports, RequireAdmin, ADR numbers (#444).
 - [Port navigation facts](project_port_navigation_facts.md) — #446: stale "no arrays" form doc, reorder endpoint needs no gap, public-layout RequestLocal sites, ObjectId ties only per second; RequireAdmin came from #444.
 - [Port outbound HTTP facts](project_port_outbound_http_facts.md) — AHC via `import Vapor` vs product, dnsOverride, ENCRYPTION_KEY fallout, autosave header, Rails commit facts (#469).
@@ -91,3 +91,5 @@
 - [Port post lifecycle facts](project_port_post_lifecycle_facts.md) — #474: every save moves updatedAt, post write sites, wall-clock `.now` in drains.
 - [Port MCP facts](project_port_mcp_facts.md) — #464: filter refusals cannot shape a JSON body (G1), mcp gem as standalone oracle, swift-sdk 1.0.0 shape, Resource for GET/POST/DELETE.
 - [Port passkeys facts](project_port_passkeys_facts.md) — #465: read advisories before pinning, swift-webauthn traps, Ruby FakeClient oracle, 6.3/6.4 images.
+- [Kamal deploy facts](project_kamal_deploy_facts.md) — #477: Kamal cannot build path-dep image, stop_timeout, proxy source facts, untestable boot secrets, drill needs internal network.
+- [Port body attachment consumers](project_port_body_attachment_consumers_facts.md) — #546: unexpanded consumers, the one exists() guard, Rails URL forms, bodyPlain guard, vips now installed.
