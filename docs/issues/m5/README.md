@@ -468,6 +468,7 @@ Already folded into the facts above and into the drafts:
 - [x] #558 — Gap: a request racing a purge answers 500 instead of 404 (found reviewing #536)
 - [ ] #603 — Queue: a shutdown mid-pass may leave a scheduled job both run and still recorded (QueueSchedulerTests, seen once on master by cumulus#601's stress runs)
 - [ ] #604 — Chore: VariantBuilderTests' `.empty` failed-build case failed once on swift:6.4-noble (found re-gating #594)
+- [ ] #614 — Chore: the gate passes when MongoDB is unreachable (every Mongo suite skips; found re-gating #470)
 - [ ] #580 — Gap: a private download racing a purge answers 500 (`AttachmentStore.download`; found fixing #558)
 - [x] #582 — Chore: `hungVipsIsKilled`'s 5 s wall-clock bound trips under gate load (found re-gating #569/#574/#581)
 - [x] #583 — Chore: QueueWorkerTests' "stop gives up on a job that ignores cancellation" fails under load, claim not released when read (found re-gating #569 and in #570's noble runs)
@@ -502,7 +503,8 @@ Already folded into the facts above and into the drafts:
 - [ ] #562 — Linux: SIGSEGV in `Process.run()` from `ChildCommand` when `VariantBuilder` spawns vips under parallel load (intermittent; found gating #449 on noble)
 - [x] #450 (23-port-featured-image-upload-and-variants) — nwwatson/prose-swift#59
 - [x] prose-swift: the seeds store `og-default.png` as `SiteSetting.defaultOGImage` (#447 dropped the path field and left it nil; carried by #450) — nwwatson/prose-swift#59
-- [ ] #546 — Port: expand body attachments in pages, the feed and newsletter mail (follow-up from #450)
+- [x] #546 — Port: expand body attachments in pages, the feed and newsletter mail (follow-up from #450) — nwwatson/prose-swift#79
+- [ ] #608 — Port: expand body attachments in the admin newsletter preview, API `content_html` and ActivityPub (follow-up from #546)
 - [ ] #554 — Attachments: a stale whole-document save can write back an image an upload just purged (the ADR 0069 sample; found in #450's review; `defaultOGImage`, `email.headerLogo`, `Identity.avatar`)
 - [ ] #255 — the Lexxy editor (after 10, 16, 25)
 - [x] #567 — Gap: CumulusTesting clears `RateLimit` windows and sets its clock (`app.cumulus.rateLimits`; found planning #463; blocks #463 and #464) — ADR 0090
@@ -515,7 +517,7 @@ Already folded into the facts above and into the drafts:
 **Wave 4: money.**
 - [x] #457 (30-design-stripe-integration) — ADR 0083; nwwatson/prose-swift#55
 - [x] #458 (31-port-membership-tiers-and-stripe-sync) — nwwatson/prose-swift#60
-- [ ] #549 — prose-swift: Stripe create calls send no `Idempotency-Key`; a retried tier sync after a lost answer can leave an orphan product or price (found planning #458)
+- [x] #549 — prose-swift: Stripe create calls send no `Idempotency-Key`; a retried tier sync after a lost answer can leave an orphan product or price (found planning #458) — nwwatson/prose-swift#78
 - [ ] #459 (32-port-public-memberships-checkout-and-portal)
 - [ ] #460 (33-port-stripe-webhook-and-daily-sync)
 - [ ] #461 (34-port-memberships-admin-comps-and-revenue)
