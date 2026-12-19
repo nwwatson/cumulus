@@ -44,3 +44,23 @@ Planned 2026-12-16 (cumulus dc381ad, prose-swift f46546b). Probed on macOS 6.4.4
 **How to apply:** cite when planning those issues or any port that pins an external API version.
 Related: [[cumulus-port-sendgrid-webhook-facts]], [[cumulus-webhook-and-crypto-facts]],
 [[cumulus-mail-facts]], [[re-probe-issue-claims]].
+
+## Idempotency (planned #549, 2026-12-18; Stripe docs read, nothing tried live)
+
+- Stripe's docs are curl-able as markdown: `docs.stripe.com/api/idempotent_requests.md` and
+  `docs.stripe.com/error-low-level.md`.
+- API v1 saves the first answer per key once the endpoint starts, **errors included**: a `500`
+  or an in-endpoint `4xx` is replayed to every retry for at least 24 h. Errors before execution
+  (validation, bad key, rate limit, `409` same-key-in-flight) are not saved. A replay carries
+  `Idempotent-Replayed: true`. Stripe says not to rotate the key after a `500`.
+- Same key + different parameters is refused for the key's life, so a key made only of
+  "record id + kind" breaks whenever the sent values can change between attempts. Fold a digest
+  of the exact body bytes into the key; then key and bytes change together.
+- A stable key therefore trades "retry heals a transient 500" for "no duplicate": raise it as an
+  owner decision in any plan that adds keys to a queued create.
+- `JobContext` exposes `application, db, queue, logger, attempt, now` only: no job id, so a
+  per-job key is not available to app code.
+- ADR 0083 says "No idempotency key and no retry" in its surface section and lists keys as out
+  of scope; a plan that adds one needs a dated in-place `*Amended …*` note (ADR 0040 precedent).
+- prose-swift worktrees resolve cumulus at `../cumulus` (the shared checkout); a coordinator may
+  forbid reading it, which blocks a build. Say so in the plan instead of building.
