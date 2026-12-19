@@ -480,7 +480,7 @@ Already folded into the facts above and into the drafts:
 - [x] #548 — Gap: `FormOutcome` cannot redirect back to the `Referer` (found planning #471; blocks the "back" half of #471) — ADR 0089
 - [x] #568 — Gap: `TurboStream.remove` (ADR 0063 decision 1; found planning #466; blocks #466)
 - [x] #439 (12-core-json-and-bearer-auth) — ADR 0070 built; spellings in ADR 0081
-- [ ] prose-swift: `app/models/Session.swift:40` records `req.clientIP` instead of `req.remoteAddress?.ipAddress`, as `cumulus g auth` now does (follow-up from #439) — nwwatson/prose-swift#51
+- [x] prose-swift: `app/models/Session.swift:40` records `req.clientIP` instead of `req.remoteAddress?.ipAddress`, as `cumulus g auth` now does (follow-up from #439) — nwwatson/prose-swift#51 (fixed in nwwatson/prose-swift#81, #477)
 - [x] #440 (13-core-websocket-turbo-streams)
 - [x] #441 (14-core-webhook-signature-verification)
 - [x] #442 (15-odm-encrypted-fields) — `EncryptedString` + `configureEncryption()` (ADR 0073)
@@ -531,10 +531,10 @@ Already folded into the facts above and into the drafts:
 - [x] #370 — Mail custom metadata (before 41)
 - [x] #468 (41-port-sendgrid-event-webhook-and-newsletter-analytics) — nwwatson/prose-swift#46; SendGrid console check pending the owner
 - [x] #469 (42-port-outgoing-webhooks) — nwwatson/prose-swift#54; request-bin check of a signed `ping` pending the owner
-- [x] #470 (43-port-exports) — nwwatson/prose-swift#77; manual check (live row update, ZIP opens in Finder) pending the owner
-- [x] #473 (46-port-activitypub-actor-and-inbox) — nwwatson/prose-swift#61 (phase A, merged), #63 (phase B, merged), #64 (phase C, merged); Mastodon manual check pending a public https host (#477)
+- [x] #470 (43-port-exports) — nwwatson/prose-swift#77; manual check (live row update, ZIP opens in Finder) passed, recorded on prose-swift#77
+- [x] #473 (46-port-activitypub-actor-and-inbox) — nwwatson/prose-swift#61 (phase A, merged), #63 (phase B, merged), #64 (phase C, merged); Mastodon manual check pending a public https host (#618)
 - [ ] #550 — Gap: routing cannot choose a route by request header (found by #473; interim app filter in prose-swift)
-- [x] #474 (47-port-activitypub-post-federation) — nwwatson/prose-swift#73; Mastodon manual check pending a public https host (#477)
+- [x] #474 (47-port-activitypub-post-federation) — nwwatson/prose-swift#73; Mastodon manual check pending a public https host (#618)
 - [x] #563 — shrink the prose-swift test suite's Mongo footprint — nwwatson/prose-swift#66
 
 **Wave 6: production.**
@@ -543,9 +543,12 @@ Already folded into the facts above and into the drafts:
 - [ ] #593 — move the Linux toolchain to swift:6.4-noble (swift-webauthn 1.0.0-beta.4 for GHSA-6hhq-f689-wcc5 needs swift-tools 6.3; lands before #465)
 - [ ] #254 — `parameterize`: triage into or out of M5
 - [x] #388 — fresh database answers 500 (blocks 51) (prose-swift#37; app-only, no framework gap: public pages fall back to the unsaved default settings)
-- [ ] #477 (51-port-production-deploy)
+- [x] #477 (51-port-production-deploy) — nwwatson/prose-swift#81 (Kamal 2.12 + kamal-proxy v0.9.2, backups, restore drill, local rehearsal); the checks on the real host moved to #618 (owner, 2026-12-18)
+- [ ] prose-swift: send HSTS in production (follow-up from #477, owner decision 7) — nwwatson/prose-swift#80
+- [ ] prose-swift: replace the app's `ClientIP` helper with `req.clientIP` (follow-up from #477, review item 7) — nwwatson/prose-swift#82
 - [ ] #478 (52-port-parity-inventory)
 - [ ] #479 (53-m5-demo-first-production-deploy) — run the milestone demo
+- [ ] #618 — first production deploy checks on the real host (follow-up from #477): the 13 README checks, including the Mastodon checks owed by #473 and #474; run with #479
 - [x] #565 — docs-only fast path for bin/check
 - [ ] Tick epic #22 and close it
 - [ ] Next: PRD §5 has no M6. After the first production deploy, decide what the ladder becomes (a PLAN.md update)
