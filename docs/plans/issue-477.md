@@ -799,3 +799,32 @@ Plan approved. The owner answered the open questions with "1–10 as recommended
 9. Stay on Kamal 2.12.0 / kamal-proxy v0.9.2.
 10. If the host isn't ready, the prose-swift PR may merge on the rehearsal and the three
     gates, with #477 left open until the owner's host checks are recorded.
+
+## Amendment: review fixes (2026-12-18)
+
+The review on prose-swift#81 (https://github.com/nwwatson/prose-swift/pull/81#issuecomment-7857847969)
+found nothing Blocking. The owner chose "Fix all 7". The build reruns on
+`issue-477-deploy`, after master be08665 was merged in (a4d7e33):
+
+1. `bin/backup`: remove the staging volume only when this run created it (a flag set after
+   `docker volume create`); `set +e` at the top of `cleanup`; correct the "running, or one
+   died" message. Add a rehearsal or script-level check that a second run beside a live one
+   neither deletes the live run's volume nor produces an empty snapshot.
+2. IPv6: owner check 1 uses an A record only. The README says IPv6 is unverified: the
+   `kamal` network is IPv4-only, so IPv6 clients may all appear as the bridge gateway. If an
+   AAAA record is added, check 5 repeats with `curl -6`, and the recorded address must not be
+   a `172.` one.
+3. README `restic init`: give the local-path form with the `-v` bind mount, as
+   `bin/deploy-rehearsal` does.
+4. README and `bin/backup` header: a failure is mailed only when the server has an MTA and
+   `MAILTO`. Owner check 9's next-day step reads the log or `restic snapshots`.
+5. Restore drill recipe: README and check 10 list the drill env file's eight required lines,
+   say mode 600, and say to delete it afterwards. They also give the command to find
+   `DRILL_UPLOAD_PATH` on the server.
+6. The 13 owner checks, with their exact commands, go into prose-swift's README
+   ("Production (Kamal)" → "First deploy checks"), and the PR body links them.
+7. `ClientIP`'s TODO points at nwwatson/prose-swift#82 (filed). The M5 ledger gets a box for
+   #82.
+
+Owner reading to confirm: `ENCRYPTION_KEY` is "backed up with the database" by keeping it in
+the password manager beside the restic password, not inside the snapshot.
