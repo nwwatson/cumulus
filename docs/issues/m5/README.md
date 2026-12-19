@@ -517,7 +517,7 @@ Already folded into the facts above and into the drafts:
 - [x] #457 (30-design-stripe-integration) — ADR 0083; nwwatson/prose-swift#55
 - [x] #458 (31-port-membership-tiers-and-stripe-sync) — nwwatson/prose-swift#60
 - [x] #549 — prose-swift: Stripe create calls send no `Idempotency-Key`; a retried tier sync after a lost answer can leave an orphan product or price (found planning #458) — nwwatson/prose-swift#78
-- [ ] #459 (32-port-public-memberships-checkout-and-portal)
+- [x] #459 (32-port-public-memberships-checkout-and-portal) — nwwatson/prose-swift#83
 - [ ] #460 (33-port-stripe-webhook-and-daily-sync)
 - [ ] #461 (34-port-memberships-admin-comps-and-revenue)
 
