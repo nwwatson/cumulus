@@ -831,3 +831,9 @@ the password manager beside the restic password, not inside the snapshot.
 
 Confirmed by the owner (2026-12-18): the password manager is enough. `ENCRYPTION_KEY` stays
 out of the snapshot; the README's Secrets table already says so, so prose-swift needs no change.
+
+## Closing (2026-12-18)
+
+The owner closed #477 without the host checks. The 13 checks in the README's "First deploy
+checks", including the Mastodon checks owed by #473 and #474, are now tracked by #618. They run
+on the production host at the end of M5, with #479.
