@@ -828,3 +828,6 @@ found nothing Blocking. The owner chose "Fix all 7". The build reruns on
 
 Owner reading to confirm: `ENCRYPTION_KEY` is "backed up with the database" by keeping it in
 the password manager beside the restic password, not inside the snapshot.
+
+Confirmed by the owner (2026-12-18): the password manager is enough. `ENCRYPTION_KEY` stays
+out of the snapshot; the README's Secrets table already says so, so prose-swift needs no change.
