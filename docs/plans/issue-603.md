@@ -444,3 +444,27 @@ not the change: no product code changes, one test is rewritten, one is
 added, and four files get doc or ADR text. It becomes high only if step
 1's stop condition fires and the cause is something this plan has not
 found.
+
+## Amendment 2026-12-18 — review fixes (owner-approved)
+
+The review of #613 found no blocking issues. The owner approved fixing
+two of its non-blocking points in this PR:
+
+1. **`QueueWorker` doc comments** (the type comment and `stop()`):
+   replace "A job that returns inside the grace has its outcome written
+   before `stop()` returns" with wording that does not contradict the
+   W2 case: "A job whose runner reaches its outcome write before the
+   grace ends has that write finished before `stop()` returns normally."
+   Keep the rest of each paragraph. Doc comments only; no behaviour
+   change.
+2. **`shutdownNeverSplitsClaimFromEnqueue` accounts for every stored
+   record.** Add one expectation that the number of stored records
+   attributed to a schedule slot equals the total number of stored
+   records, so a record with no readable `slot` or a non-`ObjectID`
+   `_id` fails the test instead of being left out.
+
+Verification: lint the touched files and run `QueueSchedulerTests`
+through the gate on the private Mongo. Then the orchestrator reruns
+macOS `bin/check`, the `CUMULUS_GENERATOR_BUILD=1` CLI tests and Linux
+`bin/linux-check` on the new head. The 50-run record stands: the change
+adds one expectation and changes no timing.

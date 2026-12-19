@@ -159,3 +159,4 @@
 - [Paste embeds port probes](cumulus-paste-embeds-port-probes.md) — #452 (prose-swift #74) no Blocking; Foundation-vs-browser host (`\@`), redirect default, dup-key = ValidationFailed.
 - [Passkeys port probes](cumulus-passkeys-port-probes.md) — #465 (prose-swift #75) one process Blocking (manual browser check); swift-webauthn beta.4 facts, boot-check case/port gaps.
 - [Flaky-test fix probes](cumulus-flaky-test-fix-probes.md) — #601 r1 one Blocking (#583), r2 clean: wait on a log the closed pool cannot produce; delayed-release mutant; FakeVips prologue runs for --version.
+- [Shutdown replay probes](cumulus-shutdown-replay-probes.md) — #613 (#603) no Blocking; release-line text keys the allowance, W2 doc contradiction, unfiled follow-up.

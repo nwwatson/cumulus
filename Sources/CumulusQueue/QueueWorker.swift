@@ -45,12 +45,13 @@ package struct WorkerTimings: Sendable, Equatable {
 /// running job's lease, and at shutdown stops claiming, gives running jobs
 /// the grace period, then cancels them and releases their claims.
 ///
-/// A job released at the end of the grace may already have returned from
-/// `perform` (the release can land while its heartbeat is being stopped) or
-/// may finish after the cancellation (a driver call is not interrupted). Its
-/// record is then `ready`, unclaimed, the attempt taken back, and the next
-/// claim runs it again (ADR 0040 §4, §7). A job that returns inside the grace
-/// has its outcome written before ``stop()`` returns.
+/// A job whose runner reaches its outcome write before the grace ends has
+/// that write finished before ``stop()`` returns normally. A job released at
+/// the end of the grace may already have returned from `perform` (the
+/// release can land while its heartbeat is being stopped) or may finish
+/// after the cancellation (a driver call is not interrupted). Its record is
+/// then `ready`, unclaimed, the attempt taken back, and the next claim runs
+/// it again (ADR 0040 §4, §7).
 ///
 /// Package-scoped: an app configures it through ``JobQueue/concurrency``
 /// and ``JobQueue/pollInterval`` and never sees it. Rails analogue: Solid
@@ -116,11 +117,12 @@ package final class QueueWorker: Sendable {
     /// returned, or when the grace plus ``WorkerTimings/shutdownMargin`` has
     /// passed, whichever is first. A second call returns at once.
     ///
-    /// A job that returns inside the grace has its outcome written before
-    /// this returns. A job released at the end of the grace may already have
-    /// returned from `perform`, or may finish after the cancellation: it has
-    /// run, yet its record is `ready`, unclaimed, the attempt taken back, and
-    /// the next claim runs it again (#603).
+    /// A job whose runner reaches its outcome write before the grace ends has
+    /// that write finished before this returns normally. A job released at
+    /// the end of the grace may already have returned from `perform`, or may
+    /// finish after the cancellation: it has run, yet its record is `ready`,
+    /// unclaimed, the attempt taken back, and the next claim runs it again
+    /// (#603).
     ///
     /// The limit exists because a MongoKitten (7.16.3) call does not return
     /// when it should: cancelling its task does not interrupt it and removes

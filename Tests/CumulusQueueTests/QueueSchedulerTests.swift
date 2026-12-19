@@ -381,6 +381,14 @@ struct QueueSchedulerTests {
                 for record in stored {
                     if let id = record["_id"] as? ObjectID { storedByID[id.hexString] = record }
                 }
+                let slots = Set((0..<schedules.count).map { "\($0)" })
+                let attributed = storedByID.values.filter {
+                    slots.contains(($0["payload"] as? Document)?["slot"] as? String ?? "")
+                }
+                #expect(
+                    attributed.count == stored.count,
+                    "round \(round): \(attributed.count) of \(stored.count) stored records belong to a schedule slot"
+                )
                 let journaled = tickRuns(token)
                 let released = Set(
                     served.logs.entries(.warning, containing: releasedText).compactMap {
