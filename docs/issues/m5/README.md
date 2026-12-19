@@ -467,6 +467,7 @@ Already folded into the facts above and into the drafts:
 - [x] #557 — Chore: bootRefusesWithoutVips gives every row a 0.3 s version timeout, which load trips (found building #536)
 - [x] #558 — Gap: a request racing a purge answers 500 instead of 404 (found reviewing #536)
 - [x] #603 — Queue: a shutdown mid-pass may leave a scheduled job both run and still recorded (QueueSchedulerTests, seen once on master by cumulus#601's stress runs)
+- [ ] #621 — Queue: narrow the shutdown replay window for a job that finishes after its release (follow-up from #603; needs-adr, amends ADR 0040 §7)
 - [ ] #604 — Chore: VariantBuilderTests' `.empty` failed-build case failed once on swift:6.4-noble (found re-gating #594)
 - [ ] #614 — Chore: the gate passes when MongoDB is unreachable (every Mongo suite skips; found re-gating #470)
 - [ ] #580 — Gap: a private download racing a purge answers 500 (`AttachmentStore.download`; found fixing #558)
