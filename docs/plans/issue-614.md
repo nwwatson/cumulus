@@ -205,7 +205,7 @@ nothing enforces it.
      local pid=$! ticks=0
      while kill -0 "$pid" 2>/dev/null; do
        if [ "$ticks" -ge 50 ]; then
-         kill "$pid" 2>/dev/null || true
+         kill -KILL "$pid" 2>/dev/null || true # TERM may be ignored, inherited from the caller
          wait "$pid" 2>/dev/null || true
          return 1
        fi
@@ -565,3 +565,14 @@ Targeted `GateScriptTests`, then full `bin/check` with Mongo up. Then one
 `bin/linux-check` run: the script is unchanged, but the new tests use
 bash 5, Glibc sockets and the live `/work` there. It needs the
 coordinator's Linux slot.
+
+### A4. The watchdog kills with SIGKILL (found by the Linux run, 2026-12-21)
+
+The first Linux run of A1-A3 hung until its 45-minute timeout. The
+watchdog in `mongo_tcp_open` sent SIGTERM and then waited. DevRunner's
+tests set SIGTERM to `SIG_IGN` for a moment, a child spawned then inherits
+that on Linux, and the wait never returned. Reproduced on macOS with
+SIGTERM ignored. The marked block now uses `kill -KILL` in both scripts, so
+this amendment does change `bin/linux-check`, by that one line. The give-up
+test ignores SIGTERM on purpose and bounds its stand-in `exec` to about
+30 s; the stand-in prints a word if it reaches its end, which fails the test.

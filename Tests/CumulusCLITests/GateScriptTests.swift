@@ -760,8 +760,13 @@ import Testing
     }
 
     /// No address hangs on every network, so the probe is made to hang: `exec`
-    /// becomes a function that never returns, so the connection succeeds and
-    /// only the watchdog can end the subshell. No elapsed-time assertion (#582).
+    /// becomes a function that outlasts the watchdog, so the connection
+    /// succeeds and only the watchdog can end the subshell in time. SIGTERM is
+    /// ignored because a child can inherit that (DevRunner's handlers do it to
+    /// this very process), and a watchdog that sends TERM then waits forever.
+    /// The function ends by itself after about 30 s and says so, so a broken
+    /// watchdog fails this test instead of hanging the suite. No elapsed-time
+    /// assertion (#582).
     @Test(.timeLimit(.minutes(1)))
     func theProbeGivesUpOnAConnectionThatNeverFinishes() async throws {
         let listener = try Listener()
@@ -773,11 +778,13 @@ import Testing
         let end = try #require(lines.firstIndex { $0.hasPrefix("# <<< mongo gate") })
         let block = lines[start...end].joined(separator: "\n")
         let script =
-            block + "\nexec() { while :; do command sleep 0.1; done; }\n"
+            "trap '' TERM\n" + block
+            + "\nexec() { local n=0; while [ $n -lt 300 ]; do command sleep 0.1; n=$((n + 1)); done; echo outlived; }\n"
             + "mongo_tcp_open 127.0.0.1 \(listener.port)\n"
 
         let result = try await TestSubprocess.run(["bash", "-c", script])
 
         #expect(result.status == 1, "\(result.output)")
+        #expect(!result.output.contains("outlived"), "the watchdog did not end the probe")
     }
 }

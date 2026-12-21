@@ -389,7 +389,7 @@ mongo_tcp_open() { # <host> <port>; gives up after 5 s (no timeout(1) on macOS)
   local pid=$! ticks=0
   while kill -0 "$pid" 2>/dev/null; do
     if [ "$ticks" -ge 50 ]; then
-      kill "$pid" 2>/dev/null || true
+      kill -KILL "$pid" 2>/dev/null || true # TERM may be ignored, inherited from the caller
       wait "$pid" 2>/dev/null || true
       return 1
     fi
