@@ -441,7 +441,7 @@ Already folded into the facts above and into the drafts:
 - [x] #451 (24-port-editor-layout-preview-and-drawer) — nwwatson/prose-swift#48
 - [x] #251 — mobile admin sidebar (closed by 24's PR) — nwwatson/prose-swift#48
 - [x] #452 (25-port-x-and-youtube-embeds) — nwwatson/prose-swift#74
-- [ ] #605 — Port: re-fetch X/YouTube embeds whose oEmbed fetch came back empty (follow-up from #452's review)
+- [x] #605 — Port: re-fetch X/YouTube embeds whose oEmbed fetch came back empty (follow-up from #452's review) — nwwatson/prose-swift#86
 - [x] #453 (26-port-post-visibility-and-paywall) — nwwatson/prose-swift#47
 - [x] #454 (27-port-page-view-tracking) — nwwatson/prose-swift#43
 - [x] #462 (35-port-api-tokens-admin) — nwwatson/prose-swift#38; `Cache-Control: no-store` waived by the owner, moved to #487
@@ -504,7 +504,8 @@ Already folded into the facts above and into the drafts:
 - [x] #450 (23-port-featured-image-upload-and-variants) — nwwatson/prose-swift#59
 - [x] prose-swift: the seeds store `og-default.png` as `SiteSetting.defaultOGImage` (#447 dropped the path field and left it nil; carried by #450) — nwwatson/prose-swift#59
 - [x] #546 — Port: expand body attachments in pages, the feed and newsletter mail (follow-up from #450) — nwwatson/prose-swift#79
-- [ ] #608 — Port: expand body attachments in the admin newsletter preview, API `content_html` and ActivityPub (follow-up from #546)
+- [x] #608 — Port: expand body attachments in the admin newsletter preview, API `content_html` and ActivityPub (follow-up from #546) — nwwatson/prose-swift#84
+- [ ] #623 — Port: federate an ActivityPub Update when only a body attachment changes (follow-up from #608's plan)
 - [ ] #554 — Attachments: a stale whole-document save can write back an image an upload just purged (the ADR 0069 sample; found in #450's review; `defaultOGImage`, `email.headerLogo`, `Identity.avatar`)
 - [ ] #255 — the Lexxy editor (after 10, 16, 25)
 - [x] #567 — Gap: CumulusTesting clears `RateLimit` windows and sets its clock (`app.cumulus.rateLimits`; found planning #463; blocks #463 and #464) — ADR 0090
