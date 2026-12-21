@@ -160,6 +160,9 @@
 - [Paste embeds port probes](cumulus-paste-embeds-port-probes.md) — #452 (prose-swift #74) no Blocking; Foundation-vs-browser host (`\@`), redirect default, dup-key = ValidationFailed.
 - [Passkeys port probes](cumulus-passkeys-port-probes.md) — #465 (prose-swift #75) one process Blocking (manual browser check); swift-webauthn beta.4 facts, boot-check case/port gaps.
 - [Flaky-test fix probes](cumulus-flaky-test-fix-probes.md) — #601 r1 one Blocking (#583), r2 clean: wait on a log the closed pool cannot produce; delayed-release mutant; FakeVips prologue runs for --version.
+- [Shutdown replay probes](cumulus-shutdown-replay-probes.md) — #613 (#603) no Blocking; release-line text keys the allowance, W2 doc contradiction, unfiled follow-up.
 - [Production deploy probes](cumulus-production-deploy-probes.md) — prose-swift #81 (#477, Kamal) no Blocking; scratch `kamal config`, EXIT-trap errexit, operator-doc gaps.
 - [Body attachment consumer probes](cumulus-body-attachment-consumer-probes.md) — #546 (prose-swift #79) and #608 (#84) no Blocking; mutant rounds, `.swift-E` backups, unobservable producer filters.
 - [Embed re-fetch probes](cumulus-embed-refetch-probes.md) — #605 (prose-swift #86) no Blocking; env-switched mutants (one build), stored-Date equality fails in 2038 band.
+- [Body attachment consumer probes](cumulus-body-attachment-consumer-probes.md) — prose-swift #79 (#546) no Blocking; six-mutant set for #608, grep trap on plain-text lines, `width="0"` mail hole.
+- [Public memberships port probes](cumulus-public-memberships-port-probes.md) — #459 (prose-swift#83) no code Blocking; owed manual Stripe check, unfiled follow-ups.

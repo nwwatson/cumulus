@@ -33,11 +33,12 @@
 ///
 /// **Delivery is at-least-once: every job must be idempotent.** A job runs
 /// again when its worker dies or stalls past its lease, when `perform`
-/// throws (it is retried up to ``maxAttempts`` times), or when the write
-/// recording its outcome fails (MongoDB restarting as the job finishes).
-/// Write `perform` so a second run does no harm — claim a field with a
-/// conditional update before doing the work, or record what was done and
-/// skip it.
+/// throws (it is retried up to ``maxAttempts`` times), when the write
+/// recording its outcome fails (MongoDB restarting as the job finishes), or
+/// when shutdown's grace ends while `perform` is still running, even if
+/// `perform` then finishes its work. Write `perform` so a second run does no
+/// harm — claim a field with a conditional update before doing the work, or
+/// record what was done and skip it.
 ///
 /// **Jobs run inside `App serve`**; there is no worker command. Each
 /// process runs up to `app.cumulus.queue.concurrency` jobs at once (default

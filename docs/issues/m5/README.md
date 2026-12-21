@@ -466,7 +466,8 @@ Already folded into the facts above and into the drafts:
 - [x] #556 — Chore: theSlotQueueDeadlineFires reads the fake's count line before a loaded child writes it (found building #536)
 - [x] #557 — Chore: bootRefusesWithoutVips gives every row a 0.3 s version timeout, which load trips (found building #536)
 - [x] #558 — Gap: a request racing a purge answers 500 instead of 404 (found reviewing #536)
-- [ ] #603 — Queue: a shutdown mid-pass may leave a scheduled job both run and still recorded (QueueSchedulerTests, seen once on master by cumulus#601's stress runs)
+- [x] #603 — Queue: a shutdown mid-pass may leave a scheduled job both run and still recorded (QueueSchedulerTests, seen once on master by cumulus#601's stress runs)
+- [ ] #621 — Queue: narrow the shutdown replay window for a job that finishes after its release (follow-up from #603; needs-adr, amends ADR 0040 §7)
 - [ ] #604 — Chore: VariantBuilderTests' `.empty` failed-build case failed once on swift:6.4-noble (found re-gating #594)
 - [ ] #614 — Chore: the gate passes when MongoDB is unreachable (every Mongo suite skips; found re-gating #470)
 - [ ] #580 — Gap: a private download racing a purge answers 500 (`AttachmentStore.download`; found fixing #558)
@@ -519,7 +520,9 @@ Already folded into the facts above and into the drafts:
 - [x] #457 (30-design-stripe-integration) — ADR 0083; nwwatson/prose-swift#55
 - [x] #458 (31-port-membership-tiers-and-stripe-sync) — nwwatson/prose-swift#60
 - [x] #549 — prose-swift: Stripe create calls send no `Idempotency-Key`; a retried tier sync after a lost answer can leave an orphan product or price (found planning #458) — nwwatson/prose-swift#78
-- [ ] #459 (32-port-public-memberships-checkout-and-portal)
+- [x] #459 (32-port-public-memberships-checkout-and-portal) — nwwatson/prose-swift#83
+- [ ] #619 — prose-swift: `/memberships` offers Subscribe to `past_due`/`canceled` readers, and checkout can open a second subscription; decide before #460 (found in #459's review)
+- [ ] #620 — prose-swift: rate-limit the membership routes that call Stripe (checkout, portal) with ADR 0070's `RateLimit` (found in #459's review)
 - [ ] #460 (33-port-stripe-webhook-and-daily-sync)
 - [ ] #461 (34-port-memberships-admin-comps-and-revenue)
 
@@ -539,7 +542,7 @@ Already folded into the facts above and into the drafts:
 **Wave 6: production.**
 - [ ] #346 — MongoKitten upstream report (any time)
 - [x] #564 — persistent Linux build cache (bin/linux-check)
-- [ ] #593 — move the Linux toolchain to swift:6.4-noble (swift-webauthn 1.0.0-beta.4 for GHSA-6hhq-f689-wcc5 needs swift-tools 6.3; lands before #465)
+- [x] #593 — move the Linux toolchain to swift:6.4-noble (swift-webauthn 1.0.0-beta.4 for GHSA-6hhq-f689-wcc5 needs swift-tools 6.3; lands before #465)
 - [ ] #254 — `parameterize`: triage into or out of M5
 - [x] #388 — fresh database answers 500 (blocks 51) (prose-swift#37; app-only, no framework gap: public pages fall back to the unsaved default settings)
 - [x] #477 (51-port-production-deploy) — nwwatson/prose-swift#81 (Kamal 2.12 + kamal-proxy v0.9.2, backups, restore drill, local rehearsal); the checks on the real host moved to #618 (owner, 2026-12-18)

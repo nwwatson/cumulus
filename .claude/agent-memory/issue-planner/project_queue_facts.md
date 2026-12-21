@@ -291,3 +291,22 @@ Related: [[cumulus-odm-write-facts]], [[cumulus-fixture-and-test-facts]],
 - The cumulus-conventions skill (queue paragraph, about line 461) repeats
   the cadence list; issues tend not to name it. When parallel queue work
   is in flight, leave it out and flag it as a follow-up.
+
+**Shutdown accounting (#603, planned 2026-12-18 on master 9133460f; read, not run)**
+- `QueueWorker.stop()` returns normally only after every job's outcome
+  write returned, so "delete still in flight when shutdown returned" needs
+  the stop limit (grace + margin). A job that ran and is still stored
+  after a normal stop was released at grace expiry: either still in
+  `perform` (a driver read survives cancellation) or already returned and
+  waiting on the heartbeat stop before `stillHeld()`. Record shape:
+  `ready`, no `claim`, attempt taken back; the release warning carries
+  `job.id` in metadata. This is ADR 0040 §4/§7 at-least-once, not a bug.
+- Tests that shut down mid-work with the suite's 200 ms grace must count
+  jobs by id (`job.logger[metadataKey: "job.id"]` inside `perform`) and
+  explain a run-and-stored job by its release warning; raise
+  `shutdownMargin` in the test so no `stop()` gives up (a give-up fails
+  the round). Scheduler give-up has the opposite sign (tick without job).
+- `GateState.finished` is set before any driver call: the witness for
+  "body completed" that does not depend on cancellation behaviour.
+- Gate wrapper for heavy runs: `.m5-gate/run-gated.sh <label> <cmd>`
+  beside the checkouts (two slots machine-wide); planners do not build.
