@@ -4,6 +4,12 @@
 > and approved this plan. Criterion 5 and the issue title are amended on
 > #467 to match. Step 0's first gate is met.
 
+> **Amended 2026-12-21 (owner approved): one connection per page.** The
+> first version gave the modal its own `<TurboStreamSource>`, against ADR
+> 0071 ("one connection per page", decision 6). The editor's one
+> subscription, in the AI panel, now carries both names; the modal has no
+> source. See D9, step 7 and the criterion 9 test.
+
 ## Understanding
 
 Add AI featured images to the prose-swift post editor. A "Generate with
@@ -257,6 +263,16 @@ Prose's editor generates a featured image from the post
 the M5 parity inventory lists it. Ledger row: `docs/issues/m5/README.md:359`,
 checkbox at `:528`.
 
+**D9. One subscription carries the chat and the image** (ADR 0071,
+decision 6). One helper on `Admin.AiPanel` signs it, so the two callers
+cannot drift: `[.chat(chat.id)]`, plus `.postAiImage(post.id)` when
+`keys.image(Current.site.value.imageProvider)` is on. Callers:
+`AdminPostsController.renderEdit` and `AiConversationsController.create`,
+whose answer replaces `#ai-conversation` and the stream source in it. The
+image needs `ANTHROPIC_API_KEY` too, so the AI panel is always there when
+the modal is. Accepted: a preview broadcast in the moment between the old
+source closing and the new one opening is lost, as on a reload.
+
 ## ADR Coverage
 
 **No new app-developer-facing API in cumulus.** Everything the port calls
@@ -318,9 +334,11 @@ marked cumulus.
 - `app/filters/RequireImageAIConfigured.swift` — the guard.
 - `app/controllers/admin/AiFeaturedImagesController.swift` —
   `suggestPrompt`, `create`, `save`, `destroy`, and `Admin.AiImageModal`
-  (what the edit page passes the modal: `updates: StreamSubscription`,
-  `path: RoutePath`).
-- `app/views/components/admin/ai_image_modal.html` — stream source,
+  (what the edit page passes the modal: `path: RoutePath`; no
+  subscription, D9).
+- (Changed, #466's files, D9) `AiMessagesController.swift` (the `AiPanel`
+  helper) and `AiConversationsController.swift` (calls it).
+- `app/views/components/admin/ai_image_modal.html` —
   backdrop, dialog, initial content.
 - `app/views/components/admin/ai_image_suggesting.html` — the initial
   "Suggesting a prompt..." content; also Cancel's answer.
@@ -602,9 +620,10 @@ marked cumulus.
      closes, then sends `DELETE` to the URL. `savedTargetConnected()`
      closes and calls `Turbo.visit(window.location.href)`.
    - `renderEdit` sets `aiImage` when `keys.anthropic &&
-     keys.image(Current.site.value.imageProvider)`, with `updates: try
-     Routes.adminStreams.subscription(to: .postAiImage(post.id), on:
-     req)` and `path: Routes.adminPostAiFeaturedImage.path(savedSlug)`.
+     keys.image(Current.site.value.imageProvider)`, with `path:
+     Routes.adminPostAiFeaturedImage.path(savedSlug)`. The AI panel's
+     subscription is signed by the helper of D9, here and in
+     `AiConversationsController.create`.
 
 8. **Environment and docs.** `compose.yaml`, `.env.example`, `README.md`,
    the `ProductionSettingsTests` pin, the doc comments.
@@ -725,9 +744,13 @@ so. Each holds an `{{IMAGE}}` placeholder the test fills with base64 of
   unchanged); `saveTwiceAttachesOnce`; `saveOfAGarbageIDIsRefused`;
   `cancelDiscardsTheCandidate` (document and file gone, post unchanged).
 - Criterion 9, `editPageSubscribesOnlyWithTheKeys`: with all keys the
-  page has the button and a `<turbo-stream-source
-  src="/admin/streams?s=` inside the modal; with the provider key off it
-  has neither, and the page equals the keys-off page. The new-post page
+  page has the button and exactly one `<turbo-stream-source
+  src="/admin/streams?s=`, whose signed names are the chat's and the
+  post's image stream; with the provider key off there is no button and
+  the one source names only the chat, as before #467. "New AI
+  conversation" answers a source with the new chat's name and the image
+  stream (`newConversationKeepsTheImageStream`), or the chat's alone with
+  the provider key off. The new-post page
   never has the button. `streamRefusesAnonymous`: a GET of that `src`
   with no session cookie is redirected to sign-in. Do **not** GET it
   signed in: the in-memory tester collects the body and the request never
@@ -800,8 +823,6 @@ both.
 
 ## Risks
 
-- **O1 is unanswered.** Until it is, criterion 5 and the manual check
-  describe services that no longer exist.
 - **The Gemini client is written from documentation.** The Interactions
   response shape (`steps[].content[]`, `type: "image"`, `data`) and the
   `Api-Revision` value were read on 2026-12-18 and never exercised. Step
