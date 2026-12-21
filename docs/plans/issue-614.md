@@ -483,3 +483,85 @@ probed in both shells, but it is three scripts, a duplicated block that
 must stay identical, six new script tests with one sharp rule, and a
 by-hand Linux demo that costs a cold container build; that is a little
 more than the `complexity:low` label suggests.
+
+## Amendment 1: review findings 1–3 (owner approved, 2026-12-21)
+
+Source: the review comment on cumulus#624. Findings 4 and 5 and the nits
+stay out of this PR. Files: `bin/check` and
+`Tests/CumulusCLITests/GateScriptTests.swift` only. `bin/linux-check` and
+the marked shell block do not change.
+
+### A1. `bin/check` names Mongo when tests fail and suites also skipped
+
+This replaces the step 2 wiring that let `pipefail` stop the script before
+`mongo_skips`. Add one function next to the Mongo setup in the full gate,
+outside the marked block, and use it for both the test and soak steps:
+
+- It runs `"$@" 2>&1 | tee "$gate_log"` and captures the pipeline's status
+  with `|| status=$?`. `pipefail` stays on, so a failing `tee` (for
+  example, a full disk) still fails the gate.
+- It always runs `mongo_skips "$gate_log" "$mongo_url"` afterwards. If that
+  returns 1 and `status` is 0, `status` becomes 1.
+- A non-zero `status` ends the gate with that status, so a failing
+  `swift test` keeps its own exit code.
+- The soak passes its variable as `env CUMULUS_QUEUE_SOAK=1 swift test ...`.
+
+The `CUMULUS_TEST_REQUIRE_MONGO=0` branches and the four `swift`
+invocations (`fullGateCalls`) do not change.
+
+Test: a stub `swift` that prints the skip line and exits 3 on
+`test --skip-build`. Expect status 3, the URL in the output, and no soak
+call. Write it first and see it fail on the missing URL.
+
+### A2. Test `bin/linux-check`'s in-container script without Docker
+
+Extract the text between `read -r -d '' RUN <<'EOF' || true` and the
+closing `EOF`, then run it as the real script does:
+`bash -c <text> linux-check 1 swift test --skip-build`, with a stub `swift`
+first on `PATH`.
+
+**Safety.** That text runs `rm -rf /work/cumulus/.build` and writes
+`/work/.linux-check-*` and `/tmp/linux-check-*`. The suite also runs inside
+that very container, where those paths are real. So the helper must:
+
+- rewrite every `/tmp/` and then every `/work/` to directories inside the
+  fixture root (that order, because the root is under `/tmp` on Linux);
+- check, before running anything (a thrown error, not `#require`, so a test
+  can assert the refusal), that both prefixes were found, that
+  every remaining `/work/` occurrence is preceded by the fixture root, and
+  that the root holds no whitespace and no `/work/` of its own.
+
+Cases:
+
+| Mongo URL | Stub's test step | Expect |
+|---|---|---|
+| refusing | not reached | status 1, URL named, no `build` call |
+| unprobed | prints skip line, exit 0 | status 1, URL named |
+| unprobed | prints skip line, exit 7 | status 7, URL named |
+| unprobed | quiet, exit 0 | status 0 |
+| refusing, requirement `0` | prints skip line, exit 0 | status 0 |
+
+Prove the tests bite: with the probe line removed, and separately with the
+output check removed, in a scratch copy of the script text (not in
+`bin/linux-check`), the matching case must fail. Report that result.
+
+### A3. Test the successful probe and the 5-second give-up
+
+- **Listening:** open a listener on `127.0.0.1`, port 0, in the test (reuse
+  an existing test helper if there is one; no new dependency) and run
+  `bin/check` with its URL. Expect `MongoDB is listening at <url>`, status
+  0, and `fullGateCalls`.
+- **Give-up:** no address hangs reliably on every network, so make the
+  probe hang instead. Run the marked block in `bash`, define a shell
+  function `exec() { while :; do command sleep 0.1; done; }`, and call
+  `mongo_tcp_open` on the listener's port. The connection succeeds, the
+  subshell never returns, and only the watchdog can end it. Expect status
+  1. Bound the test with `.timeLimit`; do not assert elapsed wall-clock
+  time, which is what made #582 flaky.
+
+### Verification
+
+Targeted `GateScriptTests`, then full `bin/check` with Mongo up. Then one
+`bin/linux-check` run: the script is unchanged, but the new tests use
+bash 5, Glibc sockets and the live `/work` there. It needs the
+coordinator's Linux slot.

@@ -206,6 +206,18 @@ else
   gate_log="$(mktemp "${TMPDIR:-/tmp}/cumulus-gate.XXXXXX")"
   trap 'rm -f "$gate_log"' EXIT
 fi
+# Runs a test command with its output teed to $gate_log, then always checks the
+# log for Mongo skips, so a failing run that also skipped still names Mongo.
+# pipefail stays on: a failing tee fails the gate. A failing command keeps its
+# own exit status.
+run_logged() { # <command...>
+  local status=0
+  "$@" 2>&1 | tee "$gate_log" || status=$?
+  if ! mongo_skips "$gate_log" "$mongo_url" && [ "$status" -eq 0 ]; then
+    status=1
+  fi
+  [ "$status" -eq 0 ] || exit "$status"
+}
 
 echo "== swift format lint =="
 swift format lint --strict --recursive Sources Tests Plugins || {
@@ -220,8 +232,7 @@ echo "== test =="
 if [ "$require_mongo" = 0 ]; then
   swift test --skip-build
 else
-  swift test --skip-build 2>&1 | tee "$gate_log"
-  mongo_skips "$gate_log" "$mongo_url" || exit 1
+  run_logged swift test --skip-build
 fi
 
 echo "== queue soak (#305) =="
@@ -230,8 +241,7 @@ if [ "${CUMULUS_SKIP_SOAK:-}" = "1" ]; then
 elif [ "$require_mongo" = 0 ]; then
   CUMULUS_QUEUE_SOAK=1 swift test --skip-build --filter QueueSoakTests
 else
-  CUMULUS_QUEUE_SOAK=1 swift test --skip-build --filter QueueSoakTests 2>&1 | tee "$gate_log"
-  mongo_skips "$gate_log" "$mongo_url" || exit 1
+  run_logged env CUMULUS_QUEUE_SOAK=1 swift test --skip-build --filter QueueSoakTests
 fi
 
 if [ "$require_mongo" = 0 ]; then
