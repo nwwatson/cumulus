@@ -60,6 +60,10 @@ What the PR's tests leave unpinned (raise again if touched):
   `mongo_skips`, so "tests failed and Mongo skipped" prints no Mongo
   message there, while `bin/linux-check` prints it.
 
+Update, same day: the last two bullets were fixed in #624 before merge
+(plan Amendment 1). The Linux run then found what review missed: the probe's
+watchdog sent SIGTERM and hung when the caller ignores it; it is SIGKILL now.
+
 **Why:** the gate is the only merge check (CI disabled), so a false green
 is the expensive failure; a false red from an unmemoized `isReachable()`
 under load is the cost the PR accepted.
