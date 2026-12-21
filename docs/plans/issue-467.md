@@ -864,3 +864,54 @@ high — agreed with the label: two provider clients (one against an API
 Prose's source never used), a new model with a claim-by-delete lifecycle,
 a job that broadcasts, a modal script with no test harness, about ten
 shared pin files, and an owner decision on dead model ids before any code.
+
+## Amendment 2: review fixes (2026-12-21, owner approved all seven)
+
+From the review of prose-swift#87 (`11bea84`). Where this section and the
+text above disagree, this section wins. R1 to R7 are the owner's numbering.
+
+- **R1 and R5. Save updates in place and never reloads.** Save answers one
+  stream response with two actions: replace `#featured-image-preview` with
+  the new image, and replace `ai-image-modal-content` with a "saved"
+  content whose target makes the script close the modal once. The
+  `Turbo.visit` goes away, and with it the reload loop and the loss of
+  unsaved text. When `aiImage` is set, `#featured-image-preview` is always
+  in the page, empty without an image, so there is something to replace.
+  The keys-off markup stays byte-identical. The `saved` target must not
+  fire again when Turbo restores or previews a cached page. This differs
+  from Prose, which reloads. A non-Turbo Save still redirects to the
+  editor.
+- **R2. Only a Turbo Stream answer is rendered.** `generate` returns early
+  on a blank prompt. For any other answer that is not
+  `text/vnd.turbo-stream.html` (404, 422, 500, a followed redirect), the
+  modal shows its error box instead of handing the body to Turbo. The
+  server's 422 for a blank prompt stays (criterion 4).
+- **R3. A late image cannot take over the modal.** Each Generate has its
+  own id, carried by the job and by the loader's element. The job's
+  broadcast targets that element, so once the modal has moved on it
+  matches nothing. `ai-image-modal-content` stays the id of the modal's
+  content for every other answer, and the job's answer puts it back. The
+  image of a cancelled generation is not kept as a candidate either.
+- **R4. A post deleted during generation leaves nothing.** After creating
+  the candidate the job checks the post again, and deletes the candidate
+  and purges its file if the post is gone.
+- **R6. Typing in the prompt does not autosave the post.** The modal keeps
+  its `input` and `change` events from reaching the settings tab's
+  autosave action.
+- **R7. A network failure shows the error box** with Try Again, for every
+  request the modal makes, and leaves no unhandled rejection.
+- **Two notes from the review:** the Cancel tests send a real `DELETE`,
+  as the script does; a provider message is capped before it reaches the
+  error box or the stored job error.
+- **Not changed:** a Save refused by validation still discards the
+  candidate, and closing the drawer with the modal open still leaves the
+  page's scroll locked, as in Prose.
+
+`lib/request.js` is shared by other controllers. R2 and R7 belong in the
+modal's script, or in a new helper beside it; the behaviour of the
+existing helpers does not change.
+
+Order: merge `origin/master` (it has #459) first, then the fixes, each
+server-side one with a test that fails before it. The script fixes are
+proved in a real browser against the running app with stub providers,
+because prose-swift has no JS harness.
