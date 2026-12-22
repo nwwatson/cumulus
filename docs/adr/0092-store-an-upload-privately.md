@@ -1,12 +1,11 @@
 # 0092 — Private files from an `UploadedFile`, and `serve(_:)` plays video and audio and opens PDFs in the browser
 
-**Status:** proposed · 2026-12-21 · extends 0069 (decisions 7 and 8) and
+**Status:** accepted · 2026-12-21 · extends 0069 (decisions 7 and 8) and
 0082 (decisions 2 and 7)
 
 Issue #255 (the Lexxy editor, M5 track B), which is its only consumer. Reads
 with ADR 0075's amendment of the same date, which decides how a body refers
-to such a file. Everything below was read from source; nothing has been
-built or run.
+to such a file.
 
 ## The need
 
@@ -209,7 +208,7 @@ allowing a page or script inline does not compile, and the component's
   `Storage/InlineType.swift` with its sniffer, `PrivateAttachment`.
 - **No new dependency, target or migration.** Stored files do not change.
 - **Tests:**
-  - `InlineTypeTests`: each signature from a small real file; `.mov`, HEIC,
+  - `InlineTypeTests`: each signature, from header bytes; `.mov`, HEIC,
     Matroska, HTML, SVG, JavaScript, a truncated and an empty file are `nil`.
   - `AttachmentStoreTests`: an upload is moved, not copied; the declared type
     and extension are ignored; `headerFilename` at 64 and 65 characters.

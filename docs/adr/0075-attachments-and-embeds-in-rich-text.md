@@ -801,7 +801,7 @@ it is for: "what Lexxy makes of a pasted `<img>`". The value names no
 format and is never a URL or markup, so accepting it adds no surface. The
 original text above is left unedited.
 
-## Amendment 2026-12-21 (proposed, #255)
+## Amendment 2026-12-21 (#255)
 
 Owner decisions for the Lexxy port. The original text above is left
 unedited.
