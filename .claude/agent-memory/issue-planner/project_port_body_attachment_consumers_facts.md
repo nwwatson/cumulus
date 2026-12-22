@@ -35,6 +35,25 @@ Read 2026-12-18 planning #546 (cumulus 9133460f, prose-swift f9e5ef0, prose-rail
   absent are stale. The `bin/linux-check` container still has none (vips suites skip there);
   the production image built by `bin/demo-m1` has `libvips-tools`.
 
+Added 2026-12-18 planning #608 (prose-swift 37de3cc); the "left unexpanded" bullet above is what
+#608 closes, so re-check it.
+
+- **ActivityPub documents are built in three places:** `PostsController.article`, the outbox
+  controller and `FederatePostJob` (no request; `job.application.cumulus.attachments`). The
+  `Article`/`Create`/`Update` inits are sync, so anything loaded is passed in.
+- **`Post.federatedDigest` hashes `bodyPlain`,** so an image-only (or any attachment-only) edit
+  of a published post sends no `Update`.
+- **`CanonicalHTML.tokens` ends a tag at the first `>`;** compiled templates escape `>` and `"`
+  in attribute values, so template output is safe to pass through `Article.absolutized`.
+- **X/YouTube embeds are finished HTML pasted into the body** (admin controllers answer
+  `{html}`), so a changed embed record cannot change a saved post without render-time work.
+- `PostJSON.load` had 14 call sites (API 7, MCP 7), all holding a `Request`.
+- The app's own `configure` sets a storage root (the repo's `storage/`), so a suite whose
+  helper sets none (`ActivityPubTestDatabase`, `NewslettersTestDatabase`) calls
+  `configureTemporaryRoot` in the test body; `ApiTestSupport` (and MCP through it) already does.
+- A one-line component file with no trailing newline (`x_post_embed.html`) is the idiom when
+  the output must carry no stray whitespace.
+
 **Why:** these decided the scope split, the exposure tests and the test-helper choices in the
 #546 plan, and none is written in an ADR.
 

@@ -356,7 +356,7 @@ are not reused).
 | #464 (37) | Port: the MCP endpoint — stateless Streamable HTTP at /mcp with Prose's 14 tools, on the API's bearer tokens | high | port | feature |  | 35, 36, 23, 57 |
 | #465 (38) | Port: passkeys — register and remove in the admin, and discoverable-credential sign-in on the admin sign-in page | high | port | feature |  | 12 |
 | #466 (39) | Port: AI chat per post — Anthropic Messages API streamed over the `chat_<id>` broadcast | high | port | feature |  | 06, 13, 20 |
-| #467 (40) | Port: AI featured images — suggest a prompt, generate with Imagen or gpt-image, broadcast on `post_<id>_ai_image` | high | port | feature |  | 39, 23 |
+| #467 (40) | Port: AI featured images — suggest a prompt, generate with Gemini or gpt-image, broadcast on `post_<id>_ai_image` | high | port | feature |  | 39, 23 |
 | #468 (41) | Port: SendGrid event webhook (ECDSA-verified) and newsletter open/click/bounce analytics | high | port | feature |  | 14, #370 |
 | #469 (42) | Port: outgoing webhooks — 9 events, HMAC-signed deliveries, SSRF guard with IP pinning, auto-disable | high | port | feature |  | 15 |
 | #470 (43) | Port: exports — Markdown ZIP and JSON backups built by ExportJob, broadcast on `exports`, streamed to admins | high | port | feature |  | 10, 13 |
@@ -441,7 +441,7 @@ Already folded into the facts above and into the drafts:
 - [x] #451 (24-port-editor-layout-preview-and-drawer) — nwwatson/prose-swift#48
 - [x] #251 — mobile admin sidebar (closed by 24's PR) — nwwatson/prose-swift#48
 - [x] #452 (25-port-x-and-youtube-embeds) — nwwatson/prose-swift#74
-- [ ] #605 — Port: re-fetch X/YouTube embeds whose oEmbed fetch came back empty (follow-up from #452's review)
+- [x] #605 — Port: re-fetch X/YouTube embeds whose oEmbed fetch came back empty (follow-up from #452's review) — nwwatson/prose-swift#86
 - [x] #453 (26-port-post-visibility-and-paywall) — nwwatson/prose-swift#47
 - [x] #454 (27-port-page-view-tracking) — nwwatson/prose-swift#43
 - [x] #462 (35-port-api-tokens-admin) — nwwatson/prose-swift#38; `Cache-Control: no-store` waived by the owner, moved to #487
@@ -505,7 +505,8 @@ Already folded into the facts above and into the drafts:
 - [x] #450 (23-port-featured-image-upload-and-variants) — nwwatson/prose-swift#59
 - [x] prose-swift: the seeds store `og-default.png` as `SiteSetting.defaultOGImage` (#447 dropped the path field and left it nil; carried by #450) — nwwatson/prose-swift#59
 - [x] #546 — Port: expand body attachments in pages, the feed and newsletter mail (follow-up from #450) — nwwatson/prose-swift#79
-- [ ] #608 — Port: expand body attachments in the admin newsletter preview, API `content_html` and ActivityPub (follow-up from #546)
+- [x] #608 — Port: expand body attachments in the admin newsletter preview, API `content_html` and ActivityPub (follow-up from #546) — nwwatson/prose-swift#84
+- [ ] #623 — Port: federate an ActivityPub Update when only a body attachment changes (follow-up from #608's plan)
 - [ ] #554 — Attachments: a stale whole-document save can write back an image an upload just purged (the ADR 0069 sample; found in #450's review; `defaultOGImage`, `email.headerLogo`, `Identity.avatar`)
 - [ ] #255 — the Lexxy editor (after 10, 16, 25)
 - [x] #567 — Gap: CumulusTesting clears `RateLimit` windows and sets its clock (`app.cumulus.rateLimits`; found planning #463; blocks #463 and #464) — ADR 0090
@@ -528,7 +529,7 @@ Already folded into the facts above and into the drafts:
 **Wave 5: integrations.**
 - [x] #464 (37-port-mcp-endpoint) — nwwatson/prose-swift#76
 - [x] #466 (39-port-ai-chat) — nwwatson/prose-swift#72
-- [ ] #467 (40-port-ai-featured-images)
+- [x] #467 (40-port-ai-featured-images) — nwwatson/prose-swift#87
 - [x] #370 — Mail custom metadata (before 41)
 - [x] #468 (41-port-sendgrid-event-webhook-and-newsletter-analytics) — nwwatson/prose-swift#46; SendGrid console check pending the owner
 - [x] #469 (42-port-outgoing-webhooks) — nwwatson/prose-swift#54; request-bin check of a signed `ping` pending the owner
