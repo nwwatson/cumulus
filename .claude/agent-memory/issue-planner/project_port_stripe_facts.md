@@ -64,3 +64,31 @@ Related: [[cumulus-port-sendgrid-webhook-facts]], [[cumulus-webhook-and-crypto-f
   of scope; a plan that adds one needs a dated in-place `*Amended …*` note (ADR 0040 precedent).
 - prose-swift worktrees resolve cumulus at `../cumulus` (the shared checkout); a coordinator may
   forbid reading it, which blocks a build. Say so in the plan instead of building.
+
+## Webhook and queue-safety facts (planned #460, 2026-12-21; code read, nothing built)
+
+- **The queue keeps what a job carries.** `cumulus_jobs.payload` is the job's fields, kept for
+  good once a job is parked as failed; `lastError` and the log line are `String(describing:)` of
+  what `perform` threw (`JobRunner.swift`). A webhook job therefore carries ids only, and the
+  action resolves anything personal (a subscriber by email) before it enqueues.
+- **"Idempotent" is not "order-independent".** `save` replaces the whole document, so two jobs
+  on one record overwrite each other. The pattern planned: read the record, then re-read the
+  provider, then `updateAll` filtered on the `updatedAt` that was read; bump `updatedAt` by at
+  least 2 ms (BSON truncates). A wrongly granted state heals at a daily sync of current rows; a
+  wrongly withheld one does not.
+- **Stripe docs (curl `docs.stripe.com/<page>.md`):** delivery order is not guaranteed and
+  `created` must not be used for ordering (`webhooks.md`); retries run three days live but only
+  three times in a sandbox; resend works 15 days (Dashboard) or 30 (CLI); `canceled` is terminal
+  (`billing/subscriptions/overview.md`); `stripe listen` delivers at the account's default
+  version, or the latest with `--latest`, never an endpoint's (`cli/listen.md`).
+- **A new recurring job runs in other suites:** `runRecurring` on an empty database enqueues
+  every schedule, so the job must do nothing (no outbound call) without its data. Pins that move:
+  `recurring.count` in NewslettersTests, DigestsTests and PublishScheduledPostsJobTests, and the
+  exact job-name list in PublishScheduledPostsJobTests.
+- **"Added lines only" at a pinned route list:** register the new route above its neighbour, so
+  the pin gains a whole new line instead of an edit inside a shared one.
+- `configureWebhooks` reading a second variable breaks `WebhookSettingsTests`'
+  `warnings.count == 1`.
+- A recursive `grep` from a repo root reads `.env`; name paths when a coordinator forbids it.
+- An ADR aside about a consumer issue ("#460's job keys on the event id", ADR 0072 decision 4)
+  can contradict that issue's out-of-scope list: raise it as an owner decision, do not pick.
