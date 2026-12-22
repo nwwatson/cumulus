@@ -897,3 +897,24 @@ the PR body.
 must be safe under reordering and concurrency, three new suites, pins at
 five shared spots while three PRs are open on the same files, and a manual
 Stripe check that gates the merge. No framework work.
+
+## Amendment, 2026-12-21: review fixes
+
+The review of prose-swift#88 at 36181f2 had no blocking finding. The owner
+approved four small fixes from it:
+
+1. `StripeWebhookJob.perform` does nothing, with one warning, when its
+   subscription id is blank. The controller never enqueues one. Test:
+   `blankSubscriptionChangesNothing`, all four kinds.
+2. Tests: `successLineNamesTypeAndMembership` covers the checkout too, and
+   `concurrentActivationsLeaveOne` holds Stripe's answers until all eight
+   have asked, so it proves seven refused inserts each synced.
+3. The comment on `Membership+StripeSyncable.swift` says what workers with
+   different clocks could do to a cancellation, and that the daily sync
+   corrects it.
+4. The PR lists one more known limit: a tier's price replaced during a
+   checkout leaves a reader who paid without a membership, as in Prose.
+
+Still to come, once prose-swift#89 (#619) has merged: E1 to E3 and the doc
+comment on `Subscriber+Billable.swift`, listed in that PR under "For
+cumulus#460".
