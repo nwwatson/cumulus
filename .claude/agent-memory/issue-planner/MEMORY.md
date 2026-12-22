@@ -68,7 +68,7 @@
 - [Attachment storage facts](project_attachment_storage_facts.md) — `Attachment` clash, FileIO, #437/#438 split, fake-vips seam; #535 slot deadline; #536 write-then-look purge protocol, scratch in `tmp/`; #558: FileIO stat/open windows, NIO handle traps.
 - [Attachment storage facts](project_attachment_storage_facts.md) — `Attachment` clash, FileIO, #437/#438 split, fake-vips seam; #535: slot-queue deadline shape, state-not-clock tests; stale-save vs attach race (readonlyFields fix).
 - [Attachment storage facts](project_attachment_storage_facts.md) — `Attachment` clash, FileIO, fake-vips seam, #535/#536 protocols, stale-save race; #557: timeout-row classes, `.build/.lock` vs side-by-side runs.
-- [Port Stripe facts](project_port_stripe_facts.md) — #457: version staleness, webhook version rule, `app.clients.use` stub; #549: saved 500s replay 24 h, body-digest keys, ADR 0083 note.
+- [Port Stripe facts](project_port_stripe_facts.md) — #457 versions, #549 idempotency, #460: queue keeps payloads, order-safe writes, CLI versions.
 - [Port taxonomy and picker facts](project_port_taxonomy_and_picker_facts.md) — id arrays render in stored order, repeated-name test helper limit, `<template>` compiles, JS lib imports, RequireAdmin, ADR numbers (#444).
 - [Port navigation facts](project_port_navigation_facts.md) — #446: stale "no arrays" form doc, reorder endpoint needs no gap, public-layout RequestLocal sites, ObjectId ties only per second; RequireAdmin came from #444.
 - [Port outbound HTTP facts](project_port_outbound_http_facts.md) — AHC via `import Vapor` vs product, dnsOverride, ENCRYPTION_KEY fallout, autosave header, Rails commit facts (#469).
