@@ -8,8 +8,8 @@ import Foundation
 /// reaches a Draft only through a field declared `UploadedFile`, and a text
 /// field can never receive one. Its bytes are not readable from app code;
 /// they wait in a spool file that the request removes when it ends, unless
-/// `req.attachments.store(_:accepting:)` or `attach(_:to:of:save:)` has
-/// moved it into storage.
+/// `req.attachments.store(_:accepting:)`, `storePrivate(_:)` or
+/// `attach(_:to:of:save:)` has moved it into storage.
 ///
 /// ```swift
 /// struct ProfileDraft: Decodable, Sendable {

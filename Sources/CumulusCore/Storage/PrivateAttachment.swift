@@ -6,10 +6,11 @@ import Vapor
 ///
 /// Rails analogue: a `has_one_attached` blob that is only ever sent with
 /// `send_blob_stream` behind an admin filter. Where it differs: it has no
-/// URL and no variants at all, so serving one publicly does not compile; it
-/// is read only through ``AttachmentStore/download(_:)``. Its bytes are not
-/// sniffed: a private file can be any type, and it is always downloaded as
-/// `Content-Disposition: attachment`.
+/// URL and no variants at all; it is sent only by a route of the app's,
+/// through ``AttachmentStore/download(_:)``, always as a download, or
+/// ``AttachmentStore/serve(_:)``, which shows the few types in
+/// ``InlineType`` and downloads the rest (ADR 0092). A private file can be
+/// any type.
 ///
 /// ```swift
 /// export.file = try await job.application.cumulus.attachments.storePrivate(
@@ -21,7 +22,8 @@ public struct PrivateAttachment: Sendable, Hashable, Codable {
     public let key: AttachmentKey
     /// The name the download offers, made safe for the header when sent.
     public let filename: String
-    /// The type the app gave ``AttachmentStore/storePrivate(_:filename:contentType:)``.
+    /// The type the app gave ``AttachmentStore/storePrivate(_:filename:contentType:)``,
+    /// or the one ``AttachmentStore/storePrivate(_:)`` read from an upload's bytes.
     public let contentType: HTTPMediaType
     /// The stored file's size, in bytes.
     public let byteSize: Int

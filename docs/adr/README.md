@@ -94,3 +94,4 @@ sessions append here before implementation begins.
 - [0089 — `req.back(or:)`: redirect back to a same-origin `Referer`, as a path only](0089-request-back-redirect.md)
 - [0090 — `app.cumulus.rateLimits`: a test can clear rate-limit windows and set the limiter's clock](0090-rate-limit-test-clock-and-reset.md)
 - [0091 — `AttachmentStore.read(_:)`: app code reads a public attachment's bytes, `nil` when the file is missing](0091-attachment-store-read.md)
+- [0092 — Private files from an `UploadedFile`, and `serve(_:)` plays video and audio and opens PDFs in the browser](0092-store-an-upload-privately.md)
