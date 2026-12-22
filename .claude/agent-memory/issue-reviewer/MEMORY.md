@@ -165,3 +165,4 @@
 - [Production deploy probes](cumulus-production-deploy-probes.md) — prose-swift #81 (#477, Kamal) no Blocking; scratch `kamal config`, EXIT-trap errexit, operator-doc gaps.
 - [Body attachment consumer probes](cumulus-body-attachment-consumer-probes.md) — prose-swift #79 (#546) no Blocking; six-mutant set for #608, grep trap on plain-text lines, `width="0"` mail hole.
 - [Public memberships port probes](cumulus-public-memberships-port-probes.md) — #459 (prose-swift#83) no code Blocking; owed manual Stripe check, unfiled follow-ups.
+- [Stripe webhook port probes](cumulus-stripe-webhook-port-probes.md) — #460 (prose-swift#88) no Blocking; updatedAt compare-and-set checklist, stub hides unexpected requests in catching jobs.
