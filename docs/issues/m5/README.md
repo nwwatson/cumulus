@@ -521,7 +521,7 @@ Already folded into the facts above and into the drafts:
 - [x] #458 (31-port-membership-tiers-and-stripe-sync) — nwwatson/prose-swift#60
 - [x] #549 — prose-swift: Stripe create calls send no `Idempotency-Key`; a retried tier sync after a lost answer can leave an orphan product or price (found planning #458) — nwwatson/prose-swift#78
 - [x] #459 (32-port-public-memberships-checkout-and-portal) — nwwatson/prose-swift#83
-- [ ] #619 — prose-swift: `/memberships` offers Subscribe to `past_due`/`canceled` readers, and checkout can open a second subscription; decide before #460 (found in #459's review)
+- [x] #619 — prose-swift: `/memberships` offers Subscribe to `past_due`/`canceled` readers, and checkout can open a second subscription; decide before #460 (found in #459's review)
 - [ ] #620 — prose-swift: rate-limit the membership routes that call Stripe (checkout, portal) with ADR 0070's `RateLimit` (found in #459's review)
 - [x] #460 (33-port-stripe-webhook-and-daily-sync) — nwwatson/prose-swift#88
 - [ ] #461 (34-port-memberships-admin-comps-and-revenue)
