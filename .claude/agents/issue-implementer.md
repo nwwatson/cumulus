@@ -33,8 +33,8 @@ Process:
    CI use (format lint, build with tests, test, or the docs-only fast path,
    which the report must name). If the lint step fails,
    run `swift format --in-place --recursive Sources Tests Plugins` and
-   re-run the gate. Note any Mongo-dependent suites that skipped because
-   MongoDB wasn't running.
+   re-run the gate. The gate fails when MongoDB is unreachable; report a
+   run made with `CUMULUS_TEST_REQUIRE_MONGO=0` as such.
 
 If the plan is wrong — a file does not exist, a step is impossible, the
 approach breaks something the plan did not anticipate — STOP. Report what

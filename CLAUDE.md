@@ -49,6 +49,9 @@ that violate them, don't relitigate them silently.
 - ODM/queue tests run against a real MongoDB on localhost
   (`CUMULUS_TEST_MONGO_URL`, default mongodb://localhost:27017/cumulus_test);
   never mock the driver. Tests that need Mongo skip cleanly when it's absent.
+  The gate does not: `bin/check` and `bin/linux-check` fail when MongoDB is
+  unreachable or a Mongo suite skipped (#614); `CUMULUS_TEST_REQUIRE_MONGO=0`
+  turns that off, and a PR body that reports such a run says so.
 - Generators are tested by generating into a temp dir and building the result.
 
 ## Workflow

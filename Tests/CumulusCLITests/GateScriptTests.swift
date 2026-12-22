@@ -48,6 +48,10 @@ import Testing
             ] {
                 environment[key] = nil
             }
+            // Existing cases run with the Mongo requirement off, so they pass on a
+            // machine without Mongo; the #614 cases turn it back on.
+            environment["CUMULUS_TEST_REQUIRE_MONGO"] = "0"
+            environment["CUMULUS_TEST_MONGO_URL"] = nil
             environment["PATH"] = stub.path + ":" + (environment["PATH"] ?? "/usr/bin:/bin")
             environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
             environment["GIT_CONFIG_NOSYSTEM"] = "1"
@@ -62,6 +66,12 @@ import Testing
             try await fixture.git("update-ref", "refs/remotes/origin/master", "HEAD")
             try await fixture.git("checkout", "-q", "-b", "work")
             return fixture
+        }
+
+        /// Makes the gate require Mongo (the script default) and point it at `url`.
+        mutating func requireMongo(at url: String) {
+            environment["CUMULUS_TEST_REQUIRE_MONGO"] = nil
+            environment["CUMULUS_TEST_MONGO_URL"] = url
         }
 
         func write(_ path: String, _ text: String) throws {
@@ -296,5 +306,485 @@ import Testing
                 )
             }
         }
+    }
+
+    static let refusingURL = "mongodb://127.0.0.1:1/cumulus_test"
+    /// No single host:port, so the early probe is skipped and needs no listener.
+    static let unprobedURL = "mongodb+srv://gate.invalid/cumulus_test"
+
+    /// Where the skip-printing stub says Mongo was unreachable.
+    enum SkipCase: String, CaseIterable, Sendable {
+        case mainTestStep, soakStepOnly, proseSwiftSpelling
+
+        var expectedCalls: [String] {
+            switch self {
+            case .mainTestStep: Array(GateScriptTests.fullGateCalls.prefix(3))
+            case .soakStepOnly, .proseSwiftSpelling: GateScriptTests.fullGateCalls
+            }
+        }
+
+        var line: String {
+            switch self {
+            case .proseSwiftSpelling: "MongoDB unreachable (CUMULUS_TEST_MONGO_URL)"
+            default: "MongoDB unreachable at CUMULUS_TEST_MONGO_URL"
+            }
+        }
+
+        /// The `swift` arguments after which the stub prints the skip line.
+        var printsOn: String {
+            switch self {
+            case .mainTestStep: "test --skip-build"
+            case .soakStepOnly, .proseSwiftSpelling: "test --skip-build --filter QueueSoakTests"
+            }
+        }
+    }
+
+    /// A `swift` that logs like the quiet stub and prints a skip line on one call.
+    func skippingStub(_ scenario: SkipCase, in fixture: Fixture) async throws -> URL {
+        let dir = fixture.root.appendingPathComponent("skipstub", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let text = """
+            #!/bin/sh
+            echo "$@" >> swiftlog
+            if [ "$*" = "\(scenario.printsOn)" ]; then
+              echo '\(scenario.line)'
+            fi
+            exit 0
+            """.appending("\n")
+        try await TestScript.write(text, to: dir.appendingPathComponent("swift"))
+        return dir
+    }
+
+    /// A failing `swift test` that also skipped Mongo suites: the gate keeps
+    /// the test run's own exit status and still names the URL (review of #624).
+    @Test func aFailingTestRunStillNamesMongoWhenSuitesSkipped() async throws {
+        var fixture = try await Fixture.make()
+        defer { fixture.remove() }
+        try fixture.write("Sources/a.swift", "let a = 2\n")
+        fixture.requireMongo(at: Self.unprobedURL)
+        let dir = fixture.root.appendingPathComponent("failstub", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let text = """
+            #!/bin/sh
+            echo "$@" >> swiftlog
+            if [ "$*" = "test --skip-build" ]; then
+              echo '\(SkipCase.mainTestStep.line)'
+              exit 3
+            fi
+            exit 0
+            """.appending("\n")
+        try await TestScript.write(text, to: dir.appendingPathComponent("swift"))
+
+        let result = try await fixture.check(path: [dir])
+
+        #expect(result.status == 3, "\(result.output)")
+        // The probe note also prints the URL; only the failure line says "unreachable at".
+        #expect(result.output.contains("unreachable at \(Self.unprobedURL)"), "\(result.output)")
+        #expect(try fixture.swiftCalls() == Array(Self.fullGateCalls.prefix(3)))
+    }
+
+    @Test func aRefusingMongoFailsBeforeAnythingIsBuilt() async throws {
+        var fixture = try await Fixture.make()
+        defer { fixture.remove() }
+        try fixture.write("Sources/a.swift", "let a = 2\n")
+        fixture.requireMongo(at: Self.refusingURL)
+
+        let result = try await fixture.check()
+
+        #expect(result.status == 1, "\(result.output)")
+        #expect(result.output.contains(Self.refusingURL), "\(result.output)")
+        #expect(!result.output.contains("== swift format lint =="))
+        #expect(try fixture.swiftCalls() == nil)
+    }
+
+    @Test func credentialsInTheUrlAreNotPrinted() async throws {
+        var fixture = try await Fixture.make()
+        defer { fixture.remove() }
+        try fixture.write("Sources/a.swift", "let a = 2\n")
+        fixture.requireMongo(at: "mongodb://user:secret@127.0.0.1:1/cumulus_test")
+
+        let result = try await fixture.check()
+
+        #expect(result.status == 1, "\(result.output)")
+        #expect(result.output.contains("mongodb://***@127.0.0.1:1/cumulus_test"), "\(result.output)")
+        #expect(!result.output.contains("secret"))
+    }
+
+    @Test(arguments: SkipCase.allCases)
+    func aMongoSkipInTheTestOutputFailsTheGate(_ scenario: SkipCase) async throws {
+        var fixture = try await Fixture.make()
+        defer { fixture.remove() }
+        try fixture.write("Sources/a.swift", "let a = 2\n")
+        fixture.requireMongo(at: Self.unprobedURL)
+        let stub = try await skippingStub(scenario, in: fixture)
+
+        let result = try await fixture.check(path: [stub])
+
+        #expect(result.status == 1, "\(result.output)")
+        #expect(result.output.contains(Self.unprobedURL), "\(result.output)")
+        #expect(try fixture.swiftCalls() == scenario.expectedCalls)
+    }
+
+    @Test func aReachableRunIsUnchanged() async throws {
+        var fixture = try await Fixture.make()
+        defer { fixture.remove() }
+        try fixture.write("Sources/a.swift", "let a = 2\n")
+        fixture.requireMongo(at: Self.unprobedURL)
+
+        let result = try await fixture.check()
+
+        #expect(result.status == 0, "\(result.output)")
+        #expect(try fixture.swiftCalls() == Self.fullGateCalls)
+        #expect(result.output.hasSuffix("Gate passed.\n"), "\(result.output)")
+    }
+
+    @Test func withTheRequirementOffNothingIsChecked() async throws {
+        var fixture = try await Fixture.make()
+        defer { fixture.remove() }
+        try fixture.write("Sources/a.swift", "let a = 2\n")
+        fixture.requireMongo(at: Self.refusingURL)
+        fixture.environment["CUMULUS_TEST_REQUIRE_MONGO"] = "0"
+        let stub = try await skippingStub(.mainTestStep, in: fixture)
+
+        let result = try await fixture.check(path: [stub])
+
+        #expect(result.status == 0, "\(result.output)")
+        #expect(try fixture.swiftCalls() == Self.fullGateCalls)
+        #expect(result.output.contains("CUMULUS_TEST_REQUIRE_MONGO=0"), "\(result.output)")
+    }
+
+    @Test func theFastPathNeverProbes() async throws {
+        var fixture = try await Fixture.make()
+        defer { fixture.remove() }
+        try fixture.write("docs/a.md", "b\n")
+        fixture.requireMongo(at: Self.refusingURL)
+
+        let result = try await fixture.check()
+
+        #expect(result.status == 0, "\(result.output)")
+        #expect(result.output.contains("docs-only fast path"))
+        #expect(!result.output.contains("== MongoDB"))
+        #expect(try fixture.swiftCalls() == nil)
+    }
+
+    @Test func theMongoGateBlockIsTheSameInBothScripts() throws {
+        func block(_ script: String) throws -> String {
+            let text = try String(
+                contentsOf: Self.repoRoot.appendingPathComponent(script), encoding: .utf8)
+            let lines = text.components(separatedBy: "\n")
+            let start = try #require(lines.firstIndex { $0.hasPrefix("# >>> mongo gate") })
+            let end = try #require(lines.firstIndex { $0.hasPrefix("# <<< mongo gate") })
+            return lines[start...end].joined(separator: "\n")
+        }
+        let check = try block("bin/check")
+        #expect(check.count > 100)
+        #expect(check == (try block("bin/linux-check")))
+    }
+
+    // MARK: - bin/linux-check's in-container script, without Docker (A2)
+
+    /// The text of `bin/linux-check`'s `RUN` heredoc: what `bash -c` runs in the container.
+    static func linuxCheckScript() throws -> String {
+        let text = try String(
+            contentsOf: repoRoot.appendingPathComponent("bin/linux-check"), encoding: .utf8)
+        let lines = text.components(separatedBy: "\n")
+        let start = try #require(lines.firstIndex { $0 == "read -r -d '' RUN <<'EOF' || true" })
+        let end = try #require(lines[(start + 1)...].firstIndex { $0 == "EOF" })
+        return lines[(start + 1)..<end].joined(separator: "\n")
+    }
+
+    /// Thrown before anything runs when the script cannot be confined.
+    struct Unconfinable: Error { let reason: String }
+
+    /// Confines the script to `root`, or throws before anything can run.
+    ///
+    /// SAFETY: the script runs `rm -rf /work/cumulus/.build` and writes
+    /// `/work/.linux-check-*` and `/tmp/linux-check-*`, and this suite also runs
+    /// inside that container, where those paths are real. `/tmp/` goes first
+    /// because `root` is under `/tmp` on Linux. Throws, rather than `#require`s, so a test
+    /// can assert the refusal; either way nothing has run.
+    static func confined(_ script: String, to root: URL) throws -> String {
+        let base = root.path
+        guard script.contains("/tmp/") else {
+            throw Unconfinable(reason: "the script no longer names /tmp/; the rewrite is stale")
+        }
+        guard script.contains("/work/") else {
+            throw Unconfinable(reason: "the script no longer names /work/; the rewrite is stale")
+        }
+        guard base.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else {
+            throw Unconfinable(reason: "fixture root has whitespace")
+        }
+        guard !base.contains("/work/") else { throw Unconfinable(reason: "fixture root contains /work/") }
+        let rewritten =
+            script
+            .replacingOccurrences(of: "/tmp/", with: base + "/tmp/")
+            .replacingOccurrences(of: "/work/", with: base + "/work/")
+        // Every /work/ is now preceded by the root, and no bare /tmp/ is left.
+        let remainder =
+            rewritten
+            .replacingOccurrences(of: base + "/tmp/", with: "")
+            .replacingOccurrences(of: base + "/work/", with: "")
+        guard !remainder.contains("/work/") else {
+            throw Unconfinable(reason: "a /work/ path survived the rewrite")
+        }
+        guard !remainder.contains("/tmp/") else {
+            throw Unconfinable(reason: "a /tmp/ path survived the rewrite")
+        }
+        return rewritten
+    }
+
+    /// What the stub `swift` does at the test step.
+    enum LinuxTestStep: Sendable {
+        case quiet(exit: Int)
+        case skipLine(exit: Int)
+    }
+
+    struct LinuxRun {
+        let status: Int32
+        let output: String
+        /// The `swift build` calls the stub saw.
+        let builds: [String]
+    }
+
+    /// Runs the confined script as the container does:
+    /// `bash -c <text> linux-check 1 swift test --skip-build`, with a stub `swift` first on `PATH`.
+    static func runLinuxCheck(
+        url: String, requirement: String?, step: LinuxTestStep,
+        mutate: (String) throws -> String = { $0 }
+    ) async throws -> LinuxRun {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cumulus-linuxcheck-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        // Nothing has run and nothing has been created: a refused rewrite stops here.
+        let script = try confined(try mutate(try linuxCheckScript()), to: root)
+
+        let fileManager = FileManager.default
+        let stub = root.appendingPathComponent("stub", isDirectory: true)
+        let work = root.appendingPathComponent("cwd", isDirectory: true)
+        for directory in [
+            stub, work, root.appendingPathComponent("tmp"), root.appendingPathComponent("work"),
+        ] {
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        let log = root.appendingPathComponent("swiftlog")
+        let testBody: String
+        switch step {
+        case .quiet(let code): testBody = "exit \(code)"
+        case .skipLine(let code): testBody = "echo '\(SkipCase.mainTestStep.line)'\nexit \(code)"
+        }
+        let stubText = """
+            #!/bin/sh
+            case "$1" in
+              --version) echo stub-swift ;;
+              build) echo "$@" >> '\(log.path)' ;;
+              test)
+            \(testBody)
+                ;;
+            esac
+            exit 0
+            """.appending("\n")
+        try await TestScript.write(stubText, to: stub.appendingPathComponent("swift"))
+
+        var environment = ProcessInfo.processInfo.environment
+        environment["PATH"] = stub.path + ":" + (environment["PATH"] ?? "/usr/bin:/bin")
+        environment["CUMULUS_TEST_MONGO_URL"] = url
+        environment["CUMULUS_TEST_REQUIRE_MONGO"] = requirement
+        let result = try await TestSubprocess.run(
+            ["bash", "-c", script, "linux-check", "1", "swift", "test", "--skip-build"],
+            in: work, environment: environment)
+        let builds =
+            (try? String(contentsOf: log, encoding: .utf8))?
+            .split(separator: "\n").map(String.init) ?? []
+        return LinuxRun(status: result.status, output: result.output, builds: builds)
+    }
+
+    enum LinuxCase: String, CaseIterable, Sendable {
+        case refusingProbe, skipLineWithPassingTests, skipLineWithFailingTests, quietPassingTests
+        case requirementOffIgnoresSkipLine
+
+        var url: String {
+            switch self {
+            case .refusingProbe, .requirementOffIgnoresSkipLine: GateScriptTests.refusingURL
+            default: GateScriptTests.unprobedURL
+            }
+        }
+
+        var requirement: String? { self == .requirementOffIgnoresSkipLine ? "0" : nil }
+
+        var step: LinuxTestStep {
+            switch self {
+            case .refusingProbe, .quietPassingTests: .quiet(exit: 0)
+            case .skipLineWithPassingTests, .requirementOffIgnoresSkipLine: .skipLine(exit: 0)
+            case .skipLineWithFailingTests: .skipLine(exit: 7)
+            }
+        }
+
+        var expectedStatus: Int32 {
+            switch self {
+            case .refusingProbe, .skipLineWithPassingTests: 1
+            case .skipLineWithFailingTests: 7
+            case .quietPassingTests, .requirementOffIgnoresSkipLine: 0
+            }
+        }
+
+        var namesURL: Bool {
+            switch self {
+            case .quietPassingTests, .requirementOffIgnoresSkipLine: false
+            default: true
+            }
+        }
+
+        var builds: Bool { self != .refusingProbe }
+    }
+
+    @Test(arguments: LinuxCase.allCases)
+    func linuxCheckInsideTheContainerEnforcesMongo(_ scenario: LinuxCase) async throws {
+        let run = try await Self.runLinuxCheck(
+            url: scenario.url, requirement: scenario.requirement, step: scenario.step)
+
+        #expect(run.status == scenario.expectedStatus, "\(run.output)")
+        if scenario.namesURL {
+            #expect(run.output.contains("unreachable at \(scenario.url)"), "\(run.output)")
+        }
+        #expect(run.builds.isEmpty == !scenario.builds, "\(run.builds)")
+    }
+
+    @Test func theRewriteRefusesAPathItCannotConfine() throws {
+        let root = URL(fileURLWithPath: "/somewhere/cumulus-linuxcheck-x")
+        // The real script confines.
+        _ = try Self.confined(try Self.linuxCheckScript(), to: root)
+        // A root with whitespace, one holding /work/, and a script with neither prefix do not.
+        #expect(throws: Unconfinable.self) {
+            try Self.confined("rm -rf /work/x /tmp/y", to: URL(fileURLWithPath: "/a b/c"))
+        }
+        #expect(throws: Unconfinable.self) {
+            try Self.confined("rm -rf /work/x /tmp/y", to: URL(fileURLWithPath: "/a/work/c"))
+        }
+        #expect(throws: Unconfinable.self) {
+            try Self.confined("rm -rf /tmp/y", to: root)
+        }
+        #expect(throws: Unconfinable.self) {
+            try Self.confined("rm -rf /work/x", to: root)
+        }
+    }
+
+    /// The cases above bite: a scratch copy of the script text (never
+    /// `bin/linux-check`) without the probe lets a refusing Mongo through.
+    @Test func withoutTheProbeTheRefusingCaseGetsThrough() async throws {
+        let scenario = LinuxCase.refusingProbe
+        let run = try await Self.runLinuxCheck(
+            url: scenario.url, requirement: nil, step: scenario.step,
+            mutate: { text in
+                let probe = "  mongo_listening \"$CUMULUS_TEST_MONGO_URL\" || exit 1\n"
+                try #require(text.contains(probe), "the probe line moved")
+                return text.replacingOccurrences(of: probe, with: "  true\n")
+            })
+
+        #expect(!(run.status == scenario.expectedStatus && run.builds.isEmpty), "\(run.output)")
+    }
+
+    /// And a scratch copy without the test-output check passes a run that skipped.
+    @Test func withoutTheOutputCheckASkippingRunPasses() async throws {
+        let scenario = LinuxCase.skipLineWithPassingTests
+        let run = try await Self.runLinuxCheck(
+            url: scenario.url, requirement: nil, step: scenario.step,
+            mutate: { text in
+                let check = "mongo_skips /tmp/linux-check-test.log \"$CUMULUS_TEST_MONGO_URL\""
+                try #require(text.contains(check), "the output check moved")
+                return text.replacingOccurrences(of: check, with: "true")
+            })
+
+        #expect(run.status != scenario.expectedStatus, "\(run.output)")
+    }
+
+    // MARK: - The successful probe and the 5-second give-up (A3)
+
+    /// A listener on 127.0.0.1 and a free port; connections queue in the kernel
+    /// without being accepted. POSIX sockets only, as in NewCommandTests.
+    struct Listener: Sendable {
+        let descriptor: Int32
+        let port: UInt16
+
+        struct SocketError: Error { let call: String }
+
+        init() throws {
+            #if canImport(Glibc)
+                let stream = Int32(SOCK_STREAM.rawValue)
+            #else
+                let stream = SOCK_STREAM
+            #endif
+            let fd = socket(AF_INET, stream, 0)
+            guard fd >= 0 else { throw SocketError(call: "socket") }
+            var address = sockaddr_in()
+            address.sin_family = sa_family_t(AF_INET)
+            address.sin_addr.s_addr = UInt32(0x7F00_0001).bigEndian
+            address.sin_port = 0
+            let bound = withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+            guard bound == 0, listen(fd, 8) == 0 else {
+                Foundation.close(fd)
+                throw SocketError(call: "bind/listen")
+            }
+            var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+            let named = withUnsafeMutablePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &length) }
+            }
+            guard named == 0 else {
+                Foundation.close(fd)
+                throw SocketError(call: "getsockname")
+            }
+            descriptor = fd
+            port = UInt16(bigEndian: address.sin_port)
+        }
+
+        func stop() { Foundation.close(descriptor) }
+    }
+
+    @Test func aListeningMongoLetsTheGateRun() async throws {
+        var fixture = try await Fixture.make()
+        defer { fixture.remove() }
+        let listener = try Listener()
+        defer { listener.stop() }
+        let url = "mongodb://127.0.0.1:\(listener.port)/cumulus_test"
+        try fixture.write("Sources/a.swift", "let a = 2\n")
+        fixture.requireMongo(at: url)
+
+        let result = try await fixture.check()
+
+        #expect(result.output.contains("MongoDB is listening at \(url)."), "\(result.output)")
+        #expect(result.status == 0, "\(result.output)")
+        #expect(try fixture.swiftCalls() == Self.fullGateCalls)
+    }
+
+    /// No address hangs on every network, so the probe is made to hang: `exec`
+    /// becomes a function that outlasts the watchdog, so the connection
+    /// succeeds and only the watchdog can end the subshell in time. SIGTERM is
+    /// ignored because a child can inherit that (DevRunner's handlers do it to
+    /// this very process), and a watchdog that sends TERM then waits forever.
+    /// The function ends by itself after about 30 s and says so, so a broken
+    /// watchdog fails this test instead of hanging the suite. No elapsed-time
+    /// assertion (#582).
+    @Test(.timeLimit(.minutes(1)))
+    func theProbeGivesUpOnAConnectionThatNeverFinishes() async throws {
+        let listener = try Listener()
+        defer { listener.stop() }
+        let text = try String(
+            contentsOf: Self.repoRoot.appendingPathComponent("bin/check"), encoding: .utf8)
+        let lines = text.components(separatedBy: "\n")
+        let start = try #require(lines.firstIndex { $0.hasPrefix("# >>> mongo gate") })
+        let end = try #require(lines.firstIndex { $0.hasPrefix("# <<< mongo gate") })
+        let block = lines[start...end].joined(separator: "\n")
+        let script =
+            "trap '' TERM\n" + block
+            + "\nexec() { local n=0; while [ $n -lt 300 ]; do command sleep 0.1; n=$((n + 1)); done; echo outlived; }\n"
+            + "mongo_tcp_open 127.0.0.1 \(listener.port)\n"
+
+        let result = try await TestSubprocess.run(["bash", "-c", script])
+
+        #expect(result.status == 1, "\(result.output)")
+        #expect(!result.output.contains("outlived"), "the watchdog did not end the probe")
     }
 }

@@ -19,7 +19,9 @@ else
 fi
 
 echo "== Running the verification gate =="
-# A docs-only branch would take the fast path and verify nothing.
-CUMULUS_FULL_GATE=1 bin/check
+# A docs-only branch would take the fast path and verify nothing. Setup
+# verifies a machine and already warns above when Mongo is missing; it is not
+# the merge gate, so it does not require Mongo (#614).
+CUMULUS_FULL_GATE=1 CUMULUS_TEST_REQUIRE_MONGO=0 bin/check
 
 echo "Setup complete."

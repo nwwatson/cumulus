@@ -14,8 +14,9 @@ Run the repo's verification gate from the root:
 2. If the lint step fails: run
    `swift format --in-place --recursive Sources Tests Plugins`, review
    the resulting diff, and run `bin/check` again.
-3. Report: pass/fail per step, test counts (passed/skipped — name any
-   Mongo-dependent suites that skipped because MongoDB isn't running),
+3. Report: pass/fail per step, test counts (passed/skipped — the gate
+   fails when MongoDB is unreachable; report a `CUMULUS_TEST_REQUIRE_MONGO=0`
+   run as such),
    confirm the goldens ran in check mode, and any warnings introduced by
    the change. Compiler warnings in the package's own targets are build
    errors (`treatAllWarnings(as: .error)`, #62), so what is left to list is
