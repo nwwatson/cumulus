@@ -807,23 +807,34 @@ Owner decisions for the Lexxy port. The original text above is left
 unedited.
 
 **1. A fourth app kind, `file`.** A body may refer to a file that is not an
-image, such as a PDF, as `sgid="file:<ObjectID>"`. The id names a prose-swift
-`BodyFile`, whose bytes are in private storage (ADR 0092). This is the "new
-attachment kind" that decision 11 asks to look at again:
+image, such as a video or a PDF, as `sgid="file:<ObjectID>"`. The id names a
+prose-swift `BodyFile`, whose bytes are in private storage (ADR 0092). This
+is the "new attachment kind" that decision 11 asks to look at again:
 
 - **Sanitizer:** no framework change. `file:<24 hex>` fits decision 2's
-  grammar, and `content-type="application/octet-stream"` fits its rule.
-  prose-swift adds `.file` to `HTMLSanitizer.post`.
+  grammar, and the file's `content-type` fits its rule. prose-swift adds
+  `.file` to `HTMLSanitizer.post`. `<video>` and `<audio>` stay out of what a
+  body may contain; only the component writes them.
 - **Expansion:** decision 4's rule holds. The component resolves only an
   existing `BodyFile`; a forged id renders nothing. An export has no
-  `BodyFile`, so no id can name one.
-- **Output:** a `<figure class="attachment attachment--file">` whose caption
-  shows the caption, or the name and size, as a link to the download route.
-  Prose writes the same figure with no link, so its readers cannot open the
-  file. The feed, mail, API and ActivityPub use the absolute URL.
-- **Editor:** `.file(…, previewable: false)`, with the download route's URL.
-- **Access:** the link works for anyone who has it, as an image's URL does,
-  even when the post is for paid members.
+  `BodyFile`, so no id can name one. The element is chosen from the stored
+  file's `inlineType`, never from the body's `content-type` attribute.
+- **Output on pages:** a `<figure class="attachment attachment--file">`.
+  A video or audio file is a player with controls that loads only its
+  metadata and never starts by itself. A PDF is a link that opens it in a new
+  tab, in the browser's own viewer. It is not embedded in the page, because
+  Safari on iPhone shows only the first page of an embedded PDF and Chrome on
+  Android may show none. Any other file is a download link. Every caption
+  shows the caption, or the name and size; a player's and a PDF's also have a
+  download link, which is the way out when a browser cannot decode a file.
+- **Output elsewhere:** the feed, mail, API, ActivityPub and Markdown export
+  carry an absolute link, not a player.
+- **Editor:** `.file(…, previewable: false)`. Lexxy 1.0.4 shows a video,
+  audio file or PDF as a file with its name, not as a player
+  (`action_text_attachment_node.js`, `createDOM`). Writers see the player in
+  the preview.
+- **Access:** the address works for anyone who has it, as an image's URL
+  does, even when the post is for paid members.
 
 **2. Raw YouTube iframes become attachments when a body opens in Lexxy.**
 Decision 6 keeps a Markdown writer's iframe in the stored body, and that does
