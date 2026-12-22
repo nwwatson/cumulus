@@ -915,6 +915,23 @@ approved four small fixes from it:
 4. The PR lists one more known limit: a tier's price replaced during a
    checkout leaves a reader who paid without a membership, as in Prose.
 
-Still to come, once prose-swift#89 (#619) has merged: E1 to E3 and the doc
-comment on `Subscriber+Billable.swift`, listed in that PR under "For
-cumulus#460".
+## Amendment, 2026-12-21: the follow-on edits from #619
+
+#619 (prose-swift#89) lands first, so prose-swift#88 makes the edits its
+approved plan hands to whichever merges second.
+
+- **E1 amends an acceptance criterion.** "Unknown status maps to
+  `incomplete`" now reads: Stripe's `incomplete_expired` maps to `canceled`,
+  and every other unknown status to `incomplete`. Stripe calls
+  `incomplete_expired` terminal, and since #619 a membership that is not
+  ended keeps its reader from subscribing again. Test:
+  `incompleteExpiredIsCanceled`.
+- **E2 amends OD3 and the daily job's criterion.** The sync covers every
+  membership with a subscription id that is not `canceled`
+  (`Membership.notEnded`), not only current ones. Tests:
+  `syncsEveryPaidNotEnded` (was `syncsOnlyCurrentPaid`) and
+  `recoveredPastDueIsActive`.
+- **E3.** The README's "no live keys until #619" becomes: turn on Stripe's
+  "Limit customers to one subscription" in live mode first.
+- The doc comments on `Subscriber+Billable.swift` and
+  `Membership+Ended.swift` follow.
