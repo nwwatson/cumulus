@@ -44,7 +44,12 @@
 #                         CUMULUS_TEST_MONGO_URL has localhost/127.0.0.1
 #                         rewritten to host.docker.internal (unset means
 #                         mongodb://host.docker.internal:27017/cumulus_test).
-#                         Mongo suites skip themselves when it is unreachable.
+#   CUMULUS_TEST_REQUIRE_MONGO
+#                         defaults to 1 (#614): the run fails when Mongo is
+#                         unreachable (a TCP probe in the container before the
+#                         build) or when any Mongo suite skipped (the test
+#                         output is checked). 0 turns that off, for example
+#                         for `-- swift build`. Applies to --app runs too.
 #
 # A cold build may print `Internal Error: dataCorrupted ... "Corrupted JSON"`
 # from the @Model macro plugin; that line is harmless (ADR 0017) and is not
@@ -331,19 +336,101 @@ SYNC_T=$SECONDS
 url="${CUMULUS_TEST_MONGO_URL:-mongodb://host.docker.internal:27017/cumulus_test}"
 url="$(printf '%s' "$url" | sed -E 's#(://|@)(localhost|127\.0\.0\.1)([:/?,]|$)#\1host.docker.internal\3#')"
 echo "CUMULUS_TEST_MONGO_URL=$url"
-ENVARGS=(-e "CUMULUS_TEST_MONGO_URL=$url")
+ENVARGS=(-e "CUMULUS_TEST_MONGO_URL=$url" -e "CUMULUS_TEST_REQUIRE_MONGO=${CUMULUS_TEST_REQUIRE_MONGO:-1}")
 for name in $(compgen -e); do
   case "$name" in
-    CUMULUS_LINUX_* | CUMULUS_TEST_MONGO_URL) ;;
+    CUMULUS_LINUX_* | CUMULUS_TEST_MONGO_URL | CUMULUS_TEST_REQUIRE_MONGO) ;;
     CUMULUS_*) ENVARGS+=(-e "$name") ;;
   esac
 done
 
 read -r -d '' RUN <<'EOF' || true
+# >>> mongo gate (#614): identical in bin/check and bin/linux-check; GateScriptTests pins it
+MONGO_SKIP_PATTERN='MongoDB unreachable (at |\()CUMULUS_TEST_MONGO_URL'
+mongo_shown() { # <url> with any credentials replaced
+  printf '%s' "$1" | sed -E 's#://[^@/]*@#://***@#'
+}
+mongo_endpoint() { # <url>; sets MONGO_HOST and MONGO_PORT, 1 when there is no single host:port to try
+  local rest="$1"
+  case "$rest" in
+    mongodb://*) rest="${rest#mongodb://}" ;;
+    *) return 1 ;;
+  esac
+  rest="${rest%%[/?]*}"
+  rest="${rest##*@}"
+  rest="${rest%%,*}"
+  case "$rest" in
+    \[*\]:*)
+      MONGO_HOST="${rest%%\]*}"
+      MONGO_HOST="${MONGO_HOST#\[}"
+      MONGO_PORT="${rest##*\]:}"
+      ;;
+    \[*\])
+      MONGO_HOST="${rest#\[}"
+      MONGO_HOST="${MONGO_HOST%\]}"
+      MONGO_PORT=27017
+      ;;
+    *:*)
+      MONGO_HOST="${rest%:*}"
+      MONGO_PORT="${rest##*:}"
+      ;;
+    *)
+      MONGO_HOST="$rest"
+      MONGO_PORT=27017
+      ;;
+  esac
+  case "$MONGO_PORT" in
+    '' | *[!0-9]*) return 1 ;;
+  esac
+  [ -n "$MONGO_HOST" ]
+}
+mongo_tcp_open() { # <host> <port>; gives up after 5 s (no timeout(1) on macOS)
+  (exec 3<>"/dev/tcp/$1/$2") 2>/dev/null &
+  local pid=$! ticks=0
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$ticks" -ge 50 ]; then
+      kill -KILL "$pid" 2>/dev/null || true # TERM may be ignored, inherited from the caller
+      wait "$pid" 2>/dev/null || true
+      return 1
+    fi
+    sleep 0.1
+    ticks=$((ticks + 1))
+  done
+  wait "$pid"
+}
+mongo_listening() { # <url>; 1 when nothing accepts a TCP connection there
+  if ! mongo_endpoint "$1"; then
+    echo "note: $(mongo_shown "$1") has no single host:port to probe; the test output check still applies."
+    return 0
+  fi
+  if mongo_tcp_open "$MONGO_HOST" "$MONGO_PORT"; then
+    echo "MongoDB is listening at $(mongo_shown "$1")."
+    return 0
+  fi
+  echo "error: MongoDB is unreachable at $(mongo_shown "$1"): nothing accepts a connection on $MONGO_HOST port $MONGO_PORT." >&2
+  echo "hint: start MongoDB there, or set CUMULUS_TEST_REQUIRE_MONGO=0 for a run that is not a gate run." >&2
+  return 1
+}
+mongo_skips() { # <test output file> <url>; 1 when a Mongo suite skipped or ran without a database
+  local count
+  count="$(grep -Ec "$MONGO_SKIP_PATTERN" "$1" || true)"
+  [ "${count:-0}" -gt 0 ] || return 0
+  echo "error: $count line(s) of the test output say MongoDB was unreachable at $(mongo_shown "$2"); the gate does not pass on skipped Mongo suites:" >&2
+  grep -E "$MONGO_SKIP_PATTERN" "$1" | head -n 5 >&2 || true
+  echo "hint: start MongoDB there and rerun, or set CUMULUS_TEST_REQUIRE_MONGO=0 for a run that is not a gate run." >&2
+  return 1
+}
+# <<< mongo gate
 jobs="$1"
 shift
 times=/tmp/linux-check-times
 : >"$times"
+echo "== MongoDB (#614) =="
+if [ "${CUMULUS_TEST_REQUIRE_MONGO:-1}" = 0 ]; then
+  echo "skipped: CUMULUS_TEST_REQUIRE_MONGO=0 (not a gate run; Mongo suites may skip)"
+else
+  mongo_listening "$CUMULUS_TEST_MONGO_URL" || exit 1
+fi
 # A .build from another toolchain fails with module-version errors, so the
 # volume remembers which `swift --version` built it and drops every .build
 # when that changes (an IMAGE change, or a re-pull to a new patch release).
@@ -389,10 +476,15 @@ echo "build=$SECONDS" >>"$times"
 echo "== test =="
 SECONDS=0
 set +e
-"$@"
-status=$?
+"$@" 2>&1 | tee /tmp/linux-check-test.log
+status=${PIPESTATUS[0]}
 set -e
 echo "test=$SECONDS" >>"$times"
+if [ "${CUMULUS_TEST_REQUIRE_MONGO:-1}" != 0 ]; then
+  if ! mongo_skips /tmp/linux-check-test.log "$CUMULUS_TEST_MONGO_URL" && [ "$status" -eq 0 ]; then
+    status=1
+  fi
+fi
 exit "$status"
 EOF
 
