@@ -358,6 +358,46 @@ Each has a recommendation, and the plan is written for it.
   for it, and the button already leads to the portal. It can be a small
   follow-up if the owner wants it; none is filed by this plan.
 
+## Review fix round (amended 2026-12-21, owner approved)
+
+The review of prose-swift#89 at 02f63d8 found nothing blocking. The owner
+asked for these non-blocking findings to be fixed before the final gates.
+#460 (prose-swift#88) was still open, so E1 to E3 stay with #460.
+
+- **R1 (review N1): fail closed.** `Membership.notEnded` becomes a
+  `.notIn(\.status, Status.allCases.filter(\.isEnded))` (cumulus
+  `Condition.notIn`). A stored status outside the five, or a missing one,
+  then counts as not ended and refuses checkout. Pin it with a test that
+  writes a raw membership document with an unknown `status` (and one with
+  no `status`, if the model can be read back without it; otherwise only
+  check that the predicate's query matches the raw document) and expects
+  "Manage subscription" plus a refused checkout with no Stripe request.
+  Add the mutant "`notEnded` back to `.in`" and confirm the test kills it.
+  Doc comment: say why it is a deny-list.
+- **R2 (review N3, docs only).** The sentences saying what stored
+  `incomplete` stands for (`README.md` Memberships section and
+  `Membership+Ended.swift`) must hold before #460's E1. They should say
+  that Stripe's `incomplete_expired` is stored as `canceled` only once
+  cumulus#460's E1 is in, and that until then it is stored as
+  `incomplete`. The PR body's E3 gets one more item: drop that qualifier.
+- **R3 (review N4, README).** The "Limit customers to one subscription"
+  paragraph says three things. First, the setting needs the customer
+  portal's login link to stay enabled, or Stripe turns it off. Second, it
+  counts only active, past_due, unpaid and paused subscriptions, so a
+  first subscription that is still `incomplete` is not covered. Third, it
+  "is expected to cover" the two-tab case until manual step 8 has been
+  done.
+- **R4 (nit).** `checkoutLapsedMember` also covers an unsubscribed
+  subscriber, as well as the unconfirmed one, if the model has that
+  state. If it doesn't, say so in the report.
+- **R5 (nit, PR body only).** Manual step 1 names the portal login link.
+  Manual step 6 says to wait for a portal cancellation to take effect at
+  the end of the period, or to cancel immediately in the Dashboard. "For
+  cumulus#460" adds `Subscriber+Billable.swift:7` ("only the two
+  questions").
+
+Gates rerun on the final head after this round.
+
 ## Files to Touch
 
 ### prose-swift (`/Users/nwwatson/Projects/full-stack-vapor/prose-swift-619`)
