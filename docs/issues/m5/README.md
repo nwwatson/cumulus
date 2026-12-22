@@ -550,7 +550,7 @@ Already folded into the facts above and into the drafts:
 - [ ] prose-swift: send HSTS in production (follow-up from #477, owner decision 7) — nwwatson/prose-swift#80
 - [ ] prose-swift: replace the app's `ClientIP` helper with `req.clientIP` (follow-up from #477, review item 7) — nwwatson/prose-swift#82
 - [ ] prose-swift: its macOS `bin/check` fails when MongoDB is unreachable (follow-up from #614) — nwwatson/prose-swift#85
-- [ ] #478 (52-port-parity-inventory)
+- [ ] #478 (52-port-parity-inventory) — table, test and smoke run in nwwatson/prose-swift#94 (`docs/parity.md` there); open until #255 and #461 merge and their rows say "ported"
 - [ ] #479 (53-m5-demo-first-production-deploy) — run the milestone demo
 - [ ] #618 — first production deploy checks on the real host (follow-up from #477): the 13 README checks, including the Mastodon checks owed by #473 and #474; run with #479
 - [x] #565 — docs-only fast path for bin/check
