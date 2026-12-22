@@ -800,3 +800,46 @@ dropped on save, so `.remoteImage` could never keep what this decision says
 it is for: "what Lexxy makes of a pasted `<img>`". The value names no
 format and is never a URL or markup, so accepting it adds no surface. The
 original text above is left unedited.
+
+## Amendment 2026-12-21 (proposed, #255)
+
+Owner decisions for the Lexxy port. The original text above is left
+unedited.
+
+**1. A fourth app kind, `file`.** A body may refer to a file that is not an
+image, such as a PDF, as `sgid="file:<ObjectID>"`. The id names a prose-swift
+`BodyFile`, whose bytes are in private storage (ADR 0092). This is the "new
+attachment kind" that decision 11 asks to look at again:
+
+- **Sanitizer:** no framework change. `file:<24 hex>` fits decision 2's
+  grammar, and `content-type="application/octet-stream"` fits its rule.
+  prose-swift adds `.file` to `HTMLSanitizer.post`.
+- **Expansion:** decision 4's rule holds. The component resolves only an
+  existing `BodyFile`; a forged id renders nothing. An export has no
+  `BodyFile`, so no id can name one.
+- **Output:** a `<figure class="attachment attachment--file">` whose caption
+  shows the caption, or the name and size, as a link to the download route.
+  Prose writes the same figure with no link, so its readers cannot open the
+  file. The feed, mail, API and ActivityPub use the absolute URL.
+- **Editor:** `.file(…, previewable: false)`, with the download route's URL.
+- **Access:** the link works for anyone who has it, as an image's URL does,
+  even when the post is for paid members.
+
+**2. Raw YouTube iframes become attachments when a body opens in Lexxy.**
+Decision 6 keeps a Markdown writer's iframe in the stored body, and that does
+not change. Lexxy has no node for an iframe and would drop it at the first
+autosave. So prose-swift replaces each iframe that matches `.youTube` with a
+`youtube_video:<id>` attachment before it calls `RichText.editorHTML`,
+creating the `YouTubeVideo` if there is none. The stored body changes only
+when the writer edits it. If a record cannot be created, the editor must not
+open with the video missing.
+
+**3. Lexxy 1.0.4, not 0.9.32.** This is decision 11's other trigger. The
+fidelity goldens are re-captured from 1.0.4's own output in a browser, and
+any difference is recorded here before the editor merges. One is known from
+the source: 1.0.4 may write `href` on an attachment, which decision 2 drops.
+
+**4. One multipart request per upload.** ADR 0069 decision 3 sketched Rails'
+two-step direct upload for #255, "later". It is not built. A small script
+pinned as `@rails/activestorage` gives Lexxy the `DirectUpload` class it
+imports, over an `.acceptingUploads` route.
