@@ -154,6 +154,8 @@ struct AttachmentServeTests {
                     Array(content.utf8), filename: name, declared: declared, to: app, root: root)
                 box.file.withLock { $0 = stored.file }
                 try await app.testing().test(.GET, "/show", headers: ["Range": "bytes=0-3"]) { response in
+                    #expect(response.status == .partialContent)
+                    #expect(response.body.string == String(content.prefix(4)))
                     #expect(response.headers[.contentType] == ["application/octet-stream"])
                     #expect(response.headers["X-Content-Type-Options"] == ["nosniff"])
                     #expect(response.headers[.contentDisposition] == ["attachment; filename=\"\(name)\""])
@@ -186,6 +188,45 @@ struct AttachmentServeTests {
                 try await app.testing().test(.GET, "/show") { response in
                     #expect(response.headers.first(name: .contentDisposition) == #"attachment; filename="a""#)
                     #expect(response.headers.first(name: .cacheControl) == "private, no-store")
+                }
+            }
+        }
+    }
+
+    @Test("data the app stored as a listed type is shown as that type, whatever its bytes are")
+    func appNamedType() async throws {
+        try await withServe { app, _, box in
+            let file = try await app.cumulus.attachments.storePrivate(
+                Data("<script>alert(1)</script>".utf8), filename: "a.pdf", contentType: .pdf)
+            box.file.withLock { $0 = file }
+            try await app.testing().test(.GET, "/show") { response in
+                #expect(response.headers[.contentType] == ["application/pdf"])
+                #expect(response.headers["X-Content-Type-Options"] == ["nosniff"])
+                #expect(response.headers[.contentDisposition] == [#"inline; filename="a.pdf""#])
+            }
+        }
+    }
+
+    @Test("a part, a 416 and a 304 carry the same safety headers as the whole file")
+    func headersOnEveryStatus() async throws {
+        try await withServe { app, root, box in
+            let stored = try await upload(
+                Array("%PDF-1.7 body".utf8), filename: "a.pdf", declared: nil, to: app, root: root)
+            box.file.withLock { $0 = stored.file }
+            var eTag = ""
+            try await app.testing().test(.GET, "/show") { eTag = $0.headers.first(name: .eTag) ?? "" }
+            let cases: [(HTTPHeaders, HTTPStatus)] = [
+                (["Range": "bytes=0-3"], .partialContent),
+                (["Range": "bytes=999-"], .rangeNotSatisfiable),
+                (["If-None-Match": eTag], .notModified),
+            ]
+            for (headers, status) in cases {
+                try await app.testing().test(.GET, "/show", headers: headers) { response in
+                    #expect(response.status == status)
+                    #expect(response.headers["X-Content-Type-Options"] == ["nosniff"], "\(status)")
+                    #expect(
+                        response.headers[.contentDisposition] == [#"inline; filename="a.pdf""#], "\(status)")
+                    #expect(response.headers[.cacheControl] == ["private, no-cache"], "\(status)")
                 }
             }
         }
@@ -227,6 +268,12 @@ struct AttachmentServeTests {
                     #expect(response.status == .ok)
                     #expect(response.body.readableBytes == size)
                 }
+            }
+            try await app.testing().test(
+                .GET, "/show", headers: ["Range": "bytes=0-1", "Range": "bytes=4-5"]
+            ) { response in
+                #expect(response.status == .ok)
+                #expect(response.body.readableBytes == size)
             }
 
             var eTag = ""

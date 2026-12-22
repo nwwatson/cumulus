@@ -171,8 +171,9 @@ public struct AttachmentStore: Sendable {
     }
 
     /// Stores `bytes` as a private file with the type the app names, never
-    /// sniffed. It has no URL: it is read only through ``download(_:)``.
-    /// No `Request` is needed.
+    /// sniffed. It has no URL: it is sent only through ``download(_:)`` or
+    /// ``serve(_:)``, which trusts the type named here. No `Request` is
+    /// needed.
     ///
     /// Rails analogue: `export.file.attach(io:, filename:, content_type:)`
     /// on a blob only `send_blob_stream` ever serves.
@@ -320,7 +321,9 @@ public struct AttachmentStore: Sendable {
     /// ``InlineType``'s own content type, `X-Content-Type-Options: nosniff`,
     /// `Content-Disposition: inline; filename="…"` and `Cache-Control:
     /// private, no-cache` with an ETag, and answers one byte `Range` with a
-    /// 206, which Safari needs to play at all. The route's filters are the
+    /// 206, which Safari needs to play at all. The type is the stored one:
+    /// read from the bytes for an upload, but trusted as the app named it
+    /// for ``storePrivate(_:filename:contentType:)``. The route's filters are the
     /// only gate. A file not on disk is a 404. Throws
     /// ``AttachmentError/downloadOutsideRequest`` on
     /// `app.cumulus.attachments`.

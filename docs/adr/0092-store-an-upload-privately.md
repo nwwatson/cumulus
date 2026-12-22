@@ -78,6 +78,11 @@ else `application/octet-stream`. The browser's `declaredContentType` and the
 file's extension are never used. There is no `contentType:` argument: an app
 has no better source for it than those two.
 
+The `Data` sibling is unchanged: the app names the type and nothing reads the
+bytes, so `serve(_:)` shows data stored as `.pdf` as a PDF whatever it holds.
+That is safe for decision 3's reason: the browser is only ever told a listed
+type, with `nosniff`.
+
 ### 2. The types a browser may show are a closed enum
 
 ```swift

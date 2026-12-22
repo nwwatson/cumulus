@@ -124,9 +124,24 @@ struct InlineTypeTests {
         for type in [
             HTTPMediaType.html, .svg, .binary, .zip, .init(type: "text", subType: "javascript"), .any,
             .init(type: "video", subType: "*"),
+            .init(type: "video", subType: "mp4", parameters: ["codecs": "avc1"]),
         ] {
             #expect(file(type).inlineType == nil)
         }
+    }
+
+    @Test(
+        "a stored type spelled in another case or with a parameter is not a listed one",
+        arguments: [
+            ("video/mp4", InlineType.mp4), ("Video/MP4", nil), ("video/mp4; codecs=avc1", nil),
+        ] as [(String, InlineType?)])
+    func decodedType(stored: String, expected: InlineType?) throws {
+        let json = """
+            {"key": "\(AttachmentKey.random().description)", "filename": "a", "contentType": "\(stored)", \
+            "byteSize": 1}
+            """
+        let file = try JSONDecoder().decode(PrivateAttachment.self, from: Data(json.utf8))
+        #expect(file.inlineType == expected)
     }
 
     @Test(

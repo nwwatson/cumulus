@@ -1193,6 +1193,13 @@ export.file = try await job.application.cumulus.attachments.storePrivate(data, f
 // the admin download, behind its filter: streamed, Content-Disposition: attachment
 return try await req.attachments.download(file)
 
+// an upload of any type, kept private (ADR 0092): the spool file is moved, never read into memory
+let stored = try await req.attachments.storePrivate(upload)   // upload: UploadedFile
+// a route that shows video, audio and PDFs in the browser and downloads the rest
+return try await req.attachments.serve(stored)
+// a component picks its element from the type: .video, .audio, .pdf, or nil (a download link)
+switch stored.inlineType?.kind { … }
+
 // a public original's bytes (ADR 0091), e.g. to copy an image into an export
 guard let bytes = try await job.application.cumulus.attachments.read(image) else { continue }  // nil: not on disk
 ```
@@ -1253,7 +1260,17 @@ guard let bytes = try await job.application.cumulus.attachments.read(image) else
   memory. A file not on disk (stray, purged or private key, wrong type) is
   `nil`; anything else (unreadable, a directory or FIFO at the path) throws
   `AttachmentError.readFailed`, and `notConfigured` before `configure`.
-  A private file has no read: `download(_:)` is its only way out.
+  A private file has no read: `download(_:)` and `serve(_:)` are its only
+  ways out.
+- **Showing a private file (ADR 0092):** `serve(_:)` is the only inline
+  path. It shows an `InlineType` (MP4, WebM, M4A, MP3, WAV, Ogg, PDF; a
+  closed enum) with its own content type, `nosniff`, an ETag and one byte
+  `Range`, and sends anything else exactly as `download(_:)` does, so an
+  uploaded page or script never runs on the site. `storePrivate(upload)`
+  takes the type from the bytes, never the declared type or extension;
+  `storePrivate(data, filename:, contentType:)` trusts the type the app
+  names, so never pass it a client's. Neither `serve` nor `download` checks
+  access: the route's filters do.
 - In tests: `try app.cumulus.attachments.configureTemporaryRoot()` (or
   `(variants:)`) — a fresh temp root removed at shutdown. Framework tests
   that build real variants skip without vips (`.enabled(…) { await
