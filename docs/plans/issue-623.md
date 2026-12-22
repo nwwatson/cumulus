@@ -336,3 +336,24 @@ The owner approved the build with the planner's recommended answers:
 1. Porting Rails' `[caption or filename]` marker into `PlainText` is a separate issue: filed as #629. This plan does not change `PlainText`.
 2. One pending `Update` for a pictured public post edited in the two minutes before the deploy may be dropped. No legacy-digest fallback.
 3. Formatting-only, link-only and image-move edits stay unfederated, as in Rails.
+
+## Review Amendments (2026-12-22, owner-approved)
+
+The review of nwwatson/prose-swift#90 at 19e8575 found nothing blocking. The
+owner asked for its four non-blocking findings to be fixed before the merge:
+
+- **N1. Hash the content type.** Each body image also contributes
+  `image.contentType.rawValue`: the `src` extension and the storage lookup
+  both come from it. Posts without images keep their digest, so the deploy
+  pin must not change. Correct "three inputs" in the doc comment. Test: a
+  content-type-only change (`image/png` to `image/jpeg`) moves the digest.
+- **N2. Missing files.** No code change (decision D1 stands). The PR body's
+  known limits name both directions: one `Update` with unchanged `content`
+  for a key with no public file, and none when a file leaves storage outside
+  an edit.
+- **N3. Pin the `blob` filter.** Test: an element of another attachment kind
+  with a 32-hex id and an image content type leaves the digest alone, and
+  the test fails when the filter is dropped.
+- **N4. One caption rule.** `ProseAttachments.article` and the digest call one
+  shared helper for "blank caption counts as none". Rendered output does not
+  change.
