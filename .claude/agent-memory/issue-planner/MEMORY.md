@@ -92,5 +92,5 @@
 - [Port MCP facts](project_port_mcp_facts.md) — #464: filter refusals cannot shape a JSON body (G1), mcp gem as standalone oracle, swift-sdk 1.0.0 shape, Resource for GET/POST/DELETE.
 - [Port passkeys facts](project_port_passkeys_facts.md) — #465: read advisories before pinning, swift-webauthn traps, Ruby FakeClient oracle, 6.3/6.4 images.
 - [Kamal deploy facts](project_kamal_deploy_facts.md) — #477: Kamal cannot build path-dep image, stop_timeout, proxy source facts, untestable boot secrets, drill needs internal network.
-- [Port body attachment consumers](project_port_body_attachment_consumers_facts.md) — #546/#608: consumers, the one exists() guard, Rails URL forms, AP build sites, digest blind spot, embeds are pasted HTML.
+- [Port body attachment consumers](project_port_body_attachment_consumers_facts.md) — #546/#608/#623: consumers, exists() guard, AP build sites, Rails body_plain has image markers, digest unstored.
 - [Port embed retry facts](project_port_embed_retry_facts.md) — #605: embeds are baked body HTML until #255 (no render reads a record), empty per provider, clock/claim idioms.

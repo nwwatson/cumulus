@@ -506,7 +506,8 @@ Already folded into the facts above and into the drafts:
 - [x] prose-swift: the seeds store `og-default.png` as `SiteSetting.defaultOGImage` (#447 dropped the path field and left it nil; carried by #450) — nwwatson/prose-swift#59
 - [x] #546 — Port: expand body attachments in pages, the feed and newsletter mail (follow-up from #450) — nwwatson/prose-swift#79
 - [x] #608 — Port: expand body attachments in the admin newsletter preview, API `content_html` and ActivityPub (follow-up from #546) — nwwatson/prose-swift#84
-- [ ] #623 — Port: federate an ActivityPub Update when only a body attachment changes (follow-up from #608's plan)
+- [x] #623 — Port: federate an ActivityPub Update when only a body attachment changes (follow-up from #608's plan) — nwwatson/prose-swift#90
+- [ ] #629 — Port: write Action Text's `[caption or filename]` marker for body attachments in `PlainText` (follow-up from #623's plan)
 - [ ] #554 — Attachments: a stale whole-document save can write back an image an upload just purged (the ADR 0069 sample; found in #450's review; `defaultOGImage`, `email.headerLogo`, `Identity.avatar`)
 - [ ] #255 — the Lexxy editor (after 10, 16, 25)
 - [x] #567 — Gap: CumulusTesting clears `RateLimit` windows and sets its clock (`app.cumulus.rateLimits`; found planning #463; blocks #463 and #464) — ADR 0090
