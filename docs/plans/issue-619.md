@@ -443,6 +443,15 @@ README's bold paragraph.
    update the view's `@case`. Verify: build; the existing suite passes
    except `checkoutPaidMember`.
 
+   **Amended 2026-12-21 (build stage):** the build found that the shared
+   helper `MembershipsTests.send(_:answers:headers:_:)` stores an `active`
+   membership (`customerID: "cus_TestReader"`) for its reader. As a result,
+   the `.checkout` cases of `refusedURL`, `mixedCaseHTTPS`, `stripeFailure`
+   and `stripeFailureJSON` are refused before Stripe. Fix: store that
+   membership as `status: .canceled` with the same customer id.
+   `stripeCustomerID(on:)` reads any status and `portal` does not check
+   status, so those tests keep pinning what they pin, for both actions.
+
 3. **Tests** (Test Strategy). Replace `checkoutPaidMember`; add the rest.
    Verify: `swift test --filter MembershipsTests` through the gate
    wrapper, with MongoDB up.
