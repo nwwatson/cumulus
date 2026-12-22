@@ -305,6 +305,14 @@ struct AttachmentStoreTests {
         #expect(AttachmentStore.headerFilename("") == "download")
         #expect(AttachmentStore.headerFilename(String(repeating: "x", count: 100)).count == 64)
         #expect(AttachmentStore.headerFilename("ada+report@prose.zip") == "ada+report@prose.zip")
+        // A long name keeps a short extension (ADR 0092 decision 5).
+        let x = { String(repeating: "x", count: $0) }
+        #expect(AttachmentStore.headerFilename(x(60) + ".pdf") == x(60) + ".pdf")
+        #expect(AttachmentStore.headerFilename(x(61) + ".pdf") == x(60) + ".pdf")
+        #expect(AttachmentStore.headerFilename(x(70) + ".abcdefghij") == x(53) + ".abcdefghij")
+        #expect(AttachmentStore.headerFilename(x(70) + ".abcdefghijk") == x(64))
+        #expect(AttachmentStore.headerFilename(x(70) + ".") == x(64))
+        #expect(AttachmentStore.headerFilename(x(70) + ".p\"f") == x(64))
     }
 
     @Test("a refused store inside Group(errors: .json) answers 422 with the sentence")

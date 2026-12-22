@@ -28,7 +28,7 @@ public enum AttachmentError: Error, Sendable, Equatable, CustomStringConvertible
     /// read error other than "no such file", or an original that is not a
     /// regular file (ADR 0091).
     case readFailed(path: String, reason: String)
-    /// `download` was called on `app.cumulus.attachments`, which has no
+    /// `download` or `serve` was called on `app.cumulus.attachments`, which has no
     /// request to stream through; call it on `req.attachments`.
     case downloadOutsideRequest
     /// At boot, outside development and testing: a variant set is
@@ -59,7 +59,7 @@ public enum AttachmentError: Error, Sendable, Equatable, CustomStringConvertible
             "An attachment could not be read at \(path) (\(reason)). Check that the attachment root is "
                 + "readable by the app's user and that nothing but the store writes under it."
         case .downloadOutsideRequest:
-            "download(_:) streams through a request: call it on req.attachments, not app.cumulus.attachments."
+            "download(_:) and serve(_:) stream through a request: call them on req.attachments, not app.cumulus.attachments."
         case .vipsUnavailable(let reason, let environment):
             "Image variants are registered, but vips cannot run (\(reason)); the \(environment) environment "
                 + "builds variants with it. Install libvips-tools in the runtime image (apt-get install "

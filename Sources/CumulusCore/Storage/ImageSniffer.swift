@@ -185,7 +185,7 @@ enum ImageSniffer {
     }
 
     /// Positioned reads from one descriptor.
-    private struct File {
+    struct File {
         let descriptor: Int32
 
         /// Up to `count` bytes at `offset`; fewer at the end of the file, and

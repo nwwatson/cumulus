@@ -10,15 +10,16 @@ import Vapor
     import Musl
 #endif
 
-/// A file `AttachmentMiddleware` serves, opened once and streamed from that
+/// A file `AttachmentMiddleware` or `AttachmentStore.serve` sends, opened once and streamed from that
 /// descriptor (#558, ADR 0084 amended 2026-12-17). The open is the existence
 /// check: a file removed before it is a 404 for the caller, and one removed
 /// after it is still sent whole, because the descriptor names the inode.
 ///
 /// It replaces Vapor's `asyncStreamFile(at:)`, which looked the path up and
 /// opened it again by name while the response was being written, so a
-/// `purge` in between answered a 500 or cut a started body. `Range` is not
-/// honoured; ETag, `Last-Modified` and the 304 are Vapor's, byte for byte.
+/// `purge` in between answered a 500 or cut a started body. `Range` is
+/// honored only when the caller asks (``AttachmentStore/serve(_:)``, ADR
+/// 0092); ETag, `Last-Modified` and the 304 are Vapor's, byte for byte.
 ///
 /// The descriptor is closed by `deinit` and nothing else, so dropping the
 /// response in any way (a `HEAD`, a replaced response, a client gone before
@@ -79,7 +80,11 @@ final class OpenedFile: Sendable {
     /// `If-None-Match` is the ETag, else a 200 that streams the whole file
     /// from the descriptor in 128 KiB reads on the application's thread
     /// pool. Mirrors Vapor 4.122.1's `asyncStreamFile(at:)` without `Range`.
-    func response(mediaType: HTTPMediaType, on request: Request) -> Response {
+    ///
+    /// With `acceptingRanges`, the 200 says `Accept-Ranges: bytes`, one
+    /// satisfiable ``ByteRange`` is a 206 with only those bytes, and one
+    /// past the end is a 416 (ADR 0092 decision 4).
+    func response(mediaType: HTTPMediaType, acceptingRanges: Bool = false, on request: Request) -> Response {
         // Vapor's format: modification time in epoch seconds, then the size.
         let eTag = "\"\(modifiedSeconds)-\(size)\""
         var headers = HTTPHeaders()
@@ -92,26 +97,43 @@ final class OpenedFile: Sendable {
             headers.replaceOrAdd(name: .contentLength, value: size.description)
             return Response(status: .notModified, version: .http1_1, headersNoUpdate: headers, body: .empty)
         }
-        let response = Response(status: .ok, headers: headers)
+        var bytes = 0..<size
+        var status = HTTPStatus.ok
+        if acceptingRanges {
+            headers.replaceOrAdd(name: .acceptRanges, value: "bytes")
+            switch ByteRange(request: request, size: size, eTag: eTag) {
+            case .whole:
+                break
+            case .part(let part):
+                bytes = part
+                status = .partialContent
+                headers.replaceOrAdd(
+                    name: .contentRange, value: "bytes \(part.lowerBound)-\(part.upperBound - 1)/\(size)")
+            case .unsatisfiable:
+                headers.replaceOrAdd(name: .contentRange, value: "bytes */\(size)")
+                return Response(status: .rangeNotSatisfiable, headers: headers)
+            }
+        }
+        let response = Response(status: status, headers: headers)
         response.headers.contentType = mediaType
         let threadPool = request.application.threadPool
         let allocator = request.byteBufferAllocator
         response.body = Response.Body(
-            managedAsyncStream: { writer in
-                try await self.write(to: writer, threadPool: threadPool, allocator: allocator)
-            }, count: size, byteBufferAllocator: allocator)
+            managedAsyncStream: { [bytes] writer in
+                try await self.write(bytes, to: writer, threadPool: threadPool, allocator: allocator)
+            }, count: bytes.count, byteBufferAllocator: allocator)
         return response
     }
 
-    /// Writes exactly `size` bytes from offset 0, one chunk per thread-pool
-    /// job; Vapor fails the response on any other count.
+    /// Writes exactly the bytes at `range`, one chunk per thread-pool job; Vapor fails the response on any other count.
     private func write(
-        to writer: any AsyncBodyStreamWriter, threadPool: NIOThreadPool, allocator: ByteBufferAllocator
+        _ range: Range<Int>, to writer: any AsyncBodyStreamWriter, threadPool: NIOThreadPool,
+        allocator: ByteBufferAllocator
     ) async throws {
-        var offset = 0
-        while offset < size {
+        var offset = range.lowerBound
+        while offset < range.upperBound {
             let start = offset
-            let wanted = min(NonBlockingFileIO.defaultChunkSize, size - offset)
+            let wanted = min(NonBlockingFileIO.defaultChunkSize, range.upperBound - offset)
             let buffer = try await threadPool.runIfActive { () throws -> ByteBuffer in
                 var buffer = allocator.buffer(capacity: wanted)
                 try buffer.writeWithUnsafeMutableBytes(minimumWritableBytes: wanted) { pointer in

@@ -44,7 +44,7 @@ public struct AttachmentStore: Sendable {
     /// The application whose storage this is.
     public let application: Application
 
-    /// The request `download` streams through; `nil` for
+    /// The request `download` and `serve` stream through; `nil` for
     /// `app.cumulus.attachments`.
     package let request: Request?
 
@@ -171,8 +171,9 @@ public struct AttachmentStore: Sendable {
     }
 
     /// Stores `bytes` as a private file with the type the app names, never
-    /// sniffed. It has no URL: it is read only through ``download(_:)``.
-    /// No `Request` is needed.
+    /// sniffed. It has no URL: it is sent only through ``download(_:)`` or
+    /// ``serve(_:)``, which trusts the type named here. No `Request` is
+    /// needed.
     ///
     /// Rails analogue: `export.file.attach(io:, filename:, content_type:)`
     /// on a blob only `send_blob_stream` ever serves.
@@ -189,6 +190,28 @@ public struct AttachmentStore: Sendable {
             unlink(spool)
             throw error
         }
+    }
+
+    /// Stores an uploaded file of any type as a private file, moving its
+    /// spool file into place, so a long video is never read into memory
+    /// (ADR 0092 decision 1).
+    ///
+    /// Rails analogue: `ActiveStorage::Blob.create_and_upload!(io:
+    /// upload)`. The content type is the ``InlineType`` whose signature the
+    /// bytes carry, else `application/octet-stream`: the client's declared
+    /// type and the filename's extension play no part. Nothing is refused
+    /// for its type, because ``serve(_:)`` shows only an ``InlineType`` and
+    /// downloads everything else.
+    ///
+    /// ```swift
+    /// let file = try await req.attachments.storePrivate(upload)
+    /// ```
+    public func storePrivate(_ file: UploadedFile) async throws -> PrivateAttachment {
+        let layout = try layout()
+        let type = try InlineType.sniff(atPath: file.spoolPath)
+        return try placePrivate(
+            spool: file.spoolPath, filename: file.filename, contentType: type?.contentType ?? .binary,
+            in: layout)
     }
 
     /// Stores the file at `path`, which must be under the root's
@@ -269,7 +292,8 @@ public struct AttachmentStore: Sendable {
     /// Rails analogue: `send_blob_stream(file, disposition: :attachment)`.
     /// The route's filters are the only gate, as `require_admin` is in
     /// Rails. The filename is cut to 64 characters of ASCII letters, digits
-    /// and `. _ - + @`, every other character `_`, `download` when empty.
+    /// and `. _ - + @`, every other character `_`, `download` when empty; a
+    /// short extension survives the cut.
     /// A file not on disk is a 404. Throws
     /// ``AttachmentError/downloadOutsideRequest`` on
     /// `app.cumulus.attachments`.
@@ -286,12 +310,63 @@ public struct AttachmentStore: Sendable {
         return response
     }
 
+    /// Sends a private file for the browser to show, when its type is an
+    /// ``InlineType``: video and audio play and seek, and a PDF opens in the
+    /// browser's viewer. Any other file is sent exactly as ``download(_:)``
+    /// sends it, so an uploaded page, SVG or script never runs on the site
+    /// (ADR 0092 decision 3).
+    ///
+    /// Rails analogue: `send_blob_stream(file, disposition: :inline)`, which
+    /// also falls back to a download by type. A shown file carries its
+    /// ``InlineType``'s own content type, `X-Content-Type-Options: nosniff`,
+    /// `Content-Disposition: inline; filename="…"` and `Cache-Control:
+    /// private, no-cache` with an ETag, and answers one byte `Range` with a
+    /// 206, which Safari needs to play at all. The type is the stored one:
+    /// read from the bytes for an upload, but trusted as the app named it
+    /// for ``storePrivate(_:filename:contentType:)``. The route's filters are the
+    /// only gate. A file not on disk is a 404. Throws
+    /// ``AttachmentError/downloadOutsideRequest`` on
+    /// `app.cumulus.attachments`.
+    ///
+    /// ```swift
+    /// func show(_ req: Request, id: ObjectID) async throws -> Response {
+    ///     try await req.attachments.serve(find(id, on: req).file)
+    /// }
+    /// ```
+    public func serve(_ file: PrivateAttachment) async throws -> Response {
+        guard let request else { throw AttachmentError.downloadOutsideRequest }
+        guard let type = file.inlineType else { return try await download(file) }
+        guard let opened = try OpenedFile.open(try layout().privateOriginal(file.key)) else {
+            throw Abort(.notFound)
+        }
+        let response = opened.response(mediaType: type.contentType, acceptingRanges: true, on: request)
+        response.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
+        response.headers.replaceOrAdd(
+            name: .contentDisposition, value: "inline; filename=\"\(Self.headerFilename(file.filename))\"")
+        response.headers.replaceOrAdd(name: .cacheControl, value: "private, no-cache")
+        return response
+    }
+
     /// ADR 0045 decision 1's character rule: ASCII letters, digits and
     /// `. _ - + @` kept, every other scalar `_`, cut to 64 characters,
-    /// `download` when empty.
+    /// `download` when empty. A name over 64 that ends in a `.` and 1 to 10
+    /// ASCII letters or digits is cut before that extension instead of
+    /// after it (ADR 0092 decision 5).
     static func headerFilename(_ filename: String) -> String {
+        let scalars = filename.unicodeScalars
+        var kept = String.UnicodeScalarView(scalars.prefix(64))
+        if scalars.count > 64, let dot = scalars.lastIndex(of: ".") {
+            let suffix = scalars[scalars.index(after: dot)...]
+            let isExtension =
+                (1...10).contains(suffix.count)
+                && suffix.allSatisfy { $0.isASCII && $0.properties.isAlphabetic || ("0"..."9").contains($0) }
+            if isExtension {
+                kept = String.UnicodeScalarView(scalars.prefix(64 - suffix.count - 1))
+                kept.append(contentsOf: scalars[dot...])
+            }
+        }
         var name = String.UnicodeScalarView()
-        for scalar in filename.unicodeScalars.prefix(64) {
+        for scalar in kept {
             switch scalar {
             case "A"..."Z", "a"..."z", "0"..."9", ".", "_", "-", "+", "@": name.append(scalar)
             default: name.append("_")
