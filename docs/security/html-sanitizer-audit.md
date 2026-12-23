@@ -61,7 +61,8 @@ statement here comes from reading source.
 ADR 0031's list is Rails' 43 tags plus `figure` and `figcaption` (45), with
 `iframe` admitted only through an `Embed`. ADR 0075 adds the eight table
 elements for every rich-text caller, and `action-text-attachment` for a
-sanitizer with attachment kinds.
+sanitizer with attachment kinds. ADR 0093 adds `s` and `u` for every
+rich-text caller.
 
 ## Differences from Prose
 
@@ -71,6 +72,7 @@ sanitizer with attachment kinds.
 |---|---|---|---|
 | `action-text-attachment` | kept, with its content and every `ATTRIBUTES` name | without attachment kinds (`HTMLSanitizer()`, `.comment`): stripped, text kept, as in M2. With kinds (`HTMLSanitizer(attachments:)`): kept **emitted empty** when its reference is usable, with decision 2's subset (`sgid content-type url caption alt filename filesize width height presentation`); otherwise dropped with its content | ADR 0075 decisions 1–3: the body stores a reference; `RichText` expands it at render. |
 | `table thead tbody tfoot tr th td caption` | **stripped** in production (Prose's initializer overwrites Lexxy's widening) | kept, with `colspan`/`rowspan` on `th`/`td` | ADR 0075 decision 8 (owner, 2026-12-15): ours is wider than production Prose on purpose. `colgroup` and `col` stay stripped. |
+| `s`, `u` | **stripped**, text kept: neither is in Rails' 43 tags or Prose's additions | kept in rich text, stripped from comments | ADR 0093 (owner, 2026-12-23): ours is wider than Prose on purpose. Neither takes an attribute beyond `class title lang`. |
 | `iframe` | any `src` whose scheme is one of Loofah's 27 | only `https://www.youtube.com/embed/<id>` through `Embed` | Decision 2b. Prose admits an iframe from any host. |
 | `script`, `style` | **text kept**: `PermitScrubber#scrub_node` (`lib/rails/html/scrubbers.rb` lines 103–109) replaces a disallowed node with its children | dropped with their content | Decision 2. Rails' output is still inert (the text is escaped), but a script's source appearing as body text is not useful. |
 | `noscript`, `template`, `textarea`, `title`, `xmp`, `noembed`, `noframes`, `object`, `select` | children kept | dropped with content | Decision 2 / mXSS: these change how a parser reads what follows. |

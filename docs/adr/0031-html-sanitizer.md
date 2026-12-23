@@ -1,7 +1,8 @@
 # 0031 — The HTML sanitizer: our own allowlist, canonical output, in CumulusView
 
 **Status:** accepted · 2026-12-04 · extends 0002 and 0013 (SafeHTML); serves
-#218; extended by 0065 (the comment preset) and 0075 (attachments, tables)
+#218; extended by 0065 (the comment preset), 0075 (attachments, tables) and
+0093 (strikethrough and underline)
 
 Issue #16. #215 decided that M2 lets an admin type a post's HTML, that public
 pages show it as `SafeHTML`, and that the body is cleaned on every save. This

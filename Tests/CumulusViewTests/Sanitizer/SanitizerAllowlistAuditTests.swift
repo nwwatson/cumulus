@@ -38,6 +38,7 @@ struct SanitizerAllowlistAuditTests {
 
     static var ourElements: Set<String> {
         Set(SanitizerAllowlist.keptElementNames).union(SanitizerAllowlist.tableElementNames)
+            .union(SanitizerAllowlist.formattingElementNames)
             .union(["iframe", "action-text-attachment"])
     }
 
@@ -68,7 +69,10 @@ struct SanitizerAllowlistAuditTests {
                 "ADR 0075 decision 8 (owner, 2026-12-15): tables are kept; production Prose strips them "
                     + "because its initializer overwrites Lexxy's widening"
             )
-        })
+        }
+            + SanitizerAllowlist.formattingElementNames.map {
+                ($0, "ADR 0093 (owner, 2026-12-23): Lexxy's strikethrough and underline; Prose strips them")
+            })
 
     /// In Prose's effective attribute list, not in ours.
     static let attributesProseHasAndWeDropped: [String: String] = [

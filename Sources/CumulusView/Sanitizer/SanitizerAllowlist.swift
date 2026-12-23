@@ -37,6 +37,9 @@ enum SanitizerPolicy: Sendable {
 ///   the global attributes; `url` only on a remote image (no `sgid`);
 ///   `content-type` may be `image/*` (ADR 0075's amendment of 2026-12-16).
 ///
+/// ADR 0093 (extends 0031, #255) added `s` and `u` (`formattingElementNames`),
+/// to the rich-text policy only, with the global attributes and no others.
+///
 /// `class` stays global (ADR 0075 decision 8). `style`, every `data-*`,
 /// `srcset`, `sizes` and `decoding` stay dropped.
 enum SanitizerAllowlist {
@@ -58,6 +61,12 @@ enum SanitizerAllowlist {
     static let tableElementNames: [String] = [
         "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption",
     ]
+
+    /// Struck-out and underlined text, kept by the rich-text policy only
+    /// (ADR 0093): what Lexxy's two toolbar buttons write, and how it writes
+    /// back a `<del>` it opened. Kept apart from `keptElementNames` for the
+    /// same reason as the table elements: Rails' list has neither.
+    static let formattingElementNames: [String] = ["s", "u"]
 
     /// Kept elements that have no end tag.
     static let voidElementNames: [String] = ["br", "hr", "img"]
@@ -109,7 +118,7 @@ enum SanitizerAllowlist {
         for name in keptElementNames {
             rules[Array(name.utf8)] = .keep(isVoid: voidElementNames.contains(name))
         }
-        for name in tableElementNames {
+        for name in tableElementNames + formattingElementNames {
             rules[Array(name.utf8)] = .keep(isVoid: false)
         }
         rules[Array("iframe".utf8)] = .iframe

@@ -19,7 +19,7 @@
 ///
 /// The rich-text policy is Rails' default safelist plus `figure`,
 /// `figcaption` and table structure (`table thead tbody tfoot tr th td
-/// caption`, ADR 0075), with attributes per element, only `http`, `https`,
+/// caption`, ADR 0075) and `s u` (ADR 0093), with attributes per element, only `http`, `https`,
 /// `mailto` and `tel` URLs (`http` and `https` for images), no `style`, no
 /// `data-*` (so no `data-turbo-method`), and no `id` outside `h2`–`h4`.
 /// Elements whose content is not text (`script`, `style`, `svg`,
