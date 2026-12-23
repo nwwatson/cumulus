@@ -445,7 +445,7 @@ Already folded into the facts above and into the drafts:
 - [x] #453 (26-port-post-visibility-and-paywall) — nwwatson/prose-swift#47
 - [x] #454 (27-port-page-view-tracking) — nwwatson/prose-swift#43
 - [x] #462 (35-port-api-tokens-admin) — nwwatson/prose-swift#38; `Cache-Control: no-store` waived by the owner, moved to #487
-- [ ] #487 — Gap: a write action's Turbo Stream answer cannot carry `Cache-Control: no-store` (found in #462) — framework half done (every `.stream` 200 answers `no-store`); open for the prose-swift assertion (its second criterion) — nwwatson/prose-swift#68
+- [x] #487 — Gap: a write action's Turbo Stream answer cannot carry `Cache-Control: no-store` (found in #462) — every `.stream` 200 answers `no-store`; the prose-swift assertions (its second criterion, nwwatson/prose-swift#68) are in nwwatson/prose-swift#92
 - [x] #483 (57-port-writers-edit-only-their-own-posts) (before 36, 37) — nwwatson/prose-swift#42; #456, #450, #466, #467 now cite it
 - [x] #475 (48-port-comment-replies-and-reply-mail) — nwwatson/prose-swift#40
 
@@ -458,7 +458,7 @@ Already folded into the facts above and into the drafts:
 - [x] #438 (11-risk-image-variants-with-vips) — the `vips` variant builder; probe and numbers in `docs/demos/m5/image-variants/`; spellings and results in ADR 0084
 - [x] prose-swift: the runtime image adds `libvips-tools` and the README documents `brew install vips` (#438's finding; carried by #450) — nwwatson/prose-swift#59
 - [x] #529 — Gap: a generated app logs every boot refusal twice (Vapor's `execute()` already reports it; found by #438's probe)
-- [ ] prose-swift: drop the second `report` in `app/Entrypoint.swift`'s `execute()` catch, as #529 did in the template (#529's follow-up) — nwwatson/prose-swift#67
+- [x] prose-swift: drop the second `report` in `app/Entrypoint.swift`'s `execute()` catch, as #529 did in the template (#529's follow-up) — nwwatson/prose-swift#67, in nwwatson/prose-swift#92
 - [x] #530 — Chore: MultipartRequestTests' `nameFree` check fails by chance (the stem "ada" is hex; found running #438's suite)
 - [x] #531 — Chore: Linux test runs can fail with ETXTBSY when a test runs a script it just wrote (DevRunnerTests, FakeVips; found running #438's suite in noble)
 - [x] #535 — Gap: a slow-failing variant build holds build slots and the slot wait has no deadline (found reviewing #532; ADR 0084 amended 2026-12-16)
@@ -494,7 +494,7 @@ Already folded into the facts above and into the drafts:
 
 **Wave 3: ports pulled by wave 2.**
 - [x] #447 (20-port-site-settings-admin) — nwwatson/prose-swift#56
-- [ ] #539 — prose-swift: the admin toggle switch never updates `aria-checked` and has no accessible name (inherited from Prose; found reviewing #447)
+- [x] #539 — prose-swift: the admin toggle switch never updates `aria-checked` and has no accessible name (inherited from Prose; found reviewing #447) — nwwatson/prose-swift#92
 - [x] #543 — prose-swift builds on Swift 6.2 (nwwatson/prose-swift#58); `bin/demo-m1` runs again (found in #447)
 - [x] prose-swift: `bin/demo-m1` with `PROSE_DEMO_PORT` other than 8080 failed its `/robots` check, because `compose.yaml` pins `APP_URL: http://localhost:8080` (found in #543) — fixed in nwwatson/prose-swift#58
 - [x] prose-swift: the seeded inline image `/uploads/inline-diagram.png` has no owning issue; it stops serving once #450 moves storage above `FileMiddleware` (found in #447) — stored and rendered as a body attachment by #450, nwwatson/prose-swift#59
@@ -523,7 +523,7 @@ Already folded into the facts above and into the drafts:
 - [x] #549 — prose-swift: Stripe create calls send no `Idempotency-Key`; a retried tier sync after a lost answer can leave an orphan product or price (found planning #458) — nwwatson/prose-swift#78
 - [x] #459 (32-port-public-memberships-checkout-and-portal) — nwwatson/prose-swift#83
 - [x] #619 — prose-swift: `/memberships` offers Subscribe to `past_due`/`canceled` readers, and checkout can open a second subscription; decide before #460 (found in #459's review)
-- [ ] #620 — prose-swift: rate-limit the membership routes that call Stripe (checkout, portal) with ADR 0070's `RateLimit` (found in #459's review)
+- [x] #620 — prose-swift: rate-limit the membership routes that call Stripe (checkout, portal) with ADR 0070's `RateLimit` (found in #459's review) — nwwatson/prose-swift#92
 - [x] #460 (33-port-stripe-webhook-and-daily-sync) — nwwatson/prose-swift#88
 - [ ] #461 (34-port-memberships-admin-comps-and-revenue)
 
@@ -548,8 +548,8 @@ Already folded into the facts above and into the drafts:
 - [x] #388 — fresh database answers 500 (blocks 51) (prose-swift#37; app-only, no framework gap: public pages fall back to the unsaved default settings)
 - [x] #477 (51-port-production-deploy) — nwwatson/prose-swift#81 (Kamal 2.12 + kamal-proxy v0.9.2, backups, restore drill, local rehearsal); the checks on the real host moved to #618 (owner, 2026-12-18)
 - [ ] prose-swift: send HSTS in production (follow-up from #477, owner decision 7) — nwwatson/prose-swift#80
-- [ ] prose-swift: replace the app's `ClientIP` helper with `req.clientIP` (follow-up from #477, review item 7) — nwwatson/prose-swift#82
-- [ ] prose-swift: its macOS `bin/check` fails when MongoDB is unreachable (follow-up from #614) — nwwatson/prose-swift#85
+- [x] prose-swift: replace the app's `ClientIP` helper with `req.clientIP` (follow-up from #477, review item 7) — nwwatson/prose-swift#82, in nwwatson/prose-swift#92
+- [x] prose-swift: its macOS `bin/check` fails when MongoDB is unreachable (follow-up from #614) — nwwatson/prose-swift#85, in nwwatson/prose-swift#92
 - [ ] #478 (52-port-parity-inventory)
 - [ ] #479 (53-m5-demo-first-production-deploy) — run the milestone demo
 - [ ] #618 — first production deploy checks on the real host (follow-up from #477): the 13 README checks, including the Mastodon checks owed by #473 and #474; run with #479
