@@ -14,8 +14,8 @@ test keeps the table complete. The issue stays open until #255 (Lexxy) and
 1. **The baseline is Prose `c79a4fc` (2026-11-26), not the `c176ff7`
    (2026-09-18) checkout the port was made from.** Prose moved on after the
    port began, and the newer app is the one to turn off. What changed in
-   between is its own section of `docs/parity.md`, because no M5 issue
-   covers it.
+   between was its own section of `docs/parity.md`, because no M5 issue
+   covered it; decision 7 closed it.
 2. **The script runs `bin/rails routes`** in a clone, never in the shared
    `prose-rails`. PATCH and PUT to one action are one line; Rails' and
    Turbo's own routes are left out, except the health check.
@@ -30,8 +30,13 @@ test keeps the table complete. The issue stays open until #255 (Lexxy) and
 6. **The smoke run is a script, `script/parity-smoke`,** run against the
    production image, so #479 can repeat it. It reads its routes from
    `docs/parity.md`.
+7. **The gaps it found are fixed in M5** (owner, 2026-12-23: "Fix them now in
+   M5"). They are #634 to #640, all app code in nwwatson/prose-swift#94; none
+   needed the framework. `docs/parity.md` there lists each with the Prose
+   commit it follows, and the small differences that stay.
 
 ## Non-goals
 
-- No fix for a gap it finds. Gaps go to the owner, then to issues.
+- No fix for a gap without the owner's word. Gaps go to the owner, then to
+  issues (decision 7).
 - No crawl of a Rails app and no HTML comparison (out of scope in #478).
