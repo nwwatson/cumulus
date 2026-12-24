@@ -550,7 +550,7 @@ Already folded into the facts above and into the drafts:
 - [ ] prose-swift: send HSTS in production (follow-up from #477, owner decision 7) — nwwatson/prose-swift#80
 - [x] prose-swift: replace the app's `ClientIP` helper with `req.clientIP` (follow-up from #477, review item 7) — nwwatson/prose-swift#82, in nwwatson/prose-swift#92
 - [x] prose-swift: its macOS `bin/check` fails when MongoDB is unreachable (follow-up from #614) — nwwatson/prose-swift#85, in nwwatson/prose-swift#92
-- [ ] #478 (52-port-parity-inventory) — table, test and smoke run in nwwatson/prose-swift#94 (`docs/parity.md` there); open until #255 and #461 merge and their rows say "ported"
+- [x] #478 (52-port-parity-inventory) — table, test and smoke run in nwwatson/prose-swift#94 (`docs/parity.md` there); #461's rows in nwwatson/prose-swift#95, its pages in the smoke run in nwwatson/prose-swift#98
 - [x] #634 — Port: one failing scheduled post or newsletter must not stop the others in a run (found by #478; owner, 2026-12-23: fix in M5) — nwwatson/prose-swift#94
 - [x] #635 — Port: the comment form's Preview tab leaves the text box on screen (found by #478; owner, 2026-12-23: fix in M5) — nwwatson/prose-swift#94
 - [x] #636 — Port: autosave newsletters in the editor (found by #478; owner, 2026-12-23: fix in M5) — nwwatson/prose-swift#94
