@@ -69,7 +69,8 @@ struct HTMLSanitizerTests {
     @Test(
         "other elements lose their tag and keep their content",
         arguments: [
-            "u", "s", "colgroup", "video", "form", "button", "custom-el", "image", "html", "body", "q",
+            "strike", "font", "colgroup", "video", "form", "button", "custom-el", "image", "html", "body",
+            "q",
         ])
     func stripped(name: String) {
         expectSanitized("a<\(name) class=\"x\">b</\(name)>c", "abc")
@@ -80,12 +81,29 @@ struct HTMLSanitizerTests {
     func noStateSwitchingElementIsKept() {
         #expect(Self.stateSwitching.isDisjoint(with: SanitizerAllowlist.keptElementNames))
         #expect(Self.stateSwitching.isDisjoint(with: SanitizerAllowlist.tableElementNames))
+        #expect(Self.stateSwitching.isDisjoint(with: SanitizerAllowlist.formattingElementNames))
     }
 
     static let stateSwitching: Set<String> = [
         "script", "style", "title", "textarea", "xmp", "iframe", "noembed", "noframes", "noscript",
         "plaintext",
     ]
+
+    // MARK: - Strikethrough and underline (ADR 0093)
+
+    @Test("s and u are kept in rich text with the global attributes only, and never in a comment")
+    func formattingElements() {
+        #expect(SanitizerAllowlist.formattingElementNames == ["s", "u"])
+        for name in SanitizerAllowlist.formattingElementNames {
+            expectSanitized(
+                "<\(name) class=\"c\" title=\"t\" lang=\"en\" style=\"color:red\" onclick=\"x\" cite=\"/x\">a</\(name)>",
+                "<\(name) class=\"c\" title=\"t\" lang=\"en\">a</\(name)>")
+            #expect(Self.plain.removals(in: "<\(name)>x</\(name)>") == [])
+            #expect(
+                HTMLSanitizer.comment.removals(in: "<\(name)>x</\(name)>")
+                    == [Removal(kind: .element(name))])
+        }
+    }
 
     // MARK: - Tables (ADR 0075 decision 8)
 
@@ -466,14 +484,14 @@ struct HTMLSanitizerTests {
     @Test("removals come in document order, one per occurrence")
     func removalOrder() {
         #expect(
-            Self.plain.removals(in: "<u>a</u><p onclick=x style=y>b</p><!--c--><script>d</script><u>e</u>")
+            Self.plain.removals(in: "<q>a</q><p onclick=x style=y>b</p><!--c--><script>d</script><q>e</q>")
                 == [
-                    Removal(kind: .element("u")),
+                    Removal(kind: .element("q")),
                     Removal(kind: .attribute(element: "p", name: "onclick")),
                     Removal(kind: .attribute(element: "p", name: "style")),
                     Removal(kind: .comment),
                     Removal(kind: .element("script")),
-                    Removal(kind: .element("u")),
+                    Removal(kind: .element("q")),
                 ])
     }
 

@@ -75,6 +75,8 @@ enum CanonicalGrammarChecker {
         "sup", "time", "tt", "ul", "var", "iframe",
         // ADR 0075 decision 8
         "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption",
+        // ADR 0093
+        "s", "u",
     ]
     static let voidElements: Set<String> = ["br", "hr", "img"]
     static let everywhere: Set<String> = ["class", "title", "lang"]
