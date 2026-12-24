@@ -530,10 +530,13 @@ could land in either.
 - **Cost.** glibc before 2.34 (Amazon Linux 2, Debian 11) cannot build
   CumulusCore. The generated image is `noble`, glibc 2.39. musl has no such
   action, so there a child keeps any descriptor opened without `O_CLOEXEC`.
-- **Not changed.** The CLI, the Tailwind build and the tests keep `Process`:
-  they do not hold that many descriptors. SwiftPM 6.4 runs each test target in
-  a process of its own; the single 6.2 test process, with 1,380 descriptors,
-  is where the crashes in #562 were seen. Three full runs of master on
-  `swift:6.4-noble` did not crash.
+- **Not changed.** The CLI and the Tailwind build keep `Process`: they are
+  short-lived commands with few descriptors. The tests keep it too. SwiftPM
+  6.4 runs each test target in a process of its own, and on
+  `swift:6.4-noble` only `CumulusDataTests` gets high enough for the fault,
+  at a peak of 1,415 descriptors; the next is `CumulusQueueTests` at 1,032.
+  `CompileFailTests` spawns `swiftc` there, so that one target can still
+  crash on Linux before 6.5. It did not in any full run made for #562. The
+  crashes reported there came from the single 6.2 test process (1,380).
 - **Removal.** Once every supported toolchain is 6.5 or later, `ChildCommand`
   may go back to `Process`; the 1,400-descriptor test says whether it can.
