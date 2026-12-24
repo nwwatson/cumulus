@@ -468,7 +468,7 @@ Already folded into the facts above and into the drafts:
 - [x] #558 — Gap: a request racing a purge answers 500 instead of 404 (found reviewing #536)
 - [x] #603 — Queue: a shutdown mid-pass may leave a scheduled job both run and still recorded (QueueSchedulerTests, seen once on master by cumulus#601's stress runs)
 - [ ] #621 — Queue: narrow the shutdown replay window for a job that finishes after its release (follow-up from #603; needs-adr, amends ADR 0040 §7)
-- [ ] #604 — Chore: VariantBuilderTests' `.empty` failed-build case failed once on swift:6.4-noble (found re-gating #594)
+- [x] #604 — Chore: VariantBuilderTests' `.empty` failed-build case failed once on swift:6.4-noble (found re-gating #594)
 - [x] #614 — Chore: the gate passes when MongoDB is unreachable (every Mongo suite skips; found re-gating #470)
 - [ ] #580 — Gap: a private download racing a purge answers 500 (`AttachmentStore.download`; found fixing #558)
 - [x] #582 — Chore: `hungVipsIsKilled`'s 5 s wall-clock bound trips under gate load (found re-gating #569/#574/#581)
@@ -501,7 +501,7 @@ Already folded into the facts above and into the drafts:
 - [x] #448 (21-port-newsletter-settings-and-email-branding)
 - [x] #449 (22-port-admin-profile-and-avatar) — nwwatson/prose-swift#62
 - [ ] nwwatson/prose#350 — Prose: the profile `website_url` check is unanchored and accepts `javascript:` URLs (upstream; found planning #449; the port matches the whole URL)
-- [ ] #562 — Linux: SIGSEGV in `Process.run()` from `ChildCommand` when `VariantBuilder` spawns vips under parallel load (intermittent; found gating #449 on noble)
+- [x] #562 — Linux: SIGSEGV in `Process.run()` from `ChildCommand` when `VariantBuilder` spawns vips under parallel load (intermittent; found gating #449 on noble)
 - [x] #450 (23-port-featured-image-upload-and-variants) — nwwatson/prose-swift#59
 - [x] prose-swift: the seeds store `og-default.png` as `SiteSetting.defaultOGImage` (#447 dropped the path field and left it nil; carried by #450) — nwwatson/prose-swift#59
 - [x] #546 — Port: expand body attachments in pages, the feed and newsletter mail (follow-up from #450) — nwwatson/prose-swift#79

@@ -16,11 +16,19 @@ import Synchronization
 /// discarded and stderr written to a file, not a pipe, so a chatty child has
 /// nothing to fill and cannot deadlock.
 ///
-/// The async form never blocks a thread. The `Process` is made and started
-/// inside a checked continuation that its `terminationHandler` resumes,
-/// the shape `Tests/CumulusTestSubprocess/TestSubprocess.swift` proves on
-/// macOS and Linux. Never `waitUntilExit()` first: as the first wait on a
-/// child it hangs on Linux (`Sources/cumulus/Subprocess.swift`).
+/// It calls `posix_spawn` itself instead of Foundation's `Process`, which on
+/// Linux crashes the whole server (#562): `Process.run()` lists
+/// `/proc/self/fd` and copies 256 bytes out of each directory entry, past the
+/// end of `readdir`'s 32 KiB buffer once the process holds about 1,350
+/// descriptors, and dies with `SIGSEGV` when the next page is not mapped. A
+/// server reaches that count with open connections alone. Fixed upstream in
+/// swiftlang/swift-corelibs-foundation#5472, which ships in Swift 6.5 and in
+/// no 6.2, 6.3 or 6.4 release up to 6.4.4. Here nothing lists descriptors:
+/// the C library closes everything above stderr in the child
+/// (``closeInherited(_:_:)``).
+///
+/// Each child is waited for on a thread of its own, so the async form blocks
+/// no thread of the cooperative pool; the builder runs two children at once.
 ///
 /// The child inherits the server's signal dispositions; NIO ignores
 /// `SIGPIPE`, which a child writing only to files never meets.
@@ -43,58 +51,27 @@ enum ChildCommand {
     /// discards it), and suspends until it ends. Past `timeout` the child
     /// is sent `SIGKILL` and the outcome is ``Outcome/timedOut``.
     ///
-    /// The timer is a `DispatchQueue.global()` item that holds only the
-    /// child's pid: `Process` is not `Sendable`. A shared ``Tracker`` makes
-    /// "exited" and "timed out" exclusive. One window remains: between the
-    /// kernel reaping the child and the termination handler taking the lock,
-    /// a few microseconds, the timer could signal a pid the kernel has
-    /// already handed to a new process. It is the price of not sharing the
-    /// `Process` with the timer, and needs the pid to be reused in that
-    /// window.
+    /// A shared ``Tracker`` makes "exited" and "timed out" exclusive, and the
+    /// child is reaped only after it is marked exited: the timer never signals
+    /// a pid the kernel has handed to another process.
     static func run(
         _ executable: String, arguments: [String], environment: [String: String], standardError: String?,
         timeout: Duration
     ) async -> Outcome {
-        var errorHandle: FileHandle?
+        var errorDescriptor: Int32?
         if let standardError {
             let descriptor = open(standardError, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0o600)
             guard descriptor >= 0 else {
                 return .spawnFailed(reason: "\(standardError): \(String(cString: strerror(errno)))")
             }
-            errorHandle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: false)
+            errorDescriptor = descriptor
         }
-        // Only a handle opened here is closed: never the shared null device.
-        defer { try? errorHandle?.close() }
-        let tracker = Tracker()
+        defer { if let errorDescriptor { close(errorDescriptor) } }
         return await withCheckedContinuation { (continuation: CheckedContinuation<Outcome, Never>) in
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: executable)
-            process.arguments = arguments
-            process.environment = environment
-            process.standardInput = FileHandle.nullDevice
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = errorHandle ?? FileHandle.nullDevice
-            process.terminationHandler = { finished in
-                let timedOut = tracker.markExited()
-                if timedOut {
-                    continuation.resume(returning: .timedOut)
-                } else if finished.terminationReason == .uncaughtSignal {
-                    continuation.resume(returning: .signalled(signal: finished.terminationStatus))
-                } else {
-                    continuation.resume(returning: .exited(status: finished.terminationStatus))
-                }
-            }
-            do {
-                try process.run()
-            } catch {
-                process.terminationHandler = nil
-                continuation.resume(returning: .spawnFailed(reason: "\(executable): \(error)"))
-                return
-            }
-            let pid = process.processIdentifier
-            DispatchQueue.global().asyncAfter(deadline: .now() + timeout.dispatchInterval) {
-                if tracker.markTimedOut() { kill(pid, SIGKILL) }
-            }
+            start(
+                executable, arguments: arguments, environment: environment, standardError: errorDescriptor,
+                timeout: timeout
+            ) { continuation.resume(returning: $0) }
         }
     }
 
@@ -102,41 +79,133 @@ enum ChildCommand {
     /// discarding its output, and **blocks the calling thread** until it
     /// ends or `timeout` passes (then `SIGKILL`). For the boot check only:
     /// `didBoot` is synchronous, and `vips --version` takes milliseconds.
-    /// The wait is the termination handler's semaphore, as
-    /// `Sources/CumulusAssets/Tailwind.swift` waits.
     static func runBlocking(
         _ executable: String, arguments: [String], environment: [String: String], timeout: Duration
     ) -> Outcome {
         let ended = DispatchSemaphore(value: 0)
-        let result = Ended()
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = arguments
-        process.environment = environment
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        process.terminationHandler = { finished in
-            let outcome: Outcome =
-                finished.terminationReason == .uncaughtSignal
-                ? .signalled(signal: finished.terminationStatus)
-                : .exited(status: finished.terminationStatus)
-            result.outcome.withLock { $0 = outcome }
+        let result = Mutex<Outcome?>(nil)
+        start(
+            executable, arguments: arguments, environment: environment, standardError: nil, timeout: timeout
+        ) { outcome in
+            result.withLock { $0 = outcome }
             ended.signal()
         }
-        do {
-            try process.run()
-        } catch {
-            process.terminationHandler = nil
-            return .spawnFailed(reason: "\(executable): \(error)")
-        }
-        if ended.wait(timeout: .now() + timeout.dispatchInterval) == .timedOut {
-            kill(process.processIdentifier, SIGKILL)
-            ended.wait()
-            return .timedOut
-        }
-        return result.outcome.withLock { $0 } ?? .exited(status: process.terminationStatus)
+        ended.wait()
+        return result.withLock { $0 } ?? .spawnFailed(reason: "\(executable): no outcome")
     }
+
+    /// Starts the child and returns; `onEnd` is called once with how it
+    /// ended, on another thread, or before `start` returns when it could not
+    /// be started.
+    private static func start(
+        _ executable: String, arguments: [String], environment: [String: String], standardError: Int32?,
+        timeout: Duration, onEnd: @escaping @Sendable (Outcome) -> Void
+    ) {
+        let pid: pid_t
+        switch spawn(executable, arguments: arguments, environment: environment, standardError: standardError)
+        {
+        case .success(let started): pid = started
+        case .failure(let failure):
+            onEnd(.spawnFailed(reason: "\(executable): \(String(cString: strerror(failure.code)))"))
+            return
+        }
+        let tracker = Tracker()
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout.dispatchInterval) {
+            tracker.timeOut { kill(pid, SIGKILL) }
+        }
+        Thread.detachNewThread {
+            // Wait without reaping (`WNOWAIT`): until `waitpid` below, the
+            // pid stays this child's and the timer may still signal it.
+            var info = siginfo_t()
+            while waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT) == -1, errno == EINTR {}
+            let timedOut = tracker.markExited()
+            var status: Int32 = 0
+            while waitpid(pid, &status, 0) == -1, errno == EINTR {}
+            // `WIFSIGNALED` and `WEXITSTATUS` are macros Swift cannot import:
+            // the low seven bits are the signal, the next byte the status.
+            let signal = status & 0x7f
+            if timedOut {
+                onEnd(.timedOut)
+            } else if signal != 0 {
+                onEnd(.signalled(signal: signal))
+            } else {
+                onEnd(.exited(status: (status >> 8) & 0xff))
+            }
+        }
+    }
+
+    /// The `errno` value a spawn call returned.
+    private struct SpawnError: Error {
+        var code: Int32
+    }
+
+    /// `posix_spawn`s `executable` in a process group of its own, as
+    /// Foundation does: stdin and stdout `/dev/null`, stderr `standardError`
+    /// or `/dev/null`, and no other descriptor of the server's.
+    private static func spawn(
+        _ executable: String, arguments: [String], environment: [String: String], standardError: Int32?
+    ) -> Result<pid_t, SpawnError> {
+        #if canImport(Darwin)
+            var actions: posix_spawn_file_actions_t?
+            var attributes: posix_spawnattr_t?
+        #else
+            var actions = posix_spawn_file_actions_t()
+            var attributes = posix_spawnattr_t()
+        #endif
+        var code = posix_spawn_file_actions_init(&actions)
+        guard code == 0 else { return .failure(SpawnError(code: code)) }
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        code = posix_spawnattr_init(&attributes)
+        guard code == 0 else { return .failure(SpawnError(code: code)) }
+        defer { posix_spawnattr_destroy(&attributes) }
+
+        // stderr first: opening 0 and 1 could replace its descriptor.
+        if let standardError {
+            code = posix_spawn_file_actions_adddup2(&actions, standardError, STDERR_FILENO)
+        } else {
+            code = posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0)
+        }
+        if code == 0 {
+            code = posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
+        }
+        if code == 0 {
+            code = posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0)
+        }
+        if code == 0 { code = closeInherited(&actions, &attributes) }
+        guard code == 0 else { return .failure(SpawnError(code: code)) }
+
+        var argv: [UnsafeMutablePointer<CChar>?] = ([executable] + arguments).map { strdup($0) }
+        var envp: [UnsafeMutablePointer<CChar>?] = environment.map { strdup("\($0.key)=\($0.value)") }
+        argv.append(nil)
+        envp.append(nil)
+        defer { for pointer in argv + envp { free(pointer) } }
+        var pid = pid_t()
+        code = posix_spawn(&pid, executable, &actions, &attributes, argv, envp)
+        return code == 0 ? .success(pid) : .failure(SpawnError(code: code))
+    }
+
+    // Each platform's way to leave the server's other descriptors out of the
+    // child, and the spawn flags that go with it. Returns 0 or an `errno`.
+    #if canImport(Darwin)
+        private static func closeInherited(
+            _ actions: inout posix_spawn_file_actions_t?, _ attributes: inout posix_spawnattr_t?
+        ) -> Int32 {
+            posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT))
+        }
+    #else
+        private static func closeInherited(
+            _ actions: inout posix_spawn_file_actions_t, _ attributes: inout posix_spawnattr_t
+        ) -> Int32 {
+            #if canImport(Glibc)
+                // glibc 2.34 or later: one `close_range`, no listing.
+                let code = posix_spawn_file_actions_addclosefrom_np(&actions, STDERR_FILENO + 1)
+                guard code == 0 else { return code }
+            #endif
+            // musl has no such action: there the child is left what was not
+            // opened with `O_CLOEXEC`.
+            return posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP))
+        }
+    #endif
 
     /// The first `limit` bytes of the file at `path` as text (invalid UTF-8
     /// repaired), or `""`.
@@ -148,11 +217,6 @@ enum ChildCommand {
         let count = bytes.withUnsafeMutableBytes { read(descriptor, $0.baseAddress!, limit) }
         guard count > 0 else { return "" }
         return String(decoding: bytes[0..<count], as: UTF8.self)
-    }
-
-    /// How a blocking run's child ended, set by its termination handler.
-    private final class Ended: Sendable {
-        let outcome = Mutex<Outcome?>(nil)
     }
 
     /// Whether the child has exited or been timed out, whichever came
@@ -173,13 +237,13 @@ enum ChildCommand {
             }
         }
 
-        /// Marks the child timed out if it is still running; returns
-        /// whether it was (and so should be killed).
-        func markTimedOut() -> Bool {
+        /// Marks the child timed out and calls `kill`, unless it has exited.
+        /// `kill` runs under the lock, so before the child is reaped.
+        func timeOut(kill: () -> Void) {
             state.withLock { state in
-                guard state == .running else { return false }
+                guard state == .running else { return }
                 state = .timedOut
-                return true
+                kill()
             }
         }
     }
