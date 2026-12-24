@@ -61,7 +61,12 @@ struct ChildCommandTests {
             #if canImport(Glibc)
                 // Makes the page after glibc's 32 KiB `readdir` buffer likely
                 // to be unmapped, so a read past it faults instead of passing.
-                mallopt(M_MMAP_THRESHOLD, 32768)
+                // Swift's Glibc module has no `malloc.h`; -3 is
+                // `M_MMAP_THRESHOLD`.
+                typealias Mallopt = @convention(c) (Int32, Int32) -> Int32
+                guard let symbol = dlsym(nil, "mallopt"),
+                    unsafeBitCast(symbol, to: Mallopt.self)(-3, 32768) == 1
+                else { exit(4) }
             #endif
             #if canImport(Darwin)
                 let resource = RLIMIT_NOFILE
