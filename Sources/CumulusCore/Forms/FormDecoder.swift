@@ -41,8 +41,11 @@ package enum FormDecoder {
     package static func decode<T: Decodable>(
         _: T.Type, fromURLEncoded body: String, files: [String: MultipartBody.FileField] = [:]
     ) throws(FormError) -> T {
+        // No separators: Vapor's default also splits an array's values on `,`
+        // and `|`, so one `key[]` field could become two elements (#575).
         let decoder = URLEncodedFormDecoder(
-            configuration: .init(dateDecodingStrategy: .custom(Self.datetimeLocal)))
+            configuration: .init(
+                arraySeparators: [], dateDecodingStrategy: .custom(Self.datetimeLocal)))
         do {
             let userInfo: [CodingUserInfoKey: any Sendable] = files.isEmpty ? [:] : [filesKey: files]
             return try decoder.decode(Envelope<T>.self, from: body, userInfo: userInfo).value

@@ -437,7 +437,7 @@ Already folded into the facts above and into the drafts:
 - [x] #445 (18-port-pages-admin) — nwwatson/prose-swift#39
 - [x] #446 (19-port-navigation-items) — nwwatson/prose-swift#53
 - [x] #522 — Chore: `Request.form` doc comment still says Drafts cannot hold arrays (found in #446)
-- [ ] #575 — Gap: `req.form` splits a `key[]` value on a raw `,` or `|` (Vapor's default `arraySeparators`; found reviewing #522)
+- [x] #575 — Gap: `req.form` splits a `key[]` value on a raw `,` or `|` (Vapor's default `arraySeparators`; found reviewing #522)
 - [x] #451 (24-port-editor-layout-preview-and-drawer) — nwwatson/prose-swift#48
 - [x] #251 — mobile admin sidebar (closed by 24's PR) — nwwatson/prose-swift#48
 - [x] #452 (25-port-x-and-youtube-embeds) — nwwatson/prose-swift#74
@@ -470,7 +470,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #621 — Queue: narrow the shutdown replay window for a job that finishes after its release (follow-up from #603; needs-adr, amends ADR 0040 §7)
 - [ ] #604 — Chore: VariantBuilderTests' `.empty` failed-build case failed once on swift:6.4-noble (found re-gating #594)
 - [x] #614 — Chore: the gate passes when MongoDB is unreachable (every Mongo suite skips; found re-gating #470)
-- [ ] #580 — Gap: a private download racing a purge answers 500 (`AttachmentStore.download`; found fixing #558)
+- [x] #580 — Gap: a private download racing a purge answers 500 (`AttachmentStore.download`; found fixing #558)
 - [x] #582 — Chore: `hungVipsIsKilled`'s 5 s wall-clock bound trips under gate load (found re-gating #569/#574/#581)
 - [x] #583 — Chore: QueueWorkerTests' "stop gives up on a job that ignores cancellation" fails under load, claim not released when read (found re-gating #569 and in #570's noble runs)
 - [x] #588 — Chore: TestScriptTests' opt-in spawn stress test passes against the old writer too (found in #570's noble runs)

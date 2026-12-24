@@ -347,7 +347,7 @@ struct AttachmentServingTests {
 
 /// Unlinks `path` after the rest of the chain has answered and before the
 /// body is read: the window in which Vapor used to open the file again.
-private struct UnlinkAfterResponding: AsyncMiddleware {
+struct UnlinkAfterResponding: AsyncMiddleware {
     let path: String
 
     func respond(to request: Request, chainingTo next: any AsyncResponder) async throws -> Response {

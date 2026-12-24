@@ -59,15 +59,86 @@ struct AttachmentDownloadTests {
         }
     }
 
-    @Test("a private file not on disk is a 404")
+    @Test("a private file not on disk is a 404 with nothing logged")
     func missingFileIs404() async throws {
         try await withDownload { app, _, box in
+            let logs = LogRecorder()
+            app.logger = Logger(label: "cumulus.download.test") { _ in CapturingLogHandler(recorder: logs) }
             let file = try await app.cumulus.attachments.storePrivate(
                 Data([1]), filename: "a", contentType: .zip)
             await app.cumulus.attachments.purge(file)
             box.file.withLock { $0 = file }
             try await app.testing().test(.GET, "/download") { response in
                 #expect(response.status == .notFound)
+            }
+            #expect(logs.errors.isEmpty, "\(logs.errors)")
+        }
+    }
+
+    /// The open is the check (#580), so a purge can only come before it (the
+    /// 404 above) or after it, here: once the response exists and before one
+    /// byte of its body is read. Vapor opened the path again at that point
+    /// and failed a response already promised.
+    @Test("a file purged after the response exists is still sent whole, with nothing logged")
+    func purgedBeforeTheBodyIsRead() async throws {
+        try await withDownload { app, root, box in
+            let logs = LogRecorder()
+            app.logger = Logger(label: "cumulus.download.test") { _ in CapturingLogHandler(recorder: logs) }
+            // More than two 128 KiB reads.
+            let bytes = Data((0..<300_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+            let file = try await app.cumulus.attachments.storePrivate(
+                bytes, filename: "a.zip", contentType: .zip)
+            box.file.withLock { $0 = file }
+            let path = DiskLayout(root: root).privateOriginal(file.key)
+            app.middleware.use(UnlinkAfterResponding(path: path), at: .beginning)
+            try await app.testing().test(.GET, "/download") { response in
+                #expect(response.status == .ok)
+                #expect(Data(response.body.readableBytesView) == bytes)
+            }
+            #expect(!FileManager.default.fileExists(atPath: path))  // the unlink ran
+            #expect(logs.errors.isEmpty, "\(logs.errors)")
+        }
+    }
+
+    @Test("a download resumes: one range is a 206 with those bytes, still an attachment")
+    func resumes() async throws {
+        try await withDownload { app, _, box in
+            let bytes = Data((0..<300_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+            let file = try await app.cumulus.attachments.storePrivate(
+                bytes, filename: "a.zip", contentType: .zip)
+            box.file.withLock { $0 = file }
+            var eTag = ""
+            try await app.testing().test(.GET, "/download") { response in
+                #expect(response.headers[.acceptRanges] == ["bytes"])
+                eTag = response.headers.first(name: .eTag) ?? ""
+            }
+            // A client that resumes sends what it has as `If-Range`.
+            for (headers, part) in [
+                (["Range": "bytes=140000-"], 140_000..<300_000),
+                (["Range": "bytes=140000-", "If-Range": eTag], 140_000..<300_000),
+                (["Range": "bytes=10-19"], 10..<20),
+                (["Range": "bytes=299999-9999999"], 299_999..<300_000),
+            ] as [(HTTPHeaders, Range<Int>)] {
+                try await app.testing().test(.GET, "/download", headers: headers) { response in
+                    #expect(response.status == .partialContent)
+                    #expect(
+                        response.headers[.contentRange] == [
+                            "bytes \(part.lowerBound)-\(part.upperBound - 1)/300000"
+                        ])
+                    #expect(response.headers[.contentDisposition] == [#"attachment; filename="a.zip""#])
+                    #expect(response.headers[.cacheControl] == ["private, no-store"])
+                    #expect(Data(response.body.readableBytesView) == bytes[part])
+                }
+            }
+            try await app.testing().test(
+                .GET, "/download", headers: ["Range": "bytes=10-19", "If-Range": "\"old\""]
+            ) { response in
+                #expect(response.status == .ok)
+                #expect(response.body.readableBytes == bytes.count)
+            }
+            try await app.testing().test(.GET, "/download", headers: ["Range": "bytes=300000-"]) { response in
+                #expect(response.status == .rangeNotSatisfiable)
+                #expect(response.headers[.contentRange] == ["bytes */300000"])
             }
         }
     }

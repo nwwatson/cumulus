@@ -158,6 +158,14 @@ So `serve` streams through `OpenedFile`, which gains an optional byte range:
 
 `/uploads` and `download(_:)` keep today's behavior.
 
+*Amended 2026-12-24 (#580): `download(_:)` now answers through `OpenedFile`
+with these same range rules, so a purge can no longer turn a download into a
+500: a file gone before the open is a 404, and one removed after it is sent
+whole. What changes for a download: it says `Accept-Ranges: bytes`, a range
+ending past the file is clamped, one starting past it is a 416, several or a
+malformed one get the whole file (Vapor answered 400), and `If-Range` is
+honored. `/uploads` still ignores `Range`.*
+
 ### 5. A long download name keeps its extension
 
 ADR 0082 decision 7 cuts the header filename to 64 characters from the end,
