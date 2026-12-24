@@ -550,7 +550,14 @@ Already folded into the facts above and into the drafts:
 - [ ] prose-swift: send HSTS in production (follow-up from #477, owner decision 7) — nwwatson/prose-swift#80
 - [x] prose-swift: replace the app's `ClientIP` helper with `req.clientIP` (follow-up from #477, review item 7) — nwwatson/prose-swift#82, in nwwatson/prose-swift#92
 - [x] prose-swift: its macOS `bin/check` fails when MongoDB is unreachable (follow-up from #614) — nwwatson/prose-swift#85, in nwwatson/prose-swift#92
-- [ ] #478 (52-port-parity-inventory)
+- [ ] #478 (52-port-parity-inventory) — table, test and smoke run in nwwatson/prose-swift#94 (`docs/parity.md` there); open until #255 and #461 merge and their rows say "ported"
+- [x] #634 — Port: one failing scheduled post or newsletter must not stop the others in a run (found by #478; owner, 2026-12-23: fix in M5) — nwwatson/prose-swift#94
+- [x] #635 — Port: the comment form's Preview tab leaves the text box on screen (found by #478; owner, 2026-12-23: fix in M5) — nwwatson/prose-swift#94
+- [x] #636 — Port: autosave newsletters in the editor (found by #478; owner, 2026-12-23: fix in M5) — nwwatson/prose-swift#94
+- [x] #637 — Port: paginate the admin lists, category and tag pages, and the reading list (found by #478; owner, 2026-12-23: fix in M5) — nwwatson/prose-swift#94
+- [x] #638 — Port: outgoing post events: coalesce `post.updated`, fire on create and on every status change, federate slug, date and meta description edits (found by #478; owner, 2026-12-23: fix in M5) — nwwatson/prose-swift#94
+- [x] #639 — Port: record a newsletter delivery only once the mail provider accepts it (found by #478; owner, 2026-12-23: fix in M5) — nwwatson/prose-swift#94
+- [x] #640 — Port: small parity gaps: reserved page slugs, MCP `list_posts` filters, API token usage writes, `allow_browser` (found by #478; owner, 2026-12-23: fix in M5) — nwwatson/prose-swift#94
 - [ ] #479 (53-m5-demo-first-production-deploy) — run the milestone demo
 - [ ] #618 — first production deploy checks on the real host (follow-up from #477): the 13 README checks, including the Mastodon checks owed by #473 and #474; run with #479
 - [x] #565 — docs-only fast path for bin/check
