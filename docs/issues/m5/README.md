@@ -544,7 +544,7 @@ Already folded into the facts above and into the drafts:
 - [ ] #346 — MongoKitten upstream report (any time)
 - [x] #564 — persistent Linux build cache (bin/linux-check)
 - [x] #593 — move the Linux toolchain to swift:6.4-noble (swift-webauthn 1.0.0-beta.4 for GHSA-6hhq-f689-wcc5 needs swift-tools 6.3; lands before #465)
-- [ ] #254 — `parameterize`: triage into or out of M5
+- [x] #254 — `parameterized` spells accented letters in ASCII (into M5: changing it after launch could change live addresses; ADR 0096)
 - [x] #388 — fresh database answers 500 (blocks 51) (prose-swift#37; app-only, no framework gap: public pages fall back to the unsaved default settings)
 - [x] #477 (51-port-production-deploy) — nwwatson/prose-swift#81 (Kamal 2.12 + kamal-proxy v0.9.2, backups, restore drill, local rehearsal); the checks on the real host moved to #618 (owner, 2026-12-18)
 - [ ] prose-swift: send HSTS in production (follow-up from #477, owner decision 7) — nwwatson/prose-swift#80
