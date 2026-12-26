@@ -174,6 +174,11 @@ struct FormDecodingTests {
         decodes("&discount="),
         fails("&discount=abc", .invalid(field: "discount")),
         decodes("&tags[]=a%0D%0Ab&tags[]=c") { $0.tags = ["a\nb", "c"] },
+        // One element per field (#575): Vapor's default also splits a value on
+        // a raw `,` or `|`, which only a hand-built body sends unencoded.
+        decodes("&tags[]=a,b&tags[]=c|d") { $0.tags = ["a,b", "c|d"] },
+        decodes("&tags=a,b&tags=c") { $0.tags = ["a,b", "c"] },
+        decodes("&tags[]=,&tags[]=") { $0.tags = [",", ""] },
         decodes("&aliases[]=a%0D%0Ab") { $0.aliases = ["a\nb"] },
         decodes("&links[0][title]=x%0D%0Ay&links[1][title]=z") {
             $0.links = [DecodingDraft.Link(title: "x\ny"), DecodingDraft.Link(title: "z")]

@@ -293,21 +293,15 @@ public struct AttachmentStore: Sendable {
     /// The route's filters are the only gate, as `require_admin` is in
     /// Rails. The filename is cut to 64 characters of ASCII letters, digits
     /// and `. _ - + @`, every other character `_`, `download` when empty; a
-    /// short extension survives the cut.
-    /// A file not on disk is a 404. Throws
+    /// short extension survives the cut. One byte `Range` is answered with a
+    /// 206, so an interrupted download can resume (ADR 0092 decision 4).
+    /// A file not on disk is a 404, and one purged once this has returned is
+    /// still sent whole. Throws
     /// ``AttachmentError/downloadOutsideRequest`` on
     /// `app.cumulus.attachments`.
     public func download(_ file: PrivateAttachment) async throws -> Response {
-        guard let request else { throw AttachmentError.downloadOutsideRequest }
-        let path = try layout().privateOriginal(file.key)
-        guard Self.isRegularFile(path) else { throw Abort(.notFound) }
-        let response = try await request.fileio.asyncStreamFile(at: path, mediaType: file.contentType)
-        response.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
-        response.headers.replaceOrAdd(
-            name: .contentDisposition, value: "attachment; filename=\"\(Self.headerFilename(file.filename))\""
-        )
-        response.headers.replaceOrAdd(name: .cacheControl, value: "private, no-store")
-        return response
+        try sendPrivate(
+            file, as: file.contentType, disposition: "attachment", cacheControl: "private, no-store")
     }
 
     /// Sends a private file for the browser to show, when its type is an
@@ -334,16 +328,27 @@ public struct AttachmentStore: Sendable {
     /// }
     /// ```
     public func serve(_ file: PrivateAttachment) async throws -> Response {
-        guard let request else { throw AttachmentError.downloadOutsideRequest }
         guard let type = file.inlineType else { return try await download(file) }
+        return try sendPrivate(
+            file, as: type.contentType, disposition: "inline", cacheControl: "private, no-cache")
+    }
+
+    /// `file` opened once and streamed from that descriptor, with byte
+    /// ranges, or a 404 when it is not there when opened. The open is the
+    /// check, so a `purge` cannot come between the two (#580).
+    private func sendPrivate(
+        _ file: PrivateAttachment, as mediaType: HTTPMediaType, disposition: String, cacheControl: String
+    ) throws -> Response {
+        guard let request else { throw AttachmentError.downloadOutsideRequest }
         guard let opened = try OpenedFile.open(try layout().privateOriginal(file.key)) else {
             throw Abort(.notFound)
         }
-        let response = opened.response(mediaType: type.contentType, acceptingRanges: true, on: request)
+        let response = opened.response(mediaType: mediaType, acceptingRanges: true, on: request)
         response.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
         response.headers.replaceOrAdd(
-            name: .contentDisposition, value: "inline; filename=\"\(Self.headerFilename(file.filename))\"")
-        response.headers.replaceOrAdd(name: .cacheControl, value: "private, no-cache")
+            name: .contentDisposition,
+            value: "\(disposition); filename=\"\(Self.headerFilename(file.filename))\"")
+        response.headers.replaceOrAdd(name: .cacheControl, value: cacheControl)
         return response
     }
 

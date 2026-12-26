@@ -489,6 +489,9 @@ could land in either.
   Vapor's `asyncStreamFile` (and its `Range`, which a large export needs).
   Follow-up: #580, "Gap: a private download racing a purge answers
   500".
+
+  *Amended 2026-12-24 (#580): `download` streams from an opened file too,
+  with the byte ranges ADR 0092 decision 4 gave `OpenedFile`.*
 - **No lock, no cache, no in-flight table** between serving and purging.
   The open is the existence check.
 - **Not measured:** no timing was taken. The read path is the same chunk

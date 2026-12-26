@@ -640,6 +640,10 @@ decision 9's explicit helper is three lines.
   memory. The admin filter in front of the route is the only gate, as
   Prose's `require_admin` (`export_downloads_controller.rb:10`).
 
+  *Amended 2026-12-24 (#580): it opens the file once and streams from that
+  descriptor, as the middleware does. See ADR 0092 decision 4's amendment of
+  the same date.*
+
 ### 8. Upload safety: sniff, allowlist raster, cap pixels (question 8)
 
 - **Sniffed, never declared.** `store(_:accepting: .images)` reads the

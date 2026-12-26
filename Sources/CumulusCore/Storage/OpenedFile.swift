@@ -10,16 +10,17 @@ import Vapor
     import Musl
 #endif
 
-/// A file `AttachmentMiddleware` or `AttachmentStore.serve` sends, opened once and streamed from that
-/// descriptor (#558, ADR 0084 amended 2026-12-17). The open is the existence
+/// A file `AttachmentMiddleware`, `AttachmentStore.download` or
+/// `AttachmentStore.serve` sends, opened once and streamed from that
+/// descriptor (#558 and #580, ADR 0084 amended 2026-12-17). The open is the existence
 /// check: a file removed before it is a 404 for the caller, and one removed
 /// after it is still sent whole, because the descriptor names the inode.
 ///
 /// It replaces Vapor's `asyncStreamFile(at:)`, which looked the path up and
 /// opened it again by name while the response was being written, so a
 /// `purge` in between answered a 500 or cut a started body. `Range` is
-/// honored only when the caller asks (``AttachmentStore/serve(_:)``, ADR
-/// 0092); ETag, `Last-Modified` and the 304 are Vapor's, byte for byte.
+/// honored only when the caller asks (``AttachmentStore/download(_:)`` and
+/// ``AttachmentStore/serve(_:)``, ADR 0092); ETag, `Last-Modified` and the 304 are Vapor's, byte for byte.
 ///
 /// The descriptor is closed by `deinit` and nothing else, so dropping the
 /// response in any way (a `HEAD`, a replaced response, a client gone before
