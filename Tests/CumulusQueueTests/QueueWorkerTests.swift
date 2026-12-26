@@ -428,6 +428,118 @@ struct QueueWorkerTests {
         }
     }
 
+    @Test("the runner takes its claim back when perform returns, before the heartbeat has stopped")
+    func claimIsTakenBackBeforeTheHeartbeatStops() async throws {
+        try await withQueue(jobs: [GatedJob.self]) { app, db in
+            let token = newToken()
+            try await app.cumulus.queue.enqueue(GatedJob(token: token), availableAt: t0, on: db)
+            let runner = JobRunner(application: app, db: db)
+            let record = try #require(try await runner.store.claim(at: t0))
+
+            let clock = HoldingClock()
+            clock.hold()
+            defer { clock.letGo() }
+            let taken = Mutex(false)
+            let supervision = JobSupervision(
+                heartbeatInterval: .milliseconds(1), clock: clock.now,
+                stillHeld: {
+                    taken.withLock { $0 = true }
+                    return true
+                })
+            let run = Task { try await runner.run(record, claimedAt: t0, supervision: supervision) }
+            try await eventually("a renewal is in progress") { clock.held }
+            #expect(taken.withLock { $0 } == false)
+
+            openGateForAll(token)
+            try await eventually("the claim was taken back while the renewal is in progress") {
+                taken.withLock { $0 }
+            }
+            // The outcome waits for the heartbeat, so a renewal cannot race it.
+            #expect(try await JobRecord.count(on: db) == 1)
+
+            clock.letGo()
+            #expect(try await run.value == .succeeded)
+            #expect(try await JobRecord.count(on: db) == 0)
+        }
+    }
+
+    @Test("a job that finished before the grace ended is not released while its heartbeat stops")
+    func finishedJobIsNotReleasedWhileItsHeartbeatStops() async throws {
+        let clock = HoldingClock()
+        try await withServingApps(
+            jobs: [GatedJob.self],
+            configure: {
+                $0.cumulus.queue.clock = clock.now
+                // One slot: while the job runs, only its heartbeat reads the clock.
+                $0.cumulus.queue.concurrency = 1
+                $0.cumulus.queue.timings = WorkerTimings(
+                    heartbeatInterval: .milliseconds(50), shutdownGrace: .milliseconds(200),
+                    shutdownMargin: .seconds(30))
+            }
+        ) { apps, db in
+            let served = apps[0]
+            let token = newToken()
+            defer { clock.letGo() }
+            try await served.app.cumulus.queue.enqueue(GatedJob(token: token), availableAt: t0, on: db)
+            try await served.app.startup()
+            try await eventually("the job started") { gate(token).started == 1 }
+            clock.hold()
+            try await eventually("a renewal is in progress") { clock.held }
+            openGateForAll(token)
+            try await eventually("the job finished") { runs(token).count == 1 }
+
+            // The worker reads the clock once more when the grace ends.
+            let readings = clock.readings
+            let shutdown = Task { try await served.app.asyncShutdown() }
+            try await eventually("the grace ended") { clock.readings > readings }
+            clock.letGo()
+            try await shutdown.value
+
+            #expect(served.logs.entries(.warning, containing: "still running at shutdown").isEmpty)
+            #expect(served.logs.entries(.error, containing: "did not stop within").isEmpty)
+            #expect(served.logs.entries(.info, containing: "job succeeded").count == 1)
+            #expect(runs(token).count == 1)
+            #expect(try await JobRecord.count(on: db) == 0)
+        }
+    }
+
+    @Test("a released job that finishes late leaves another worker's claim on it alone")
+    func lateFinishLeavesAnotherWorkersClaimAlone() async throws {
+        let clock = TestClock()
+        try await withServingApps(
+            jobs: [GatedJob.self],
+            configure: {
+                $0.cumulus.queue.clock = clock.now
+                $0.cumulus.queue.timings = WorkerTimings(
+                    heartbeatInterval: .milliseconds(50), shutdownGrace: .milliseconds(200),
+                    shutdownMargin: .seconds(30))
+            }
+        ) { apps, db in
+            let served = apps[0]
+            let token = newToken()
+            defer { openGateForAll(token) }
+            try await served.app.cumulus.queue.enqueue(
+                GatedJob(token: token, stubborn: true), availableAt: t0, on: db)
+            try await served.app.startup()
+            try await eventually("the job started") { gate(token).started == 1 }
+
+            let shutdown = Task { try await served.app.asyncShutdown() }
+            try await eventually("the job was released") { try await storedJob(db)?.state == .ready }
+            // The other worker claims it while it is still in `perform` here.
+            let claimed = try #require(try await JobStore(db: db).claim(at: t0))
+            #expect(gate(token).inFlight == 1)
+
+            openGateForAll(token)
+            try await shutdown.value
+            #expect(runs(token).count == 1)
+            let stored = try #require(try await storedJob(db))
+            #expect(stored.state == .running)
+            #expect(stored.claim == claimed.claim)
+            #expect(stored.attempts == claimed.attempts)
+            #expect(stored.availableAt == claimed.availableAt)
+        }
+    }
+
     @Test("stop gives up on a job that ignores cancellation, after the grace and the margin")
     func stopGivesUpOnAJobThatNeverReturns() async throws {
         try await withServingApps(

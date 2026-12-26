@@ -42,9 +42,10 @@ package struct JobSupervision: Sendable {
     package var heartbeatInterval: Duration
     /// The clock each renewal measures the new lease end from.
     package var clock: @Sendable () -> Date
-    /// Called once, after `perform` returned or threw and the heartbeat
-    /// stopped: `false` means the worker released this claim at shutdown,
-    /// so the runner must write nothing.
+    /// Called once, as soon as `perform` returned or threw and before the
+    /// heartbeat is stopped: `true` takes the claim back from the worker,
+    /// which then no longer releases it at shutdown (#621); `false` means
+    /// the worker had already released it, so the runner must write nothing.
     package var stillHeld: @Sendable () -> Bool
 
     package init(
@@ -110,9 +111,10 @@ package struct JobRunner: Sendable {
     ///
     /// With `supervision` (a worker's run), `perform` runs beside a
     /// heartbeat that renews the lease every
-    /// ``JobSupervision/heartbeatInterval``; after `perform`, the heartbeat
-    /// is stopped first, then a released claim returns
-    /// ``JobOutcome/released`` without writing.
+    /// ``JobSupervision/heartbeatInterval``. After `perform`, the claim is
+    /// taken back from the worker first, then the heartbeat is stopped, then
+    /// the outcome is written; a claim the worker had already released
+    /// returns ``JobOutcome/released`` without writing.
     ///
     /// Throws only when a store write itself fails.
     package func run(_ record: JobRecord, claimedAt now: Date, supervision: JobSupervision? = nil)
@@ -168,9 +170,10 @@ package struct JobRunner: Sendable {
         let thrown: (any Error)?
         let elapsed: Duration
         if let supervision {
-            (thrown, elapsed) = await performWithHeartbeat(
+            let held: Bool
+            (thrown, elapsed, held) = await performWithHeartbeat(
                 job, context, record: record, claim: claim, supervision: supervision, logger: logger)
-            guard supervision.stillHeld() else { return report(.released, thrown: thrown) }
+            guard held else { return report(.released, thrown: thrown) }
         } else {
             (thrown, elapsed) = await Self.timedPerform(job, context)
         }
@@ -215,22 +218,26 @@ package struct JobRunner: Sendable {
     }
 
     /// Runs `perform` with a sibling task renewing the lease, and returns
-    /// what `perform` threw and how long `perform` alone took (stopping the
-    /// heartbeat is not counted). The heartbeat is cancelled and awaited before
+    /// what `perform` threw, how long `perform` alone took (stopping the
+    /// heartbeat is not counted) and whether the claim was still held when it
+    /// returned. That is asked before the heartbeat is stopped: a renewal in
+    /// progress can outlast shutdown's grace, and the worker would release a
+    /// job that had already finished (#621). The heartbeat is cancelled and awaited before
     /// this returns, so it cannot race the outcome write (a renewal landing
     /// after the success delete would warn of a lease that was not lost).
     private func performWithHeartbeat(
         _ job: any Job, _ context: JobContext, record: JobRecord, claim: ObjectID,
         supervision: JobSupervision, logger: Logger
-    ) async -> (thrown: (any Error)?, elapsed: Duration) {
+    ) async -> (thrown: (any Error)?, elapsed: Duration, held: Bool) {
         await withTaskGroup(of: Void.self) { group in
             group.addTask {
                 await heartbeat(record: record, claim: claim, supervision: supervision, logger: logger)
             }
             let outcome = await Self.timedPerform(job, context)
+            let held = supervision.stillHeld()
             group.cancelAll()
             await group.waitForAll()
-            return outcome
+            return (outcome.thrown, outcome.elapsed, held)
         }
     }
 
