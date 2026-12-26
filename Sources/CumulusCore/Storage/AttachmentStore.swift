@@ -18,7 +18,7 @@ import Vapor
 /// service, Disk, and no `blobs` collection; a public file is sniffed and
 /// must be a raster image; a private file has a type of its own
 /// (``PrivateAttachment``) and no URL; and attaching to a model is the
-/// explicit `attach(_:to:of:save:)` call (CumulusData), not a callback.
+/// explicit `attach(_:to:of:on:save:)` call (CumulusData), not a callback.
 ///
 /// ```swift
 /// // configure.swift
@@ -143,7 +143,7 @@ public struct AttachmentStore: Sendable {
     /// upload)`. The type is sniffed from the bytes (``AcceptedTypes/images``):
     /// the client's filename and declared type play no part, and more than
     /// 40 megapixels is refused before anything is written. A model field is
-    /// usually set through `attach(_:to:of:save:)` instead, which turns a
+    /// usually set through `attach(_:to:of:on:save:)` instead, which turns a
     /// refusal into a field error.
     public func store(_ file: UploadedFile, accepting: AcceptedTypes) async throws -> Attachment {
         let layout = try layout()

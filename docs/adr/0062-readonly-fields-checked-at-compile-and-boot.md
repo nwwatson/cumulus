@@ -1,6 +1,7 @@
 # 0062 — `readonlyFields` is checked by `@Model` at compile time and resolved at boot
 
 **Status:** accepted · 2026-12-12 · amends 0061 decision 1 and "What it touches"
+· amended by 0094 (a path into an embedded value is accepted; every `Attachment?` must be listed)
 
 Issue #376. Found in the post-merge review of #374 (ADR 0061).
 

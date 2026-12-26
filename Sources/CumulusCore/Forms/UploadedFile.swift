@@ -9,7 +9,7 @@ import Foundation
 /// field can never receive one. Its bytes are not readable from app code;
 /// they wait in a spool file that the request removes when it ends, unless
 /// `req.attachments.store(_:accepting:)`, `storePrivate(_:)` or
-/// `attach(_:to:of:save:)` has moved it into storage.
+/// `attach(_:to:of:on:save:)` has moved it into storage.
 ///
 /// ```swift
 /// struct ProfileDraft: Decodable, Sendable {

@@ -74,7 +74,7 @@ public typealias ObjectID = ObjectId
 @attached(
     extension, conformances: Model,
     names: named(collection), named(CodingKeys), named(init(from:)), named(encode(to:)),
-    named(fieldPath), named(readonlyFields), named(stampTimestamps)
+    named(fieldKeyPaths), named(fieldPath), named(readonlyFields), named(stampTimestamps)
 )
 public macro Model(_ collection: String) = #externalMacro(module: "CumulusDataMacros", type: "ModelMacro")
 

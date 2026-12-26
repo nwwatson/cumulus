@@ -21,6 +21,8 @@ private struct ProbePost {
     var title: String
     var featuredImage: CumulusCore.Attachment?
 
+    static var readonlyFields: [PartialKeyPath<ProbePost>] { [\.featuredImage] }
+
     static var validations: [ValidationRule<ProbePost>] {
         [.presence(\.title)]
     }
@@ -63,7 +65,7 @@ private struct ProbeUploadsController: Controller {
     func create(_ req: Request) async throws -> FormOutcome {
         let draft = try req.form(ProbeUploadDraft.self)
         var post = ProbePost(id: ObjectID(), title: draft.title, featuredImage: nil)
-        try await req.attachments.attach(draft.image, to: \.featuredImage, of: &post) {
+        try await req.attachments.attach(draft.image, to: \.featuredImage, of: &post, on: req.db) {
             try await $0.create(on: req.db)
         }
         return .redirect(to: ProbeUploadRoutes.posts.path())
@@ -121,7 +123,7 @@ struct AttachmentIntegrationTests {
             let store = app.cumulus.attachments
             var post = ProbePost(id: ObjectID(), title: "Post", featuredImage: nil)
             try await store.attach(
-                try spooledUpload(TestImages.png, under: root), to: \.featuredImage, of: &post
+                try spooledUpload(TestImages.png, under: root), to: \.featuredImage, of: &post, on: db
             ) {
                 try await $0.create(on: db)
             }
@@ -129,7 +131,7 @@ struct AttachmentIntegrationTests {
             #expect(try await ProbePost.find(\.id, post.id, on: db).featuredImage == old)
 
             try await store.attach(
-                try spooledUpload(TestImages.jpeg, under: root), to: \.featuredImage, of: &post
+                try spooledUpload(TestImages.jpeg, under: root), to: \.featuredImage, of: &post, on: db
             ) {
                 #expect(await store.exists(old), "the old file went before the save")
                 try await $0.save(on: db)
@@ -153,7 +155,7 @@ struct AttachmentIntegrationTests {
             let store = app.cumulus.attachments
             var post = ProbePost(id: ObjectID(), title: "Post", featuredImage: nil)
             try await store.attach(
-                try spooledUpload(TestImages.png, under: root), to: \.featuredImage, of: &post
+                try spooledUpload(TestImages.png, under: root), to: \.featuredImage, of: &post, on: db
             ) {
                 try await $0.create(on: db)
             }
@@ -162,7 +164,7 @@ struct AttachmentIntegrationTests {
             post.title = ""
             await #expect(throws: ValidationFailed<ProbePost>.self) {
                 try await store.attach(
-                    try spooledUpload(TestImages.gif, under: root), to: \.featuredImage, of: &post
+                    try spooledUpload(TestImages.gif, under: root), to: \.featuredImage, of: &post, on: db
                 ) {
                     try await $0.save(on: db)
                 }
@@ -176,7 +178,7 @@ struct AttachmentIntegrationTests {
             var fresh = ProbePost(id: ObjectID(), title: "", featuredImage: nil)
             await #expect(throws: ValidationFailed<ProbePost>.self) {
                 try await store.attach(
-                    try spooledUpload(TestImages.gif, under: root), to: \.featuredImage, of: &fresh
+                    try spooledUpload(TestImages.gif, under: root), to: \.featuredImage, of: &fresh, on: db
                 ) {
                     try await $0.create(on: db)
                 }
@@ -197,7 +199,7 @@ struct AttachmentIntegrationTests {
             try app.cumulus.attachments.configure(root: file + "/storage/")
             var post = ProbePost(id: ObjectID(), title: "Post", featuredImage: nil)
             do {
-                try await app.cumulus.attachments.attach(upload, to: \.featuredImage, of: &post) {
+                try await app.cumulus.attachments.attach(upload, to: \.featuredImage, of: &post, on: db) {
                     try await $0.create(on: db)
                 }
                 Issue.record("attached under a regular file")

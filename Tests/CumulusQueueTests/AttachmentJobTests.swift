@@ -17,6 +17,8 @@ private struct JobExport {
     var id: ObjectID
     var file: PrivateAttachment?
     var cover: CumulusCore.Attachment?
+
+    static var readonlyFields: [PartialKeyPath<JobExport>] { [\.cover] }
 }
 
 /// Builds an export's bytes and stores them, as Prose's export job does.
@@ -28,9 +30,11 @@ private struct BuildExportJob: Job {
         let attachments = job.application.cumulus.attachments
         export.file = try await attachments.storePrivate(
             Data("PK\u{3}\u{4} export".utf8), filename: "export.zip", contentType: .zip)
-        export.cover = try await attachments.store(
+        let cover = try await attachments.store(
             Data(TestImages.png), filename: "cover.png", accepting: .images)
-        try await export.save(on: job.db)
+        try await attachments.attach(cover, to: \.cover, of: &export, on: job.db) {
+            try await $0.save(on: job.db)
+        }
     }
 }
 

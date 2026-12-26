@@ -24,7 +24,7 @@ struct EmbeddedMacro: ExtensionMacro {
             properties.codingKeys(idKey: nil),
             properties.initFromDecoder(idKey: nil, in: context),
             properties.encodeToEncoder,
-            properties.fieldKeyPaths(type: typeName),
+            properties.fieldKeyPaths(type: typeName, idKey: nil),
             properties.fieldPath(type: typeName, idKey: nil),
         ]
         // The compiler passes `protocols` empty when the struct already

@@ -96,4 +96,5 @@ sessions append here before implementation begins.
 - [0091 — `AttachmentStore.read(_:)`: app code reads a public attachment's bytes, `nil` when the file is missing](0091-attachment-store-read.md)
 - [0092 — Private files from an `UploadedFile`, and `serve(_:)` plays video and audio and opens PDFs in the browser; `download(_:)` answers ranges too (amended 2026-12-24)](0092-store-an-upload-privately.md)
 - [0093 — The sanitizer keeps `s` and `u` in rich text](0093-sanitizer-keeps-s-and-u.md)
+- [0094 — `attach` writes the image itself, and every `Attachment` field is in `readonlyFields`](0094-attach-writes-the-image.md)
 - [0096 — `String.parameterized` spells accented letters in ASCII, and keeps `_` a separator](0096-parameterized-transliterates.md)

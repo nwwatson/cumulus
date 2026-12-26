@@ -14,6 +14,7 @@ struct Post: Model {
     var title: String
     var createdAt: Date
     var confirmedAt: Date?
+    static var fieldKeyPaths: [PartialKeyPath<Post>] { [] }
     static func fieldPath(_ keyPath: PartialKeyPath<Post>) -> FieldPath? {
         switch keyPath {
         case \Post.id: "_id"

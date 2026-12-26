@@ -67,6 +67,14 @@ struct ModelMacroExpansionTests {
                     try c.encode(self.position, forKey: .position)
                 }
 
+                static var fieldKeyPaths: [PartialKeyPath<Category>] {
+                    var paths: [PartialKeyPath<Category>] = [\\Category.id, \\Category.name, \\Category.slug, \\Category.description, \\Category.position]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Category.name)
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Category.slug)
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Category.position)
+                    return paths
+                }
+
                 static func fieldPath(_ keyPath: PartialKeyPath<Category>) -> CumulusData.FieldPath? {
                     if keyPath == \\Category.id {
                         return "_id"
@@ -144,6 +152,10 @@ struct ModelMacroExpansionTests {
                     try c.encode(self.id, forKey: .id)
                 }
 
+                public static var fieldKeyPaths: [PartialKeyPath<Tag>] {
+                    return [\\Tag.id]
+                }
+
                 public static func fieldPath(_ keyPath: PartialKeyPath<Tag>) -> CumulusData.FieldPath? {
                     if keyPath == \\Tag.id {
                         return "_id"
@@ -200,6 +212,12 @@ struct ModelMacroExpansionTests {
                     var c = encoder.container(keyedBy: CodingKeys.self)
                     try c.encode(self.id, forKey: .id)
                     try c.encode(self.value, forKey: .value)
+                }
+
+                static var fieldKeyPaths: [PartialKeyPath<Key>] {
+                    var paths: [PartialKeyPath<Key>] = [\\Key.id, \\Key.value]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Key.value)
+                    return paths
                 }
 
                 static func fieldPath(_ keyPath: PartialKeyPath<Key>) -> CumulusData.FieldPath? {
@@ -279,6 +297,10 @@ struct ModelMacroExpansionTests {
                     try c.encodeIfPresent(self.subtitle, forKey: .subtitle)
                     try c.encodeIfPresent(self.summary, forKey: .summary)
                     try c.encode(self.tagIDs, forKey: .tagIDs)
+                }
+
+                static var fieldKeyPaths: [PartialKeyPath<Page>] {
+                    return [\\Page.id, \\Page.subtitle, \\Page.summary, \\Page.tagIDs]
                 }
 
                 static func fieldPath(_ keyPath: PartialKeyPath<Page>) -> CumulusData.FieldPath? {
@@ -366,6 +388,12 @@ struct ModelMacroExpansionTests {
                     try c.encode(self.title, forKey: .title)
                 }
 
+                static var fieldKeyPaths: [PartialKeyPath<Post>] {
+                    var paths: [PartialKeyPath<Post>] = [\\Post.id, \\Post.title]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Post.title)
+                    return paths
+                }
+
                 static func fieldPath(_ keyPath: PartialKeyPath<Post>) -> CumulusData.FieldPath? {
                     if keyPath == \\Post.id {
                         return "_id"
@@ -433,6 +461,12 @@ struct ModelMacroExpansionTests {
                     var c = encoder.container(keyedBy: CodingKeys.self)
                     try c.encode(self.id, forKey: .id)
                     try c.encode(self.c, forKey: .c)
+                }
+
+                static var fieldKeyPaths: [PartialKeyPath<Thing>] {
+                    var paths: [PartialKeyPath<Thing>] = [\\Thing.id, \\Thing.c]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Thing.c)
+                    return paths
                 }
 
                 static func fieldPath(_ keyPath: PartialKeyPath<Thing>) -> CumulusData.FieldPath? {
@@ -521,6 +555,14 @@ struct ModelMacroExpansionTests {
                     try c.encodeIfPresent(self.w, forKey: .w)
                 }
 
+                static var fieldKeyPaths: [PartialKeyPath<Settings>] {
+                    var paths: [PartialKeyPath<Settings>] = [\\Settings.id, \\Settings.x, \\Settings.y, \\Settings.z, \\Settings.w]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Settings.x)
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Settings.y)
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Settings.z)
+                    return paths
+                }
+
                 static func fieldPath(_ keyPath: PartialKeyPath<Settings>) -> CumulusData.FieldPath? {
                     if keyPath == \\Settings.id {
                         return "_id"
@@ -607,6 +649,13 @@ struct ModelMacroExpansionTests {
                     try c.encode(self.id, forKey: .id)
                     try c.encode(self.x, forKey: .x)
                     try c.encode(self.y, forKey: .y)
+                }
+
+                static var fieldKeyPaths: [PartialKeyPath<Shadowed>] {
+                    var paths: [PartialKeyPath<Shadowed>] = [\\Shadowed.id, \\Shadowed.x, \\Shadowed.y]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Shadowed.x)
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Shadowed.y)
+                    return paths
                 }
 
                 static func fieldPath(_ keyPath: PartialKeyPath<Shadowed>) -> CumulusData.FieldPath? {
@@ -698,6 +747,12 @@ struct ModelMacroExpansionTests {
                     try c.encode(self.k, forKey: .k)
                 }
 
+                static var fieldKeyPaths: [PartialKeyPath<Outer.M>] {
+                    var paths: [PartialKeyPath<Outer.M>] = [\\Outer.M.id, \\Outer.M.k]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Outer.M.k)
+                    return paths
+                }
+
                 static func fieldPath(_ keyPath: PartialKeyPath<Outer.M>) -> CumulusData.FieldPath? {
                     if keyPath == \\Outer.M.id {
                         return "_id"
@@ -768,6 +823,13 @@ struct ModelMacroExpansionTests {
                     try c.encode(self.id, forKey: .id)
                     try c.encode(self.createdAt, forKey: .createdAt)
                     try c.encode(self.updatedAt, forKey: .updatedAt)
+                }
+
+                static var fieldKeyPaths: [PartialKeyPath<Post>] {
+                    var paths: [PartialKeyPath<Post>] = [\\Post.id, \\Post.createdAt, \\Post.updatedAt]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Post.createdAt)
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Post.updatedAt)
+                    return paths
                 }
 
                 static func fieldPath(_ keyPath: PartialKeyPath<Post>) -> CumulusData.FieldPath? {
@@ -852,6 +914,12 @@ struct ModelMacroExpansionTests {
                     try c.encode(self.createdAt, forKey: .createdAt)
                 }
 
+                static var fieldKeyPaths: [PartialKeyPath<Note>] {
+                    var paths: [PartialKeyPath<Note>] = [\\Note.id, \\Note.createdAt]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Note.createdAt)
+                    return paths
+                }
+
                 static func fieldPath(_ keyPath: PartialKeyPath<Note>) -> CumulusData.FieldPath? {
                     if keyPath == \\Note.id {
                         return "_id"
@@ -927,6 +995,12 @@ struct ModelMacroExpansionTests {
                     try c.encode(self.updatedAt, forKey: .updatedAt)
                 }
 
+                static var fieldKeyPaths: [PartialKeyPath<Note>] {
+                    var paths: [PartialKeyPath<Note>] = [\\Note.id, \\Note.updatedAt]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Note.updatedAt)
+                    return paths
+                }
+
                 static func fieldPath(_ keyPath: PartialKeyPath<Note>) -> CumulusData.FieldPath? {
                     if keyPath == \\Note.id {
                         return "_id"
@@ -1000,6 +1074,12 @@ struct ModelMacroExpansionTests {
                     var c = encoder.container(keyedBy: CodingKeys.self)
                     try c.encode(self.id, forKey: .id)
                     try c.encode(self.updatedAt, forKey: .updatedAt)
+                }
+
+                public static var fieldKeyPaths: [PartialKeyPath<Post>] {
+                    var paths: [PartialKeyPath<Post>] = [\\Post.id, \\Post.updatedAt]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Post.updatedAt)
+                    return paths
                 }
 
                 public static func fieldPath(_ keyPath: PartialKeyPath<Post>) -> CumulusData.FieldPath? {
@@ -1085,6 +1165,12 @@ struct ModelMacroExpansionTests {
                     try c.encode(self.updatedAt, forKey: .updatedAt)
                 }
 
+                static var fieldKeyPaths: [PartialKeyPath<Note>] {
+                    var paths: [PartialKeyPath<Note>] = [\\Note.id, \\Note.createdAt, \\Note.updatedAt]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Note.updatedAt)
+                    return paths
+                }
+
                 static func fieldPath(_ keyPath: PartialKeyPath<Note>) -> CumulusData.FieldPath? {
                     if keyPath == \\Note.id {
                         return "_id"
@@ -1150,6 +1236,12 @@ struct ModelMacroExpansionTests {
                     var c = encoder.container(keyedBy: CodingKeys.self)
                     try c.encode(self.id, forKey: .id)
                     try c.encode(self.createdAt, forKey: .createdAt)
+                }
+
+                static var fieldKeyPaths: [PartialKeyPath<Note>] {
+                    var paths: [PartialKeyPath<Note>] = [\\Note.id, \\Note.createdAt]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Note.createdAt)
+                    return paths
                 }
 
                 static func fieldPath(_ keyPath: PartialKeyPath<Note>) -> CumulusData.FieldPath? {
@@ -1235,6 +1327,13 @@ struct ModelMacroExpansionTests {
                     try c.encode(self.id, forKey: .id)
                     try c.encode(self.createdAt, forKey: .createdAt)
                     try c.encode(self.updatedAt, forKey: .updatedAt)
+                }
+
+                static var fieldKeyPaths: [PartialKeyPath<Outer.M>] {
+                    var paths: [PartialKeyPath<Outer.M>] = [\\Outer.M.id, \\Outer.M.createdAt, \\Outer.M.updatedAt]
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Outer.M.createdAt)
+                    paths += CumulusData._cumulusEmbeddedKeyPaths(through: \\Outer.M.updatedAt)
+                    return paths
                 }
 
                 static func fieldPath(_ keyPath: PartialKeyPath<Outer.M>) -> CumulusData.FieldPath? {
@@ -1332,6 +1431,10 @@ struct ModelMacroExpansionTests {
                     try c.encode(self.id, forKey: .id)
                 }
 
+                static var fieldKeyPaths: [PartialKeyPath<Post>] {
+                    return [\\Post.id]
+                }
+
                 static func fieldPath(_ keyPath: PartialKeyPath<Post>) -> CumulusData.FieldPath? {
                     if keyPath == \\Post.id {
                         return "_id"
@@ -1393,6 +1496,10 @@ struct ModelMacroExpansionTests {
                 func encode(to encoder: any Encoder) throws {
                     var c = encoder.container(keyedBy: CodingKeys.self)
                     try c.encode(self.id, forKey: .id)
+                }
+
+                static var fieldKeyPaths: [PartialKeyPath<Outer.M>] {
+                    return [\\Outer.M.id]
                 }
 
                 static func fieldPath(_ keyPath: PartialKeyPath<Outer.M>) -> CumulusData.FieldPath? {

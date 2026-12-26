@@ -14,6 +14,7 @@ struct Post: Model {
     var id: ObjectID
     var title: String
     var publishedAt: Date?
+    static var fieldKeyPaths: [PartialKeyPath<Post>] { [] }
     static func fieldPath(_ keyPath: PartialKeyPath<Post>) -> FieldPath? {
         keyPath == \Post.id
             ? "_id" : keyPath == \Post.title ? "title" : keyPath == \Post.publishedAt ? "publishedAt" : nil

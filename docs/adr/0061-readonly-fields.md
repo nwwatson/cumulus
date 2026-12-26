@@ -1,6 +1,7 @@
 # 0061 — `readonlyFields`: fields `save` never writes, so a conditional `updateAll` owns them
 
 **Status:** accepted · 2026-12-12 · amends 0026 decision 7 · amended by 0062
+and 0094 (a field inside an embedded value can be listed)
 
 Issue #366. Found reviewing the #312 port (prose-swift#23).
 

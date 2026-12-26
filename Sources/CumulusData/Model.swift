@@ -80,8 +80,14 @@ public protocol Model: Codable, Sendable {
     /// extension or a constrained extension, compile and are silently
     /// unused. `create(on:)` and `insert(on:)` still write them, and
     /// `updateAll` writes whatever it names. After a save the value on `self`
-    /// is what it carried, not what is stored. Each KeyPath must name a
-    /// top-level stored field other than `id`. Anything else stops the app
+    /// is what it carried, not what is stored.
+    ///
+    /// Every `Attachment?` field must be listed, so a stale save cannot
+    /// write back an image an upload has purged; `attach` writes it instead
+    /// (ADR 0094). Each KeyPath must name a stored field other than `id`,
+    /// at the top level or inside an `@Embedded` value
+    /// (`\.email.headerLogo`), and none may lie inside another. An unlisted
+    /// `Attachment?` or any other KeyPath stops the app
     /// when the model is registered in `app.cumulus.models`, `db prepare`
     /// reports it as an error, and a model that is not registered traps at
     /// its first save; a debug build prints the message, a release build
@@ -90,6 +96,11 @@ public protocol Model: Codable, Sendable {
     /// ADR 0062): assigning the field is not an error, and the list is
     /// KeyPaths checked by the compiler and at boot rather than symbols.
     static var readonlyFields: [PartialKeyPath<Self>] { get }
+
+    /// Every KeyPath `fieldPath(_:)` resolves, an `@Embedded` value's own
+    /// included. `@Model` generates it; the check that every `Attachment?`
+    /// is in `readonlyFields` walks it (ADR 0094 §1).
+    static var fieldKeyPaths: [PartialKeyPath<Self>] { get }
 
     /// Sets `createdAt` (only when `creating`) and `updatedAt` to `now`;
     /// called by `create(on:)` and `save(on:)` just before they write, never

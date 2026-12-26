@@ -35,6 +35,7 @@ struct ModelMacro: ExtensionMacro {
             properties.codingKeys(idKey: "_id"),
             properties.initFromDecoder(idKey: "_id", in: context),
             properties.encodeToEncoder,
+            properties.fieldKeyPaths(type: typeName, idKey: "_id"),
             properties.fieldPath(type: typeName, idKey: "_id"),
         ]
         if readonly == .absent {

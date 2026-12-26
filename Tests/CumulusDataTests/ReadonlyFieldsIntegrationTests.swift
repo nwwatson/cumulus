@@ -239,7 +239,15 @@ private struct Kiln {
     var id: ObjectID
     var glaze: Glaze
 
-    static var readonlyFields: [PartialKeyPath<Kiln>] { [\.glaze.colour] }
+    static var readonlyFields: [PartialKeyPath<Kiln>] { [\.glaze, \.glaze.colour] }
+}
+
+@Model("readonly_nested_probe")
+private struct Oven {
+    var id: ObjectID
+    var glaze: Glaze
+
+    static var readonlyFields: [PartialKeyPath<Oven>] { [\.glaze.colour] }
 }
 
 @Model("readonly_id_probe")
@@ -268,7 +276,7 @@ struct ReadonlyFieldsTrapTests {
     func problems() throws {
         let kiln = try #require(Kiln.readonlyFieldsProblem)
         #expect(kiln.hasPrefix("Kiln.readonlyFields: "))
-        #expect(kiln.contains("is glaze.colour, which is not a top-level stored field"))
+        #expect(kiln.contains("is glaze.colour, which overlaps glaze"))
         let shelf = try #require(Shelf.readonlyFieldsProblem)
         #expect(shelf.hasPrefix("Shelf.readonlyFields: "))
         #expect(shelf.contains("is _id, which save never changes"))
@@ -276,17 +284,20 @@ struct ReadonlyFieldsTrapTests {
         #expect(rack.hasPrefix("Rack.readonlyFields: "))
         #expect(rack.contains("is not a stored field of"))
         #expect(Claimable.readonlyFieldsProblem == nil)
+        // A path inside an embedded value is one `save` can keep (ADR 0094).
+        #expect(Oven.readonlyFieldsProblem == nil)
+        #expect(Oven.readonlyFieldNames == ["glaze.colour"])
     }
 
-    @Test("a path into an embedded value traps")
-    func embeddedPathTraps() async throws {
+    @Test("a field listed beside the embedded value it lies in traps")
+    func overlappingPathTraps() async throws {
         let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
             _ = Kiln.readonlyFieldNames
         }
         #if DEBUG
             let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
             #expect(stderr.contains("Kiln.readonlyFields: "))
-            #expect(stderr.contains("is glaze.colour, which is not a top-level stored field"))
+            #expect(stderr.contains("is glaze.colour, which overlaps glaze"))
         #else
             _ = result
         #endif

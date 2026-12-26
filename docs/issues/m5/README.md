@@ -508,7 +508,7 @@ Already folded into the facts above and into the drafts:
 - [x] #608 — Port: expand body attachments in the admin newsletter preview, API `content_html` and ActivityPub (follow-up from #546) — nwwatson/prose-swift#84
 - [x] #623 — Port: federate an ActivityPub Update when only a body attachment changes (follow-up from #608's plan) — nwwatson/prose-swift#90
 - [x] #629 — Port: write Action Text's `[caption or filename]` marker for body attachments in `PlainText` (follow-up from #623's plan) — nwwatson/prose-swift#100
-- [ ] #554 — Attachments: a stale whole-document save can write back an image an upload just purged (the ADR 0069 sample; found in #450's review; `defaultOGImage`, `email.headerLogo`, `Identity.avatar`)
+- [x] #554 — Attachments: a stale whole-document save can write back an image an upload just purged (the ADR 0069 sample; found in #450's review; `defaultOGImage`, `email.headerLogo`, `Identity.avatar`) — ADR 0094
 - [x] #255 — the Lexxy editor (after 10, 16, 25) — ADRs 0092, 0093; nwwatson/prose-swift#91, nwwatson/prose-swift#93, nwwatson/prose-swift#97
 - [x] #567 — Gap: CumulusTesting clears `RateLimit` windows and sets its clock (`app.cumulus.rateLimits`; found planning #463; blocks #463 and #464) — ADR 0090
 - [x] #591 — Gap: `AttachmentStore.read(_:)` reads a public attachment's bytes (found planning #470; blocks #470) — ADR 0091

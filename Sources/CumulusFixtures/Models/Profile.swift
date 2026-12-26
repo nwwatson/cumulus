@@ -12,6 +12,8 @@ struct Profile {
     var name: String
     var avatar: Attachment?
 
+    static var readonlyFields: [PartialKeyPath<Profile>] { [\.avatar] }
+
     static var validations: [ValidationRule<Profile>] {
         [.presence(\.name)]
     }
