@@ -1,0 +1,13 @@
+:root { color-scheme: light dark; --line: light-dark(#ddd, #3a3d42); --panel: light-dark(#f6f7f9, #1d2024); }
+body { font: 17px/1.6 system-ui, sans-serif; margin: 0 auto; max-width: 44rem; padding: 1rem; }
+header { border-bottom: 1px solid var(--line); padding-bottom: .5rem; }
+pre { overflow-x: auto; background: var(--panel); border-radius: 6px; padding: 1rem; font: 14px/1.5 ui-monospace, monospace; margin: 0; }
+.sample { margin: 1rem 0; }
+.sample figcaption { font: 13px ui-monospace, monospace; margin-bottom: .25rem; }
+.k { color: light-dark(#a3158c, #ff7ab2); }
+.a, .e { color: light-dark(#8a4600, #ffa14f); }
+.t { color: light-dark(#3900a0, #d0a8ff); }
+.g { color: light-dark(#0b5c8a, #6bdfff); }
+.s { color: light-dark(#b3261e, #ff8170); }
+.n { color: light-dark(#1c00cf, #d9c97c); }
+.c { color: light-dark(#5d6c79, #92a1b1); }

@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# The guides site (M6, #560): the package in guides/, apart from the
+# framework's own (it depends on swift-markdown; the framework does not).
+#
+#   bin/guides check           what bin/check runs: lint, compile every sample,
+#                              test the generator, build the site
+#   bin/guides build [output]  build the site (default: guides/.build/site)
+#
+# When a sample does not compile, the last lines name the guides that show it:
+#   guide: guides/source/trial.md:12 shows Samples/Trial/Post.swift:9
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+guides() { swift run --package-path guides --skip-build guides "$@"; }
+
+case "${1:-}" in
+  check)
+    swift format lint --strict --recursive guides/Samples guides/Sources guides/Tests || {
+      echo "hint: swift format --in-place --recursive guides/Samples guides/Sources guides/Tests" >&2
+      exit 1
+    }
+    # The generator first: it has to exist to explain a sample that fails.
+    swift build --package-path guides --product guides
+    log="$(mktemp "${TMPDIR:-/tmp}/cumulus-guides.XXXXXX")"
+    trap 'rm -f "$log"' EXIT
+    status=0
+    swift build --package-path guides --build-tests 2>&1 | tee "$log" || status=$?
+    if [ "$status" -ne 0 ]; then
+      guides explain "$log" >&2 || true
+      exit "$status"
+    fi
+    swift test --package-path guides --skip-build
+    guides build
+    ;;
+  build)
+    swift build --package-path guides --product guides
+    shift
+    guides build "$@"
+    ;;
+  *)
+    echo "usage: bin/guides check | bin/guides build [output]" >&2
+    exit 1
+    ;;
+esac

@@ -1,0 +1,7 @@
+@template(post: Post)
+<article>
+  <h1>{ post.title }</h1>
+  @if post.featured {
+    <p class="badge">Featured</p>
+  }
+</article>

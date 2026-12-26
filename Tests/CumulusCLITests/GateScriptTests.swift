@@ -14,6 +14,11 @@ import Testing
         "build --build-tests",
         "test --skip-build",
         "test --skip-build --filter QueueSoakTests",
+        "format lint --strict --recursive guides/Samples guides/Sources guides/Tests",
+        "build --package-path guides --product guides",
+        "build --package-path guides --build-tests",
+        "test --package-path guides --skip-build",
+        "run --package-path guides --skip-build guides build",
     ]
 
     /// A throwaway repository holding a copy of `bin/check`.
@@ -35,8 +40,10 @@ import Testing
                 at: repo.appendingPathComponent("bin"), withIntermediateDirectories: true)
             try fileManager.createDirectory(at: stub, withIntermediateDirectories: true)
 
-            let source = repoRoot.appendingPathComponent("bin/check")
-            try fileManager.copyItem(at: source, to: repo.appendingPathComponent("bin/check"))
+            for script in ["bin/check", "bin/guides"] {
+                try fileManager.copyItem(
+                    at: repoRoot.appendingPathComponent(script), to: repo.appendingPathComponent(script))
+            }
             let swiftStub = stub.appendingPathComponent("swift")
             try await TestScript.write("#!/bin/sh\necho \"$@\" >> swiftlog\nexit 0\n", to: swiftStub)
 
@@ -319,7 +326,7 @@ import Testing
         var expectedCalls: [String] {
             switch self {
             case .mainTestStep: Array(GateScriptTests.fullGateCalls.prefix(3))
-            case .soakStepOnly, .proseSwiftSpelling: GateScriptTests.fullGateCalls
+            case .soakStepOnly, .proseSwiftSpelling: Array(GateScriptTests.fullGateCalls.prefix(4))
             }
         }
 

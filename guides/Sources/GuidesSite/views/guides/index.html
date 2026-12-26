@@ -1,0 +1,10 @@
+@template(guides: [Guide])
+@layout(Layouts.Guide(title: "All guides"))
+<main>
+  <h1>All guides</h1>
+  <ul>
+    @for guide in guides {
+      <li><a href="{ guide.slug }.html">{ guide.title }</a></li>
+    }
+  </ul>
+</main>
