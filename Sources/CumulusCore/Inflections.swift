@@ -1,3 +1,5 @@
+import Foundation
+
 /// String inflections used across generators, routing, and the ODM.
 /// Rails analogue: ActiveSupport::Inflector — deliberately tiny. Rules are
 /// added when a real Prose word breaks, never speculatively.
@@ -18,18 +20,37 @@ public enum Inflector {
 }
 
 extension String {
-    /// URL-safe slug: lowercased, non-alphanumerics collapsed to single dashes.
-    /// Rails analogue: String#parameterize.
+    /// URL-safe slug: accented Latin letters become their ASCII spelling
+    /// (`Café` → `cafe`, `Straße` → `strasse`), the rest is lowercased, and
+    /// every run of anything but ASCII letters and digits becomes one dash.
+    /// Letters outside the table (`日本語`, `Привет`) count as separators, so a
+    /// title made only of them gives `""`.
+    ///
+    /// Rails analogue: `String#parameterize`, with the same transliteration
+    /// table and the same result except for `_`: Rails keeps it, this makes it
+    /// a dash (`snake_case` → `snake-case`). ADR 0096.
     public var parameterized: String {
         var output = ""
         var lastWasDash = true  // suppress leading dash
-        for character in self.lowercased() {
-            if character.isASCII, character.isLetter || character.isNumber {
-                output.append(character)
+        func append(_ scalar: Unicode.Scalar) {
+            switch scalar {
+            case "a"..."z", "0"..."9":
+                output.unicodeScalars.append(scalar)
                 lastWasDash = false
-            } else if !lastWasDash {
-                output.append("-")
+            case "A"..."Z":
+                output.append(scalar.properties.lowercaseMapping)
+                lastWasDash = false
+            default:
+                if !lastWasDash { output.append("-") }
                 lastWasDash = true
+            }
+        }
+        // Composed first, so `e` + U+0301 finds the entry for `é`.
+        for scalar in precomposedStringWithCanonicalMapping.unicodeScalars {
+            if let ascii = Transliteration.table[scalar] {
+                ascii.unicodeScalars.forEach(append)
+            } else {
+                append(scalar)
             }
         }
         if output.hasSuffix("-") { output.removeLast() }
@@ -58,4 +79,46 @@ extension String {
     public func ifEmpty(then fallback: @autoclosure () -> String) -> String {
         isEmpty ? fallback() : self
     }
+}
+
+/// The ASCII spelling of accented Latin letters, for `String.parameterized`.
+/// Rails analogue: `I18n.transliterate`'s default approximations, all 195 of
+/// them, lowercased because a slug is.
+enum Transliteration {
+    static let table: [Unicode.Scalar: String] = {
+        let spellings = [
+            ("'n", "ŉ"),
+            ("a", "ÀÁÂÃÄÅàáâãäåĀāĂăĄą"),
+            ("ae", "Ææ"),
+            ("c", "ÇçĆćĈĉĊċČč"),
+            ("d", "ÐðĎďĐđ"),
+            ("e", "ÈÉÊËèéêëĒēĔĕĖėĘęĚě"),
+            ("g", "ĜĝĞğĠġĢģ"),
+            ("h", "ĤĥĦħ"),
+            ("i", "ÌÍÎÏìíîïĨĩĪīĬĭĮįİı"),
+            ("ij", "Ĳĳ"),
+            ("j", "Ĵĵ"),
+            ("k", "Ķķĸ"),
+            ("l", "ĹĺĻļĽľĿŀŁł"),
+            ("n", "ÑñŃńŅņŇň"),
+            ("ng", "Ŋŋ"),
+            ("o", "ÒÓÔÕÖØòóôõöøŌōŎŏŐőǪǫǬǭ"),
+            ("oe", "Œœ"),
+            ("r", "ŔŕŖŗŘř"),
+            ("s", "ŚśŜŝŞşŠš"),
+            ("ss", "ßẞ"),
+            ("t", "ŢţŤťŦŧ"),
+            ("th", "Þþ"),
+            ("u", "ÙÚÛÜùúûüŨũŪūŬŭŮůŰűŲų"),
+            ("w", "Ŵŵ"),
+            ("x", "×"),
+            ("y", "ÝýÿŶŷŸ"),
+            ("z", "ŹźŻżŽž"),
+        ]
+        var table: [Unicode.Scalar: String] = [:]
+        for (ascii, letters) in spellings {
+            for letter in letters.unicodeScalars { table[letter] = ascii }
+        }
+        return table
+    }()
 }
