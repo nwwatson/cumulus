@@ -507,7 +507,7 @@ Already folded into the facts above and into the drafts:
 - [x] #546 — Port: expand body attachments in pages, the feed and newsletter mail (follow-up from #450) — nwwatson/prose-swift#79
 - [x] #608 — Port: expand body attachments in the admin newsletter preview, API `content_html` and ActivityPub (follow-up from #546) — nwwatson/prose-swift#84
 - [x] #623 — Port: federate an ActivityPub Update when only a body attachment changes (follow-up from #608's plan) — nwwatson/prose-swift#90
-- [ ] #629 — Port: write Action Text's `[caption or filename]` marker for body attachments in `PlainText` (follow-up from #623's plan)
+- [x] #629 — Port: write Action Text's `[caption or filename]` marker for body attachments in `PlainText` (follow-up from #623's plan) — nwwatson/prose-swift#100
 - [ ] #554 — Attachments: a stale whole-document save can write back an image an upload just purged (the ADR 0069 sample; found in #450's review; `defaultOGImage`, `email.headerLogo`, `Identity.avatar`)
 - [x] #255 — the Lexxy editor (after 10, 16, 25) — ADRs 0092, 0093; nwwatson/prose-swift#91, nwwatson/prose-swift#93, nwwatson/prose-swift#97
 - [x] #567 — Gap: CumulusTesting clears `RateLimit` windows and sets its clock (`app.cumulus.rateLimits`; found planning #463; blocks #463 and #464) — ADR 0090
@@ -550,7 +550,7 @@ Already folded into the facts above and into the drafts:
 - [ ] prose-swift: send HSTS in production (follow-up from #477, owner decision 7) — nwwatson/prose-swift#80
 - [x] prose-swift: replace the app's `ClientIP` helper with `req.clientIP` (follow-up from #477, review item 7) — nwwatson/prose-swift#82, in nwwatson/prose-swift#92
 - [x] prose-swift: its macOS `bin/check` fails when MongoDB is unreachable (follow-up from #614) — nwwatson/prose-swift#85, in nwwatson/prose-swift#92
-- [ ] #478 (52-port-parity-inventory) — table, test and smoke run in nwwatson/prose-swift#94 (`docs/parity.md` there); open until #255 and #461 merge and their rows say "ported"
+- [x] #478 (52-port-parity-inventory) — table, test and smoke run in nwwatson/prose-swift#94 (`docs/parity.md` there); #461's rows in nwwatson/prose-swift#95, its pages in the smoke run in nwwatson/prose-swift#98
 - [x] #634 — Port: one failing scheduled post or newsletter must not stop the others in a run (found by #478; owner, 2026-12-23: fix in M5) — nwwatson/prose-swift#94
 - [x] #635 — Port: the comment form's Preview tab leaves the text box on screen (found by #478; owner, 2026-12-23: fix in M5) — nwwatson/prose-swift#94
 - [x] #636 — Port: autosave newsletters in the editor (found by #478; owner, 2026-12-23: fix in M5) — nwwatson/prose-swift#94
