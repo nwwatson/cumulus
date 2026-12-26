@@ -376,11 +376,11 @@ struct BroadcastsTests {
             _ = try AssetBuild.run(appRoot: root, path: "")
             try await withAssetsApp(
                 .production(), root: root,
-                configure: { app in try app.assets.configure(importmap: jsImportmap) }
+                configure: { app in try app.cumulus.assets.configure(importmap: jsImportmap) }
             ) { app in
                 try await app.asyncBoot()
                 // The importmap is configured and resolved: a page would get it.
-                #expect(app.assets.state?.importmapTags.value.isEmpty == false)
+                #expect(app.cumulus.assets.state?.importmapTags.value.isEmpty == false)
                 let recording = app.cumulus.streams.record(.alpha)
                 app.cumulus.streams.broadcast(to: .alpha, .replace("f", ContextProbe()))
                 let streams = try recording.received()

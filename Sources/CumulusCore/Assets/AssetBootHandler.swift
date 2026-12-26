@@ -34,14 +34,14 @@ package struct AssetBootHandler: LifecycleHandler {
         let manifest = try AssetManifest.read(from: url)
         let served = manifest.servedPaths()
         var importmapTags = SafeHTML(trusted: "")
-        if let importmap = application.assets.importmap {
+        if let importmap = application.cumulus.assets.importmap {
             let resolution = importmap.resolve(
                 logicalPaths: manifest.entries.keys, servedPath: { served[$0] ?? "/assets/" + $0 })
             if let problem = resolution.problems.first { throw problem }
             importmapTags = ImportmapTags.render(resolution)
         }
-        let previous = application.assets.state?.loads ?? 0
-        application.assets.state = AssetState(
+        let previous = application.cumulus.assets.state?.loads ?? 0
+        application.cumulus.assets.state = AssetState(
             paths: served, servedNames: Set(manifest.entries.values), loads: previous + 1,
             importmapTags: importmapTags)
     }

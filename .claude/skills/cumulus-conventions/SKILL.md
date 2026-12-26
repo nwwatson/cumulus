@@ -1023,12 +1023,12 @@ json: { error: }`, Rails 8 `rate_limit`.
   (`Sources/cumulus/Subprocess.swift`) or `ChildProcess.stop`; a bare
   `Process.waitUntilExit()` hangs on Linux.
 
-## Assets (CumulusAssets, ADR 0011)
+## Assets (CumulusAssets, ADR 0011 and ADR 0097)
 
 Decided in ADR 0011. #116 landed the digest, manifest, serving and
 `context.assetPath`; #117 landed the importmap, vendored JS and the Tailwind
-release build. Mount it with `try app.assets.configure(importmap: importmap)`
-(or `app.assets.configure()` for an app without JS) in `configure`, before
+release build. Mount it with `try app.cumulus.assets.configure(importmap: importmap)`
+(or `app.cumulus.assets.configure()` for an app without JS) in `configure`, before
 `FileMiddleware(…, cachePolicy: .noCache)`.
 
 - Layouts write the tags themselves and take only the path from the
@@ -1059,7 +1059,7 @@ release build. Mount it with `try app.assets.configure(importmap: importmap)`
   the manifest and serves logical paths `no-cache`; production serves
   digested files `immutable` for a year.
 - `CumulusAssets` is Foundation + `CumulusView` only; Vapor glue
-  (`app.assets`, middleware, the command) lives in `CumulusCore`. The
+  (`app.cumulus.assets`, middleware, the command) lives in `CumulusCore`. The
   digest is FNV-1a 64 on purpose — it is a cache-buster.
 
 ## Mail (CumulusMail, ADR 0042 and ADR 0043)

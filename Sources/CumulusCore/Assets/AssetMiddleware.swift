@@ -35,7 +35,7 @@ struct AssetMiddleware: AsyncMiddleware {
         else { return Response(status: .notFound) }
 
         let workingDirectory = request.application.directory.workingDirectory
-        if let state = request.application.assets.state {
+        if let state = request.application.cumulus.assets.state {
             guard state.servedNames.contains(name) else {
                 return notFound(
                     "asset \"\(name)\" is not in the manifest — run App assets build", request: request)

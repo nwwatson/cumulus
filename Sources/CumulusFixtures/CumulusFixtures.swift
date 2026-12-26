@@ -35,7 +35,7 @@ public enum CumulusFixtures {
         // The `/assets/` middleware and manifest (#116, ADR 0011), mounted as
         // the generated app mounts it; the layout links through
         // `context.assetPath`.
-        app.assets.configure()
+        app.cumulus.assets.configure()
         // Signed cookies and the form token (ADR 0029): `routes(_:)` refuses a
         // non-GET route without them. In testing it uses a fixed key.
         try app.cumulus.secrets.configure()

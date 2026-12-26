@@ -21,7 +21,7 @@ func configure(_ app: Application) async throws {
     // public/assets/ in production), resolves the importmap
     // (app/config/importmap.swift) and registers `App assets build`. It must
     // come before FileMiddleware, so /assets/ never reaches it.
-    try app.assets.configure(importmap: importmap)
+    try app.cumulus.assets.configure(importmap: importmap)
 
     // Lowercase `public/` is this app's convention (Rails' `public/`); Vapor's
     // `publicDirectory` would default to `Public/`, which only works on

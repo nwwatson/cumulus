@@ -293,7 +293,7 @@ public struct FormOutcome: AsyncResponseEncodable, Sendable {
     /// that returns `.stream` (no `Vary` is sent either way; ADR 0063
     /// decision 2, amended #487).
     private func streamResponse(_ streams: [TurboStream], for request: Request) throws -> Response {
-        let context = try request.application.assets.renderContext(
+        let context = try request.application.cumulus.assets.renderContext(
             for: request, csrfToken: request.signedCookies[FormToken.cookieName])
         var buffer = HTMLBuffer()
         for stream in streams {

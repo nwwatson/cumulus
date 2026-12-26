@@ -67,7 +67,7 @@ private func withBackApp(_ test: (Application) async throws -> Void) async throw
     try await withCookieApp(
         routes: BackRoutes.self,
         setup: { app in
-            app.assets.configure()
+            app.cumulus.assets.configure()
             addFormTokenPage(to: app)
         }, test)
 }

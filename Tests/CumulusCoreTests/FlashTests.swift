@@ -106,7 +106,7 @@ private func withFlashApp(_ test: (Application) async throws -> Void) async thro
     try await withCookieApp(
         routes: FlashRoutes.self,
         setup: { app in
-            app.assets.configure()
+            app.cumulus.assets.configure()
             addFormTokenPage(to: app)
         }, test)
 }

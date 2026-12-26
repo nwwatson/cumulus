@@ -102,7 +102,7 @@ private func withNoteApp(_ test: (Application, RouteLog) async throws -> Void) a
         routes: NoteRoutes.self,
         setup: { app in
             app.storage[AdminLogKey.self] = log
-            app.assets.configure()
+            app.cumulus.assets.configure()
             addFormTokenPage(to: app)
         }, { app in try await test(app, log) })
 }
