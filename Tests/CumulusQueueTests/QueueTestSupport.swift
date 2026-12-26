@@ -189,6 +189,50 @@ final class SteppingClock: Sendable {
     }
 }
 
+/// A clock fixed at `t0` whose next reading after ``hold()`` blocks its
+/// caller until ``letGo()``. The heartbeat reads the clock before each
+/// renewal, so a held reading is a renewal still in progress (#621). Only
+/// that one reading blocks. It holds a thread, so let go in a `defer`.
+final class HoldingClock: Sendable {
+    private struct State {
+        var armed = false
+        var readings = 0
+        var held = false
+    }
+
+    private let state = Mutex(State())
+    private let gate = DispatchSemaphore(value: 0)
+
+    /// How many readings have begun, the held one included.
+    var readings: Int { state.withLock { $0.readings } }
+
+    /// Whether a reading has been held (it stays `true` once let go).
+    var held: Bool { state.withLock { $0.held } }
+
+    func hold() {
+        state.withLock { $0.armed = true }
+    }
+
+    /// Lets the held reading, or the one still to come, return.
+    func letGo() {
+        gate.signal()
+    }
+
+    var now: @Sendable () -> Date {
+        {
+            let blocks = self.state.withLock { state in
+                state.readings += 1
+                guard state.armed else { return false }
+                state.armed = false
+                state.held = true
+                return true
+            }
+            if blocks { self.gate.wait() }
+            return t0
+        }
+    }
+}
+
 /// Polls `condition` every 10 ms until it holds, recording an issue and
 /// returning `false` when `within` passes first. Every wait in the worker
 /// suite is one of these.
