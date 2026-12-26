@@ -9,11 +9,13 @@ import Testing
 // conformance declares it.
 private struct Post: Model {
     var id = ObjectID()
+    static var fieldKeyPaths: [PartialKeyPath<Post>] { [] }
     static func fieldPath(_ keyPath: PartialKeyPath<Post>) -> FieldPath? { nil }
     static var readonlyFields: [PartialKeyPath<Post>] { [] }
 }
 private struct Category: Model {
     var id = ObjectID()
+    static var fieldKeyPaths: [PartialKeyPath<Category>] { [] }
     static func fieldPath(_ keyPath: PartialKeyPath<Category>) -> FieldPath? { nil }
     static var readonlyFields: [PartialKeyPath<Category>] { [] }
 }

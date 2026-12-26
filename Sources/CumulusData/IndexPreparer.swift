@@ -56,13 +56,14 @@ package struct IndexPreparer {
     /// `listIndexes` refused for another reason — is thrown.
     ///
     /// Before any of that, every model's `readonlyFields` is resolved: the
-    /// first KeyPath `save` could not leave alone throws
-    /// ``InvalidReadonlyFields`` before the server is touched (ADR 0062).
+    /// first KeyPath `save` could not leave alone, or the first `Attachment?`
+    /// field the list leaves out, throws ``InvalidReadonlyFields`` before the
+    /// server is touched (ADR 0062, ADR 0094).
     package static func prepare(
         models: [any Model.Type], on db: Database, options: IndexPrepareOptions
     ) async throws -> IndexReport {
         for model in models {
-            if let problem = model.readonlyFieldsProblem { throw InvalidReadonlyFields(message: problem) }
+            if let problem = model.registrationProblem { throw InvalidReadonlyFields(message: problem) }
         }
         var collections: [String] = []
         var declared: [String: [IndexDeclaration]] = [:]

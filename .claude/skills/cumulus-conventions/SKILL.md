@@ -435,9 +435,12 @@ CumulusData re-exports as that one name (ADR 0086). A target that applies the pl
   stored; `create`, `insert` and `updateAll` still write them. Any other
   spelling, or a static or instance declaration in a same-module extension,
   is a compile error; one in another module's extension, or a protocol or
-  constrained-extension default, is silently unused. A path that is not a
-  top-level stored field (embedded, computed, `\.id`) stops the app at
-  `app.cumulus.models = …`.
+  constrained-extension default, is silently unused. A field inside
+  an embedded value counts (`\.email.headerLogo`, ADR 0094). A computed
+  property, `\.id`, a path through an optional embedded value, or listing an
+  embedded value and a field inside it stops the app at
+  `app.cumulus.models = …`. So does an `Attachment?` field left out of the
+  list: every one belongs in it.
 - Validations (ADR 0030): `static var validations: [ValidationRule<Post>] {
   [.presence(\.title), .length(\.metaDescription, max: 160), .format(\.slug,
   Slug.format), .unique(\.slug), .custom { post, errors, write in … }] }`.
@@ -1171,20 +1174,29 @@ enum ImageVariant: AttachmentVariant {
 }
 
 @Model("posts")
-struct Post { var id: ObjectID; var title: String; var featuredImage: Attachment? }   // has_one_attached
+struct Post {
+    var id: ObjectID; var title: String
+    var featuredImage: Attachment?                                                    // has_one_attached
+    static var readonlyFields: [PartialKeyPath<Post>] { [\.featuredImage] }           // required (ADR 0094)
+}
 @Model("exports")
 struct Export { var id: ObjectID; var file: PrivateAttachment? }                    // no URL at all
 
 static let adminPosts = Resources(…).acceptingUploads(upTo: "10mb")   // the size cap is the route's
 
-// update: a refused file is a field error (422), the old file goes only after the save
+// update: a refused file is a field error (422). `attach` runs `save`, writes the field
+// by itself, then purges the file that write replaced
 do {
-    try await req.attachments.attach(draft.featuredImage, to: \.featuredImage, of: &post) {
+    try await req.attachments.attach(draft.featuredImage, to: \.featuredImage, of: &post, on: req.db) {
         try await $0.save(on: req.db)
     }
 } catch let failed as ValidationFailed<Post> {
     return .invalid(render(AdminPostsEdit(post: post, errors: failed.errors.fullMessages)))
 }
+// an image already in storage (`store(_:filename:accepting:)`) attaches the same way
+try await req.attachments.attach(image, to: \.featuredImage, of: &post, on: req.db) { try await $0.save(on: req.db) }
+// "Remove image": clears the stored field and removes its file, no save
+try await req.attachments.purge(\.featuredImage, of: &post, on: req.db)
 // destroy: purge explicitly after a removal
 if try await post.delete(on: req.db) { await req.attachments.purge(post.featuredImage) }
 

@@ -32,7 +32,8 @@ struct ProfilesController: Controller {
         var profile = existing ?? Profile(id: ObjectID(), name: "", avatar: nil)
         profile.name = draft.name
         do {
-            try await req.attachments.attach(draft.avatar, to: \.avatar, of: &profile) { profile in
+            try await req.attachments.attach(draft.avatar, to: \.avatar, of: &profile, on: req.db) {
+                profile in
                 if existing == nil {
                     try await profile.create(on: req.db)
                 } else {

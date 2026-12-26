@@ -3,7 +3,7 @@
 **Status:** accepted · 2026-12-15 · extends 0027
 (decision 3: multipart and a per-route body limit; decision 2: `_method`
 from multipart, closing #230) and 0029 decision 7 (the form token in a
-multipart body)
+multipart body) · decision 9 extended by 0094
 
 Issue #428. Implemented by #436 (draft 09, multipart), #437 (draft 10,
 storage and attachments) and #438 (draft 11, the libvips risk probe). First
@@ -164,7 +164,7 @@ extension Admin {
             let draft = try req.form(PostDraft.self)          // URL-encoded or multipart
             post.apply(draft)
             do {
-                try await req.attachments.attach(draft.featuredImage, to: \.featuredImage, of: &post) {
+                try await req.attachments.attach(draft.featuredImage, to: \.featuredImage, of: &post, on: req.db) {
                     try await $0.save(on: req.db)
                 }
             } catch let failed as ValidationFailed<Post> {   // a refused file is a field error too
@@ -694,6 +694,10 @@ extension AttachmentStore {
     public func purge(_ attachment: PrivateAttachment?) async
 }
 ```
+
+*Extended 2026-12-26 (ADR 0094, #554): `attach` takes `on:` and writes the
+field itself after `save`, the field must be in `readonlyFields`, and
+`attach` of a stored image and `purge(_:of:on:)` were added.*
 
 - A `nil` file runs `save` and touches nothing (an edit that leaves the
   input empty keeps the image).

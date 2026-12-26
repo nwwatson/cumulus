@@ -79,7 +79,8 @@ extension Model {
     /// The fields `readonlyFields` names are the exception: they keep their
     /// stored values, or stay absent, whatever the model carries, so a
     /// conditional `updateAll` claim survives a save of a copy read before
-    /// it (ADR 0061). The replacement is then one pipeline update, still a
+    /// it (ADR 0061), and an image an upload replaced is not written back
+    /// (ADR 0094). The replacement is then one pipeline update, still a
     /// single atomic write.
     ///
     /// In order: `beforeValidation(_:)`, the `validations`, `beforeSave(_:)`,
@@ -135,7 +136,7 @@ extension Model {
         self = stamped
     }
 
-    /// The top-level field names `readonlyFields` declares, or a trap with
+    /// The dotted field names `readonlyFields` declares, or a trap with
     /// ``readonlyFieldsProblem``'s message for a KeyPath that is not one
     /// (ADR 0061 §1, ADR 0062). A debug build prints the message; a release
     /// build stops without it (ADR 0021).
@@ -146,9 +147,9 @@ extension Model {
     }
 
     /// Why `readonlyFields` cannot be honoured — the first KeyPath that is
-    /// not a top-level stored field other than `id`, with a message naming
-    /// the model and `readonlyFields` — or `nil` when every one is. It never
-    /// traps: `app.cumulus.models` and `db prepare` check it at boot.
+    /// not a stored field other than `id`, or that overlaps another, with a
+    /// message naming the model and `readonlyFields` — or `nil` when there is
+    /// none. It never traps: `app.cumulus.models` and `db prepare` check it at boot.
     static var readonlyFieldsProblem: String? {
         resolvedReadonlyFields.problem
     }
@@ -168,10 +169,12 @@ extension Model {
             if path == "_id" {
                 return ([], "\(prefix) _id, which save never changes; remove it (ADR 0061 §1, ADR 0062)")
             }
-            if path.contains(".") {
+            // A dotted path always runs through non-optional `@Embedded`
+            // values: `fieldPath` resolves no other (ADR 0094 §2).
+            if let other = names.first(where: { path.hasPrefix($0 + ".") || $0.hasPrefix(path + ".") }) {
                 return (
                     [],
-                    "\(prefix) \(path), which is not a top-level stored field save can leave alone (ADR 0061 §1, ADR 0062)"
+                    "\(prefix) \(path), which overlaps \(other); list the outer field or the inner one, not both (ADR 0094)"
                 )
             }
             names.append(path)
@@ -182,20 +185,37 @@ extension Model {
     /// A one-stage update pipeline that replaces the document with `model`
     /// but keeps each of `fields` as stored (ADR 0061 §2): `$literal` stops a
     /// string starting with `$` from being read as a field path, and a stored
-    /// field that is absent stays absent.
+    /// field that is absent stays absent. A dotted field is kept inside its
+    /// embedded document, whose other keys are replaced (ADR 0094 §2).
     static func replacementKeeping(_ fields: [String], of model: Self) throws -> Document {
-        // The model's own value of each field is dropped first: a stored
-        // field that is absent resolves to nothing below, and must not fall
-        // back to what the model carries.
-        var encoded = try BSONEncoder().encode(model)
-        var kept = Document()
-        for field in fields {
-            encoded[field] = nil
-            kept[field] = "$\(field)"
-        }
-        let merge: Document = ["$mergeObjects": [["$literal": encoded] as Document, kept] as Document]
-        let pipeline: Document = [["$replaceWith": merge] as Document]
+        let encoded = try BSONEncoder().encode(model)
+        let paths = fields.map { $0.split(separator: ".").map(String.init)[...] }
+        let pipeline: Document = [["$replaceWith": merging(encoded, keeping: paths, under: "$")] as Document]
         return pipeline
+    }
+
+    /// The expression for `encoded` with each of `paths` taken from the
+    /// stored document, where `prefix` is the field path of `encoded`
+    /// itself (`$`, or `$email.`).
+    private static func merging(
+        _ encoded: Document, keeping paths: [ArraySlice<String>], under prefix: String
+    ) -> Document {
+        var literal = encoded
+        var kept = Document()
+        for key in Set(paths.compactMap(\.first)).sorted() {
+            // The model's own value is dropped first: a stored field that is
+            // absent resolves to nothing, and must not fall back to what the
+            // model carries.
+            literal[key] = nil
+            let inner = paths.filter { $0.first == key && $0.count > 1 }.map { $0.dropFirst() }
+            if inner.isEmpty {
+                kept[key] = prefix + key
+            } else {
+                let embedded = encoded[key] as? Document ?? Document()
+                kept[key] = merging(embedded, keeping: inner, under: prefix + key + ".")
+            }
+        }
+        return ["$mergeObjects": [["$literal": literal] as Document, kept] as Document]
     }
 
     /// Removes the stored document that has this model's `_id`, and reports

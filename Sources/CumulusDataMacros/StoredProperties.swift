@@ -298,11 +298,12 @@ struct StoredProperties {
             lines)
     }
 
-    /// `@Embedded`'s `fieldKeyPaths`: every direct path, then every path
-    /// composed through a nested `@Embedded` value.
-    func fieldKeyPaths(type: String) -> String {
+    /// `fieldKeyPaths`, for `@Embedded` and `@Model` (ADR 0094 §1): every
+    /// direct path, then every path composed through a nested `@Embedded`
+    /// value. `idKey` is as in ``fieldPath(type:idKey:)``.
+    func fieldKeyPaths(type: String, idKey: String?) -> String {
         let direct = "[" + properties.map { "\\\(type).\($0.name)" }.joined(separator: ", ") + "]"
-        let composed = composable(excludingID: false)
+        let composed = composable(excludingID: idKey != nil)
         var lines: [String]
         if composed.isEmpty {
             lines = ["return \(direct)"]

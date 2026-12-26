@@ -8,6 +8,7 @@ import CumulusData
 struct Post: Model {
     var id: ObjectID
     var title: String
+    static var fieldKeyPaths: [PartialKeyPath<Post>] { [] }
     static func fieldPath(_ keyPath: PartialKeyPath<Post>) -> FieldPath? {
         keyPath == \Post.id ? "_id" : keyPath == \Post.title ? "title" : nil
     }
@@ -17,6 +18,7 @@ struct Post: Model {
 struct Category: Model {
     var id: ObjectID
     var name: String
+    static var fieldKeyPaths: [PartialKeyPath<Category>] { [] }
     static func fieldPath(_ keyPath: PartialKeyPath<Category>) -> FieldPath? {
         keyPath == \Category.id ? "_id" : keyPath == \Category.name ? "name" : nil
     }
