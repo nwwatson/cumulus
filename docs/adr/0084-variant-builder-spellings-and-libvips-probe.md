@@ -142,6 +142,9 @@ volume (0082 decision 11).
 
 ## How the child runs
 
+*Replaced for the spawn and the wait by the 2026-12-24 amendment (#562):
+`posix_spawn` and `waitid`, not Foundation's `Process`.*
+
 Foundation's `Process`, created inside a checked continuation that its
 `terminationHandler` resumes (the shape `TestSubprocess` proves on both
 platforms), never `waitUntilExit()`. stdout goes to `/dev/null`, stderr to
@@ -495,3 +498,45 @@ could land in either.
   fake `vips --version` unlinks the original inside the development
   fallback's availability check (between a look and an open). Both failed
   before the fix (a broken body; a 500 with an `Abort.500` log line).
+
+## Amendment, 2026-12-24 (#562): the builder spawns with `posix_spawn`, not `Process`
+
+- **The fault is Foundation's.** On Linux `Process.run()` lists
+  `/proc/self/fd` to close every descriptor in the child
+  (`findMaximumOpenFromProcSelfFD`) and copies all 256 declared bytes of each
+  entry's `d_name`. The entries are shorter than that, so near the end of
+  `readdir`'s 32 KiB buffer the copy reads past it. 32 KiB holds about 1,365
+  entries of 24 bytes: a process with about 1,350 open descriptors reaches the
+  end, and it dies with `SIGSEGV` when the next page is not mapped.
+- **It is a production fault, not a test one.** Every open connection is a
+  descriptor. A busy server that builds a variant could lose the whole
+  process, not one request.
+- **Upstream.** Fixed by
+  [swift-corelibs-foundation#5472](https://github.com/swiftlang/swift-corelibs-foundation/pull/5472)
+  (merged 2026-05-19). On 2026-12-24 the fix is on `main` and
+  `release/6.5.x`, and not on `release/6.4.x`; 6.3.3 and 6.4.4 do not have it.
+- **Reproduced** in `swift:6.4-noble` (6.4.4) and `swift:6.2-noble` with a
+  small program: 1,400 open descriptors and 16 threads spawning `/bin/true`
+  through `Process`. With glibc's `M_MMAP_THRESHOLD` at 32768, which only
+  makes the page after the buffer likelier to be unmapped, it crashed in
+  every run, at the frame of the original report. With 200 descriptors and
+  the same setting it did not crash.
+- **Decision.** `ChildCommand` calls `posix_spawn` itself. The C library
+  closes the descriptors in the child (`posix_spawn_file_actions_addclosefrom_np`,
+  glibc 2.34 or later; `POSIX_SPAWN_CLOEXEC_DEFAULT` on macOS), so nothing
+  lists them. The child still gets a process group of its own. One thread per
+  child waits for it with `waitid(WNOWAIT)`, marks it exited, and only then
+  reaps it, so the timeout can no longer signal a reused pid.
+- **Cost.** glibc before 2.34 (Amazon Linux 2, Debian 11) cannot build
+  CumulusCore. The generated image is `noble`, glibc 2.39. musl has no such
+  action, so there a child keeps any descriptor opened without `O_CLOEXEC`.
+- **Not changed.** The CLI and the Tailwind build keep `Process`: they are
+  short-lived commands with few descriptors. The tests keep it too. SwiftPM
+  6.4 runs each test target in a process of its own, and on
+  `swift:6.4-noble` only `CumulusDataTests` gets high enough for the fault,
+  at a peak of 1,415 descriptors; the next is `CumulusQueueTests` at 1,032.
+  `CompileFailTests` spawns `swiftc` there, so that one target can still
+  crash on Linux before 6.5. It did not in any full run made for #562. The
+  crashes reported there came from the single 6.2 test process (1,380).
+- **Removal.** Once every supported toolchain is 6.5 or later, `ChildCommand`
+  may go back to `Process`; the 1,400-descriptor test says whether it can.

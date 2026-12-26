@@ -275,6 +275,11 @@ struct FakeVips {
 extension AttachmentStore {
     /// Points the variant builder at `fake` with `timeout`, `concurrency` and
     /// the slot wait and timeout memory settings, after `configure`.
+    ///
+    /// `--version` gets 30 s, not production's 5: when the fake starts too
+    /// slowly on a loaded host, `isAvailable()` remembers "no vips" for the
+    /// app's life, and every request then serves the original with a 200 and
+    /// never runs the fake (#604, as #557 at boot).
     func useFakeVips(
         _ fake: FakeVips, timeout: Duration = .seconds(30), concurrency: Int = 2,
         slotWait: Duration = .seconds(10), retryAfterTimeout: Duration = .seconds(600),
@@ -283,7 +288,7 @@ extension AttachmentStore {
         try useVariantBuilder(
             VariantBuilderSettings(
                 executable: .path(fake.path), timeout: timeout, concurrency: concurrency,
-                versionTimeout: .seconds(5), slotWait: slotWait, retryAfterTimeout: retryAfterTimeout,
+                versionTimeout: .seconds(30), slotWait: slotWait, retryAfterTimeout: retryAfterTimeout,
                 rememberedTimeouts: rememberedTimeouts))
     }
 }
