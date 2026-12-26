@@ -486,7 +486,7 @@ Already folded into the facts above and into the drafts:
 - [x] #441 (14-core-webhook-signature-verification)
 - [x] #442 (15-odm-encrypted-fields) — `EncryptedString` + `configureEncryption()` (ADR 0073)
 - [x] #443 (16-view-sanitizer-attachments-and-embeds)
-- [ ] #496 — prose-swift: PostSanitizerTests and README keep tables; `.post` names its attachment kinds (follow-up from #443)
+- [x] #496 — prose-swift: PostSanitizerTests and README keep tables; `.post` names its attachment kinds (follow-up from #443)
 - [x] #455 (28-port-traffic-and-growth-dashboards) — nwwatson/prose-swift#45
 - [x] #514 — Gap: `NestedResource` gains `show` (ADR 0064 decision 2), found planning #456 (before 29)
 - [x] #456 (29-port-admin-dashboard-and-post-dashboard) — nwwatson/prose-swift#50
@@ -547,7 +547,7 @@ Already folded into the facts above and into the drafts:
 - [x] #254 — `parameterized` spells accented letters in ASCII (into M5: changing it after launch could change live addresses; ADR 0096)
 - [x] #388 — fresh database answers 500 (blocks 51) (prose-swift#37; app-only, no framework gap: public pages fall back to the unsaved default settings)
 - [x] #477 (51-port-production-deploy) — nwwatson/prose-swift#81 (Kamal 2.12 + kamal-proxy v0.9.2, backups, restore drill, local rehearsal); the checks on the real host moved to #618 (owner, 2026-12-18)
-- [ ] prose-swift: send HSTS in production (follow-up from #477, owner decision 7) — nwwatson/prose-swift#80
+- [x] prose-swift: send HSTS in production (follow-up from #477, owner decision 7) — nwwatson/prose-swift#80, in nwwatson/prose-swift#101
 - [x] prose-swift: replace the app's `ClientIP` helper with `req.clientIP` (follow-up from #477, review item 7) — nwwatson/prose-swift#82, in nwwatson/prose-swift#92
 - [x] prose-swift: its macOS `bin/check` fails when MongoDB is unreachable (follow-up from #614) — nwwatson/prose-swift#85, in nwwatson/prose-swift#92
 - [x] #478 (52-port-parity-inventory) — table, test and smoke run in nwwatson/prose-swift#94 (`docs/parity.md` there); #461's rows in nwwatson/prose-swift#95, its pages in the smoke run in nwwatson/prose-swift#98
