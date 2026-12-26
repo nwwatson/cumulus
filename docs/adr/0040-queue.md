@@ -380,6 +380,28 @@ test that `db prepare` starts no worker.
   is stored `ready`, and the next claim runs it again. That is decision 4's
   at-least-once, not a new loss.
   `QueueSchedulerTests.scheduledJobReleasedAtShutdownRunsAgain` pins it.*
+  *Amended 2026-12-26 (#621): the runner takes its claim back from the
+  worker as soon as `perform` returns, before it stops the heartbeat. Until
+  now it did so after the heartbeat had stopped, so a grace that ended
+  during a heartbeat write released a job that had already finished. The
+  outcome is still written after the heartbeat stops, so a renewal cannot
+  race it. The worker empties its list of held jobs before it cancels any,
+  so a job whose claim was taken back in time returned before the worker
+  cancelled it, and its result can be trusted. A job that threw in time is
+  likewise a real failure: it is retried or failed, with the attempt
+  counted. A job still in `perform` when the grace ends is released and runs
+  again, even if it then finishes, as #603 recorded. If the heartbeat or the
+  outcome write does not return before `stop()` gives up, the job stays
+  `running` until its lease expires, then is claimed again with the attempt
+  counted. Delivery stays at-least-once.* *Rejected (#621): letting a job
+  that returns after its release delete its own record. The delete can be
+  made safe against another worker's claim by matching only a `ready`,
+  unclaimed record. The fault is in the result: a job that sees the
+  cancellation and stops early also returns without throwing, and the queue
+  cannot tell that from finishing. Today its work runs again; with the
+  delete it would be lost without a word. It would also not help once
+  another worker had claimed the job, which can happen within one
+  `pollInterval`.*
 - **Shutdown is bounded.** `stop()` does not wait without limit for work
   that does not return. The scheduler waits 2 seconds for a pass in flight.
   The worker waits the 8-second grace, then 2 more seconds for the releases
