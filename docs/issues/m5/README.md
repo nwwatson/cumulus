@@ -486,7 +486,7 @@ Already folded into the facts above and into the drafts:
 - [x] #441 (14-core-webhook-signature-verification)
 - [x] #442 (15-odm-encrypted-fields) — `EncryptedString` + `configureEncryption()` (ADR 0073)
 - [x] #443 (16-view-sanitizer-attachments-and-embeds)
-- [ ] #496 — prose-swift: PostSanitizerTests and README keep tables; `.post` names its attachment kinds (follow-up from #443)
+- [x] #496 — prose-swift: PostSanitizerTests and README keep tables; `.post` names its attachment kinds (follow-up from #443)
 - [x] #455 (28-port-traffic-and-growth-dashboards) — nwwatson/prose-swift#45
 - [x] #514 — Gap: `NestedResource` gains `show` (ADR 0064 decision 2), found planning #456 (before 29)
 - [x] #456 (29-port-admin-dashboard-and-post-dashboard) — nwwatson/prose-swift#50
