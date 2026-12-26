@@ -99,6 +99,8 @@ Measured on the development Mac, Swift 6.4.
   was 1.9 GB after it. The package compiles Vapor, MongoKitten and the
   framework again, because SwiftPM shares no build products between packages.
 - After an edit to the generator, `bin/guides check` took 23 s.
+- On Linux (`swift:6.4-noble`, Ubuntu 24.04, one build job) the package built
+  cold, passed its tests and wrote the site in 6 min.
 
 ## Rejected
 
