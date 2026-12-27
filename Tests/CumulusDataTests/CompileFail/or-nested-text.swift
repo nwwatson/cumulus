@@ -11,6 +11,7 @@ struct Post: Model {
     var id: ObjectID
     var title: String
     static var fieldKeyPaths: [PartialKeyPath<Post>] { [] }
+    static var fieldDefaults: [FieldDefault<Post>] { [] }
     static func fieldPath(_ keyPath: PartialKeyPath<Post>) -> FieldPath? {
         keyPath == \Post.id ? "_id" : keyPath == \Post.title ? "title" : nil
     }
@@ -23,6 +24,7 @@ struct Category: Model {
     var id: ObjectID
     var name: String
     static var fieldKeyPaths: [PartialKeyPath<Category>] { [] }
+    static var fieldDefaults: [FieldDefault<Category>] { [] }
     static func fieldPath(_ keyPath: PartialKeyPath<Category>) -> FieldPath? {
         keyPath == \Category.id ? "_id" : keyPath == \Category.name ? "name" : nil
     }

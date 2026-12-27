@@ -3,7 +3,8 @@ import Vapor
 
 extension Application.Cumulus {
     /// The app's secret keys: `SECRET_KEY_BASE`, which signs cookies (ADR
-    /// 0029 decision 1) and ``SignedMessage`` tokens (ADR 0041 decision 1),
+    /// 0029 decision 1) and ``SignedMessage`` tokens (ADR 0041 decision 1)
+    /// and gives the app keys of its own (``Secrets/key(for:)``, ADR 0101),
     /// and the separate `ENCRYPTION_KEY`, which encrypts `EncryptedString`
     /// fields (ADR 0073 decision 2). Each is turned on by its own call.
     ///
@@ -91,6 +92,46 @@ extension Application.Cumulus {
             application.storage[SecretsStateKey.self] = .ready(
                 key: Self.cookieKey(from: base), secure: secure, messages: MessageKeys(base: base))
             application.middleware.use(SignedCookiesMiddleware(), at: .beginning)
+        }
+
+        /// A 32-byte key for one purpose of the app's own, derived from
+        /// `SECRET_KEY_BASE` (ADR 0101): to store a keyed hash of a reader's
+        /// address, say, rather than the address.
+        ///
+        /// ```swift
+        /// let key = try req.application.cumulus.secrets.key(for: "post view ip hash")
+        /// let hash = HMAC<SHA256>.authenticationCode(for: Data(ip.utf8), using: key)
+        /// ```
+        ///
+        /// Rails analogue: `Rails.application.key_generator.generate_key(salt)`.
+        /// The divergence: it returns a `SymmetricKey`, which Crypto's
+        /// functions take directly, not raw bytes.
+        ///
+        /// One purpose always gives the same key under one `SECRET_KEY_BASE`;
+        /// two purposes give unrelated keys, and none gives a key Cumulus
+        /// signs cookies or ``SignedMessage`` tokens with. Renaming a purpose
+        /// changes its key. Development and testing derive from
+        /// ``configure()``'s fixed, public key.
+        ///
+        /// - Write `purpose` out in the app's code; never take it from a
+        ///   request. Keys are cached by purpose, so a request-supplied one
+        ///   would grow the cache.
+        /// - **Not for data that must be read back.** Changing
+        ///   `SECRET_KEY_BASE` changes every key. A stored secret belongs in
+        ///   an `EncryptedString` field.
+        /// - For a token in a URL, use ``SignedMessage``, which also expires.
+        ///
+        /// - Throws: ``SecretsError/notConfigured(feature:)`` when
+        ///   ``configure()`` was not called, or was skipped for
+        ///   `App assets build`.
+        ///
+        /// Traps, as a programming error, when `purpose` is empty.
+        public func key(for purpose: String) throws -> SymmetricKey {
+            precondition(!purpose.isEmpty, "secrets.key(for:) needs a non-empty purpose (ADR 0101)")
+            guard case .ready(_, _, let keys) = state else {
+                throw SecretsError.notConfigured(feature: "secrets.key(for:)")
+            }
+            return keys.appKey(for: purpose)
         }
 
         /// What ``configure()`` stored: `nil` when it was not called.
@@ -301,7 +342,8 @@ private struct EncryptionStateKey: StorageKey {
 enum SecretsState: Sendable {
     /// Signed cookies and signed messages are on: `key` signs cookies,
     /// `secure` adds `Secure` and the `__Host-` prefix, and `messages`
-    /// derives the per-purpose keys ``SignedMessage`` tokens are signed with.
+    /// derives the per-purpose keys: those ``SignedMessage`` tokens are signed
+    /// with, and the app's own.
     case ready(key: SymmetricKey, secure: Bool, messages: MessageKeys)
 
     /// `App assets build`: no key was read and signed cookies and signed
