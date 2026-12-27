@@ -7,6 +7,7 @@ extension Model {
     public static func `where`(_ conditions: Condition<Self>...) -> Query<Self> {
         var query = Query<Self>()
         query.conditions = conditions.map(\.document)
+        query.problem = conditions.firstProblem()
         return query
     }
 

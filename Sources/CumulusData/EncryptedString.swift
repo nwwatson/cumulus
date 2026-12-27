@@ -36,9 +36,10 @@ import Vapor
 ///   another field, document or collection fails to decrypt
 ///   (``DecryptionFailed/Reason/notAuthentic``). So mint the document's id
 ///   before encrypting, and pass the field the value is stored in.
-/// - **No deterministic mode, no key rotation, no queries.** A query, sort,
-///   update (`.set`), index or validation rule on an encrypted field traps,
-///   naming the model and field: a random-nonce ciphertext matches nothing.
+/// - **No deterministic mode, no key rotation, no queries.** A random-nonce
+///   ciphertext matches nothing, so a query, sort or update (`.set`) on an
+///   encrypted field throws ``UnqueryableField`` when it runs (ADR 0111), and
+///   an index or validation rule on one traps, naming the model and field.
 ///   Encrypted fields are written only by `create` and `save`; to replace
 ///   the secret, assign a new `EncryptedString` and `save`.
 ///
@@ -148,7 +149,7 @@ public struct EncryptedString: Codable, Sendable, Equatable, CustomDebugStringCo
     }
 
     /// The BSON path of `field`, resolved with `fieldPath` directly —
-    /// `Condition.path` traps on an encrypted field. A KeyPath that is not a
+    /// `Condition.path` refuses an encrypted field. A KeyPath that is not a
     /// stored field (a computed property, a path through an optional) is a
     /// programmer error (ADR 0013 §2, ADR 0021).
     static func path<M: Model>(of field: PartialKeyPath<M>, in _: M.Type) -> String {

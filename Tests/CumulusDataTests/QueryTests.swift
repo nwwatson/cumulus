@@ -321,8 +321,8 @@ struct QueryCompositionTests {
 @Suite("count(groupedBy:) pipeline")
 struct GroupPipelineTests {
     @Test("is one $match and one $group with $sum")
-    func matchGroupSum() {
-        let pipeline = Article.where(\.status == .published).groupPipeline(for: \.authorID)
+    func matchGroupSum() throws {
+        let pipeline = try Article.where(\.status == .published).groupPipeline(for: \.authorID)
         #expect(
             pipeline == [
                 ["$match": ["status": "published"] as Document],
@@ -331,8 +331,8 @@ struct GroupPipelineTests {
     }
 
     @Test("an unfiltered query matches everything; embedded paths are dotted")
-    func unfilteredEmbedded() {
-        let pipeline = Query<Article>().groupPipeline(for: \.seo.title)
+    func unfilteredEmbedded() throws {
+        let pipeline = try Query<Article>().groupPipeline(for: \.seo.title)
         #expect(pipeline[0] == ["$match": [:] as Document])
         #expect(
             pipeline[1]["$group"] as? Document == [

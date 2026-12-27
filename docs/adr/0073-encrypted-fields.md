@@ -2,6 +2,8 @@
 
 **Status:** accepted · 2026-12-15 · extends 0029
 decision 1 and 0041 decision 1 (`Secrets`), 0013 (`@Model` field types)
+· amended by 0111 (decision 6: a query, sort or update on an encrypted field
+throws when it runs; an index or a validation rule still traps)
 
 Issue #432. Implemented by #442 (draft 15). Consumed by #469 (draft 42,
 each outgoing webhook's signing secret, first) and #473 (draft 46, the

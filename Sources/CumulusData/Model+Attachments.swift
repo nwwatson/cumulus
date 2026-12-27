@@ -51,7 +51,7 @@ extension Model {
         let mongo = db.mongo
         let command = mongo[Self.collection].findOneAndUpdate(
             where: ["_id": id],
-            to: FieldUpdate<Self>.updateDocument([.set(keyPath, to: attachment)]),
+            to: try FieldUpdate<Self>.updateDocument([.set(keyPath, to: attachment)]),
             returnValue: .original
         ).command
         // Not the builder's `execute()`: its reply type drops `code` and

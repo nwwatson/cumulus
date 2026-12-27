@@ -1,6 +1,6 @@
 # 0021 — An optional `@Embedded` property is not a compile-time error; paths through it trap at runtime
 
-**Status:** accepted · 2026-11-10 · extends 0013 §1 and §6 (does not supersede it)
+**Status:** accepted · 2026-11-10 · extends 0013 §1 and §6 (does not supersede it) · amended by 0111 (a query through an optional throws when it runs; an index or a validation rule still traps)
 
 ADR 0013 §1 lists three compile-time diagnostics for `@Model`: no `id: ObjectID`, a stored property that isn't `Codable`, and an optional `@Embedded` property. The third cannot be produced, and §6's "must be non-optional" is guidance, not an enforced rule. The list has two producible entries, not three.
 

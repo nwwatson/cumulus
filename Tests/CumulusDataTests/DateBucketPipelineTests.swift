@@ -34,9 +34,9 @@ private func dateStages(_ path: String, unit: String) -> [Document] {
 @Suite("date-bucket and distinct-count pipelines")
 struct DateBucketPipelineTests {
     @Test("per day: the where filter is the $match, then $dateTrunc in UTC, $ne null, $sort")
-    func perDay() {
+    func perDay() throws {
         let query = View.where(\.ipHash == "a")
-        let pipeline = query.dateBucketPipeline(for: \.createdAt, per: .day)
+        let pipeline = try query.dateBucketPipeline(for: \.createdAt, per: .day)
         #expect(pipeline[0] == ["$match": query.filter])
         #expect(
             pipeline
@@ -44,24 +44,24 @@ struct DateBucketPipelineTests {
     }
 
     @Test("per month differs only in the unit")
-    func perMonth() {
-        let pipeline = View.where(\.ipHash == "a").dateBucketPipeline(for: \.createdAt, per: .month)
+    func perMonth() throws {
+        let pipeline = try View.where(\.ipHash == "a").dateBucketPipeline(for: \.createdAt, per: .month)
         #expect(
             pipeline
                 == [["$match": ["ipHash": "a"] as Document]] + dateStages("createdAt", unit: "month"))
     }
 
     @Test("an optional date emits the same shape with its own path; unfiltered matches everything")
-    func optionalDateUnfiltered() {
-        let pipeline = Query<View>().dateBucketPipeline(for: \.confirmedAt, per: .day)
+    func optionalDateUnfiltered() throws {
+        let pipeline = try Query<View>().dateBucketPipeline(for: \.confirmedAt, per: .day)
         #expect(pipeline[0] == ["$match": [:] as Document])
         #expect(pipeline == [["$match": [:] as Document]] + dateStages("confirmedAt", unit: "day"))
     }
 
     @Test("countDistinct is $match, $group by value, $ne null, $count")
-    func distinct() {
+    func distinct() throws {
         let query = View.where(\.ipHash == "a")
-        let pipeline = query.distinctCountPipeline(\.ipHash)
+        let pipeline = try query.distinctCountPipeline(\.ipHash)
         #expect(pipeline[0] == ["$match": query.filter])
         #expect(
             pipeline == [
@@ -73,8 +73,8 @@ struct DateBucketPipelineTests {
     }
 
     @Test("grouped countDistinct is $match, $group by pair, $ne null on the value, $group with $sum")
-    func distinctGrouped() {
-        let pipeline = Query<View>().distinctCountPipeline(\.ipHash, groupedBy: \.postID)
+    func distinctGrouped() throws {
+        let pipeline = try Query<View>().distinctCountPipeline(\.ipHash, groupedBy: \.postID)
         #expect(
             pipeline == [
                 ["$match": [:] as Document],
@@ -85,10 +85,10 @@ struct DateBucketPipelineTests {
     }
 
     @Test("the stages MongoKitten builds match the documented ones")
-    func driverStagesMatch() {
-        let date = Query<View>().dateBucketPipeline(for: \.createdAt, per: .day)
+    func driverStagesMatch() throws {
+        let date = try Query<View>().dateBucketPipeline(for: \.createdAt, per: .day)
         #expect(Sort(by: "_id", direction: .ascending).stage == date.last)
-        let distinct = Query<View>().distinctCountPipeline(\.ipHash)
+        let distinct = try Query<View>().distinctCountPipeline(\.ipHash)
         #expect(Count(to: "count").stage == distinct.last)
     }
 }

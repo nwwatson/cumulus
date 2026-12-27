@@ -40,7 +40,8 @@ extension Query {
     ///
     /// - Parameter force: Allow a query with no conditions to delete every
     ///   document in the collection.
-    /// - Throws: ``DeleteAllRefused`` for a query with no conditions, unless
+    /// - Throws: ``UnqueryableField`` when a condition names a field that
+    ///   cannot be queried, and nothing is deleted; ``DeleteAllRefused`` for a query with no conditions, unless
     ///   `force` is true; ``DeleteAllFailed`` when the server refuses the
     ///   delete.
     @discardableResult
@@ -48,6 +49,7 @@ extension Query {
         // The trap comes first, so a programmer error fails on its first run
         // whatever the conditions and the search are.
         preconditionNoSkipOrLimit("deleteAll")
+        try checkFields()
         guard force || !conditions.isEmpty || textSearch != nil else {
             throw DeleteAllRefused<M>()
         }

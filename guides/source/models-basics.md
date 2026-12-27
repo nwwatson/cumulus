@@ -326,7 +326,7 @@ extension Post {
 
 > **Warning:** do not make the embedded value itself optional. With
 > `var preview: SharePreview?`, posts are still read and saved, and a query on
-> `\.preview?.description` compiles. But the server stops when that query runs.
+> `\.preview?.description` compiles. But that query throws an error when it runs.
 > Make the fields inside optional, or give them defaults.
 
 A field can also hold an array of embedded values, such as `[SharePreview]`.
@@ -537,8 +537,8 @@ Use it in code and in templates like any other property. It is not in the
 document.
 
 > **Warning:** a query can only use stored fields. `Post.sort(\.readingMinutes)`
-> compiles, but the server stops when it runs. If you need to sort or search by
-> such a value, store it in a field.
+> compiles, but it throws an error when it runs, and the visitor gets a 500. If
+> you need to sort or search by such a value, store it in a field.
 
 ## Change a model that has data
 

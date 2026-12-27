@@ -261,20 +261,6 @@ struct PluckIntegrationTests {
             #expect(try await Query<Probe>().text(" ").pluck(\.id, \.slug, on: db).isEmpty)
         }
     }
-
-    @Test("a KeyPath that is not a stored field traps")
-    func computedKeyPathTraps() async throws {
-        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
-            let db = try await TestDatabase.connect(to: TestDatabase.url)
-            _ = try await Query<Probe>().pluck(\.slug.count, on: db)
-        }
-        #if DEBUG
-            let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
-            #expect(stderr.contains("Probe has no stored field for"))
-        #else
-            _ = result
-        #endif
-    }
 }
 
 /// What is sent, which needs no database.
