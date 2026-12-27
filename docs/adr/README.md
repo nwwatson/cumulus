@@ -105,3 +105,7 @@ sessions append here before implementation begins.
 - [0101 — `app.cumulus.secrets.key(for:)`: a key derived from `SECRET_KEY_BASE` for one named purpose](0101-app-keys-by-purpose.md)
 - [0102 — `Query.pluck`: read chosen fields as typed values, and no top-N grouped count](0102-query-pluck.md)
 - [0103 — `Get(…, accepts:)`: two GET routes on one path, chosen by the `Accept` header](0103-routes-chosen-by-accept.md)
+- [0104 — `Current.user` is optional and safe to read on any page; `RequestLocal` takes a default](0104-current-user-is-optional.md)
+- [0105 — A scaffold's required number and date inputs say `required`](0105-required-number-and-date-inputs.md)
+- [0106 — A scaffolded reference starts empty and is required](0106-scaffold-reference-starts-empty.md)
+- [0107 — In development, a 500 or a 400 shows its cause](0107-development-error-page.md)
