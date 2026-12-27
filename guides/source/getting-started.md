@@ -1460,5 +1460,8 @@ You have an app with models, pages, forms, sign-in and tests. The `README.md` in
 its folder explains the parts this guide left out, such as seeds, background
 jobs, mail and uploaded files.
 
+[Models basics](models-basics.md) says more about fields, about data inside a
+document and about changing a model that already has data.
+
 To read more of the code, start with what `cumulus g auth` wrote in
 `app/controllers/Authentication.swift`. It uses the same pieces as your blog.
