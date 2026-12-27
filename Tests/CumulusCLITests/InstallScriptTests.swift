@@ -70,9 +70,8 @@ import Testing
     func anotherDirectory() async throws {
         let fixture = try await Fixture.make()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
-        let tools = fixture.root.resolvingSymlinksInPath().appendingPathComponent("tools")
-        let path = try #require(realpath(fixture.root.path, nil).map { String(cString: $0) }) + "/tools"
-        let result = try await fixture.install([tools.path], path: path)
+        let tools = fixture.root.appendingPathComponent("tools")
+        let result = try await fixture.install([tools.path], path: tools.path)
         #expect(result.status == 0, "\(result.output)")
         #expect(result.output.contains("Run: cumulus new blog"), "\(result.output)")
         #expect(!result.output.contains("export PATH"), "\(result.output)")
