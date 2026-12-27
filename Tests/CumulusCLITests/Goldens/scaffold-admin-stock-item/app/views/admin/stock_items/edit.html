@@ -5,7 +5,7 @@
   { context.csrfTokenField }
   <input type="hidden" name="_method" value="patch">
   <FormErrors messages={ errors } />
-  <AdminStockItemFields stockItem={ stockItem } />
+  <AdminStockItemFields stockItem={ stockItem } categoryID={ stockItem.categoryID.hexString } />
   <button>Update stock item</button>
 </form>
 <a href={ Routes.adminStockItems.path(stockItem.id) }>Show this stock item</a>

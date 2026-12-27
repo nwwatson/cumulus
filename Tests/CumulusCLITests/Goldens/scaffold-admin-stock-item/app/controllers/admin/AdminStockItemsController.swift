@@ -15,7 +15,7 @@ extension Admin {
         }
 
         func new(_ req: Request) async throws -> some AsyncResponseEncodable {
-            render(AdminStockItemsNew(stockItem: StockItem(), errors: []))
+            render(AdminStockItemsNew(stockItem: StockItem(), categoryID: "", errors: []))
         }
 
         func create(_ req: Request) async throws -> FormOutcome {
@@ -25,7 +25,10 @@ extension Admin {
                 try await stockItem.create(on: req.db)
             } catch let failed as ValidationFailed<StockItem> {
                 return .invalid(
-                    render(AdminStockItemsNew(stockItem: stockItem, errors: failed.errors.fullMessages)))
+                    render(
+                        AdminStockItemsNew(
+                            stockItem: stockItem, categoryID: stockItem.categoryID.hexString,
+                            errors: failed.errors.fullMessages)))
             }
             return .redirect(
                 to: Routes.adminStockItems.path(stockItem.id), notice: "Stock item was successfully created.")

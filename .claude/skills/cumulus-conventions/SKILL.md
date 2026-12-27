@@ -993,7 +993,11 @@ json: { error: }`, Rails 8 `rate_limit`.
   (`SignedInBrowser.swift`, from `g auth`; Rails: `sign_in_as`); a suite
   that writes `users` or `sessions` itself runs inside `withUsers(db)`,
   which keeps parallel suites apart. Apply
-  assigns `self.title = draft.title`. It prints the
+  assigns `self.title = draft.title`. A required `int`, `double`, `datetime`
+  or `references` input is `required`, since a blank one is a 400 (ADR 0105);
+  a required reference's text is a prop of the new page and the fields
+  component (`categoryID: String`), `""` on a new form (ADR 0106). It prints
+  the
   `Group(before: StartFormToken()) { adminPosts }` line, the models line,
   the secrets call and the `SECRET_KEY_BASE` step (the `compose.yaml` line and
   `.env`; both only when `configure` lacks the call), and `db prepare`. #218 runs it
