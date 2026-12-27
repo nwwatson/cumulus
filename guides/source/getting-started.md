@@ -1463,6 +1463,8 @@ jobs, mail and uploaded files.
 [Models basics](models-basics.md) says more about fields, about data inside a
 document and about changing a model that already has data.
 [Queries](queries.md) shows how to filter, sort, count and search your posts.
+[Validations and callbacks](validations-and-callbacks.md) has more rules, and
+shows how to fill in fields when a post is saved.
 
 To read more of the code, start with what `cumulus g auth` wrote in
 `app/controllers/Authentication.swift`. It uses the same pieces as your blog.
