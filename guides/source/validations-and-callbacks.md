@@ -121,8 +121,8 @@ compiler checks it, so a rule for a field that does not exist does not compile:
 ```
 
 > **Warning:** use only stored fields in a rule. A computed property, or a field
-> inside an optional embedded value, compiles, but the server stops the first
-> time it saves a post.
+> inside an optional embedded value, compiles, but then every `create` and
+> `save` of a post throws an error and writes nothing.
 
 > **Coming from Rails:** this is `validates :title, presence: true, length: {
 > maximum: 100 }`. Each rule is a value in an array, so a field with two rules
