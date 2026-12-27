@@ -27,6 +27,12 @@ struct ScaffoldEmitter {
     /// `record`: the generated tests' one record, whatever the model's name,
     /// so it never meets a test's other locals (`form`, `page`, `draft`).
     private let record = "record"
+    /// The required references. Such a field cannot be `nil`, so a new record
+    /// holds a made-up id; the new page and the fields component take the
+    /// text to show as a prop of the field's name instead (ADR 0106).
+    private var requiredReferences: [FieldSpec] {
+        fields.filter { $0.type == .references && !$0.isOptional }
+    }
 
     // MARK: Model+Draft
 
@@ -91,7 +97,9 @@ struct ScaffoldEmitter {
         lines += ["\(bodyPad)}", ""]
 
         lines.append("\(bodyPad)func new(_ req: Request) \(some)")
-        lines += render("new", [.text("\(variable): \(type)()"), .text("errors: []")], indent: inner)
+        let empty = requiredReferences.map { SwiftExpression.text("\($0.name): \"\"") }
+        lines += render(
+            "new", [.text("\(variable): \(type)()")] + empty + [.text("errors: []")], indent: inner)
         lines += ["\(bodyPad)}", ""]
 
         lines.append("\(bodyPad)func create(_ req: Request) async throws -> FormOutcome {")
@@ -159,10 +167,9 @@ struct ScaffoldEmitter {
                         [
                             .call(
                                 "\(names.pageType(action))(",
-                                [
-                                    .text("\(variable): \(variable)"),
-                                    .text("errors: failed.errors.fullMessages"),
-                                ],
+                                [.text("\(variable): \(variable)")]
+                                    + (action == "new" ? shownReferences(of: variable) : [])
+                                    + [.text("errors: failed.errors.fullMessages")],
                                 ")")
                         ],
                         ")")
@@ -172,6 +179,12 @@ struct ScaffoldEmitter {
         lines.append("\(pad)}")
         lines += redirect(to: "\(route).path(\(variable).id)", notice: notice, indent: inner)
         return lines
+    }
+
+    /// `categoryID: post.categoryID.hexString` for each required reference:
+    /// what a new page shown for `record` puts in its boxes.
+    private func shownReferences(of record: String) -> [SwiftExpression] {
+        requiredReferences.map { .text("\($0.name): \(record).\($0.name).hexString") }
     }
 
     /// `return .redirect(to: …, notice: "Post was successfully <verb>.")`.
@@ -248,6 +261,8 @@ struct ScaffoldEmitter {
         formPage(
             title: "New \(names.lowerSingular)", action: "\(route).path()", method: nil,
             button: "Create \(names.lowerSingular)",
+            props: requiredReferences.map { ", \($0.name): String" }.joined(),
+            references: requiredReferences.map { " \($0.name)={ \($0.name) }" }.joined(),
             links: ["<a href={ \(route).path() }>Back to \(names.lowerPlural)</a>"])
     }
 
@@ -255,18 +270,22 @@ struct ScaffoldEmitter {
     func editPage() -> String {
         formPage(
             title: "Editing \(names.lowerSingular)", action: "\(route).path(\(variable).id)", method: "patch",
-            button: "Update \(names.lowerSingular)",
+            button: "Update \(names.lowerSingular)", props: "",
+            references: requiredReferences.map { " \($0.name)={ \(value($0)).hexString }" }.joined(),
             links: [
                 "<a href={ \(route).path(\(variable).id) }>Show this \(names.lowerSingular)</a>",
                 "<a href={ \(route).path() }>Back to \(names.lowerPlural)</a>",
             ])
     }
 
-    private func formPage(title: String, action: String, method: String?, button: String, links: [String])
-        -> String
-    {
+    /// `props` are the page's own beside the record and the errors, and
+    /// `references` the attributes that fill the fields component's.
+    private func formPage(
+        title: String, action: String, method: String?, button: String, props: String, references: String,
+        links: [String]
+    ) -> String {
         var lines = [
-            "@template(\(variable): \(type), errors: [String])",
+            "@template(\(variable): \(type)\(props), errors: [String])",
             "@layout(Layouts.Application(title: \"\(title)\"))",
             "<h1>\(title)</h1>",
             "<form id=\"\(names.formID)\" action={ \(action) } method=\"post\">",
@@ -275,7 +294,7 @@ struct ScaffoldEmitter {
         if let method { lines.append("  <input type=\"hidden\" name=\"_method\" value=\"\(method)\">") }
         lines += [
             "  <FormErrors messages={ errors } />",
-            "  <\(names.fieldsComponentType) \(variable)={ \(variable) } />",
+            "  <\(names.fieldsComponentType) \(variable)={ \(variable) }\(references) />",
             "  <button>\(button)</button>",
             "</form>",
         ]
@@ -298,9 +317,11 @@ struct ScaffoldEmitter {
     }
 
     /// `app/views/components/admin/post_fields.html`: the form fields new
-    /// and edit share (ADR 0028).
+    /// and edit share (ADR 0028). A required reference's text is a prop, so
+    /// the new form can start empty (ADR 0106).
     func fieldsComponent() -> String {
-        var lines = ["@template(\(variable): \(type))"]
+        let props = requiredReferences.map { ", \($0.name): String" }.joined()
+        var lines = ["@template(\(variable): \(type)\(props))"]
         for (index, field) in fields.enumerated() {
             if index > 0 { lines.append("") }
             lines += control(field)
@@ -332,13 +353,16 @@ struct ScaffoldEmitter {
     /// or `text` control states its type (`as String`), so a `--skip` over a
     /// model whose field is `SafeHTML` fails to compile here instead of
     /// writing the markup raw into a textarea or a quoted attribute
-    /// (ADR 0036).
+    /// (ADR 0036). A required number, date or reference is `required`: a
+    /// blank one cannot be read as its type, so the browser is asked to stop
+    /// it (ADR 0105, ADR 0106).
     private func control(_ field: FieldSpec) -> [String] {
         let name = field.name
         let optional = field.isOptional ? "?" : ""
         let labelLine = "<label for=\"\(name)\">\(label(field))</label>"
-        func input(_ attributes: String, _ value: String) -> String {
-            "<input id=\"\(name)\" \(attributes) name=\"\(name)\" value={ \(value) }>"
+        let required = field.isOptional ? "" : " required"
+        func input(_ attributes: String, _ value: String, _ trailing: String = "") -> String {
+            "<input id=\"\(name)\" \(attributes) name=\"\(name)\" value={ \(value) }\(trailing)>"
         }
         switch field.type {
         case .string:
@@ -349,9 +373,9 @@ struct ScaffoldEmitter {
                 "{ \(value(field)) as String\(optional) }</textarea>",
             ]
         case .int:
-            return [labelLine, input("type=\"number\" step=\"1\"", value(field))]
+            return [labelLine, input("type=\"number\" step=\"1\"", value(field), required)]
         case .double:
-            return [labelLine, input("type=\"number\" step=\"any\"", value(field))]
+            return [labelLine, input("type=\"number\" step=\"any\"", value(field), required)]
         case .bool:
             return [
                 "<label><input type=\"checkbox\" name=\"\(name)\" value=\"1\" @if \(value(field)) { checked }> "
@@ -361,10 +385,16 @@ struct ScaffoldEmitter {
             return [
                 labelLine,
                 "<input id=\"\(name)\" type=\"datetime-local\" step=\"1\" name=\"\(name)\"",
-                "       value={ \(value(field))\(optional).datetimeLocal }>",
+                "       value={ \(value(field))\(optional).datetimeLocal }\(required)>",
             ]
         case .references:
-            return [labelLine, input("type=\"text\"", "\(value(field))\(optional).hexString")]
+            // An id's shape without `{24}`: a brace opens an interpolation.
+            return [
+                labelLine, "<input id=\"\(name)\" type=\"text\" name=\"\(name)\"",
+                "       value={ \(field.isOptional ? "\(value(field))?.hexString" : name) }",
+                "       pattern=\"[0-9a-fA-F]+\" minlength=\"24\" maxlength=\"24\""
+                    + " title=\"24 letters and digits\"\(required)>",
+            ]
         }
     }
 
@@ -473,6 +503,22 @@ struct ScaffoldEmitter {
             lines += [
                 "            #expect(answer.status == .unprocessableEntity)",
                 "            #expect(answer.body.contains(\"\(label(required)) can&#39;t be blank</li>\"))",
+                "            #expect(try await \(qualified).count(on: db) == 0)",
+            ]
+            lines += endTest()
+        }
+
+        if let reference = requiredReferences.first {
+            let name = label(reference).lowercased()
+            lines += test(
+                "a form with no \(name) stores nothing", "createNeedsAReference",
+                [
+                    browser, "_ = try await get(app, newPath(), &browser)",
+                    "let blank = fields(.filled).map { $0.0 == \"\(reference.name)\" ? ($0.0, \"\") : $0 }",
+                ])
+            lines += call("let answer = try await submit(", "app", "indexPath()", "blank", "&browser")
+            lines += [
+                "            #expect(answer.status == .badRequest)",
                 "            #expect(try await \(qualified).count(on: db) == 0)",
             ]
             lines += endTest()
@@ -762,7 +808,8 @@ struct ScaffoldEmitter {
             lines += SwiftLayout.layout(
                 .call(
                     "let page = \(names.pageType(page))(",
-                    [.text("\(variable): \(record)"), .text("errors: []")],
+                    [.text("\(variable): \(record)")]
+                        + (page == "new" ? shownReferences(of: record) : []) + [.text("errors: []")],
                     ")"),
                 indent: 8)
             lines += [
@@ -786,13 +833,36 @@ struct ScaffoldEmitter {
         lines += SwiftLayout.layout(
             .call(
                 "let page = \(names.pageType("new"))(",
-                [.text("\(variable): .filled"), .text("errors: [\"Something is wrong\"]")], ")"),
+                [.text("\(variable): .filled")]
+                    + requiredReferences.map { .text("\($0.name): \"\"") }
+                    + [.text("errors: [\"Something is wrong\"]")], ")"),
             indent: 8)
         lines += [
             "        let html = page.renderedHTML(context: context)",
             "        #expect(html.contains(\"<li>Something is wrong</li>\"))",
             "    }",
             "",
+        ]
+        if !requiredReferences.isEmpty {
+            lines += [
+                "    @Test(\"the new form does not start with a made-up reference\")",
+                "    func newFormStartsWithNoReference() throws {",
+            ]
+            lines += SwiftLayout.layout(
+                .call(
+                    "let page = \(names.pageType("new"))(",
+                    [.text("\(variable): \(qualified)()")]
+                        + requiredReferences.map { .text("\($0.name): \"\"") } + [.text("errors: []")],
+                    ")"),
+                indent: 8)
+            lines += [
+                "        let html = page.renderedHTML(context: context)",
+                "        let form = try RenderedForm(html, id: \"\(names.formID)\")",
+            ]
+            lines += requiredReferences.map { "        #expect(form[\"\($0.name)\"] == \"\")" }
+            lines += ["    }", ""]
+        }
+        lines += [
             "    @Test(\"the delete form deletes the \(names.lowerSingular)\")",
             "    func deleteFormDeletes() throws {",
         ]
