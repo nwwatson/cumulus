@@ -14,9 +14,9 @@ private struct Pot {
     var glaze: Glaze?
 }
 
-/// A model with encrypted fields (ADR 0073 decision 6): an index or a rule on
-/// one traps in `Condition.path`; `readonlyFields` resolves without it. A
-/// query on one throws instead (`UnqueryableFieldTests`).
+/// A model with encrypted fields (ADR 0073 decision 6): an index on one
+/// traps in `Condition.path`; `readonlyFields` resolves without it. A
+/// query or a rule on one throws instead (`UnqueryableFieldTests`).
 @Model("vaults")
 private struct Vault {
     var id: ObjectID
@@ -60,36 +60,10 @@ struct ConditionTrapTests {
         #endif
     }
 
-    @Test("presence on an optional encrypted field traps")
-    func presenceOnEncryptedFieldTraps() async throws {
-        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
-            _ = ValidationRule<Vault>.presence(\.optionalSecret)
-        }
-        #if DEBUG
-            let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
-            #expect(stderr.contains("Vault.optionalSecret is an EncryptedString"))
-        #else
-            _ = result
-        #endif
-    }
-
-    @Test("unique on an encrypted field traps")
-    func uniqueOnEncryptedFieldTraps() async throws {
-        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
-            _ = ValidationRule<Vault>.unique(\.secret)
-        }
-        #if DEBUG
-            let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
-            #expect(stderr.contains("Vault.secret is an EncryptedString"))
-        #else
-            _ = result
-        #endif
-    }
-
     @Test("a plain field of the same model resolves, and readonlyFields may name an encrypted field")
-    func plainFieldBesideEncryptedOneResolves() {
+    func plainFieldBesideEncryptedOneResolves() throws {
         #expect(Condition<Vault>.path(\Vault.label) == "label")
         #expect(Vault.readonlyFieldsProblem == nil)
-        #expect(Vault.readonlyFieldNames == ["secret"])
+        #expect(try Vault.readonlyFieldNames == ["secret"])
     }
 }

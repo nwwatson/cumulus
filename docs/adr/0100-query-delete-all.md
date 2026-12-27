@@ -2,6 +2,7 @@
 
 **Status:** accepted · 2026-12-26 · extends 0046 (query writes; replaces its
 §5 "no bulk delete") and 0026 §1 (`delete`)
+· amended by 0112 (`skip` and `limit` throw)
 
 Issue #506, milestone M5.
 

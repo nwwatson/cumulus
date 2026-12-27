@@ -1,6 +1,7 @@
 # 0016 — Text search: a text form of `Index`, and `Query.text(_:)` as a date-ordered filter
 
 **Status:** accepted · 2026-10-02 · extends 0013 §8 (does not supersede it)
+· amended by 0112 (`text` without a text index throws when the query runs)
 
 ADR 0013 §8 reserved "a text-index form on the same type" for #108. This
 record settles that form, the query side, and the divergences from Prose's

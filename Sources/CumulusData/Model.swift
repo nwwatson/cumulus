@@ -89,9 +89,9 @@ public protocol Model: Codable, Sendable {
     /// (`\.email.headerLogo`), and none may lie inside another. An unlisted
     /// `Attachment?` or any other KeyPath stops the app
     /// when the model is registered in `app.cumulus.models`, `db prepare`
-    /// reports it as an error, and a model that is not registered traps at
-    /// its first save; a debug build prints the message, a release build
-    /// stops without it (ADR 0021). Rails analogue:
+    /// reports it as an error, and a `save` of a model that is not registered
+    /// throws (ADR 0112). At boot a debug build prints the message, a release
+    /// build stops without it (ADR 0021). Rails analogue:
     /// `attr_readonly :subscribers_notified_at`. The divergence (ADR 0061,
     /// ADR 0062): assigning the field is not an error, and the list is
     /// KeyPaths checked by the compiler and at boot rather than symbols.
