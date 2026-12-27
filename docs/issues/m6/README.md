@@ -78,7 +78,7 @@ app, and Cumulus gains no static-export feature for it.
 - [ ] [#663](https://github.com/nwwatson/cumulus/issues/663): nothing warns when `db prepare` has not been run, so unique indexes can be missing
 - [x] [#664](https://github.com/nwwatson/cumulus/issues/664): `cumulus dev` picks up Tailwind 3 and fails with "Failed to find 'tailwindcss'"
 - [ ] [#665](https://github.com/nwwatson/cumulus/issues/665): an error in development shows the public "Something went wrong" page with no cause
-- [ ] [#666](https://github.com/nwwatson/cumulus/issues/666): deleting a post leaves its comments behind, and nothing tells the developer
+- [ ] [#666](https://github.com/nwwatson/cumulus/issues/666): deleting a post leaves its comments behind, and nothing tells the developer (the pattern is in the generated README; the box waits for the Getting Started sample to use it)
 - [ ] [#667](https://github.com/nwwatson/cumulus/issues/667): small Getting Started snags — generator names and messages, password rules, `bin/setup`, view helpers
 
 **Close-out**

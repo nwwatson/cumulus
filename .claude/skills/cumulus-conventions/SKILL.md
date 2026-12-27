@@ -439,6 +439,9 @@ CumulusData re-exports as that one name (ADR 0086). A target that applies the pl
   With no conditions it throws `DeleteAllRefused`; `force: true` empties the
   collection on purpose. `skip`/`limit` trap, so "all but the newest" collects
   ids first and matches them with `.in(\.id, ids)`.
+  For Rails' `dependent: :delete_all`, the action deletes the children with
+  it first, then the parent: if the second delete fails, deleting again
+  finishes (the generated README, "Deleting a record with its children").
 - Readonly fields (ADR 0061, ADR 0062): `static var readonlyFields:
   [PartialKeyPath<Post>] { [\.subscribersNotifiedAt] }` in the struct body,
   spelled exactly so; it counts only there. `save` leaves those fields as

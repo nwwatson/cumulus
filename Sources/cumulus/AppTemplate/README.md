@@ -146,6 +146,26 @@ line in `compose.yaml`.
 Tests keep the check on: load the page into a `TestBrowser`
 (`CumulusTesting`), then send `browser.headers` with the write.
 
+## Deleting a record with its children
+
+Deleting a record deletes nothing else. When a post has comments, its
+controller's `destroy` deletes them too (Rails: `dependent: :delete_all`):
+
+```swift
+try await Comment.where(\.postID == post.id).deleteAll(on: req.db)
+try await post.delete(on: req.db)
+```
+
+Delete the children first. There is no transaction around the two, so if the
+second delete fails the post is still there, without its comments, and
+deleting it again finishes the job. The other way round, a failure leaves
+comments that no page can reach.
+
+A comment saved between the two deletes stays behind, so a page that lists
+comments on their own should expect a post to be missing. `deleteAll` runs no
+code for each record: children that have attached files, or children of their
+own, need a loop that deletes those first.
+
 ## Run
 
 The `cumulus` binary is not installed on `PATH` in M0; run `cumulus dev`
