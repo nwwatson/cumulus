@@ -365,7 +365,8 @@ struct GenerateAuthCommandTests {
         ] {
             #expect(text.contains(snippet), "missing:\n\(snippet)")
         }
-        #expect(AuthGenerator.routesSnippet.contains("Group(before: StartFormToken()) {"))
+        #expect(AuthGenerator.routesSnippet.contains("Group(before: StartFormToken(), ResumeSession()) {"))
+        #expect(AuthGenerator.routesSnippet.contains("Root(PagesController.home)"))
         #expect(AuthGenerator.routesSnippet.contains("Group(before: RequireAuthentication()) { adminRoot }"))
         #expect(AuthGenerator.modelsLine.contains("User.self, Session.self"))
         #expect(AuthGenerator.configureSnippet.contains("try app.cumulus.secrets.configure()"))
@@ -456,6 +457,7 @@ struct GenerateAuthCommandTests {
                     }
                     #expect(try GeneratorTestSupport.snapshot(app) == mine, "\(policy) changed a file")
                 }
+                try Self.plantSignedInLayout(in: app)
                 let rebuild = try await GeneratorTestSupport.run([
                     "swift", "build", "--build-tests", "--package-path", app.path,
                 ])
@@ -519,13 +521,79 @@ struct GenerateAuthCommandTests {
             import CumulusCore
 
             /// Every request local, the app's own and the ones `g auth` adds.
-            func requestLocals() -> (RequestLocal<String>, RequestLocal<Session>, RequestLocal<User>) {
-                (Current.site, Current.session, Current.user)
+            func requestLocals() -> (
+                RequestLocal<String>, RequestLocal<Session?>, RequestLocal<User?>, RequestLocal<User>
+            ) {
+                (Current.site, Current.session, Current.user, Current.signedInUser)
             }
 
             """
         try Data(current.utf8).write(to: app.appendingPathComponent(AuthGenerator.currentPath))
         try Data(reader.utf8).write(to: app.appendingPathComponent("app/models/RequestLocals.swift"))
+    }
+
+    /// Makes the shared layout say who is signed in (#653, ADR 0104), serves
+    /// the home page at `/home` inside the group `g auth` printed as well as
+    /// at `/` outside it, and adds a test of both to the generated `AuthTests`:
+    /// that suite is the only one that writes `users`.
+    private static func plantSignedInLayout(in app: URL) throws {
+        func edit(_ path: String, _ anchor: String, _ replacement: String) throws {
+            let url = app.appendingPathComponent(path)
+            let source = try String(contentsOf: url, encoding: .utf8)
+            try #require(source.components(separatedBy: anchor).count == 2, "\(path): \(anchor)")
+            try source.replacingOccurrences(of: anchor, with: replacement)
+                .write(to: url, atomically: true, encoding: .utf8)
+        }
+        try edit(
+            "app/views/layouts/application.html", "<body>",
+            """
+            <body>
+                @if let user = Current.user.value {
+                  <form id="sign_out" action={ Routes.adminSession.path() } method="post">
+                    { context.csrfTokenField }
+                    <input type="hidden" name="_method" value="delete">
+                    <button>Sign out { user.displayName }</button>
+                  </form>
+                } @else {
+                  <a href={ Routes.adminSession.newPath() }>Sign in</a>
+                }
+            """)
+        let nested = "            Group(before: RequireAuthentication()) { adminRoot }\n"
+        try edit(
+            "app/config/routes.swift", nested, nested + "            Get(\"home\", PagesController.home)\n")
+        let helpers = "    // MARK: Helpers\n"
+        try edit(
+            "Tests/AppTests/AuthTests.swift", helpers,
+            """
+                @Test("the layout says who is signed in, and a signed-out visitor gets a page")
+                func layoutSaysWhoIsSignedIn() async throws {
+                    try await withAuthApp { app, db in
+                        var browser = TestBrowser()
+                        for path in ["/", "/home"] {
+                            let page = try await get(app, path, &browser)
+                            #expect(page.status == .ok, "\\(path)")
+                            #expect(page.body.contains("Sign in</a>"), "\\(path)")
+                        }
+
+                        try await signIn(app, db, &browser)
+                        let home = try await get(app, "/home", &browser)
+                        #expect(home.status == .ok)
+                        #expect(home.body.contains("Sign out Ada Lovelace"))
+                        #expect(try await get(app, "/admin", &browser).status == .ok)
+                        // No filter covers `/`, so it cannot know.
+                        #expect(try await get(app, "/", &browser).body.contains("Sign in</a>"))
+
+                        let token = try #require(try RenderedForm(home.body, id: "sign_out")["authenticity_token"])
+                        let answer = try await post(
+                            app, "/admin/session", [("_method", "delete"), ("authenticity_token", token)], &browser,
+                            headers: cookiesOnly(browser))
+                        #expect(answer.status == .seeOther)
+                        #expect(try await get(app, "/home", &browser).body.contains("Sign in</a>"))
+                    }
+                }
+
+
+            """ + helpers)
     }
 
     // MARK: Helpers

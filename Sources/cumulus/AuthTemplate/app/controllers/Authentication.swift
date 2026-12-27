@@ -25,13 +25,30 @@ func endSession(_ req: Request) async throws {
     req.resetFormToken()
 }
 
+/// Sets `Current.session` and `Current.user` when the visitor is signed in,
+/// and lets every request through. Put the pages that anyone can read behind
+/// it, so their layout knows who is signed in (ADR 0104). A visitor with no
+/// session cookie costs no query. Rails analogue: `resume_session`.
+struct ResumeSession: BeforeFilter {
+    func before(_ req: Request) async throws {
+        guard let (session, user) = try await Session.resume(req) else { return }
+        Current.session.value = session
+        Current.user.value = user
+    }
+}
+
 /// Lets a request through only with a live session, and sets
-/// `Current.session` and `Current.user`. Without one it redirects to the
-/// sign-in page with an alert, or to setup while there are no users.
-/// Rails analogue: `before_action :require_authentication` (Prose's
-/// `require_staff`); it checks only that someone is signed in.
+/// `Current.signedInUser`, `Current.session` and `Current.user`. Without one
+/// it redirects to the sign-in page with an alert, or to setup while there
+/// are no users. Inside a `ResumeSession` group it uses the session that
+/// filter found. Rails analogue: `before_action :require_authentication`
+/// (Prose's `require_staff`); it checks only that someone is signed in.
 struct RequireAuthentication: BeforeFilter {
     func before(_ req: Request) async throws {
+        if let user = Current.user.value {
+            Current.signedInUser.value = user
+            return
+        }
         guard let (session, user) = try await Session.resume(req) else {
             guard try await User.where().exists(on: req.db) else {
                 throw Abort.redirect(to: Routes.adminSetup.newPath())
@@ -41,5 +58,6 @@ struct RequireAuthentication: BeforeFilter {
         }
         Current.session.value = session
         Current.user.value = user
+        Current.signedInUser.value = user
     }
 }

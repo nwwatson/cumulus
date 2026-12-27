@@ -290,7 +290,7 @@ decision 5):
 Next steps:
 
 1. In app/config/routes.swift, add inside `body` (or put `adminPosts` in
-   the group `cumulus g auth` printed, to require sign-in):
+   the `RequireAuthentication` group from `cumulus g auth`, to require sign-in):
 
         Group(before: StartFormToken()) { adminPosts }
 

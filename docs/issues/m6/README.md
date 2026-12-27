@@ -64,7 +64,7 @@ app, and Cumulus gains no static-export feature for it.
 - [ ] Deploying
 
 **Gaps from the Getting Started dry run (2026-12-26)**
-- [ ] [#653](https://github.com/nwwatson/cumulus/issues/653): `g auth` offers no signed-in user on public pages, and reading `Current.user` there stops the whole server
+- [x] [#653](https://github.com/nwwatson/cumulus/issues/653): `g auth` offers no signed-in user on public pages, and reading `Current.user` there stops the whole server
 - [ ] [#654](https://github.com/nwwatson/cumulus/issues/654): nothing says how to install the `cumulus` command
 - [ ] [#655](https://github.com/nwwatson/cumulus/issues/655): `docker compose up` fails on a new app while the Cumulus repository is private
 - [ ] [#656](https://github.com/nwwatson/cumulus/issues/656): clearing a number field in a scaffolded form answers a bare 400, not a 422 with the form

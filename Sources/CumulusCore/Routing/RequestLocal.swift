@@ -17,27 +17,55 @@
 /// ```
 ///
 /// It is a class because its identity is the storage key: a `static let`
-/// makes exactly one per process. Reading a value outside a ``RequestScope``,
-/// or before anything set it, traps with a message naming the declaration
+/// makes exactly one per process.
+///
+/// A local declared with a default reads as that default wherever nothing set
+/// it, so a layout shared by every page can read it (ADR 0104):
+///
+/// ```swift
+/// static let user = RequestLocal<User?>(default: nil)
+/// ```
+///
+/// Without a default, reading a value outside a ``RequestScope``, or before
+/// anything set it, ends the process with a message naming the declaration
 /// site — `fatalError` rather than `preconditionFailure` so the message
-/// survives `-O`.
+/// survives `-O`. Setting any local outside a scope ends it too.
 public final class RequestLocal<Value: Sendable>: Sendable {
     let file: String
     let line: Int
+    /// What an unset local reads as; `none` when it was declared without a
+    /// default. Two optionals deep for a `RequestLocal<User?>`, so a default
+    /// of `nil` is not mistaken for no default.
+    private let fallback: Value?
 
-    /// Declares a request local; the defaults capture the declaration site
-    /// for the trap messages.
+    /// Declares a request local; `file` and `line` capture the declaration
+    /// site for the trap messages. Reading it before anything set it traps.
     public init(file: String = #fileID, line: Int = #line) {
         self.file = file
         self.line = line
+        self.fallback = nil
     }
 
-    /// The value for the current request. Traps outside a scope, and on read
-    /// before a filter set it.
+    /// Declares a request local that reads as `value` until something sets
+    /// it, outside a request scope too, and so never traps on read. Rails
+    /// analogue: `attribute :user, default: nil` (ADR 0104).
+    public init(default value: Value, file: String = #fileID, line: Int = #line) {
+        self.file = file
+        self.line = line
+        self.fallback = .some(value)
+    }
+
+    /// The value for the current request. Unset, it reads as the default;
+    /// with no default, reading it traps, outside a scope or before a filter
+    /// set it. Setting it outside a scope always traps.
     public var value: Value {
         get {
-            guard let box = RequestScope.current else { fatalError(unscopedMessage("read")) }
+            guard let box = RequestScope.current else {
+                if let fallback { return fallback }
+                fatalError(unscopedMessage("read"))
+            }
             guard let stored = box.values.withLock({ $0[ObjectIdentifier(self)] }) else {
+                if let fallback { return fallback }
                 fatalError(unsetMessage)
             }
             // Only `Value` is ever stored under this instance's identity (see `set`).
