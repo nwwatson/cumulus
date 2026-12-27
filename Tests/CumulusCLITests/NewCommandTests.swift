@@ -40,6 +40,7 @@ private let generatedTree: [String] = [
     "vendor/javascript/stimulus.min.js",
     "vendor/javascript/stimulus-loading.js",
     "vendor/README.md",
+    "vendor/THIRD_PARTY_NOTICES.md",
     "app/controllers/PagesController.swift",
     "app/controllers/HealthController.swift",
     "app/models/Note.swift",
@@ -722,6 +723,38 @@ struct NewCommandTests {
         }
         let readme = try String(contentsOf: root.appendingPathComponent("vendor/README.md"), encoding: .utf8)
         #expect(readme.contains("exactly one newline"))
+    }
+
+    /// Fails when a vendored file is added, or upgraded in `vendor/README.md`,
+    /// without its license notice.
+    @Test("every vendored JavaScript file has its license notice, in the app and in the repository")
+    func vendoredJavaScriptHasLicenseNotices() throws {
+        let vendor = try AppGenerator.templateRoot().appendingPathComponent("vendor")
+        let notices = try String(
+            contentsOf: vendor.appendingPathComponent("THIRD_PARTY_NOTICES.md"), encoding: .utf8)
+        let readme = try String(contentsOf: vendor.appendingPathComponent("README.md"), encoding: .utf8)
+        let files = try FileManager.default.contentsOfDirectory(
+            atPath: vendor.appendingPathComponent("javascript").path
+        ).filter { !AppGenerator.isExcludedTemplateEntry($0) }
+        #expect(files.count >= 3)
+        for file in files {
+            // `| `turbo.min.js` | `@hotwired/turbo` | 8.0.23 (…) | … |`
+            let row = try #require(
+                readme.split(separator: "\n").first { $0.hasPrefix("| `\(file)` |") }, "\(file)")
+            let version = try #require(
+                row.split(separator: "|")[2].split(separator: " ").first, "\(file)")
+            let entry = try #require(
+                notices.split(separator: "\n").first { $0.hasPrefix("- Files: `\(file)` ") }, "\(file)")
+            #expect(entry.contains(" \(version))"), "\(file)")
+        }
+
+        // The repository's own file repeats the app's entries word for word.
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let repository = try String(
+            contentsOf: root.appendingPathComponent("THIRD_PARTY_NOTICES.md"), encoding: .utf8)
+        let entries = try #require(notices.range(of: "## Turbo"))
+        #expect(repository.contains(notices[entries.lowerBound...]))
     }
 
     /// The image must carry `public/assets/` or production refuses to boot

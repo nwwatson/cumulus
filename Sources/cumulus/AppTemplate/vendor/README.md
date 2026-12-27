@@ -4,7 +4,8 @@ This file lives in `vendor/`, not `vendor/javascript/`: everything under
 `vendor/javascript/` is an asset and ships in `public/assets/`.
 
 Served through the importmap in `app/config/importmap.swift`; no Node, no
-bundler. Every file is MIT licensed.
+bundler. Every file is MIT licensed; the license texts are in
+`THIRD_PARTY_NOTICES.md`, beside this file.
 
 | File | Package | Version | Source |
 |---|---|---|---|
@@ -47,4 +48,6 @@ exactly one newline: the one that ended the line before the removed
 prints `0a`. At the versions in the table, this reproduces the committed
 files byte for byte.
 
-Finally bump the versions in the table above and run `App assets build`.
+Finally bump the versions in the table above and in
+`THIRD_PARTY_NOTICES.md`, check that the license texts there still match the
+packages' own, and run `App assets build`.

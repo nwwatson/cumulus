@@ -62,4 +62,5 @@ command-line tool, run as a child process; no library is linked.
 
 ## License
 
-Cumulus is released under the [MIT License](LICENSE).
+Cumulus is released under the [MIT License](LICENSE). The repository also holds other people's
+work under its own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
