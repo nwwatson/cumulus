@@ -1255,7 +1255,9 @@ guard let bytes = try await job.application.cumulus.attachments.read(image) else
   first), apply EXIF orientation, and an animated GIF gives its first
   frame. The child's environment is four fixed variables, none of the
   server's secrets.
-- **vips is a deploy dependency:** `libvips-tools` in the runtime image,
+- **vips is a deploy dependency:** `libvips-tools` in the runtime image (a
+  commented line in the generated `Dockerfile`, which also has a writable
+  `storage/` on a compose volume, #661),
   `brew install vips` on macOS. Outside development and testing, boot is
   refused (`AttachmentError.vipsUnavailable`) when a variant set is
   registered and `vips --version` does not run (`assets` exempt). In

@@ -851,6 +851,47 @@ struct NewCommandTests {
         }
     }
 
+    /// #661: an app with uploads deploys from the generated files. The
+    /// storage directory and its volume are ready, vips is a line to
+    /// uncomment, and the README lists all of it in one section.
+    @Test("the Docker files carry what uploads and image variants need")
+    func dockerFilesCarryWhatUploadsNeed() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            _ = try AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
+            ).generate()
+            func read(_ path: String) throws -> String {
+                try String(contentsOf: destination.appendingPathComponent(path), encoding: .utf8)
+            }
+
+            let lines = try read("Dockerfile").split(separator: "\n").map(String.init)
+            let workdir = try #require(lines.lastIndex(of: "WORKDIR /app"))
+            let storage = try #require(lines.firstIndex(of: "RUN install -d -o app -g app storage"))
+            let user = try #require(lines.firstIndex(of: "USER 1000:1000"))
+            #expect(workdir < storage && storage < user)
+            // Installed only on request: about 240 MB.
+            let vips = lines.filter { $0.contains("install -y --no-install-recommends libvips-tools") }
+            #expect(vips.count == 1 && vips.first?.hasPrefix("# RUN ") == true, "\(vips)")
+
+            let compose = try read("compose.yaml")
+            #expect(compose.contains("      - app-storage:/app/storage\n"))
+            #expect(compose.hasSuffix("\nvolumes:\n  mongo-data:\n  app-storage:\n"))
+
+            // Anchored in git only: a .dockerignore pattern is always from the root.
+            #expect(try read(".gitignore").split(separator: "\n").contains("/storage/"))
+            #expect(try read(".dockerignore").split(separator: "\n").contains("storage/"))
+
+            let readme = try read("README.md")
+            let section =
+                try #require(readme.components(separatedBy: "\n### Uploads and images\n").last)
+                .components(separatedBy: "\n#").first ?? ""
+            for pin in ["`storage/`", "`app-storage`", "`libvips-tools`", "`SECRET_KEY_BASE`"] {
+                #expect(section.contains(pin), "the section lacks \(pin)")
+            }
+        }
+    }
+
     /// Development mail goes to `tmp/mail/` (#298, ADR 0042 decision 7), and
     /// the directory is git- and docker-ignored: the files may hold live
     /// sign-in links, and `COPY . .` would put them in the build stage.
