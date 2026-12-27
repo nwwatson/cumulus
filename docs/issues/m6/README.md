@@ -43,7 +43,7 @@ app, and Cumulus gains no static-export feature for it.
 - [ ] Installing Cumulus
 - [x] Models basics
 - [x] Queries
-- [ ] Validations and callbacks
+- [x] Validations and callbacks
 - [x] Writes
 - [ ] Indexes, migrations and seeds
 - [ ] The template language
