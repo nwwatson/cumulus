@@ -258,7 +258,7 @@ Telling a forger which check failed helps only the forger.
 - All of this is **app code** (#307). Hashing is `SHA256` from swift-crypto,
   which comes through Vapor. There is no framework helper.
 
-*Rejected:* the token in plain text, as Prose stores it. Anyone who can read
+*Rejected:* the token in plain text. Anyone who can read
 the `subscribers` collection can sign in as any subscriber who has a link
 outstanding.
 
@@ -364,7 +364,7 @@ already writes. *(Amended by ADR 0104: `RequestLocal(default:)` exists, and
   (ADR 0029 decision 6). There is no server-side row.
 - **Revocation:** unsubscribing or deleting the subscriber (decision 5), or
   rotating `SECRET_KEY_BASE` (which signs everyone out). There is no "sign
-  out everywhere": Prose has none for subscribers.
+  out everywhere".
 - **M5 must revisit this.** Memberships make the subscriber cookie grant paid
   access, and a stolen cookie that can't be revoked is then worth money. The
   M5 epic carries this as a design question.
@@ -378,9 +378,9 @@ of a second query or a lookup on every public request.
 - The subscribe endpoint answers the same way for a new address and a known
   one: the same redirect and flash, and both enqueue a mail. The timing is
   close, because both cases write and enqueue.
-- **M3 adds no rate limit**, in the framework or the port. Prose has none on
-  subscribe: its `rate_limit` covers the API, MCP and ActivityPub only, all
-  of which are M5. The gap is stated below.
+- **M3 adds no rate limit**, in the framework or the port. The
+  rate limits come with the API, MCP and ActivityPub, all of which are M5.
+  The gap is stated below.
 
 *Rejected:* a framework `rateLimit` filter now. No M3 Prose code uses one. It
 belongs with M5's API port, which does.
@@ -401,8 +401,8 @@ belongs with M5's API port, which does.
 
 **Known gaps:**
 
-- no rate limit on subscribe: anyone can make Prose mail a sign-in link to any
-  address, as often as they like (Prose has the same gap);
+- no rate limit on subscribe: anyone can make the app mail a sign-in link to
+  any address, as often as they like;
 - subscriber cookies can't be revoked one at a time;
 - no key rotation for signed messages, as for cookies;
 - a token's payload can be read by whoever holds it (the subscriber id only);
@@ -423,7 +423,7 @@ belongs with M5's API port, which does.
 | One-click unsubscribe; GET confirmation page | ported; GET changes nothing |
 | `current_identity` | fenced to M4 (comments) |
 | Turbo-stream reply to subscribe | M4 (#307 decision 1) |
-| Rate limiting on subscribe | not in Prose; no milestone |
+| Rate limiting on subscribe | no milestone |
 
 ## Evidence
 

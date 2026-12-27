@@ -32,8 +32,7 @@ Prose's behaviour:
     (`youtube_video.rb:7-41`); `youtube.com/oembed?…&format=json`; stores
     `title`, `author_name`, `thumbnail_url`.
 - **Fetch** (`services/oembed_fetcher.rb`): Net::HTTP, TLS, and the parsed
-  JSON, or `{}` on any error (logged). It resets the certificate store's
-  flags to 0 (`:14-16`), a defect the ledger lists.
+  JSON, or `{}` on any error (logged).
 - **Answers:** 200 `{sgid, html}`, where `html` is the partial:
   `x_posts/_x_post.html.erb` (the oEmbed HTML through `sanitize` with
   `blockquote a p br` and `href class cite data-conversation`, or a link
@@ -72,9 +71,8 @@ dependencies on 12 and 16 are not needed:
 - **JSON** goes through `FormOutcome`'s `json:` twin (ADR 0063 decision 6)
   and the request is URL-encoded (`url=…`), as the port's autosave does,
   so draft 12 is not needed.
-- **TLS:** default certificate verification. Prose's flag reset is not
-  ported (a ledger-listed defect the owner decided to fix, owner
-  decision 2, 2026-12-15).
+- **TLS:** default certificate verification (owner decision 2,
+  2026-12-15).
 
 ## Acceptance Criteria
 - [ ] `XPost` and `YouTubeVideo` models with unique `url` indexes; the URL

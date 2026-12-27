@@ -17,12 +17,10 @@ M5. Two providers post signed events to Prose (`routes.rb:23-24`):
 - **SendGrid** (`webhooks/sendgrid_controller.rb:3-33`, draft 41): an ECDSA
   signature over timestamp plus raw body, in
   `X-Twilio-Email-Event-Webhook-Signature` and `…-Timestamp`, checked
-  against a public key from `SENDGRID_WEBHOOK_VERIFICATION_KEY`. **When the
-  variable is blank the endpoint accepts anything** (`:16-17`), and the
-  events it accepts can unsubscribe a subscriber (`spamreport`,
-  `unsubscribe`) and inflate open counts
-  (`email_service/sendgrid/webhook_processor.rb:24-38`). It answers 401 on a
-  bad signature.
+  against a public key from `SENDGRID_WEBHOOK_VERIFICATION_KEY`. Events
+  can unsubscribe a subscriber (`spamreport`, `unsubscribe`) and add to open
+  counts (`email_service/sendgrid/webhook_processor.rb:24-38`), so they must
+  be verified. It answers 401 on a bad signature.
 
 The exact Stripe and SendGrid algorithms above come from their published
 schemes; stripe-ruby 19.6.2 and sendgrid-ruby 6.7.0 (`Gemfile.lock`) are
@@ -73,13 +71,13 @@ The ADR must decide:
 3. **Constant time.** HMAC by `HMAC.isValidAuthenticationCode`, never
    `==` on hex strings. Several `v1=` entries: any may match.
 4. **Replay.** Stripe: reject a timestamp outside the tolerance, both
-   past and future. SendGrid: Prose checks only the signature, not the
-   timestamp's age (confirm in sendgrid-ruby); decide whether Cumulus does. Handlers stay idempotent (ADR 0040
+   past and future. SendGrid: decide whether Cumulus
+   checks the timestamp's age. Handlers stay idempotent (ADR 0040
    decision 4) because providers retry.
 5. **Missing configuration.** A blank secret or key: fail closed (refuse
-   every event and log once) rather than Prose's accept-all on SendGrid.
-   The owner decided to fix Prose's security defects (owner decision 2,
-   2026-12-15), so the ADR records fail-closed, not a choice.
+   every event and log once), on both providers. The owner decided this
+   (owner decision 2, 2026-12-15), so the ADR records fail-closed, not a
+   choice.
 6. **Where secrets come from.** The environment: `STRIPE_WEBHOOK_SECRET`
    and `SENDGRID_WEBHOOK_VERIFICATION_KEY` (owner decision 5,
    2026-12-15). Prose reads the Stripe secret from encrypted site
@@ -122,4 +120,4 @@ None. This is a design issue; draft 14 carries the tests.
 ## Out of scope
 - Signing outgoing webhooks (`X-Prose-Signature`, draft 42).
 - What the events do (drafts 33, 41).
-- Rate limiting webhook routes (Prose has none).
+- Rate limiting webhook routes.

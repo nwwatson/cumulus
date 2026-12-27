@@ -38,8 +38,7 @@ there is no `.exclusion` validation rule (use `.custom`).
 **Prose facts issue bodies misstate:** the sidebar partial is
 `app/views/layouts/_admin_sidebar_content.html.erb` (not `shared/`); admin strings are in
 `config/locales/en.yml` under `admin.<resource>` and `flash.admin.<resource>`; a literal
-`{slug}` in a locale string needs `\{slug\}` in a Cumulus template; `Admin::BaseController`
-only requires authentication, so a controller without `require_admin` is open to writers;
+`{slug}` in a locale string needs `\{slug\}` in a Cumulus template;
 Prose is SQLite (binary collation, same as Mongo's default sort); `RESERVED_SLUGS` has two
 words with `_` that also fail the slug format.
 

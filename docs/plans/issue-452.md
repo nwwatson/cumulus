@@ -41,10 +41,7 @@ already survive `HTMLSanitizer.post` on save.
   `resources :youtube_videos, only: [:create]` inside `namespace :admin`
   (`config/routes.rb:106-107`): `POST /admin/x_posts`,
   `POST /admin/youtube_videos`.
-- **Who.** `Admin::BaseController` has only
-  `before_action :require_authentication`
-  (`app/controllers/admin/base_controller.rb:5`). Writers may use both.
-  There is no `require_admin`.
+- **Who.** Writers may use both.
 - **Controllers.** `app/controllers/admin/x_posts_controller.rb:3-14` and
   `app/controllers/admin/youtube_videos_controller.rb:3-14`: 200
   `{sgid, html}` when the record is persisted, else 422 `{error}` with
@@ -74,8 +71,7 @@ already survive `HTMLSanitizer.post` on save.
   Stores `video_id`, `title`, `author_name`, `thumbnail_url`.
 - **Fetch** (`app/services/oembed_fetcher.rb`): `Net::HTTP` GET, no
   redirect following, no status check, `JSON.parse(body)`; any error is
-  logged and becomes `{}` (`:19-22`). The certificate store's flags are
-  reset to 0 (`:16`), which the ledger lists as a defect.
+  logged and becomes `{}` (`:19-22`).
 - **Partials.** `app/views/x_posts/_x_post.html.erb:1-9`:
   `<div class="x-post-embed" data-controller="x-post-widget">` holding the
   stored HTML through `sanitize` (`blockquote a p br`; `href class cite
@@ -152,11 +148,8 @@ reviewer to see, not silent changes.
    would be stored, answered, and then silently dropped on save. So an id
    outside that grammar is invalid: 422. Every id YouTube issues fits.
 7. **An X URL must be an `http` or `https` URL on `x.com`. Tightening.**
-   Prose stores any non-blank string and its fallback link is
-   `<a href="<that string>">`. With `javascript:alert(1)` that is a
-   script link on the public page, written by any signed-in writer. In
-   the port today the body's sanitizer would drop that `href` on save,
-   but after #255 the link is component output, which is trusted. So the
+   The stored URL becomes the `href` of the fallback link, and after #255
+   that link is component output, which is trusted. So the
    normalized URL is refused (422) unless it parses with scheme `http` or
    `https` and host exactly `x.com` (compared lowercased). This is what
    the issue's "an unusable X URL answers 422" is planned as. The path is
@@ -177,11 +170,8 @@ reviewer to see, not silent changes.
     not exist; a template renders to a string with `renderedHTML()`
     (`Sources/CumulusView/Template.swift:34`).
 
-Two of these (1 and 7) are defects in Prose itself. `prose-rails` is a
-checkout of the public `nwwatson/prose`. Item 1 can be filed there as an
-ordinary bug. Item 7 is security-relevant, so do not file it publicly from
-this work: report it to the owner in the PR and let them choose the
-channel.
+Item 1 is a defect in Prose itself. `prose-rails` is a checkout of the
+public `nwwatson/prose`, so it can be filed there as an ordinary bug.
 
 ### The questions the coordinator asked, answered
 
@@ -345,7 +335,7 @@ the final host directly).
   at the **end** of `app.cumulus.models`, on a line of their own.
 - `app/config/routes.swift` — list `adminXPosts` and `adminYoutubeVideos`
   directly after `adminTags`, with a one-line comment that writers may
-  use them (Rails: no `require_admin`).
+  use them.
 - `app/views/components/admin/post_fields.html` — the body textarea's
   wrapper `<div class="mt-2">` gains `data-controller="paste-embed"` and
   the two URL values. Only the post form: Prose wires nothing on pages or

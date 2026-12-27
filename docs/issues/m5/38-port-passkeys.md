@@ -126,4 +126,4 @@ authenticator and checked in.
 - Passkeys for subscribers (Prose has them for staff only).
 - Passwordless account creation, attestation trust, conditional UI
   autofill.
-- Rate limiting sign-in (Prose has none).
+- Rate limiting sign-in.

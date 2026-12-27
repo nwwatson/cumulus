@@ -41,9 +41,7 @@ work around it in the app.
 **What Prose actually does** (read from source, where it differs from or
 sharpens the issue text):
 
-- Any signed-in user may use the pages admin, writers included
-  (`Admin::BaseController` has only `require_authentication`; there is no
-  `require_admin` on `PagesController`). Only the "Manage navigation"
+- Writers may use the pages admin. Only the "Manage navigation"
   link is admin-only.
 - Validation order, which is the order of the error list:
   `validates :title, presence`; `validates :meta_description, length: {
@@ -551,8 +549,7 @@ generator change).
   `Page.Status` stays `draft`/`published`.
 - No `publishedAt` field on the form and no reset of the date on return
   to draft.
-- No role check on the pages admin (Prose has none; the writers'
-  permissions defect in the M5 ledger is about settings, not pages).
+- No role check on the pages admin: writers may use it.
 - No edit to `autosave_controller.js`, `Admin.PostsController`,
   `Post+Write.swift`, the shared `status_badge` or `discard_modal`
   components, `AdminBrowser`, or the posts suites' helpers. Do not

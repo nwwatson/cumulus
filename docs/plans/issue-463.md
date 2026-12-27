@@ -121,7 +121,7 @@ column:
   so they need no content type.
 - **I8. Assets store raster images only** (`.images`; ADR 0069, ADR 0075).
   The client's `content_type` is ignored: the type is sniffed. A file that
-  is not a JPEG, PNG, GIF or WebP is 422. Prose stored any file.
+  is not a JPEG, PNG, GIF or WebP is 422.
 - **I9. An unknown `status` filter gives an empty list.** Rails'
   `where(status: "bogus")` casts a non-numeric string to NULL for the
   integer enum column (read in ActiveModel's integer type, not run). The

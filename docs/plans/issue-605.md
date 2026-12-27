@@ -449,8 +449,6 @@ Either order merges cleanly.
 - **No re-fetch of a filled record** (a deleted tweet keeps its stored
   blockquote, as in Prose).
 - **No `action-text-attachment` kinds for embeds.** That is #255.
-- Do not file the X `javascript:` fallback finding anywhere public; it is
-  already handled in the port by `normalizedURL`.
 
 ## Risks
 

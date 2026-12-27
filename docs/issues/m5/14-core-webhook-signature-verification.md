@@ -22,9 +22,7 @@ like this:
 `X-Twilio-Email-Event-Webhook-Signature` is base64 DER, checked over
 SHA-256 of `timestamp + payload` with a base64 DER public key
 (sendgrid-ruby 6.7.0, `eventwebhook.rb:12-30`). A failure is a 401.
-- **Defect:** when `SENDGRID_WEBHOOK_VERIFICATION_KEY` is blank,
-  verification is skipped and every request is accepted (`:17`).
-- SendGrid's timestamp is never checked for freshness.
+The public key comes from `SENDGRID_WEBHOOK_VERIFICATION_KEY`.
 
 Cumulus already serves these routes: `PostRoute` in
 `Group(formToken: .skip)` (ADR 0044/0048), with the body collected, so
@@ -88,8 +86,7 @@ tested against vectors made by the gems.
       OpenSSL, committed with the commands that made them.
 - [ ] **No fail-open.** With no SendGrid key or no Stripe secret
       configured, the request is refused (401 or 400), not accepted
-      unverified. Prose accepts it (`sendgrid_controller.rb:17`). The
-      owner decided to fix this defect (owner decision 2, 2026-12-15).
+      unverified (owner decision 2, 2026-12-15).
       The secrets are `STRIPE_WEBHOOK_SECRET` and
       `SENDGRID_WEBHOOK_VERIFICATION_KEY`, read from the environment
       (owner decision 5, 2026-12-15); the app boots without them.

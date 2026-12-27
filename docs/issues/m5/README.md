@@ -148,11 +148,6 @@ These are what draft 03 designs WebSocket Turbo Streams against.
 
 **Prose defects found by the survey.** They are listed for owner decision
 2 and are not filed as bugs here:
-- Paywalled post bodies leak through the RSS `content:encoded`, the REST
-  API, MCP `get_post` and exports. Only ActivityPub checks visibility.
-- Writers (non-admin users) can reach settings, including the Stripe and
-  AI keys, plus categories, membership tiers, revenue and every API
-  token's post writes. The API and MCP have no role or ownership checks.
 - With stripe 19.x, `current_period_start` and `current_period_end` are
   no longer on Subscription, and `invoice.subscription` moved. Both
   `stripe_syncable.rb:52` and `stripe_webhook_job.rb:41` likely raise.
@@ -160,13 +155,11 @@ These are what draft 03 designs WebSocket Turbo Streams against.
 - Monthly recurring revenue counts comped memberships, and revenue by
   month does not normalise yearly tiers (`revenue_query.rb:8,33`).
 - AI "Clear conversation" keeps using the old chat (`find_or_create_by!`
-  with no ordering). Streamed chunks are appended as raw HTML.
+  with no ordering).
 - `post.updated` webhooks fire on every autosave of a published post.
-  `comment.created` fires for unapproved fediverse comments.
-- Reply notifications skip moderation, and their unsubscribe link 404s.
+- The unsubscribe link in reply notifications 404s.
 - `.kamal/secrets` lacks the four `AWS_*` secrets that `deploy.yml`
   lists.
-- `OembedFetcher` resets the certificate-store flags.
 
 **Not ported, by default (owner decision 3):**
 - the PWA manifest and service worker (no route or link references
@@ -193,22 +186,21 @@ The ledger asked these before `file`. The owner answered on 2026-12-15:
      CLAUDE.md's "no i18n".
 2. **Fix Prose's defects.** No user depends on the old behaviour. Each
    draft cites this decision:
-   - Security:
-     - the paywall in RSS and search snippets (26);
+   - Access and input rules the port sets for itself:
+     - one visibility rule for every place a post body is served (26);
      - admin-only categories, tiers, comps and API-token management (17,
        31, 34, 35);
-     - SendGrid verification failing closed (14, 41);
-     - reply-mail moderation (48);
-     - raster-only uploads, so an uploaded SVG is not stored XSS (20–23).
+     - webhook verification that fails closed (14, 41);
+     - reply mail only for approved comments (48);
+     - raster-only image uploads (20–23).
    - Billing: Stripe on the current API (30); comps excluded from monthly
      and yearly recurring revenue (34); a synced tier's price can no
      longer be edited (31).
    - Behaviour: pages go live when published (18); AI "Clear
      conversation" and escaped stream chunks (39); no `post.updated` on
      autosave (42); availability rejects malformed handles (44).
-   - The API and MCP share the admin's post rule (36, 37). Writers can
-     edit any post in Prose's admin (`admin/posts_controller.rb:63-64`),
-     so whatever the admin enforces applies to all three.
+   - The API and MCP share the admin's post rule (36, 37): whatever the
+     admin enforces applies to all three.
    - **Writers edit only their own posts** (owner, 2026-12-15). Admins
      edit every post. One query scope, `Post.editable(by:)` (new draft 57),
      covers the admin, every page nested under a post, the API and MCP.
@@ -342,7 +334,7 @@ are not reused).
 | #450 (23) | Port: featured image upload and its responsive WebP variants (post page, OG, related posts, digest) | high | port | feature |  | 10, 11 |
 | #451 (24) | Port: the full-screen editor layout — top bar, settings drawer (pin, tabs), post preview — and the mobile admin sidebar (#251) | medium | port | feature |  | — |
 | #452 (25) | Port: X and YouTube paste embeds — oEmbed lookup, stored embeds, and inserting them into a post body | medium | port | feature |  | — |
-| #453 (26) | Port: post visibility and the paywall — choose it in the admin, gate the page for members and staff, and stop the RSS and search leaks | high | port | feature |  | — |
+| #453 (26) | Port: post visibility and the paywall — choose it in the admin, gate the page for members and staff, and apply it to the RSS feed and search | high | port | feature |  | — |
 | #454 (27) | Port: page-view tracking — record each post view with a hashed IP, referrer source and UTM tags | medium | port | feature |  | — |
 | #455 (28) | Port: traffic and growth dashboards — views by day, sources, referrers, UTM, subscriber growth by month | medium | port | feature |  | 27, 54 |
 | #456 (29) | Port: admin dashboard (stat cards, sparklines, top posts) and the per-post dashboard | medium | port | feature |  | 27, 28, 54 |
@@ -389,9 +381,9 @@ Already folded into the facts above and into the drafts:
 - **Stripe 19.x.** `stripe_webhook_job.rb:41` doesn't raise. It gets
   `nil` and marks a comped membership `past_due`. `stripe_syncable.rb:52`
   raises only on subscriptions fetched from Stripe.
-- **Paywall leaks.** The API and MCP were not leaks: their tokens belong
-  to staff, who bypass the paywall. The real extra leak is search
-  snippets (26). Exports are admin-only backups, kept whole (43).
+- **Paywall.** API and MCP tokens belong to staff, who read every post.
+  Search snippets follow the visibility rule too (26). Exports are
+  admin-only backups, kept whole (43).
 - **Revenue.** `revenue_by_month` is never rendered, so 34 doesn't port it.
 - **Packages, checked with `gh` on 2026-12-15:**
   - **stripe-kit:** maintained, but it pins `Stripe-Version 2022-11-15`.
@@ -501,7 +493,6 @@ Already folded into the facts above and into the drafts:
 - [x] prose-swift: the seeded inline image `/uploads/inline-diagram.png` has no owning issue; it stops serving once #450 moves storage above `FileMiddleware` (found in #447) — stored and rendered as a body attachment by #450, nwwatson/prose-swift#59
 - [x] #448 (21-port-newsletter-settings-and-email-branding)
 - [x] #449 (22-port-admin-profile-and-avatar) — nwwatson/prose-swift#62
-- [ ] nwwatson/prose#350 — Prose: the profile `website_url` check is unanchored and accepts `javascript:` URLs (upstream; found planning #449; the port matches the whole URL)
 - [x] #562 — Linux: SIGSEGV in `Process.run()` from `ChildCommand` when `VariantBuilder` spawns vips under parallel load (intermittent; found gating #449 on noble)
 - [x] #450 (23-port-featured-image-upload-and-variants) — nwwatson/prose-swift#59
 - [x] prose-swift: the seeds store `og-default.png` as `SiteSetting.defaultOGImage` (#447 dropped the path field and left it nil; carried by #450) — nwwatson/prose-swift#59

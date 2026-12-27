@@ -34,8 +34,8 @@ Prose's behaviour:
   logo shows in `layouts/mailer.html.erb:25-26` and the branded template.
 - **Preview:** `email_branding_preview_controller.js` (93 lines) and
   `color_pair` update a sample mail as you edit.
-- **Who:** any signed-in user. The owner decided to fix this (owner
-  decision 2, 2026-12-15): admin-only here, like settings (20).
+- **Who:** admin-only here, like settings (20) (owner decision 2,
+  2026-12-15).
 
 What the port already decided: all mail goes through SendGrid with
 `SENDGRID_API_KEY` and `MAIL_FROM` from the environment, and there is no

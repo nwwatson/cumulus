@@ -94,5 +94,4 @@ None. This is a design issue.
 - Subscriber magic-link sessions (M3).
 - Passkeys and API tokens (M5).
 - Password reset: Prose has none.
-- Login rate limiting: Prose has none on the admin. Record it as a
-  known gap, not a feature.
+- Login rate limiting. Record it as a known gap, not a feature.

@@ -775,7 +775,7 @@ Route table:
   session and land on their own portal. It exposes nothing to the other
   site. `data-turbo="false"` stops Turbo from running it twice.
 - **A confirmed subscriber can create Checkout Sessions without limit**
-  (each a Stripe API call with the site's key). Prose has no limit either;
+  (each a Stripe API call with the site's key);
   Stripe's own rate limit is the only one. A follow-up issue could put
   ADR 0070's `RateLimit` on the POST if the owner wants it.
 - **A reader with a `past_due` or `canceled` membership** is not a paid

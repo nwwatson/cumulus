@@ -57,12 +57,9 @@ All libvips through image_processing 2.1 and ruby-vips (`Gemfile:49-51`,
 | digest mail (`digest_mailer.rb:2,27-34`) | `resize_to_limit [1072, nil]` | original ("Email clients can't render WebP") |
 | default OG image, email header logo (`site_helper.rb:12-16`, `admin/newsletter_settings/edit.html.erb:32`) | none: the original | original |
 
-Prose accepts any file in every upload: the forms only set
-`accept="image/*"` (`admin/settings/edit.html.erb:54`,
-`admin/profiles/edit.html.erb:23`), and the API stores whatever it is sent
-with the client's content type (`assets_controller.rb:6,8-9`). An SVG is
-stored XSS when served inline from the site's origin. **Owner decision 2
-(fix defects): uploads are raster-only.**
+A form's `accept="image/*"` is only a hint, and a client's content type
+cannot be trusted. An SVG is stored XSS when served inline from the site's
+origin. **Owner decision 2: uploads are raster-only.**
 
 ## The app developer's code (prose-swift)
 

@@ -35,9 +35,7 @@ Prose's behaviour:
   and `membership_tier_<id>_row` (`:29-42`). The index subscribes with
   `turbo_stream_from "membership_tiers"` (`index.html.erb:4`). This is
   one of Prose's four broadcasts.
-- **Who:** any signed-in user. Writers reach it too (`admin/base_controller.rb`
-  has no `require_admin`). The owner decided to fix this (owner decision
-  2, 2026-12-15): the port makes it admin-only.
+- **Who:** the port makes it admin-only (owner decision 2, 2026-12-15).
 - **A further Prose defect** (not in the ledger): the sync only runs while
   an id is blank (`syncable.rb:15`), so editing `price_cents`, `currency`
   or `interval` on a synced tier changes the price shown but not the

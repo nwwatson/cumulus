@@ -46,9 +46,8 @@ Prose's behaviour:
   `revenue_by_month` does not normalise yearly tiers (`:33-38`), but the
   page never renders `@revenue_by_month` (`revenue_controller.rb:21` is
   its only reader), so it is **not ported**.
-- **Who:** any signed-in user today. The owner decided to fix this
-  (owner decision 2, 2026-12-15): revenue, comps and cancel are
-  admin-only.
+- **Who:** revenue, comps and cancel are admin-only (owner decision 2,
+  2026-12-15).
 
 ## App-developer API
 App code:

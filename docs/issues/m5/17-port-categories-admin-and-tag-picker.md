@@ -39,9 +39,7 @@ Prose's behaviour:
   `post[tag_ids][]` per selected tag plus an empty sentinel so clearing
   every tag still submits (`_tag_select.html.erb:12-13`). The post form
   permits `tag_ids: []` (`admin/posts_controller.rb:72`).
-- **Who:** any signed-in user, writers included (`base_controller.rb:5`).
-  The ledger lists writers reaching categories as a Prose defect, and the
-  owner decided to fix it (owner decision 2, 2026-12-15): the categories
+- **Who:** by owner decision 2 (2026-12-15) the categories
   admin is admin-only here, through a `RequireAdmin` filter (whichever of 17 and 19 lands
   first adds it; Prose has `require_admin` in `authorization.rb:6`). Tag create stays
   open to writers, who tag their own posts.
@@ -90,8 +88,8 @@ A straight port of the controllers. Divergences:
 - [ ] An unknown slug is a 404 on edit, update and destroy. Test.
 - [ ] A writer (`role: .writer`) is redirected from every categories
       action with Prose's "not authorized" alert
-      (`concerns/authorization.rb:6-9`); an admin is let through. Tests.
-      This fixes a Prose defect (owner decision 2, 2026-12-15).
+      (`concerns/authorization.rb:6-9`); an admin is let through. Tests
+      (owner decision 2, 2026-12-15).
 - [ ] `POST /admin/tags` with `name=" Swift "` creates "Swift" and answers
       `{id, name, slug}` (200, JSON). Posting the same name again answers
       the existing tag; no duplicate. A blank name answers 422 `{errors}`.

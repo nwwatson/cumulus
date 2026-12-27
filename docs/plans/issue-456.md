@@ -120,9 +120,8 @@ strings in `config/locales/en.yml:264-295`). `since` is `30.days.ago`.
 `queries/post_engagement_query.rb`, `admin/post_dashboard/show.html.erb`,
 strings `en.yml:883-898`, route `routes.rb:97`).
 
-- `Admin::PostScoped` is `Post.find_by!(slug:)`, **not scoped by user**: in
-  Prose any signed-in writer can open any post's dashboard. The issue's
-  first criterion closes that in the port (see below).
+- The port scopes the dashboard to posts the user may edit, by the issue's
+  first criterion (see below).
 - Title `<post title> Analytics — <site>`; `h1` the post title; under it
   `Published <short date>` when `status == published`, else the status
   capitalised (`Draft`, `Scheduled`), then ` · <author display name>`.

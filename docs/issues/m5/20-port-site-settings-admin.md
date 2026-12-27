@@ -44,10 +44,7 @@ Prose's behaviour:
   `site_settings`, so there is no mask and no encrypted field here.
 - **Stimulus:** `custom_select`, `range_slider`, `toggle`, `color_pair`,
   `background_preview`, `typography_preview`, `dark_theme_preview`.
-- **Who:** any signed-in user (`base_controller.rb:5`), so a writer can
-  read and replace the Stripe and AI keys and every site setting. Listed as
-  a Prose defect; the owner decided to fix it (owner decision 2,
-  2026-12-15): the page is admin-only.
+- **Who:** the page is admin-only (owner decision 2, 2026-12-15).
 
 ## App-developer API
 App code (prose-swift):
@@ -76,7 +73,7 @@ a key was set. The payments section keeps Prose's webhook URL help
 ## Rails analogue / deliberate divergence
 `SiteSettingsResource` becomes one controller and an `apply(_:)`.
 Divergences:
-- admin-only (`RequireAdmin`, Prose's `require_admin`), fixing the defect;
+- admin-only (`RequireAdmin`, Prose's `require_admin`);
 - no Stripe or AI key fields and no mask: the keys are environment
   variables (owner decision 5);
 - `locale` is dropped: the port is English only (owner decision 1, 2026-12-15; PRD §8 Q3);

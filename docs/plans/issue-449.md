@@ -32,8 +32,7 @@ this port.**
 
 ### What the Rails code does (read from the files, not the issue's summary)
 
-- `admin/profiles_controller.rb`: `Admin::BaseController` only calls
-  `require_authentication`; there is **no `require_admin`**, so writers reach
+- `admin/profiles_controller.rb`: writers reach
   both actions (`test/controllers/admin/profile_controller_test.rb`, "GET
   edit renders for writer"). Both actions load `current_user.identity`; no
   parameter names an identity. Success is `redirect_to
@@ -45,8 +44,7 @@ this port.**
   `allow_nil`, so a blank submission (`""`) fails the length rule.
 - `identity/profileable.rb`: `normalizes :twitter_handle` with
   `strip.delete_prefix("@")` (one `@`), `normalizes :github_handle` with
-  `strip`; formats `website_url` `URI::DEFAULT_PARSER.make_regexp(%w[http
-  https])`, `twitter_handle` `/\A[a-zA-Z0-9_]{1,15}\z/`, `github_handle`
+  `strip`; formats `website_url` http(s), `twitter_handle` `/\A[a-zA-Z0-9_]{1,15}\z/`, `github_handle`
   `/\A[a-zA-Z0-9\-]+\z/`, each `allow_blank`. `identity.rb:12`:
   `validates :name, presence: true`.
 - `bio_html` is `MarkdownRenderer.to_html(bio)` on every read; `authors/show`
@@ -97,16 +95,11 @@ this port.**
    `prose-swift/app/helpers/CommentMarkdown.swift`. That helper is reused
    as it is (hardbreaks, raw HTML omitted, autolink, strikethrough; it also
    attaches `table` and `tasklist`, which `HTMLSanitizer.comment` flattens).
-6. **Prose's website check is weaker than the issue says.** Ruby's
-   `make_regexp` is unanchored, so Prose accepts
-   `javascript:alert("https://e.com")` as a `website_url` (checked with
-   `ruby -ruri`), and the author pages put it in an `href`. The port matches
+6. **The website check matches the whole URL.** The port matches
    the **whole** string against `NavigationItem.httpURL` (already in
-   prose-swift, `app/models/NavigationItem.swift`), which refuses it. This
-   is a deliberate tightening in the spirit of owner decision 2; record it
-   in the model's doc comment. The upstream defect belongs in
-   `nwwatson/prose` as an issue describing Prose's code only (not part of
-   this work; say so in the PR).
+   prose-swift, `app/models/NavigationItem.swift`), which refuses
+   anything that is not wholly an `http(s)` URL, in the spirit of owner
+   decision 2.
 7. **Cited lines** `Identity.swift:15-20,24-25,31` and
    `authors/index.html:16-17` were checked and are accurate at f1b54a0.
 

@@ -71,6 +71,5 @@ criterion above.
 
 ## Out of scope
 - Passkeys and API tokens (M5).
-- Role-based gating: Prose gates no post actions by role (writers can
-  edit any post). `require_admin` sections are not ported in M2.
+- Role-based gating. `require_admin` sections are not ported in M2.
 - Profile editing.

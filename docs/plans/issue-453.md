@@ -1,4 +1,4 @@
-# Issue #453: Port: post visibility and the paywall — choose it in the admin, gate the page for members and staff, and stop the RSS and search leaks
+# Issue #453: Port: post visibility and the paywall — choose it in the admin, gate the page for members and staff, and apply it to the RSS feed and search
 
 ## Understanding
 
@@ -15,8 +15,7 @@ gated post. Three things are missing or wrong:
    `content:encoded`. Search snippets are cut from the whole plain body, so a
    search shows up to 32 words from anywhere in a gated post.
 
-The owner decided on 2026-12-15 to fix the paywall leaks rather than port
-them. This issue owns the feed and the search snippets.
+The owner decided on 2026-12-15 that the port closes these. This issue owns the feed and the search snippets.
 
 **Where the code goes.** This is a port issue. All Swift lands in the
 prose-swift app, worktree
@@ -110,7 +109,7 @@ records it.
 
 M5, track B. The Prose need: `Post::Accessible` and `MembershipAccess` are
 what paid memberships (#459, draft 32) stand on, and owner decision 2 of
-2026-12-15 says the paywall leaks are fixed, not ported. #459 lists #453 as
+2026-12-15 says the port gates every place a body is served. #459 lists #453 as
 a dependency in `docs/issues/m5/README.md`.
 
 ## ADR Coverage

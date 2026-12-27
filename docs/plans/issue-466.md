@@ -733,7 +733,7 @@ a commit, a log excerpt or the PR.
 - Replay of missed broadcasts for a tab that connects late.
 - Moving "New AI conversation" into the shared drawer header.
 - Changing `PlainText.from`, the autosave script or the drawer script.
-- Rate-limiting chat requests (Prose has none).
+- Rate-limiting chat requests.
 - Editing ADR 0074 or 0071, except M2's amendment note if the timeout moves.
 
 ## Risks

@@ -36,8 +36,7 @@ Prose's behaviour:
   images, referenced as `../images/…`. Embeds become plain links. A
   missing file is skipped with a warning.
 
-**Paywall (owner decision 2).** The ledger lists exports among the
-paywall leaks. An export is a full-site backup, so it holds every post in
+**Paywall (owner decision 2).** An export is a full-site backup, so it holds every post in
 full by design; what protects paid content is that only an admin can make
 or fetch one, and that the download has no shareable URL. The criteria
 keep both.

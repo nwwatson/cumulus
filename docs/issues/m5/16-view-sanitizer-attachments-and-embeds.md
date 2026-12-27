@@ -123,4 +123,4 @@ tests, as for ADR 0031 and ADR 0065.
   (draft 25).
 - The Lexxy editor and direct uploads (#255).
 - Image variants inside rich text (draft 11 and draft 23).
-- Prose's `OembedFetcher` certificate-store defect (draft 25).
+- The oEmbed fetch's TLS settings (draft 25).

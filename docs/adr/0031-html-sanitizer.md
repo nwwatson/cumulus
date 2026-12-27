@@ -7,7 +7,7 @@
 Issue #16. #215 decided that M2 lets an admin type a post's HTML, that public
 pages show it as `SafeHTML`, and that the body is cleaned on every save. This
 record decides how. Under ADR 0002, whatever turns a request's `String` into
-`SafeHTML` is the whole XSS boundary. No CSP stands behind it (Prose has none).
+`SafeHTML` is the whole XSS boundary. No CSP stands behind it.
 
 ## The Prose need
 
