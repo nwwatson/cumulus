@@ -79,7 +79,7 @@ app, and Cumulus gains no static-export feature for it.
 - [x] [#664](https://github.com/nwwatson/cumulus/issues/664): `cumulus dev` picks up Tailwind 3 and fails with "Failed to find 'tailwindcss'"
 - [ ] [#665](https://github.com/nwwatson/cumulus/issues/665): an error in development shows the public "Something went wrong" page with no cause
 - [ ] [#666](https://github.com/nwwatson/cumulus/issues/666): deleting a post leaves its comments behind, and nothing tells the developer
-- [ ] [#667](https://github.com/nwwatson/cumulus/issues/667): small Getting Started snags — generator names and messages, password rules, `bin/setup`, view helpers
+- [x] [#667](https://github.com/nwwatson/cumulus/issues/667): small Getting Started snags — generator names and messages, password rules, `bin/setup`, view helpers
 
 **Close-out**
 - [ ] M6 demo: cold read-through of Getting Started, recorded in `docs/demos/m6/`

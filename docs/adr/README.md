@@ -101,6 +101,7 @@ sessions append here before implementation begins.
 - [0097 — `app.cumulus.assets`: the asset pipeline joins the `app.cumulus` namespace](0097-assets-under-app-cumulus.md)
 - [0098 — The guides toolchain: our own generator in `guides/`, compiling the code in each guide's Markdown](0098-guides-toolchain.md)
 - [0099 — Guide anatomy and house style: a fixed start and end, one blog, and failing code that is checked](0099-guide-anatomy-and-house-style.md)
+- [0109 — No view helpers for paragraphs, plurals or dates: CSS, Swift and Foundation, and the scaffold keeps line breaks](0109-no-view-text-helpers.md)
 - [0100 — `Query.deleteAll(force:on:)`: delete every match in one command, and refuse a query with no conditions unless forced](0100-query-delete-all.md)
 - [0101 — `app.cumulus.secrets.key(for:)`: a key derived from `SECRET_KEY_BASE` for one named purpose](0101-app-keys-by-purpose.md)
 - [0102 — `Query.pluck`: read chosen fields as typed values, and no top-N grouped count](0102-query-pluck.md)
