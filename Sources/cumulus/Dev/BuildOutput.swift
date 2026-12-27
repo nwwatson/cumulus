@@ -93,7 +93,7 @@ struct BuildOutput {
     static func viewPaths(app: URL) -> [String: String] {
         let root = app.appendingPathComponent("app/views").standardizedFileURL.path
         var paths: [String: String] = [:]
-        for case let relative as String in FileManager.default.enumerator(atPath: root) ?? .init() {
+        for relative in (try? FileManager.default.subpathsOfDirectory(atPath: root)) ?? [] {
             paths[relative.replacingOccurrences(of: "/", with: ".")] = root + "/" + relative
         }
         return paths
