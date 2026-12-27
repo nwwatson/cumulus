@@ -796,6 +796,12 @@ json: { error: }`, Rails 8 `rate_limit`.
   (`nil` for expired, altered or wrong-purpose tokens). Signed, not
   encrypted: the holder can read the payload, so never put a secret in it.
   Never rename `purpose`: that voids every link already sent.
+- A key of the app's own (Rails: `key_generator.generate_key(salt)`, ADR
+  0101): `try req.application.cumulus.secrets.key(for: "post view ip hash")`
+  gives a `SymmetricKey` derived from `SECRET_KEY_BASE` for that purpose, for
+  a keyed hash. Never read `SECRET_KEY_BASE` in app code, never take the
+  purpose from a request, and don't encrypt stored data with it (that is
+  `EncryptedString`): changing `SECRET_KEY_BASE` changes the key.
 - Flash (Rails: `flash` / `flash.now`), `notice` and `alert` only:
   - next page: `.redirect(to: Routes.adminRoot.path(), notice: "…")`, or
     `req.flash.alert = "…"` in a filter before throwing a redirect;
