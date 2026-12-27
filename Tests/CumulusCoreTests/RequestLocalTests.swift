@@ -13,6 +13,36 @@ private enum Current {
 /// Line of `Current.token`'s declaration, for the message assertions.
 private let tokenLine = #line - 4
 
+/// Locals with a default (ADR 0104).
+private enum Defaulted {
+    static let user = RequestLocal<String?>(default: nil)
+    static let theme = RequestLocal<String>(default: "light")
+}
+
+/// Shows ``Defaulted/user``, as a layout shared by every page would.
+private struct UserPage: Template {
+    func render(into buffer: inout HTMLBuffer, context: RenderContext) {
+        buffer.text(Defaulted.user.value ?? "signed out")
+    }
+}
+
+private struct LoadUser: BeforeFilter {
+    func before(_ req: Request) async throws {
+        Defaulted.user.value = "Ada"
+    }
+}
+
+private struct UserController: Controller {
+    func show(_ req: Request) async throws -> some AsyncResponseEncodable { render(UserPage()) }
+}
+
+private enum UserRoutes: RouteDefinition {
+    static var body: some RouteContent {
+        Get("public", UserController.show)
+        Group(before: LoadUser()) { Get("private", UserController.show) }
+    }
+}
+
 private struct LoadToken: BeforeFilter {
     func before(_ req: Request) async throws {
         Current.token.value = req.headers.first(name: "X-Token") ?? "none"
@@ -86,6 +116,46 @@ struct RequestLocalTests {
         }
         #expect(seen == "inside")
         #expect(RequestScope.current == nil)
+    }
+
+    @Test("an unset local with a default reads as it, on a route no filter covers")
+    func anUnsetLocalReadsAsItsDefault() async throws {
+        try await withApp { app in
+            try app.cumulus.routes(UserRoutes.self)
+            for (path, body) in [("/private", "Ada"), ("/public", "signed out")] {
+                try await app.testing().test(
+                    .GET, path,
+                    afterResponse: { response in
+                        #expect(response.status == .ok)
+                        #expect(response.body.string == body)
+                    })
+            }
+        }
+    }
+
+    @Test("a default is read outside a scope, and a set value, nil included, wins inside one")
+    func aSetValueWinsOverTheDefault() {
+        #expect(Defaulted.user.value == nil)
+        #expect(Defaulted.theme.value == "light")
+        RequestScope.run {
+            #expect(Defaulted.theme.value == "light")
+            Defaulted.theme.value = "dark"
+            Defaulted.user.value = "Ada"
+            #expect(Defaulted.theme.value == "dark")
+            #expect(Defaulted.user.value == "Ada")
+            Defaulted.user.value = nil
+            #expect(Defaulted.user.value == nil)
+        }
+        #expect(Defaulted.theme.value == "light")
+    }
+
+    @Test("setting a local with a default outside a scope still traps")
+    func settingADefaultedLocalOutsideAScopeTraps() async throws {
+        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
+            Defaulted.user.value = "Ada"
+        }
+        let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
+        #expect(stderr.contains(Defaulted.user.unscopedMessage("set")))
     }
 
     @Test("the messages name the declaration site")

@@ -29,7 +29,7 @@ app, and Cumulus gains no static-export feature for it.
 **Design first (`needs-adr`)**
 - [x] ADR: guides toolchain: [ADR 0098](../../adr/0098-guides-toolchain.md) (our own generator on swift-markdown; code lives in the guide's Markdown and is compiled; no API reference in M6; the host is chosen before publishing, GitHub Pages recommended)
 - [x] ADR: guide anatomy and house style: [ADR 0099](../../adr/0099-guide-anatomy-and-house-style.md) (written for Swift developers; a fixed start and end; one blog; failing code is checked)
-- [ ] Build ADR 0099's checks into `bin/guides check`, before the first guide
+- [x] Build ADR 0099's checks into `bin/guides check`, before the first guide
 
 **Site**
 - [ ] Swift static site generator set up, with layout (index, TOC, prev/next, highlighting)
@@ -65,7 +65,7 @@ app, and Cumulus gains no static-export feature for it.
 - [ ] Deploying
 
 **Gaps from the Getting Started dry run (2026-12-26)**
-- [ ] [#653](https://github.com/nwwatson/cumulus/issues/653): `g auth` offers no signed-in user on public pages, and reading `Current.user` there stops the whole server
+- [x] [#653](https://github.com/nwwatson/cumulus/issues/653): `g auth` offers no signed-in user on public pages, and reading `Current.user` there stops the whole server
 - [x] [#654](https://github.com/nwwatson/cumulus/issues/654): nothing says how to install the `cumulus` command
 - [ ] [#655](https://github.com/nwwatson/cumulus/issues/655): `docker compose up` fails on a new app while the Cumulus repository is private
 - [ ] [#656](https://github.com/nwwatson/cumulus/issues/656): clearing a number field in a scaffolded form answers a bare 400, not a 422 with the form

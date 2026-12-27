@@ -141,7 +141,8 @@ struct GenerateScaffold: ParsableCommand {
     static func steps(_ names: GeneratorNames, configure: String, manifest: String) -> [String] {
         var steps = [
             "In app/config/routes.swift, add inside `body` (or put `\(names.routeStatic)` in\n"
-                + "   the group `cumulus g auth` printed, to require sign-in):\n\n" + routesSnippet(names),
+                + "   the `RequireAuthentication` group from `cumulus g auth`, to require sign-in):\n\n"
+                + routesSnippet(names),
             GenerateModel.modelsStep(names),
         ]
         if !callsSecretsConfigure(configure) {

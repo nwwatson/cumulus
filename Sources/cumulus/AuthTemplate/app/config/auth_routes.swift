@@ -6,12 +6,14 @@ import CumulusCore
 /// `config/routes.rb`.
 ///
 /// Declaring them does not serve them: list them in `Routes.body`, inside
-/// the groups that start the form token and require a signed-in user:
+/// the groups that start the form token, find out who is signed in and
+/// require a signed-in user:
 ///
 /// ```swift
-/// Group(before: StartFormToken()) {
+/// Group(before: StartFormToken(), ResumeSession()) {
 ///     adminSetup
 ///     adminSession
+///     // Pages anyone can read go here, such as Root(PagesController.home).
 ///     Group(before: RequireAuthentication()) { adminRoot }
 /// }
 /// ```

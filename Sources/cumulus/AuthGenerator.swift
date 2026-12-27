@@ -125,9 +125,12 @@ struct AuthGenerator {
 
     /// The routes to list in `Routes.body`, indented for it (ADR 0029).
     static let routesSnippet = """
-                Group(before: StartFormToken()) {
+                Group(before: StartFormToken(), ResumeSession()) {
                     adminSetup
                     adminSession
+                    // Move the pages anyone can read in here, such as
+                    // Root(PagesController.home), so that `Current.user`
+                    // says who is signed in on them.
                     Group(before: RequireAuthentication()) { adminRoot }
                 }
         """

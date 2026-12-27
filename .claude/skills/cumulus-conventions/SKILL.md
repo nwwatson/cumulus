@@ -665,6 +665,10 @@ private key).
   actions and templates. Not `@RequestLocal static var` — that is global
   mutable state and does not compile in Swift 6 mode. One scope spans
   filters → action → render.
+  Reading one nothing set ends the process, unless it was declared with a
+  default: `RequestLocal<User?>(default: nil)` reads `nil` anywhere, outside
+  a request too (ADR 0104). Give a default to any local a layout shared by
+  every page reads.
 - Namespaces (ADR 0010 §5): `static let admin = Namespace("admin")`, passed
   as `in: admin` to `Root`, `Resources` or `Resource`. The prefix lives on
   the value, filters live in `body`'s `Group`. No `Namespace("admin") { … }`
@@ -899,7 +903,8 @@ json: { error: }`, Rails 8 `rate_limit`.
 - `Current` is split (ADR 0035): `app/models/Current.swift` holds only
   `enum Current {}` and is created only when missing — an app's own
   `Current.swift` is kept as `skip` under every policy, `--force` included,
-  and never refuses the run. `Current.session` and `Current.user` live in
+  and never refuses the run. `Current.session`, `Current.user` and
+  `Current.signedInUser` live in
   `app/models/Current+Authentication.swift` (`extension Current`), always
   written, so an app's own statics (`Current.site`) sit beside them. When
   `Current.swift` is kept, a printed step says to delete any `session` or
@@ -910,7 +915,7 @@ json: { error: }`, Rails 8 `rate_limit`.
   `Current.swift` and "invalid redeclaration of 'Current'": delete the
   generated `Current.swift`.
 - It edits no existing file. It prints what to add by hand: the
-  `Group(before: StartFormToken()) { adminSetup; adminSession;
+  `Group(before: StartFormToken(), ResumeSession()) { adminSetup; adminSession;
   Group(before: RequireAuthentication()) { adminRoot } }` block in
   `Routes.body`, `User.self, Session.self` in `app.cumulus.models`, the
   `secrets.configure()` and test bcrypt lines before `routes(_:)`, the
@@ -933,6 +938,13 @@ json: { error: }`, Rails 8 `rate_limit`.
   exists; sign-in to setup while there are none and to `/admin` when signed
   in. `RequireAuthentication` sends a signed-out visitor to sign-in with
   "Please sign in to continue.", or to setup while there are no users.
+- `Current.user` and `Current.session` are optional and `nil` when nobody is
+  signed in, so any page can read them, the shared layout included:
+  `@if let user = Current.user.value { … } @else { … }` (ADR 0104).
+  `ResumeSession` sets them on pages open to everyone; a route outside it
+  reads `nil` even for someone signed in. Behind `RequireAuthentication`,
+  read `Current.signedInUser.value`, which is not optional; reading it
+  anywhere else ends the process.
 - Tests write `App.Session`: Vapor has a `Session` too.
 
 ### `cumulus g model|controller|scaffold` (#213, ADR 0033, ADR 0034)
