@@ -100,3 +100,7 @@ sessions append here before implementation begins.
 - [0096 — `String.parameterized` spells accented letters in ASCII, and keeps `_` a separator](0096-parameterized-transliterates.md)
 - [0097 — `app.cumulus.assets`: the asset pipeline joins the `app.cumulus` namespace](0097-assets-under-app-cumulus.md)
 - [0098 — The guides toolchain: our own generator in `guides/`, compiling the code in each guide's Markdown](0098-guides-toolchain.md)
+- [0104 — `Current.user` is optional and safe to read on any page; `RequestLocal` takes a default](0104-current-user-is-optional.md)
+- [0105 — A scaffold's required number and date inputs say `required`](0105-required-number-and-date-inputs.md)
+- [0106 — A scaffolded reference starts empty and is required](0106-scaffold-reference-starts-empty.md)
+- [0107 — In development, a 500 or a 400 shows its cause](0107-development-error-page.md)

@@ -353,7 +353,8 @@ answers 200 with the done page, and the confirmation page's form sets
 
 *Rejected:* `RequestLocal.valueIfSet`, or an optional read added to the
 framework. It is a new API to save one `= nil` line in a filter the app
-already writes.
+already writes. *(Amended by ADR 0104: `RequestLocal(default:)` exists, and
+`Current.user` uses it.)*
 
 ### 6. The subscriber cookie: Prose's, kept
 
