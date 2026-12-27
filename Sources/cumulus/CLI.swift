@@ -11,47 +11,58 @@ struct CumulusCLI: ParsableCommand {
 }
 
 /// `cumulus generate <generator>` (alias `g`). Rails analogue:
-/// `bin/rails generate`. Each generator is a subcommand; a name with no
-/// generator yet reaches ``GeneratePending``. A bare `cumulus g` prints
+/// `bin/rails generate`. Each generator is a subcommand; any other name
+/// reaches ``GenerateUnknown``, which refuses it. A bare `cumulus g` prints
 /// this command's help, listing the generators, and exits 0, as
 /// `bin/rails generate` with no name lists them.
 struct Generate: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "generate",
-        abstract: "Generate models, controllers, scaffolds, jobs, mailers, migrations.",
+        abstract: "Generate models, controllers, scaffolds, jobs, mailers.",
         subcommands: [
             GenerateAuth.self, GenerateModel.self, GenerateController.self, GenerateScaffold.self,
-            GenerateJob.self, GenerateMailer.self, GeneratePending.self,
+            GenerateJob.self, GenerateMailer.self, GenerateUnknown.self,
         ],
-        defaultSubcommand: GeneratePending.self,
+        defaultSubcommand: GenerateUnknown.self,
         aliases: ["g"]
     )
 }
 
-/// The generator that has not landed yet (`migration`): prints which
-/// milestone brings it. Hidden, and the default subcommand of ``Generate``,
-/// so `cumulus g migration AddIndex` reaches it.
-/// With no generator name, as from a bare `cumulus g`, it asks for
-/// ``Generate``'s help instead, so its own hidden name never shows.
-struct GeneratePending: ParsableCommand {
+/// The hidden default subcommand of ``Generate``: a name that is no
+/// generator (`cumulus g migration AddIndex`, `cumulus g modle`) is an error
+/// listing the generators. With no name, as from a bare `cumulus g`,
+/// it asks for ``Generate``'s help instead, so its own name never shows.
+struct GenerateUnknown: ParsableCommand {
     static let configuration = CommandConfiguration(
-        commandName: "pending",
-        abstract: "Generators that land with their milestone.",
+        commandName: "unknown",
+        abstract: "Refuses a name that is no generator.",
         shouldDisplay: false
     )
 
-    @Argument(help: "Generator name (migration).")
+    @Argument(help: "Generator name.")
     var generator: String?
 
     @Argument(parsing: .remaining, help: "Generator arguments.")
     var arguments: [String] = []
 
     func validate() throws {
-        guard generator != nil else { throw CleanExit.helpRequest(Generate.self) }
-    }
-
-    func run() throws {
         guard let generator else { throw CleanExit.helpRequest(Generate.self) }
-        print("`cumulus generate \(generator)` lands with its milestone — see docs/PRD.md §4.6.")
+        let names = Generate.configuration.subcommands
+            .filter { $0.configuration.shouldDisplay }
+            .compactMap { $0.configuration.commandName }
+        // Not a `ValidationError`: its message ends with this hidden
+        // command's own name and help.
+        throw UnknownGenerator(name: generator, generators: names)
+    }
+}
+
+/// A name `cumulus g` has no generator for.
+struct UnknownGenerator: Error, Equatable, CustomStringConvertible {
+    let name: String
+    let generators: [String]
+
+    var description: String {
+        "there is no '\(name)' generator; the generators are \(generators.joined(separator: ", ")) "
+            + "(see `cumulus g --help`)"
     }
 }

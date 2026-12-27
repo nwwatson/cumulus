@@ -58,6 +58,7 @@ struct GenerateScaffoldCommandTests {
                 "app/views/components/admin/post_item.html",
                 "app/views/components/admin/post_fields.html",
                 "app/views/components/form_errors.html",
+                "Tests/AppTests/RenderedPage.swift",
                 "Tests/AppTests/AdminPostsTests.swift",
                 "Tests/AppTests/AdminPostsFormTests.swift",
             ])
@@ -75,6 +76,7 @@ struct GenerateScaffoldCommandTests {
                 "app/views/components/post_item.html",
                 "app/views/components/post_fields.html",
                 "app/views/components/form_errors.html",
+                "Tests/AppTests/RenderedPage.swift",
                 "Tests/AppTests/PostsTests.swift",
                 "Tests/AppTests/PostsFormTests.swift",
             ])
@@ -94,11 +96,33 @@ struct GenerateScaffoldCommandTests {
             set, files: files, stdout: GeneratedFileWriter.report(outcomes, steps: steps))
     }
 
-    @Test("shares Admin.swift and form_errors.html with g auth, byte for byte")
+    /// The files `g auth` writes too.
+    private static let sharedPaths = [
+        "app/controllers/admin/Admin.swift", "app/views/components/form_errors.html",
+        "Tests/AppTests/RenderedPage.swift",
+    ]
+
+    @Test("keeps a RenderedPage.swift the app has edited, even with --force", arguments: [false, true])
+    func keepsTheAppsRenderedPage(force: Bool) throws {
+        try GeneratorTestSupport.withApp { app in
+            let (names, fields) = try Self.command(Self.sampleArguments).parsed()
+            let files = try GenerateScaffold.files(names, fields: fields)
+            let policy: WritePolicy = force ? .force : .refuse
+            _ = try GeneratedFileWriter(app: app).write(files, policy: policy)
+            let helper = app.appendingPathComponent(SharedTemplateFiles.renderedPagePath)
+            let mine = try String(contentsOf: helper, encoding: .utf8) + "// mine\n"
+            try Data(mine.utf8).write(to: helper)
+            let again = try GeneratedFileWriter(app: app).write(files, policy: policy)
+            #expect(again.first { $0.path == SharedTemplateFiles.renderedPagePath }?.action == .skip)
+            #expect(try String(contentsOf: helper, encoding: .utf8) == mine)
+        }
+    }
+
+    @Test("shares Admin.swift, form_errors.html and RenderedPage.swift with g auth, byte for byte")
     func sharesFilesWithAuth() throws {
         let root = try AuthGenerator.templateRoot()
         let files = try Self.files(Self.sampleArguments)
-        for path in ["app/controllers/admin/Admin.swift", "app/views/components/form_errors.html"] {
+        for path in Self.sharedPaths {
             let planned = try #require(files.first { $0.path == path })
             #expect(planned.contents == (try Data(contentsOf: root.appendingPathComponent(path))), "\(path)")
         }
@@ -111,10 +135,9 @@ struct GenerateScaffoldCommandTests {
             let (names, fields) = try Self.command(Self.sampleArguments).parsed()
             let outcomes = try GeneratedFileWriter(app: app).write(
                 try GenerateScaffold.files(names, fields: fields), policy: .refuse)
-            let shared: Set = ["app/controllers/admin/Admin.swift", "app/views/components/form_errors.html"]
             for outcome in outcomes {
                 #expect(
-                    outcome.action == (shared.contains(outcome.path) ? .identical : .create),
+                    outcome.action == (Self.sharedPaths.contains(outcome.path) ? .identical : .create),
                     "\(outcome.path)")
             }
             #expect(
@@ -352,19 +375,20 @@ struct GenerateScaffoldCommandTests {
         let configure = try GeneratorTestSupport.configureSource()
         let fresh = GenerateScaffold.steps(
             names, configure: configure, manifest: try GeneratorTestSupport.manifest(withTesting: true))
-        #expect(fresh.count == 5)
+        #expect(fresh.count == 6)
         #expect(fresh[0].contains("        Group(before: StartFormToken()) { adminPosts }"))
         #expect(fresh[1] == "In app/config/configure.swift, add Post.self to `app.cumulus.models`.")
         #expect(fresh[2].contains(GenerateScaffold.secretsSnippet))
         #expect(fresh[3] == AuthGenerator.secretHint)
         #expect(fresh[4] == GenerateModel.prepareStep)
+        #expect(fresh[5] == GenerateScaffold.signInTestsStep(names))
 
         let configured = configure.replacingOccurrences(
             of: "    try app.cumulus.routes(Routes.self)",
             with: GenerateScaffold.secretsSnippet + "\n    try app.cumulus.routes(Routes.self)")
         let withSecrets = GenerateScaffold.steps(
             names, configure: configured, manifest: try GeneratorTestSupport.manifest(withTesting: true))
-        #expect(withSecrets.count == 3)
+        #expect(withSecrets.count == 4)
         #expect(!withSecrets.contains { $0.contains("secrets.configure()") })
         #expect(!withSecrets.contains(AuthGenerator.secretHint))
         #expect(!withSecrets.contains { $0.contains("SECRET_KEY_BASE") })
@@ -494,6 +518,8 @@ struct GenerateScaffoldCommandTests {
                         app.appendingPathComponent(".swift-format").path, "--recursive", "app", "Tests",
                     ], in: app)
                 #expect(lint.status == 0, "swift format lint failed:\n\(lint.output)")
+                try Self.putStockItemsBehindSignIn(app: app)
+                try Self.readARequestLocalInTheLayout(app: app)
 
                 let build = try await GeneratorTestSupport.run(
                     ["swift", "build", "--build-tests", "--package-path", app.path])
@@ -507,7 +533,7 @@ struct GenerateScaffoldCommandTests {
                     for suite in [
                         "Admin stock items", "Admin stock item forms", "Gadgets", "Gadget forms",
                         "Admin pages",
-                        "Admin page forms",
+                        "Admin page forms", "Auth", "Auth forms",
                     ] {
                         #expect(test.output.contains("Suite \"\(suite)\" passed"), "\(suite) did not pass")
                     }
@@ -521,6 +547,62 @@ struct GenerateScaffoldCommandTests {
             throw error
         }
         if databaseReachable { await GeneratorTestSupport.dropDatabase(generatedDatabase) }
+    }
+
+    /// Moves the stock items' routes into the group `g auth` printed and
+    /// edits their tests as the scaffold's last step says (#659).
+    private static func putStockItemsBehindSignIn(app: URL) throws {
+        let names = try GeneratorNames.model("StockItem", namespace: "admin")
+        try replace(
+            "{ adminRoot }", with: "{\n adminRoot\n \(names.routeStatic)\n }", in: "app/config/routes.swift",
+            of: app)
+        try replace(
+            GenerateScaffold.routesSnippet(names) + "\n", with: "", in: "app/config/routes.swift", of: app)
+        try replace(
+            ScaffoldEmitter.browserLines.joined(separator: "\n"),
+            with: ScaffoldEmitter.signedInBrowserLines.joined(separator: "\n"),
+            in: names.testPath(names.testsType), of: app)
+    }
+
+    /// Shows a request value in the layout, set by a filter on every route,
+    /// and for the form tests in the one place `RenderedPage.swift` names
+    /// (#660).
+    private static func readARequestLocalInTheLayout(app: URL) throws {
+        try Data(
+            """
+            import CumulusCore
+            import Vapor
+
+            extension Current {
+                static let siteName = RequestLocal<String>()
+            }
+
+            struct SetSiteName: BeforeFilter {
+                func before(_ req: Request) async throws { Current.siteName.value = "Hello" }
+            }
+
+            """.utf8
+        ).write(to: app.appendingPathComponent("app/models/Current+Site.swift"))
+        try replace(
+            "<main>", with: "<p>{ Current.siteName.value }</p><main>",
+            in: "app/views/layouts/application.html", of: app)
+        let body = "static var body: some RouteContent {\n"
+        try replace(
+            body, with: body + "Group(before: SetSiteName()) {\n", in: "app/config/routes.swift", of: app)
+        let routes = app.appendingPathComponent("app/config/routes.swift")
+        let source = try String(contentsOf: routes, encoding: .utf8)
+        try Data((source + "}\n").utf8).write(to: routes)
+        try replace(
+            "// Current.siteName", with: "Current.siteName", in: SharedTemplateFiles.renderedPagePath, of: app
+        )
+    }
+
+    /// Replaces the one place `path` has `text`.
+    private static func replace(_ text: String, with new: String, in path: String, of app: URL) throws {
+        let url = app.appendingPathComponent(path)
+        let source = try String(contentsOf: url, encoding: .utf8)
+        try #require(source.components(separatedBy: text).count == 2, "\(path) has not one \(text)")
+        try Data(source.replacingOccurrences(of: text, with: new).utf8).write(to: url)
     }
 
     /// `g scaffold --skip` over an existing model whose fields are `SafeHTML`

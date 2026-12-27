@@ -31,8 +31,11 @@ struct GeneratorNames: Equatable {
     /// Refuses a name whose variable form, singular (`post`) or plural
     /// (`posts`, which the index page binds), is a Swift keyword or one of
     /// `reservedVariables`, and a name in `reservedTypes` or equal to the
-    /// namespace's type.
-    static func model(_ name: String, namespace: String? = nil) throws(GeneratorNameError) -> GeneratorNames {
+    /// namespace's type. A name that looks plural is refused too, with the
+    /// singular suggested, unless `forcePlural` says it is meant.
+    static func model(
+        _ name: String, namespace: String? = nil, forcePlural: Bool = false
+    ) throws(GeneratorNameError) -> GeneratorNames {
         let singular = try typeName(name)
         var space: String?
         if let namespace { space = try namespaceName(namespace) }
@@ -44,6 +47,9 @@ struct GeneratorNames: Equatable {
             }
         }
         try checkType(singular, namespace: space)
+        if !forcePlural, let suggestion = singularSuggestion(for: singular) {
+            throw .pluralModel(name: singular, suggestion: suggestion)
+        }
         return GeneratorNames(singular: singular, plural: plural, namespace: space)
     }
 
@@ -268,6 +274,43 @@ struct GeneratorNames: Equatable {
         return word + "s"
     }
 
+    /// The singular of a type name that looks plural (`BlogPosts` →
+    /// `BlogPost`), or `nil` when it looks singular (`Status`, `Address`,
+    /// `DNS`). A guess from the last word's ending, good enough to refuse
+    /// with and never used as a name: English has no rule that is always
+    /// right, and a wrong silent answer would name every file.
+    static func singularSuggestion(for type: String) -> String? {
+        let start = type.lastIndex(where: \.isUppercase) ?? type.startIndex
+        let word = String(type[start...])
+        guard let singular = singularWord(word.lowercased()) else { return nil }
+        return String(type[..<start]) + upperFirst(singular)
+    }
+
+    /// The singular of one lowercase word, or `nil`.
+    private static func singularWord(_ word: String) -> String? {
+        if let singular = irregularSingulars[word] { return singular }
+        guard word.count > 3, word.hasSuffix("s"), !singularWordsInS.contains(word),
+            !["ss", "us", "is"].contains(where: word.hasSuffix)
+        else { return nil }
+        if word.count > 4, word.hasSuffix("ies") { return word.dropLast(3) + "y" }
+        for ending in ["ches", "shes", "sses", "xes", "zzes", "tuses", "ruses", "nuses", "puses"]
+        where word.hasSuffix(ending) {
+            return String(word.dropLast(2))
+        }
+        return String(word.dropLast())
+    }
+
+    /// Plurals the endings would get wrong.
+    private static let irregularSingulars = [
+        "movies": "movie", "cookies": "cookie", "caches": "cache", "quizzes": "quiz", "buses": "bus",
+        "people": "person", "children": "child",
+    ]
+
+    /// Singular words that end like a plural.
+    private static let singularWordsInS: Set<String> = [
+        "alias", "atlas", "bias", "canvas", "chaos", "lens", "news", "series", "species",
+    ]
+
     /// `StockItems` → `stock_items`; every capital starts a word. A copy of
     /// CumulusCore's `String.underscored`, which names `Resources`' path
     /// segment.
@@ -339,6 +382,8 @@ enum GeneratorNameError: Error, Equatable, CustomStringConvertible {
     /// A model or controller named for a type the generated code spells,
     /// which it would shadow.
     case reservedType(String)
+    /// A model name that looks plural: `Comments`.
+    case pluralModel(name: String, suggestion: String)
     /// A job or mailer name that is only its suffix: `job`, `Mailer`.
     case suffixOnly(name: String, suffix: String)
 
@@ -359,6 +404,9 @@ enum GeneratorNameError: Error, Equatable, CustomStringConvertible {
         case .reservedType(let name):
             return "'\(name)' cannot be used: the generated code spells the type \(name), which this "
                 + "name would shadow"
+        case .pluralModel(let name, let suggestion):
+            return "'\(name)' looks plural, and a model's name is singular: use \(suggestion), or add "
+                + "--force-plural to keep \(name)"
         case .suffixOnly(let name, let suffix):
             let kind = suffix.lowercased()
             let example = suffix == "Job" ? "SendNewsletter" : "Subscriber"

@@ -28,6 +28,8 @@ let generatedAuthFiles: [String] = [
     "app/views/components/form_errors.html",
     "Tests/AppTests/AuthTests.swift",
     "Tests/AppTests/AuthFormTests.swift",
+    "Tests/AppTests/RenderedPage.swift",
+    "Tests/AppTests/SignedInBrowser.swift",
 ]
 
 @Suite("cumulus g auth")
@@ -41,7 +43,7 @@ struct GenerateAuthCommandTests {
     }
 
     @Test(
-        "parses `g auth`, its directory, `--force` and `--skip`; other generators keep the milestone message")
+        "parses `g auth`, its directory, `--force` and `--skip`")
     func parsesTheCommand() throws {
         let plain = try #require(CumulusCLI.parseAsRoot(["g", "auth"]) as? GenerateAuth)
         #expect(plain.directory == ".")
@@ -56,14 +58,27 @@ struct GenerateAuthCommandTests {
 
         let skipped = try #require(CumulusCLI.parseAsRoot(["g", "auth", "--skip"]) as? GenerateAuth)
         #expect(try skipped.write.policy() == .skip)
-
-        let pending = try #require(
-            CumulusCLI.parseAsRoot(["g", "migration", "AddIndex"]) as? GeneratePending)
-        #expect(pending.generator == "migration")
-        #expect(pending.arguments == ["AddIndex"])
     }
 
-    @Test("a bare `cumulus g` prints the generator help without `pending`")
+    @Test(
+        "a name that is no generator is an error listing the generators",
+        arguments: ["migration", "modle"])
+    func unknownGenerator(name: String) {
+        do {
+            _ = try CumulusCLI.parseAsRoot(["g", name, "AddIndex"])
+            Issue.record("`cumulus g \(name)` parsed")
+        } catch {
+            #expect(CumulusCLI.exitCode(for: error) == .failure)
+            let message = CumulusCLI.fullMessage(for: error)
+            #expect(
+                message.contains(
+                    "there is no '\(name)' generator; the generators are auth, model, controller, scaffold, "
+                        + "job, mailer"), "\(message)")
+            #expect(!message.contains("unknown"), "\(message)")
+        }
+    }
+
+    @Test("a bare `cumulus g` prints the generator help without the hidden default or a migration generator")
     func bareGeneratePrintsTheGeneratorHelp() {
         do {
             _ = try CumulusCLI.parseAsRoot(["g"])
@@ -75,7 +90,8 @@ struct GenerateAuthCommandTests {
             for generator in ["auth", "model", "controller", "scaffold"] {
                 #expect(message.contains(generator), "\(message)")
             }
-            #expect(!message.contains("pending"), "\(message)")
+            #expect(!message.contains("unknown"), "\(message)")
+            #expect(!message.contains("migration"), "\(message)")
         }
     }
 
@@ -382,6 +398,36 @@ struct GenerateAuthCommandTests {
             AuthGenerator.composeSecretLine
                 == "SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE (openssl rand -hex 64)}")
         #expect(text.contains("swift run App db prepare"))
+    }
+
+    @Test("an app that already configures its secrets gets the bcrypt line without the secrets steps")
+    func leavesOutTheSecretsSteps() throws {
+        let manifest = try GeneratorTestSupport.manifest(withTesting: true)
+        let configured =
+            "func configure(_ app: Application) throws {\n    try app.cumulus.secrets.configure()\n}\n"
+        let text = AuthGenerator.instructions(manifest: manifest, configure: configured)
+        #expect(!text.contains("secrets.configure()"), "\(text)")
+        #expect(!text.contains("SECRET_KEY_BASE"), "\(text)")
+        #expect(text.contains(AuthGenerator.passwordsSnippet), "\(text)")
+        #expect(text.contains("4. Create the indexes"), "\(text)")
+
+        let commented = AuthGenerator.instructions(
+            manifest: manifest, configure: "// try app.cumulus.secrets.configure()\n")
+        #expect(commented.contains(AuthGenerator.configureSnippet), "\(commented)")
+        #expect(commented.contains(AuthGenerator.secretHint), "\(commented)")
+    }
+
+    @Test("the first-admin form states every password rule before it is submitted")
+    func setupFormStatesThePasswordRules() throws {
+        let root = try AuthGenerator.templateRoot()
+        let form = try String(
+            contentsOf: root.appendingPathComponent("app/views/admin/setup/new.html"), encoding: .utf8)
+        #expect(form.contains(#"aria-describedby="passwordRules""#))
+        let rules = try #require(
+            form.components(separatedBy: "\n").first { $0.contains(#"id="passwordRules""#) })
+        for rule in ["12 characters", "uppercase letter", "lowercase letter", "number", "symbol"] {
+            #expect(rules.contains(rule), "the form does not state: \(rule)")
+        }
     }
 
     @Test("prints the CumulusTesting line only when the manifest lacks it")

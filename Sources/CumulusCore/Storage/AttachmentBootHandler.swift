@@ -42,8 +42,8 @@ import Vapor
 ///
 /// Only the sync `didBoot` is implemented: the async default forwards to it,
 /// and `VaporTesting`'s `app.testing()` calls only the sync path.
-struct AttachmentBootHandler: LifecycleHandler {
-    func didBoot(_ application: Application) throws {
+package struct AttachmentBootHandler: LifecycleHandler {
+    package func didBoot(_ application: Application) throws {
         let environment = application.environment
         let configuration = application.cumulus.attachments.configuration
         if environment != .development, environment != .testing,
@@ -86,7 +86,7 @@ struct AttachmentBootHandler: LifecycleHandler {
 
     /// Whether `arguments` (executable first) run `serve`, or no command at
     /// all, which Vapor runs as `serve`.
-    static func isServeCommand(_ arguments: [String]) -> Bool {
+    package static func isServeCommand(_ arguments: [String]) -> Bool {
         guard let command = arguments.dropFirst().first else { return true }
         return command == "serve" || command.hasPrefix("-")
     }
