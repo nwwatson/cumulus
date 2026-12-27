@@ -115,7 +115,7 @@ public struct Site {
 
     /// The errors in a compiler's or swift-format's output that come from a
     /// guide's code, each at its line in the Markdown:
-    /// `source/trial.md:14:9: error: …`.
+    /// `source/writes.md:14:9: error: …`.
     ///
     /// swiftc names a template by its view path with dots
     /// (`posts.show.html:3:26:`, `PragmaFileName`), which does not say whose

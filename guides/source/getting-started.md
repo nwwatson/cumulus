@@ -1203,8 +1203,20 @@ struct Post: Equatable {
 It is optional because the posts you already wrote have no writer. They stay as
 they are, and you do not need to change the database.
 
-Set it in the `create` action of `PostsController`. The form cannot set it,
-because `Post.Draft` has no such field:
+Add a function that finds the writer, in `app/models/Post+Author.swift`:
+
+```swift app/models/Post+Author.swift
+import CumulusData
+
+extension Post {
+    func author(on db: Database) async throws -> User? {
+        guard let authorID else { return nil }
+        return try await User.where(\.id == authorID).first(on: db)
+    }
+}
+```
+
+Pass the writer to the page in the `show` action of `PostsController`:
 
 ```swift app/controllers/PostsController.swift again
 # import CumulusCore
@@ -1226,6 +1238,12 @@ because `Post.Draft` has no such field:
                 comment: Comment(),
                 errors: []))
     }
+```
+
+And set it in `create`. The form cannot set it, because `Post.Draft` has no such
+field:
+
+```swift app/controllers/PostsController.swift
 #
 #     func new(_ req: Request) async throws -> some AsyncResponseEncodable {
 #         render(PostsNew(post: Post(), errors: []))
@@ -1272,20 +1290,6 @@ because `Post.Draft` has no such field:
 > **Warning:** read `Current.signedInUser` only in actions behind
 > `RequireAuthentication`. Anywhere else it stops the server. `Current.user` is
 > safe on every page.
-
-`show` now loads the writer, with a function you add in
-`app/models/Post+Author.swift`:
-
-```swift app/models/Post+Author.swift
-import CumulusData
-
-extension Post {
-    func author(on db: Database) async throws -> User? {
-        guard let authorID else { return nil }
-        return try await User.where(\.id == authorID).first(on: db)
-    }
-}
-```
 
 `CommentsController` shows the same page when a comment is not valid, so it
 needs the writer too:

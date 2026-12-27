@@ -16,7 +16,7 @@
 #
 # When a guide's code does not lint or compile, the last lines give its place
 # in the Markdown:
-#   guides/source/trial.md:14:9: error: cannot find type 'Strin' in scope
+#   guides/source/getting-started.md:88:9: error: cannot find type 'Strin' in scope
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
