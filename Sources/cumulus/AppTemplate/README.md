@@ -9,7 +9,8 @@ bin/setup
 ```
 
 Checks the Swift toolchain, checks for a local MongoDB (`mongosh` ping),
-runs `bin/check` (format lint, build with tests, test), then
+says whether it found Tailwind 4 (see "Run"), runs `bin/check` (format lint,
+build with tests, test), then
 `swift run App db prepare` and `swift run App db seed` (see "Seeds").
 
 MongoDB is required: the app connects at boot, in `app/config/configure.swift`.
@@ -178,12 +179,13 @@ Tailwind is optional. When `app/assets/tailwind/application.css` exists,
 `app/assets/builds/tailwind.css`, which development serves at
 `/assets/tailwind.css` (the layout links it with
 `context.assetPath("tailwind.css")`). It uses `bin/tailwindcss` if present,
-else `tailwindcss` on `PATH`; without either it prints one line and carries
-on unstyled. Download the standalone binary for your platform from
+else `tailwindcss` on `PATH`. The stylesheet needs Tailwind 4 or later: with
+no binary, or an older one, it prints one line and carries on unstyled.
+Download the standalone binary for your platform from
 https://github.com/tailwindlabs/tailwindcss/releases (no Node needed) and
 save it as `bin/tailwindcss` (`chmod +x` it). In production, `App assets
 build` runs `tailwindcss --minify` first and fails with a message naming
-`bin/tailwindcss` and `PATH` when the binary is missing; the `Dockerfile`
+`bin/tailwindcss` and `PATH` when the binary is missing or too old; the `Dockerfile`
 downloads it.
 
 ## Jobs
