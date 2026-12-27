@@ -23,18 +23,20 @@ extension Model {
     /// Why `attach` and `purge` cannot write the attachment at `path`, or
     /// `nil` when `readonlyFields` names it or an embedded value around it.
     private static func attachmentProblem(at path: String) -> String? {
-        if readonlyFieldNames.contains(where: { path == $0 || path.hasPrefix($0 + ".") }) { return nil }
+        let listed = resolvedReadonlyFields
+        if let problem = listed.problem { return problem }
+        if listed.names.contains(where: { path == $0 || path.hasPrefix($0 + ".") }) { return nil }
         return
             "\(Self.self).readonlyFields: \(path) is an Attachment and is not listed; add \\.\(path), or a stale save can write back an image whose file is gone (ADR 0094)"
     }
 
-    /// The stored path of the attachment field `keyPath`; traps, before
+    /// The stored path of the attachment field `keyPath`; throws, before
     /// anything is stored or written, when `readonlyFields` does not cover
-    /// it. Registered models were checked at boot; this is the check for one
+    /// it (ADR 0112). Registered models were checked at boot; this is the check for one
     /// left out of `app.cumulus.models`.
-    static func attachmentPath(_ keyPath: KeyPath<Self, CumulusCore.Attachment?>) -> String {
-        let path = Condition<Self>.path(keyPath)
-        if let problem = attachmentProblem(at: path) { preconditionFailure(problem) }
+    static func attachmentPath(_ keyPath: KeyPath<Self, CumulusCore.Attachment?>) throws -> String {
+        let path = try Condition<Self>.queryPath(keyPath)
+        if let problem = attachmentProblem(at: path) { throw InvalidReadonlyFields(message: problem) }
         return path
     }
 
@@ -65,7 +67,7 @@ extension Model {
         }
         guard let before = reply.value else { return (false, nil) }
         var value: Primitive? = before
-        for key in Self.attachmentPath(keyPath).split(separator: ".") {
+        for key in try Self.attachmentPath(keyPath).split(separator: ".") {
             value = (value as? Document)?[String(key)]
         }
         // The swap is already written, so a value that is not an attachment

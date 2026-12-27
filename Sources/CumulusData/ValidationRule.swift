@@ -21,8 +21,9 @@ import MongoKitten
 /// a conditional rule is a ``custom(_:)`` that returns early.
 ///
 /// A blank string is `nil`, empty, or only whitespace, for every rule here
-/// (ADR 0030 §3). A KeyPath that is not a stored field traps when the rule is
-/// built, which is at the model's first write (ADR 0013 §2).
+/// (ADR 0030 §3). With a rule on a KeyPath that is not a stored field, or on an
+/// ``EncryptedString``, `create` and `save` throw ``UnqueryableField`` and write
+/// nothing (ADR 0112).
 public struct ValidationRule<M: Model>: Sendable {
     /// Which factory built the rule.
     enum Kind: Sendable {
@@ -45,13 +46,20 @@ public struct ValidationRule<M: Model>: Sendable {
         _ kind: Kind, _ keyPath: PartialKeyPath<M>, message: String,
         passes: @escaping @Sendable (M) -> Bool
     ) {
-        let field = FieldPath(Condition<M>.path(keyPath))
         self.kind = kind
-        self.field = field
         self.message = message
-        self.passes = passes
-        self.check = { model, errors, _ in
-            if !passes(model) { errors.add(field: field, message) }
+        do {
+            let field = FieldPath(try Condition<M>.queryPath(keyPath))
+            self.field = field
+            self.passes = passes
+            self.check = { model, errors, _ in
+                if !passes(model) { errors.add(field: field, message) }
+            }
+        } catch {
+            // A field that cannot have a rule: every write throws why.
+            self.field = nil
+            self.passes = nil
+            self.check = { _, _, _ in throw error }
         }
     }
 
@@ -234,7 +242,7 @@ extension ValidationRule {
     public static func unique<V: Encodable & Sendable>(
         _ keyPath: KeyPath<M, V> & Sendable, message: String = "has already been taken"
     ) -> ValidationRule {
-        unique(FieldPath(Condition<M>.path(keyPath)), message) { $0[keyPath: keyPath] }
+        unique(keyPath, message) { $0[keyPath: keyPath] }
     }
 
     /// No other document holds the same value; `nil` is not checked, so the
@@ -245,7 +253,7 @@ extension ValidationRule {
     public static func unique<V: Encodable & Sendable>(
         _ keyPath: KeyPath<M, V?> & Sendable, message: String = "has already been taken"
     ) -> ValidationRule {
-        unique(FieldPath(Condition<M>.path(keyPath)), message) { $0[keyPath: keyPath] }
+        unique(keyPath, message) { $0[keyPath: keyPath] }
     }
 
     /// No other document holds the same string, compared ignoring case when
@@ -272,7 +280,7 @@ extension ValidationRule {
         _ keyPath: KeyPath<M, String> & Sendable, caseSensitive: Bool,
         message: String = "has already been taken"
     ) -> ValidationRule {
-        unique(FieldPath(Condition<M>.path(keyPath)), message, caseSensitive: caseSensitive) {
+        unique(keyPath, message, caseSensitive: caseSensitive) {
             $0[keyPath: keyPath]
         }
     }
@@ -283,21 +291,27 @@ extension ValidationRule {
         _ keyPath: KeyPath<M, String?> & Sendable, caseSensitive: Bool,
         message: String = "has already been taken"
     ) -> ValidationRule {
-        unique(FieldPath(Condition<M>.path(keyPath)), message, caseSensitive: caseSensitive) {
+        unique(keyPath, message, caseSensitive: caseSensitive) {
             $0[keyPath: keyPath]
         }
     }
 
     private static func unique<V: Encodable & Sendable>(
-        _ field: FieldPath, _ message: String, caseSensitive: Bool = true,
+        _ keyPath: PartialKeyPath<M>, _ message: String, caseSensitive: Bool = true,
         value: @escaping @Sendable (M) -> V?
     ) -> ValidationRule {
-        ValidationRule(.unique, field: field, message: message) { model, errors, write in
+        let field: FieldPath
+        do {
+            field = FieldPath(try Condition<M>.queryPath(keyPath))
+        } catch {
+            return ValidationRule(.unique, field: nil, message: message) { _, _, _ in throw error }
+        }
+        return ValidationRule(.unique, field: field, message: message) { model, errors, write in
             guard let value = value(model) else { return }
             // Nothing resolves `\.id` through the `Model.id` requirement, so
             // the `_id` fragment is appended raw, as `firstOrInsert` does.
             var others = Query<M>()
-            others.conditions.append([field.string: Condition<M>.bson(value, at: field.string)])
+            others.conditions.append([field.string: try Condition<M>.bson(value, at: field.string)])
             others.conditions.append(["_id": ["$ne": model.id] as Document])
             let taken: Bool
             if caseSensitive {
@@ -344,6 +358,8 @@ extension Model {
         for rule in Self.validations {
             try await rule.check(self, &errors, write)
         }
+        // An error that has no field to go on must not pass as no error.
+        if let problem = errors.problem { throw problem }
         return errors
     }
 }

@@ -2,6 +2,7 @@
 
 **Status:** accepted · 2026-12-12 · amends 0061 decision 1 and "What it touches"
 · amended by 0094 (a path into an embedded value is accepted; every `Attachment?` must be listed)
+· amended by 0112 (decision 3: `save` of a model that is not registered throws)
 
 Issue #376. Found in the post-merge review of #374 (ADR 0061).
 

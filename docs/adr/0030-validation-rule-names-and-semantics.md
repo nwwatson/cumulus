@@ -3,6 +3,7 @@
 **Status:** accepted · 2026-12-03 · extends 0026 decisions 2, 3, 4 and 6
 (replaces the type name in decision 4 and "empty" in its rule table; the
 rest of 0026 stands)
+· amended by 0112 (a rule on a field that is not stored makes the write throw)
 
 Issue #204, M2. The admin post form needs field errors for its 422
 re-render (#218), and the generated User needs them for setup (#212).

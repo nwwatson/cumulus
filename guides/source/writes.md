@@ -279,8 +279,9 @@ post that has it:
 ```
 
 > **Warning:** one call can change each field once. Two changes to the same
-> field, such as two `addToSet` on `tagIDs`, compile, but the server stops. Make
-> one call for each tag. A change to `id` stops the server too.
+> field, such as two `addToSet` on `tagIDs`, compile, but the call throws an
+> error and changes nothing. Make one call for each tag. A change to `id` throws
+> an error too.
 
 ## Count without losing any
 
@@ -452,7 +453,7 @@ unique, `updateAll` throws an error, and the documents it had already changed
 stay changed.
 
 > **Warning:** do not use `updateAll` or `deleteAll` on a query with `skip` or
-> `limit`. It compiles, but the server stops.
+> `limit`. It compiles, but the call throws an error and writes nothing.
 
 ### Check each document
 

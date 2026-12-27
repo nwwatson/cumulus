@@ -2,6 +2,7 @@
 
 **Status:** accepted · 2026-12-15 · extends 0046 §2 (`FieldUpdate`); closes
 0026 decision 7's stale-counter hazard together with 0061 (`readonlyFields`)
+· amended by 0112 (§2: what traps throws)
 
 Issue #392. Implemented by #392 itself once accepted. Unblocks #400 (the
 loves port).
