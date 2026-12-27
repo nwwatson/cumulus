@@ -42,7 +42,7 @@ app, and Cumulus gains no static-export feature for it.
 - [x] Getting Started (blog, `cumulus new` → deploy); `bin/guides follow getting-started` builds the finished blog and runs its tests
 - [ ] Installing Cumulus
 - [x] Models basics
-- [ ] Queries
+- [x] Queries
 - [ ] Validations and callbacks
 - [ ] Writes
 - [ ] Indexes, migrations and seeds
