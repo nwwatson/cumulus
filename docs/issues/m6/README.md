@@ -44,7 +44,7 @@ app, and Cumulus gains no static-export feature for it.
 - [x] Models basics
 - [x] Queries
 - [x] Validations and callbacks
-- [ ] Writes
+- [x] Writes
 - [ ] Indexes, migrations and seeds
 - [ ] The template language
 - [ ] Layouts, components, slots and imports
@@ -85,6 +85,7 @@ app, and Cumulus gains no static-export feature for it.
 **Gaps from writing the guides**
 - [x] [#694](https://github.com/nwwatson/cumulus/issues/694): a query on a field that isn't stored stops the server ([ADR 0111](../../adr/0111-a-query-that-cannot-run-throws.md))
 - [x] [#697](https://github.com/nwwatson/cumulus/issues/697): other mistakes in a query or a write still stop the server ([ADR 0112](../../adr/0112-query-and-write-mistakes-throw.md))
+- [ ] [#701](https://github.com/nwwatson/cumulus/issues/701): inserting many documents, or matching a long `.in` list, slows down with the square of the count
 
 **Close-out**
 - [ ] M6 demo: cold read-through of Getting Started, recorded in `docs/demos/m6/`
