@@ -144,7 +144,7 @@ struct BuildOutputTests {
             """.utf8
         ).write(to: app.appendingPathComponent("app/main.swift"))
         let log = app.appendingPathComponent("errors.txt")
-        FileManager.default.createFile(atPath: log.path, contents: nil)
+        try Data().write(to: log)
         let errors = try FileHandle(forWritingTo: log)
 
         let result = try await onBlockingThread { try Builder(app: app).build(errors: errors) }
