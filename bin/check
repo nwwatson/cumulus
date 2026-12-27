@@ -55,7 +55,9 @@
 # the same change. The full gate runs when CUMULUS_FULL_GATE is set to any
 # non-empty value (document it as CUMULUS_FULL_GATE=1), when origin/master
 # or the diff cannot be computed, when the diff is empty, and for any path
-# off the allowlist. The base is the merge base, and the gate never fetches
+# off the allowlist. guides/** (ADR 0098) is on the allowlist too, but a diff
+# that holds any of it still runs the fifth step: the guides' code is compiled
+# against a framework the diff does not change. The base is the merge base, and the gate never fetches
 # (a stale origin/master only makes the diff larger). The fast path is local
 # only: ci.yml (disabled) has no equivalent, so "the guard plus the first
 # four steps" still describes what it runs.
@@ -71,6 +73,7 @@ fi
 
 gate_changed=""
 gate_reason=""
+gate_guides=""
 docs_only() {
   if [ -n "${CUMULUS_FULL_GATE:-}" ]; then
     gate_reason="CUMULUS_FULL_GATE is set"
@@ -103,6 +106,7 @@ docs_only() {
         return 1
         ;;
       docs/* | .claude/* | CLAUDE.md | README.md) ;;
+      guides/*) gate_guides=1 ;;
       *)
         gate_reason="$path is not a docs-only path"
         return 1
@@ -192,6 +196,16 @@ mongo_skips() { # <test output file> <url>; 1 when a Mongo suite skipped or ran 
 # <<< mongo gate
 
 if docs_only; then
+  if [ -n "$gate_guides" ]; then
+    echo "== guides-only fast path (#560) =="
+    echo "Every changed path against origin/master is in guides/ or docs-only:"
+    printf '%s\n' "$gate_changed" | sed 's/^/  /'
+    echo "skipped: the framework's swift format lint, build, test, queue soak"
+    echo "hint: CUMULUS_FULL_GATE=1 bin/check runs the full gate."
+    bin/guides check
+    echo "Gate passed (guides-only fast path; the framework was not tested)."
+    exit 0
+  fi
   echo "== docs-only fast path (#565) =="
   echo "Every changed path against origin/master is docs-only:"
   printf '%s\n' "$gate_changed" | sed 's/^/  /'

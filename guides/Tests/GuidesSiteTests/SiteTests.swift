@@ -6,12 +6,11 @@ import Testing
 /// Each case writes a small `guides/` directory and reads it back.
 @Suite struct SiteTests {
     private func withGuide<T>(
-        _ markdown: String, samples: [String: String] = [:], _ body: (URL) throws -> T
+        _ markdown: String, _ body: (URL) throws -> T
     ) throws -> T {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        var files = ["source/my-guide.md": markdown, "assets/guides.css": "body {}"]
-        for (name, text) in samples { files["Samples/MyGuide/\(name)"] = text }
+        let files = ["source/my-guide.md": markdown, "assets/guides.css": "body {}"]
         for (path, text) in files {
             let url = root.appendingPathComponent(path)
             try FileManager.default.createDirectory(
@@ -21,18 +20,51 @@ import Testing
         return try body(root)
     }
 
-    private let region =
-        "import Foundation\n// guide:begin a\n    let x = \"<b>\"\n    // y\n// guide:end a\n"
+    /// Line 3 opens the first block; the second adds to the same file.
+    private let twoBlocks = """
+        # T
 
-    @Test func aRegionIsShownHighlightedWithoutItsIndentation() throws {
-        let markdown = "# T\n\n@Sample(file: \"A.swift\", region: \"a\")\n"
-        let html = try withGuide(markdown, samples: ["A.swift": region]) { root in
-            try Site(root: root).guides[0].body.value
-        }
+        ```swift A.swift
+        # import Foundation
+        #
+        # struct A {
+            let x = "<b>"
+        ```
+
+        Then:
+
+        ```swift A.swift
+            let y = 1
+        # }
+        ```
+
+        ```html views/a/b.html
+        <p>{ a }</p>
+        ```
+
+        """
+
+    @Test func aBlockIsShownHighlightedWithoutItsHiddenLinesOrIndentation() throws {
+        let html = try withGuide(twoBlocks) { root in try Site(root: root).guides[0].body.value }
         #expect(html.contains("<code><span class=\"k\">let</span> x = "))
         #expect(html.contains("&lt;b&gt;"))
-        #expect(!html.contains("guide:begin"))
+        #expect(html.contains("<code><span class=\"k\">let</span> y = "))
         #expect(!html.contains("Foundation"))
+        #expect(!html.contains("struct"))
+    }
+
+    @Test func blocksThatNameOneFileAreJoinedAndStaleFilesRemoved() throws {
+        try withGuide(twoBlocks) { root in
+            let samples = root.appendingPathComponent("Samples/MyGuide")
+            #expect(try Site(root: root).extract() == ["MyGuide"])
+            let source = try String(contentsOf: samples.appendingPathComponent("A.swift"), encoding: .utf8)
+            #expect(source == "import Foundation\n\nstruct A {\n    let x = \"<b>\"\n    let y = 1\n}\n")
+
+            try "# T\n".write(
+                to: root.appendingPathComponent("source/my-guide.md"), atomically: true, encoding: .utf8)
+            #expect(try Site(root: root).extract() == [])
+            #expect(!FileManager.default.fileExists(atPath: samples.appendingPathComponent("A.swift").path))
+        }
     }
 
     @Test func theSitesPagesLinkRelatively() throws {
@@ -49,16 +81,14 @@ import Testing
     }
 
     @Test(arguments: [
-        ("# T\n\n```swift\nlet x = 1\n```\n", 3, "not compiled"),
-        ("# T\n\n@Sample(file: \"No.swift\")\n", 3, "no sample file"),
-        ("# T\n\n@Sample(file: \"A.swift\", region: \"b\")\n", 3, "has 0 `guide:begin b` lines"),
-        ("# T\n\n@Sample(file: \"../A.swift\")\n", 3, "leaves Samples/MyGuide"),
-        ("# T\n\n@Model is a macro.\n", 3, "unknown directive @Model"),
+        ("# T\n\n```swift\nlet x = 1\n```\n", 3, "names the file it compiles into"),
+        ("# T\n\n```swift a.html\nlet x = 1\n```\n", 3, "is not a .swift file"),
+        ("# T\n\n```swift ../A.swift\nlet x = 1\n```\n", 3, "is not a path inside"),
         ("# T\n\n<b>raw</b>\n", 3, "no rule for"),
         ("Text only.\n", 1, "starts with one # heading"),
     ])
     func aFaultNamesTheGuideAndLine(markdown: String, line: Int, message: String) throws {
-        try withGuide(markdown, samples: ["A.swift": region]) { root in
+        try withGuide(markdown) { root in
             let error = try #require(throws: GuideErrors.self) { try Site(root: root) }
             #expect(error.errors.first?.file == "source/my-guide.md")
             #expect(error.errors.first?.line == line)
@@ -66,22 +96,19 @@ import Testing
         }
     }
 
-    @Test func aCompilerErrorIsTracedToTheGuideThatShowsIt() throws {
-        let markdown =
-            "# T\n\n@Sample(file: \"A.swift\", region: \"a\")\n\n@Sample(file: \"views/a/b.html\")\n"
+    @Test func aCompilerErrorIsGivenAtItsLineInTheGuide() throws {
         let log = """
-            /x/guides/Samples/MyGuide/A.swift:3:9: error: shown
-            /x/guides/Samples/MyGuide/A.swift:1:1: error: not shown
+            /x/guides/Samples/MyGuide/A.swift:5:9: \u{1B}[1;31merror: \u{1B}[0;0msecond block
+            error: /x/guides/Samples/MyGuide/A.swift:1:8 hidden line
+            /x/guides/Samples/Other/A.swift:1:8: error: another guide
             a.b.html:1:4: error: a template
             """
-        let samples = ["A.swift": region, "views/a/b.html": "<p>{ a }</p>\n"]
-        let notes = try withGuide(markdown, samples: samples) { root in
-            try Site(root: root).guidesShowing(errorsIn: log)
-        }
+        let errors = try withGuide(twoBlocks) { root in try Site(root: root).guideErrors(in: log) }
         #expect(
-            notes == [
-                "source/my-guide.md:3 shows Samples/MyGuide/A.swift:3",
-                "source/my-guide.md:5 shows Samples/MyGuide/views/a/b.html:1",
+            errors == [
+                "source/my-guide.md:13:9: error: second block",
+                "source/my-guide.md:4:10: error: hidden line",
+                "source/my-guide.md:18:4: error: a template",
             ])
     }
 

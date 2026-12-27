@@ -91,9 +91,11 @@ that violate them, don't relitigate them silently.
   soak, and prints the paths. `docs/cli/` is not docs-only (tests read it).
   Any other path, an empty diff, a missing `origin/master` or a diff git
   cannot compute runs the full gate; `CUMULUS_FULL_GATE=1` forces it. A PR
-  body that reports a fast-path run says so. A test that starts reading a
-  file under `docs/` or `.claude/` adds that directory to the carve-out in
-  `bin/check`.
+  body that reports a fast-path run says so. When the diff also holds paths
+  under `guides/` (ADR 0098), the fast path runs `bin/guides check`, which
+  compiles the guides' code and builds the site; no test reads `guides/`.
+  A test that starts reading a file under `docs/` or `.claude/` adds that
+  directory to the carve-out in `bin/check`.
 - Before any commit: `/preflight` (swift format lint → swift build →
   swift test).
 - Issue flow: `/expand-milestone <n>` turns the CURRENT milestone's epic

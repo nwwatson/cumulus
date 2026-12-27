@@ -2,8 +2,10 @@ import Foundation
 import GuidesSite
 
 // guides build [output]   write the site (default: guides/.build/site)
-// guides explain <log>    name the guides that show the lines a build log
-//                         reports errors on
+// guides extract          write the guides' code blocks to Samples/ and print
+//                         their modules, for CUMULUS_GUIDES
+// guides explain <log>    print a build or lint log's errors at their lines in
+//                         the guides
 let root = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 let arguments = CommandLine.arguments.dropFirst()
@@ -20,11 +22,13 @@ do {
         let directory = output.map { URL(fileURLWithPath: $0) } ?? root.appendingPathComponent(".build/site")
         try site.write(to: directory)
         print("Guides written to \(directory.path)")
+    case ("extract", nil):
+        print(try site.extract().joined(separator: ","))
     case ("explain", let log?):
         let text = try String(contentsOf: URL(fileURLWithPath: log), encoding: .utf8)
-        for note in site.guidesShowing(errorsIn: text) { print("guide: guides/\(note)") }
+        for error in site.guideErrors(in: text) { print("guides/\(error)") }
     default:
-        fail("usage: guides build [output] | guides explain <log>")
+        fail("usage: guides build [output] | guides extract | guides explain <log>")
     }
 } catch {
     fail("\(error)")

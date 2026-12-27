@@ -9,13 +9,18 @@ import Testing
 @Suite struct GateScriptTests {
     /// The four commands the full gate runs, in order. Pins that the full
     /// gate is unchanged.
-    static let fullGateCalls = [
-        "format lint --strict --recursive Sources Tests Plugins",
-        "build --build-tests",
-        "test --skip-build",
-        "test --skip-build --filter QueueSoakTests",
-        "format lint --strict --recursive guides/Samples guides/Sources guides/Tests",
+    static let fullGateCalls =
+        [
+            "format lint --strict --recursive Sources Tests Plugins",
+            "build --build-tests",
+            "test --skip-build",
+            "test --skip-build --filter QueueSoakTests",
+        ] + guidesCalls
+
+    static let guidesCalls = [
         "build --package-path guides --product guides",
+        "run --package-path guides --skip-build guides extract",
+        "format lint --strict --recursive guides/Package.swift guides/Sources guides/Tests",
         "build --package-path guides --build-tests",
         "test --package-path guides --skip-build",
         "run --package-path guides --skip-build guides build",
@@ -188,12 +193,41 @@ import Testing
         #expect(try fixture.swiftCalls() == nil)
     }
 
+    @Test func aGuidesDiffRunsOnlyTheGuidesStep() async throws {
+        let fixture = try await Fixture.make()
+        defer { fixture.remove() }
+        try fixture.write("docs/a.md", "b\n")
+        try fixture.write("guides/source/a.md", "# A\n")
+
+        let result = try await fixture.check()
+
+        #expect(result.status == 0, "\(result.output)")
+        #expect(result.output.contains("== guides-only fast path (#560) =="))
+        #expect(result.output.contains("\n  docs/a.md\n  guides/source/a.md\n"))
+        #expect(
+            result.output.hasSuffix(
+                "Gate passed (guides-only fast path; the framework was not tested).\n"))
+        #expect(try fixture.swiftCalls() == Self.guidesCalls)
+    }
+
+    @Test func aFailingGuidesStepFailsTheFastPath() async throws {
+        let fixture = try await Fixture.make()
+        defer { fixture.remove() }
+        try fixture.write("guides/source/a.md", "# A\n")
+        try await TestScript.write("#!/bin/sh\nexit 3\n", to: fixture.stub.appendingPathComponent("swift"))
+
+        let result = try await fixture.check()
+
+        #expect(result.status == 3, "\(result.output)")
+        #expect(!result.output.contains("Gate passed"))
+    }
+
     /// Setups after which the gate must run in full, with the reason it must
     /// print.
     enum FullCase: String, CaseIterable, Sendable {
         case committedDocsPlusUntrackedSwift, stagedSwiftRevertedInWorkingTree, unknownPath
         case markdownOutsideAllowlist, renameOutOfSources, docsCli, nonASCIIDocsName
-        case noChange, noOriginMaster, diffCannotBeComputed, escapeHatch
+        case noChange, noOriginMaster, diffCannotBeComputed, escapeHatch, guidesPlusSwift
 
         var reason: String {
             switch self {
@@ -208,6 +242,7 @@ import Testing
             case .noOriginMaster: "no merge base with origin/master"
             case .diffCannotBeComputed: "the changed paths could not be computed"
             case .escapeHatch: "CUMULUS_FULL_GATE is set"
+            case .guidesPlusSwift: "Sources/a.swift is not a docs-only path"
             }
         }
 
@@ -232,6 +267,9 @@ import Testing
                 try fixture.write("docs/cli/x.md", "x\n")
             case .nonASCIIDocsName:
                 try fixture.write("docs/\u{e9}.md", "e\n")
+            case .guidesPlusSwift:
+                try fixture.write("guides/source/a.md", "# A\n")
+                try fixture.write("Sources/a.swift", "let a = 2\n")
             case .noChange:
                 break
             case .noOriginMaster:
@@ -306,6 +344,7 @@ import Testing
         where url.pathExtension == "swift" && url.lastPathComponent != "GateScriptTests.swift" {
             let text = try String(contentsOf: url, encoding: .utf8)
             #expect(!text.contains("\".claude/"), "\(url.lastPathComponent) reads .claude/")
+            #expect(!text.contains("\"guides/"), "\(url.lastPathComponent) reads guides/")
             for piece in text.components(separatedBy: "\"docs/").dropFirst() {
                 #expect(
                     piece.hasPrefix("cli/"),

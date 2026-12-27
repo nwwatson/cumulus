@@ -7,7 +7,9 @@ import PackageDescription
 // way an app does.
 let strictWarnings: [SwiftSetting] = [.treatAllWarnings(as: .error)]
 
-/// One module per guide, so two guides can both declare a `Post`.
+/// One module per guide, so two guides can both declare a `Post`. The files
+/// come from the guides' code blocks. `bin/guides` writes them, then names the
+/// modules in CUMULUS_GUIDES. Without it the package is the generator alone.
 func samples(_ name: String) -> Target {
     .target(
         name: "\(name)Samples",
@@ -21,17 +23,20 @@ func samples(_ name: String) -> Target {
     )
 }
 
+let guides = (Context.environment["CUMULUS_GUIDES"] ?? "").split(separator: ",").map(String.init)
+
 let package = Package(
     name: "cumulus-guides",
     platforms: [.macOS(.v15)],
     dependencies: [
         // `name:` is required: the checkout directory is rarely `cumulus`.
         .package(name: "cumulus", path: ".."),
-        .package(url: "https://github.com/vapor/vapor.git", from: "4.106.0"),
         .package(url: "https://github.com/swiftlang/swift-markdown.git", from: "0.9.0"),
         // The version the framework pins (ADR 0017).
         .package(url: "https://github.com/swiftlang/swift-syntax.git", exact: "602.0.0"),
-    ],
+    ]
+        // Only the samples use it.
+        + (guides.isEmpty ? [] : [.package(url: "https://github.com/vapor/vapor.git", from: "4.106.0")]),
     targets: [
         .target(
             name: "GuidesSite",
@@ -46,7 +51,6 @@ let package = Package(
             plugins: [.plugin(name: "CumulusTemplatePlugin", package: "cumulus")]
         ),
         .executableTarget(name: "guides", dependencies: ["GuidesSite"], swiftSettings: strictWarnings),
-        samples("Trial"),
         .testTarget(name: "GuidesSiteTests", dependencies: ["GuidesSite"], swiftSettings: strictWarnings),
-    ]
+    ] + guides.map(samples)
 )

@@ -2,33 +2,44 @@
 # The guides site (M6, #560): the package in guides/, apart from the
 # framework's own (it depends on swift-markdown; the framework does not).
 #
-#   bin/guides check           what bin/check runs: lint, compile every sample,
-#                              test the generator, build the site
+#   bin/guides check           what bin/check runs: write out the guides' code
+#                              blocks, lint and compile them, test the
+#                              generator, build the site
 #   bin/guides build [output]  build the site (default: guides/.build/site)
 #
-# When a sample does not compile, the last lines name the guides that show it:
-#   guide: guides/source/trial.md:12 shows Samples/Trial/Post.swift:9
+# When a guide's code does not lint or compile, the last lines give its place
+# in the Markdown:
+#   guides/source/trial.md:14:9: error: cannot find type 'Strin' in scope
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 guides() { swift run --package-path guides --skip-build guides "$@"; }
 
+# Runs a command. If it fails, repeats its errors at their lines in the guides.
+explained() {
+  local status=0
+  "$@" 2>&1 | tee "$log" || status=$?
+  if [ "$status" -ne 0 ]; then
+    guides explain "$log" >&2 || true
+    exit "$status"
+  fi
+}
+
 case "${1:-}" in
   check)
-    swift format lint --strict --recursive guides/Samples guides/Sources guides/Tests || {
-      echo "hint: swift format --in-place --recursive guides/Samples guides/Sources guides/Tests" >&2
-      exit 1
-    }
-    # The generator first: it has to exist to explain a sample that fails.
+    # The generator first: it writes the samples and explains their errors.
     swift build --package-path guides --product guides
+    CUMULUS_GUIDES="$(guides extract)"
+    export CUMULUS_GUIDES
     log="$(mktemp "${TMPDIR:-/tmp}/cumulus-guides.XXXXXX")"
     trap 'rm -f "$log"' EXIT
-    status=0
-    swift build --package-path guides --build-tests 2>&1 | tee "$log" || status=$?
-    if [ "$status" -ne 0 ]; then
-      guides explain "$log" >&2 || true
-      exit "$status"
-    fi
+    # guides/Samples is absent until a guide has code.
+    [ ! -d guides/Samples ] || explained swift format lint --strict --recursive guides/Samples
+    swift format lint --strict --recursive guides/Package.swift guides/Sources guides/Tests || {
+      echo "hint: swift format --in-place --recursive guides/Package.swift guides/Sources guides/Tests" >&2
+      exit 1
+    }
+    explained swift build --package-path guides --build-tests
     swift test --package-path guides --skip-build
     guides build
     ;;

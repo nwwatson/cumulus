@@ -9,22 +9,31 @@ struct Section: Equatable {
 }
 
 /// A guide read from `source/<slug>.md`: its title, its sections, its HTML
-/// body and the samples it shows.
+/// body and the files its code blocks make up.
 struct Guide {
     let slug: String
     let title: String
     let sections: [Section]
     let body: SafeHTML
-    let samples: [(sample: Sample, line: Int)]
+    /// The guide's module, `ActiveModels` for `active-models.md`. Its files
+    /// go in `Samples/ActiveModels`.
+    let module: String
+    let samples: [Sample]
 
-    /// Reads one guide. `root` is the `guides/` directory. The guide
-    /// `active-models.md` takes its samples from `Samples/ActiveModels`.
+    /// Reads one guide. `root` is the `guides/` directory.
     static func load(slug: String, root: URL) throws -> Guide {
         let file = "source/\(slug).md"
         let text = try String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
-        var writer = GuideWriter(file: file, directory: "Samples/\(moduleStem(slug))", root: root)
-        writer.visit(Document(parsing: text, options: [.parseBlockDirectives]))
-        guard writer.errors.isEmpty else { throw GuideErrors(errors: writer.errors) }
+        let module = moduleStem(slug)
+        let document = Document(parsing: text)
+        // Two passes: a block is coloured with all of its file in view, and
+        // later blocks can add to that file.
+        var samples = SampleCollector(file: file, directory: "Samples/\(module)")
+        samples.visit(document)
+        var writer = GuideWriter(file: file, samples: samples)
+        writer.visit(document)
+        let errors = (samples.errors + writer.errors).sorted { $0.line < $1.line }
+        guard errors.isEmpty else { throw GuideErrors(errors: errors) }
         guard let title = writer.title else {
             throw GuideErrors(errors: [
                 GuideError(file: file, line: 1, message: "a guide starts with one # heading")
@@ -32,10 +41,10 @@ struct Guide {
         }
         return Guide(
             slug: slug, title: title, sections: writer.sections, body: SafeHTML(trusted: writer.html),
-            samples: writer.samples)
+            module: module, samples: samples.files.values.sorted { $0.path < $1.path })
     }
 
-    /// `active-models` → `ActiveModels`, the guide's directory under `Samples/`.
+    /// `active-models` → `ActiveModels`.
     static func moduleStem(_ slug: String) -> String {
         slug.split(whereSeparator: { $0 == "-" || $0 == "_" })
             .map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined()
@@ -48,25 +57,48 @@ public struct GuideErrors: Error, CustomStringConvertible {
     public var description: String { errors.map(\.description).joined(separator: "\n") }
 }
 
-/// Walks a guide's Markdown and writes its HTML.
+extension CodeBlock {
+    /// The Markdown line of the block's first line of code.
+    fileprivate var firstLine: Int { (range?.lowerBound.line ?? 0) + 1 }
+}
+
+/// Puts a guide's code blocks together into the files they name.
 ///
-/// A fenced `swift` or template block is refused: that code would be shown
-/// without being compiled. `@Sample` shows compiled code instead. Markup with
-/// no rule here is refused too, rather than dropped.
-private struct GuideWriter: MarkupWalker {
+/// A `swift` or template block that names no file is refused: that code would
+/// be shown without being compiled.
+private struct SampleCollector: MarkupWalker {
     let file: String
     let directory: String
-    let root: URL
+    var files: [String: Sample] = [:]
+    /// The lines each block shows, by the block's `firstLine`.
+    var shown: [Int: [Int]] = [:]
+    var errors: [GuideError] = []
+
+    mutating func visitCodeBlock(_ block: CodeBlock) {
+        switch Fence(block.language) {
+        case .plain: break
+        case .invalid(let message):
+            errors.append(GuideError(file: file, line: block.firstLine - 1, message: message))
+        case .sample(let name):
+            shown[block.firstLine] = files[name, default: Sample(path: "\(directory)/\(name)")]
+                .append(block.code, from: block.firstLine)
+        }
+    }
+}
+
+/// Walks a guide's Markdown and writes its HTML. Markup with no rule here is
+/// refused, rather than dropped.
+private struct GuideWriter: MarkupWalker {
+    let file: String
+    let samples: SampleCollector
     var html = ""
     var title: String?
     var sections: [Section] = []
-    var samples: [(sample: Sample, line: Int)] = []
     var errors: [GuideError] = []
 
-    init(file: String, directory: String, root: URL) {
+    init(file: String, samples: SampleCollector) {
         self.file = file
-        self.directory = directory
-        self.root = root
+        self.samples = samples
     }
 
     private mutating func fail(_ markup: any Markup, _ message: String) {
@@ -100,34 +132,15 @@ private struct GuideWriter: MarkupWalker {
         html += "\n"
     }
 
-    mutating func visitBlockDirective(_ directive: BlockDirective) {
-        guard directive.name == "Sample" else {
-            return fail(
-                directive, "unknown directive @\(directive.name); put it in backticks to write about it")
-        }
-        var parseErrors: [DirectiveArgumentText.ParseError] = []
-        let arguments = directive.argumentText.parseNameValueArguments(parseErrors: &parseErrors)
-        let values = Dictionary(
-            arguments.map { ($0.name, $0.value) }, uniquingKeysWith: { first, _ in first })
-        guard parseErrors.isEmpty, let sampleFile = values["file"],
-            Set(values.keys).isSubset(of: ["file", "region"])
-        else { return fail(directive, "write @Sample(file: \"…\") or @Sample(file: \"…\", region: \"…\")") }
-        do throws(Sample.Problem) {
-            let sample = try Sample.load(
-                file: sampleFile, region: values["region"], directory: directory, root: root)
-            samples.append((sample, directive.range?.lowerBound.line ?? 1))
-            html += "<figure class=\"sample\"><figcaption>\(Highlighter.escape(sampleFile))</figcaption>"
-            html += "<pre><code>\(Highlighter.html(sample))</code></pre></figure>\n"
-        } catch {
-            fail(directive, error.message)
-        }
-    }
-
     mutating func visitCodeBlock(_ block: CodeBlock) {
-        if let language = block.language, ["swift", "html", "xml", "rss"].contains(language) {
-            return fail(block, "a \(language) block is not compiled; move it to \(directory) and use @Sample")
+        guard case .sample(let file) = Fence(block.language) else {
+            html += "<pre><code>\(Highlighter.escape(block.code))</code></pre>\n"
+            return
         }
-        html += "<pre><code>\(Highlighter.escape(block.code))</code></pre>\n"
+        guard let sample = samples.files[file], let shown = samples.shown[block.firstLine], !shown.isEmpty
+        else { return }
+        html += "<figure class=\"sample\"><figcaption>\(Highlighter.escape(file))</figcaption>"
+        html += "<pre><code>\(Highlighter.html(sample, shown: shown))</code></pre></figure>\n"
     }
 
     mutating func visitParagraph(_ paragraph: Paragraph) {

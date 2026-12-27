@@ -7,9 +7,10 @@ import SwiftParser
 /// Swift is classified by swift-syntax, the parser Swift's own tools use. A
 /// template is split by Cumulus's own lexer, and its tags by a small scanner.
 enum Highlighter {
-    /// The sample's shown lines as HTML, with their common indentation
-    /// removed.
-    static func html(_ sample: Sample) -> String {
+    /// The lines of `sample` at the indexes in `shown` as HTML, with their
+    /// common indentation removed. The whole file is read, so a block is
+    /// coloured in context.
+    static func html(_ sample: Sample, shown: [Int]) -> String {
         let spans: [Span]
         switch sample.path.split(separator: ".").last {
         case "swift": spans = swift(sample.source)
@@ -32,12 +33,11 @@ enum Highlighter {
                 lines[lines.count - 1] += span.style.map { "<span class=\"\($0)\">\(text)</span>" } ?? text
             }
         }
-        let shown = (sample.lines.lowerBound - 1)..<sample.lines.upperBound
         let indent =
-            plain[shown].filter { !$0.allSatisfy(\.isWhitespace) }
+            shown.map { plain[$0] }.filter { !$0.allSatisfy(\.isWhitespace) }
             .map { $0.prefix { $0 == " " }.count }.min() ?? 0
         // Indentation is never styled, so it is a plain prefix of the line.
-        return lines[shown].map { String($0.dropFirst(indent)) }.joined(separator: "\n")
+        return shown.map { String(lines[$0].dropFirst(indent)) }.joined(separator: "\n")
     }
 
     static func escape(_ text: String) -> String {
