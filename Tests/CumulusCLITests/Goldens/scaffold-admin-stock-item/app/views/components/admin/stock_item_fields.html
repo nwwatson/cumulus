@@ -1,4 +1,4 @@
-@template(stockItem: StockItem)
+@template(stockItem: StockItem, categoryID: String)
 <label for="title">Title</label>
 <input id="title" type="text" name="title" value={ stockItem.title as String }>
 
@@ -14,13 +14,13 @@
 { stockItem.notes as String? }</textarea>
 
 <label for="quantity">Quantity</label>
-<input id="quantity" type="number" step="1" name="quantity" value={ stockItem.quantity }>
+<input id="quantity" type="number" step="1" name="quantity" value={ stockItem.quantity } required>
 
 <label for="rank">Rank</label>
 <input id="rank" type="number" step="1" name="rank" value={ stockItem.rank }>
 
 <label for="price">Price</label>
-<input id="price" type="number" step="any" name="price" value={ stockItem.price }>
+<input id="price" type="number" step="any" name="price" value={ stockItem.price } required>
 
 <label for="discount">Discount</label>
 <input id="discount" type="number" step="any" name="discount" value={ stockItem.discount }>
@@ -29,17 +29,21 @@
 
 <label for="startsAt">Starts at</label>
 <input id="startsAt" type="datetime-local" step="1" name="startsAt"
-       value={ stockItem.startsAt.datetimeLocal }>
+       value={ stockItem.startsAt.datetimeLocal } required>
 
 <label for="endsAt">Ends at</label>
 <input id="endsAt" type="datetime-local" step="1" name="endsAt"
        value={ stockItem.endsAt?.datetimeLocal }>
 
 <label for="categoryID">Category</label>
-<input id="categoryID" type="text" name="categoryID" value={ stockItem.categoryID.hexString }>
+<input id="categoryID" type="text" name="categoryID"
+       value={ categoryID }
+       pattern="[0-9a-fA-F]+" minlength="24" maxlength="24" title="24 letters and digits" required>
 
 <label for="ownerID">Owner</label>
-<input id="ownerID" type="text" name="ownerID" value={ stockItem.ownerID?.hexString }>
+<input id="ownerID" type="text" name="ownerID"
+       value={ stockItem.ownerID?.hexString }
+       pattern="[0-9a-fA-F]+" minlength="24" maxlength="24" title="24 letters and digits">
 
 <label for="sku">Sku</label>
 <input id="sku" type="text" name="sku" value={ stockItem.sku as String }>

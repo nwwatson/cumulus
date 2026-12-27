@@ -184,7 +184,7 @@ struct ScaffoldEmitter {
     /// `categoryID: post.categoryID.hexString` for each required reference:
     /// what a new page shown for `record` puts in its boxes.
     private func shownReferences(of record: String) -> [SwiftExpression] {
-        requiredReferences.map { .text("\($0.name): \(record).\($0.name).hexString") }
+        requiredReferences.map { .member("\($0.name): \(record)", ".\($0.name).hexString") }
     }
 
     /// `return .redirect(to: …, notice: "Post was successfully <verb>.")`.

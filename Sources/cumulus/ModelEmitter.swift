@@ -187,11 +187,14 @@ enum SwiftLayout {
     /// `expression` at `indent`: on one line when it fits, otherwise broken
     /// after a call's open parenthesis with its arguments filled at
     /// `indent + 4`, an argument that still does not fit broken the same
-    /// way, and the close parenthesis kept on the last argument, as
-    /// swift-format lays out nested calls.
+    /// way (or before a member's dot), and the close parenthesis kept on
+    /// the last argument, as swift-format lays out nested calls.
     static func layout(_ expression: SwiftExpression, indent: Int, suffix: String = "") -> [String] {
         let pad = String(repeating: " ", count: indent)
         let single = pad + expression.flat + suffix
+        if single.count > lineLength, case .member(let base, let member) = expression {
+            return [pad + base, pad + "    " + member + suffix]
+        }
         guard single.count > lineLength, case .call(let open, let arguments, let close) = expression else {
             return [single]
         }
@@ -225,10 +228,13 @@ enum SwiftLayout {
 }
 
 /// A Swift expression as ``SwiftLayout/layout(_:indent:suffix:)`` breaks
-/// it: plain text, or a call whose arguments may go on lines of their own.
+/// it: plain text, a member that may go on a line of its own, or a call whose
+/// arguments may.
 indirect enum SwiftExpression {
     /// Text that is never broken.
     case text(String)
+    /// `base`, then `member` (starting with `.`).
+    case member(String, String)
     /// `open` (ending in `(`), the arguments, then `close` (`)`, `))`).
     case call(String, [SwiftExpression], String)
 
@@ -236,6 +242,7 @@ indirect enum SwiftExpression {
     var flat: String {
         switch self {
         case .text(let text): text
+        case .member(let base, let member): base + member
         case .call(let open, let arguments, let close):
             open + arguments.map(\.flat).joined(separator: ", ") + close
         }

@@ -96,6 +96,18 @@ struct AdminStockItemsTests {
         }
     }
 
+    @Test("a form with no category stores nothing")
+    func createNeedsAReference() async throws {
+        try await withCleanApp { app, db in
+            var browser = TestBrowser()
+            _ = try await get(app, newPath(), &browser)
+            let blank = fields(.filled).map { $0.0 == "categoryID" ? ($0.0, "") : $0 }
+            let answer = try await submit(app, indexPath(), blank, &browser)
+            #expect(answer.status == .badRequest)
+            #expect(try await App.StockItem.count(on: db) == 0)
+        }
+    }
+
     @Test("edit renders the form")
     func editRendersTheForm() async throws {
         try await withCleanApp { app, db in
