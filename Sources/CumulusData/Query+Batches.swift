@@ -38,19 +38,17 @@ extension Query {
     /// - No document is ever yielded twice, so updating the documents of the
     ///   batch in hand while walking (`updateAll` on their ids) is safe.
     ///
-    /// Traps when `size` is not positive, or when the query carries `skip`
-    /// or `limit`, which a keyset walk cannot honour — at this call, not at
-    /// the first iteration. A debug build prints a message naming the model
-    /// first; a release build stops without one (ADR 0021, ADR 0046 §3).
+    /// The first iteration throws ``InvalidQuery`` when `size` is not
+    /// positive, or when the query carries `skip` or `limit`, which a keyset
+    /// walk cannot honour (ADR 0046 §3, ADR 0112).
     public func batches(of size: Int, on db: Database) -> ModelBatches<M> {
-        precondition(size > 0, "\(M.self): batches(of:) needs a positive size, got \(size) (ADR 0046)")
-        preconditionNoSkipOrLimit("batches")
-        return ModelBatches(query: self, size: size, db: db)
+        let query = size > 0 ? self : refusing(.batchSize(size))
+        return ModelBatches(query: query.refusingSkipOrLimit(for: "batches"), size: size, db: db)
     }
 
     /// The documents this query matches one at a time, loaded `batchSize` at
     /// a time — a flattening of ``batches(of:on:)``, whose order, mid-walk
-    /// behaviour, cancellation and traps it shares. Rails analogue:
+    /// behaviour, cancellation and errors it shares. Rails analogue:
     /// `find_each(batch_size:)`, whose default of 1000 it keeps.
     ///
     /// ```swift

@@ -140,42 +140,24 @@ struct DeleteAllIntegrationTests {
         }
     }
 
-    // MARK: Traps, which fire before any command is sent
+    // MARK: skip and limit, refused before any command is sent (ADR 0112)
 
-    @Test("deleteAll on a query with limit traps instead of deleting every match")
-    func limitTraps() async throws {
-        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
-            let db = try await TestDatabase.connect(to: TestDatabase.url)
-            _ = try await Probe.where(\.group == "none").limit(1).deleteAll(on: db)
+    @Test("deleteAll with skip or limit throws, forced or not, and deletes nothing")
+    func skipOrLimitThrows() async throws {
+        try await withProbes { db async throws in
+            func expectRefused(_ body: () async throws -> Void) async {
+                let error = await #expect(throws: InvalidQuery<Probe>.self) { try await body() }
+                #expect(error?.reason == .skipOrLimit(method: "deleteAll"))
+            }
+            await expectRefused { try await Probe.where(\.group == "a").limit(1).deleteAll(on: db) }
+            await expectRefused {
+                try await Probe.where(\.group == "a").limit(1).deleteAll(force: true, on: db)
+            }
+            // Before the refusal of a query with no conditions, and before the
+            // answer to a blank search.
+            await expectRefused { try await Query<Probe>().skip(0).deleteAll(on: db) }
+            await expectRefused { try await Query<Probe>().text(" ").skip(0).deleteAll(on: db) }
+            #expect(try await slugs(on: db).count == 5)
         }
-        try expectSkipOrLimitMessage(result)
-    }
-
-    @Test("deleteAll on a query with skip traps before the no-conditions refusal")
-    func skipTraps() async throws {
-        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
-            let db = try await TestDatabase.connect(to: TestDatabase.url)
-            _ = try? await Query<Probe>().skip(0).deleteAll(on: db)
-        }
-        try expectSkipOrLimitMessage(result)
-    }
-
-    @Test("force does not lift the limit trap")
-    func forcedLimitTraps() async throws {
-        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
-            let db = try await TestDatabase.connect(to: TestDatabase.url)
-            _ = try await Probe.where(\.group == "none").limit(1).deleteAll(force: true, on: db)
-        }
-        try expectSkipOrLimitMessage(result)
-    }
-
-    /// A `precondition` message prints in debug builds only (ADR 0021).
-    private func expectSkipOrLimitMessage(_ result: ExitTest.Result?) throws {
-        #if DEBUG
-            let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
-            #expect(stderr.contains("Probe: deleteAll cannot honour skip or limit"))
-        #else
-            _ = result
-        #endif
     }
 }

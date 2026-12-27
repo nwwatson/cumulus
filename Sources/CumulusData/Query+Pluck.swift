@@ -60,7 +60,7 @@ extension Query {
 
     /// Every matching document cut down to `paths`.
     private func pluckedRows(_ paths: [String], on db: Database) async throws -> [Document] {
-        try checkFields()
+        try checkRunnable()
         guard !isKnownEmpty else { return [] }
         return try await cursor(in: db).project(Self.pluckProjection(paths)).drain()
     }

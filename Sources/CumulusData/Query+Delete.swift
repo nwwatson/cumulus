@@ -28,10 +28,8 @@ extension Query {
     /// a condition that happens to match every document is not refused.
     ///
     /// The query's sort is ignored, as `count` ignores it. A query carrying
-    /// `skip` or `limit` (even `skip(0)`) traps, forced or not, because the
-    /// server cannot honour them and would delete every match. A debug build
-    /// prints a message naming the model first; a release build stops without
-    /// one (ADR 0021). To keep the newest few, collect the ids to delete and
+    /// `skip` or `limit` (even `skip(0)`) throws, forced or not, because the
+    /// server cannot honour them and would delete every match. To keep the newest few, collect the ids to delete and
     /// match them with `.in(\.id, ids)`. A blank text search returns 0 and
     /// sends nothing (ADR 0016 §3).
     ///
@@ -41,15 +39,15 @@ extension Query {
     /// - Parameter force: Allow a query with no conditions to delete every
     ///   document in the collection.
     /// - Throws: ``UnqueryableField`` when a condition names a field that
-    ///   cannot be queried, and nothing is deleted; ``DeleteAllRefused`` for a query with no conditions, unless
+    ///   cannot be queried, or ``InvalidQuery`` for `skip` or `limit`, and
+    ///   nothing is deleted; ``DeleteAllRefused`` for a query with no conditions, unless
     ///   `force` is true; ``DeleteAllFailed`` when the server refuses the
     ///   delete.
     @discardableResult
     public func deleteAll(force: Bool = false, on db: Database) async throws -> Int {
-        // The trap comes first, so a programmer error fails on its first run
-        // whatever the conditions and the search are.
-        preconditionNoSkipOrLimit("deleteAll")
-        try checkFields()
+        // The check comes first, so a mistake fails on its first run whatever
+        // the conditions and the search are.
+        try refusingSkipOrLimit(for: "deleteAll").checkRunnable()
         guard force || !conditions.isEmpty || textSearch != nil else {
             throw DeleteAllRefused<M>()
         }

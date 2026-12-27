@@ -436,7 +436,8 @@ CumulusData re-exports as that one name (ADR 0086). A target that applies the pl
   on: db)` sends one `updateMany` and returns the **matched** count, so a
   conditional update is the claim idiom (`if claimed == 1`). It skips
   validations, hooks and timestamps (set `\.updatedAt` yourself); `nil`
-  unsets the field; `skip`/`limit` on the query trap.
+  unsets the field; `skip`/`limit` on the query throws `InvalidQuery`, as
+  does any mistake in a query that compiles (ADR 0112).
   `.increment(\.lovesCount, by: 1)` is an atomic `$inc` on an `Int` field
   (ADR 0066); a negative `by:` decrements, and the counter belongs in
   `readonlyFields`. `batches(of:on:)`
@@ -447,7 +448,7 @@ CumulusData re-exports as that one name (ADR 0086). A target that applies the pl
   sends one `delete` and returns the count removed. No hooks, no cascade and
   **no attached file is purged**: a model with an `Attachment` keeps a loop.
   With no conditions it throws `DeleteAllRefused`; `force: true` empties the
-  collection on purpose. `skip`/`limit` trap, so "all but the newest" collects
+  collection on purpose. `skip`/`limit` throws, so "all but the newest" collects
   ids first and matches them with `.in(\.id, ids)`.
   For Rails' `dependent: :delete_all`, the action deletes the children with
   it first, then the parent: if the second delete fails, deleting again
@@ -541,8 +542,9 @@ private key).
 - Decrypt only at the point of use, never in a controller that renders:
   `try webhook.decrypt(\.signingSecret, with: job.application.cumulus.secrets)`.
   Jobs and commands pass `application.cumulus.secrets`; no `Request`.
-- A query, `== nil`, sort, `.set`, `Index`, `presence`/`unique` or any
-  validation rule on the field **traps** naming the model and field.
+- A query, `== nil`, sort, `.set`, `presence`/`unique` or any validation
+  rule on the field throws `UnqueryableField` when the query or the write
+  runs (ADR 0111, ADR 0112); an `Index` on it stops `db prepare`.
   Rendering it (`{ webhook.signingSecret }`) does **not compile**; printing,
   `dump` and logs show `EncryptedString([redacted])`. `Equatable` compares
   ciphertext, so two encryptions of one secret are unequal.

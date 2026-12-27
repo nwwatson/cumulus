@@ -286,34 +286,7 @@ struct ReadonlyFieldsTrapTests {
         #expect(Claimable.readonlyFieldsProblem == nil)
         // A path inside an embedded value is one `save` can keep (ADR 0094).
         #expect(Oven.readonlyFieldsProblem == nil)
-        #expect(Oven.readonlyFieldNames == ["glaze.colour"])
-    }
-
-    @Test("a field listed beside the embedded value it lies in traps")
-    func overlappingPathTraps() async throws {
-        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
-            _ = Kiln.readonlyFieldNames
-        }
-        #if DEBUG
-            let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
-            #expect(stderr.contains("Kiln.readonlyFields: "))
-            #expect(stderr.contains("is glaze.colour, which overlaps glaze"))
-        #else
-            _ = result
-        #endif
-    }
-
-    @Test("a computed property traps, naming the model and readonlyFields")
-    func computedPathTraps() async throws {
-        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
-            _ = Rack.readonlyFieldNames
-        }
-        #if DEBUG
-            let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
-            #expect(stderr.contains("Rack.readonlyFields: "))
-        #else
-            _ = result
-        #endif
+        #expect(try Oven.readonlyFieldNames == ["glaze.colour"])
     }
 
     @Test("registering a model with a bad readonlyFields stops the app")
@@ -346,10 +319,20 @@ struct ReadonlyFieldsTrapTests {
         #endif
     }
 
-    @Test("the id traps")
-    func idTraps() async throws {
-        await #expect(processExitsWith: .failure) {
-            _ = Shelf.readonlyFieldNames
+    @Test("a model left out of app.cumulus.models throws what registering it would say (ADR 0112)")
+    func unregisteredModelThrows() {
+        func expectProblem<M: Model>(_ model: M.Type) {
+            let error = #expect(throws: InvalidReadonlyFields.self) { try M.readonlyFieldNames }
+            #expect(error?.message == M.readonlyFieldsProblem)
         }
+        expectProblem(Kiln.self)
+        expectProblem(Rack.self)
+        expectProblem(Shelf.self)
+    }
+
+    @Test("a field listed beside the embedded value it lies in is a problem")
+    func overlappingPath() throws {
+        let kiln = try #require(Kiln.readonlyFieldsProblem)
+        #expect(kiln.contains("is glaze.colour, which overlaps glaze"))
     }
 }
