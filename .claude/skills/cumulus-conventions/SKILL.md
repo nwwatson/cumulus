@@ -583,6 +583,13 @@ private key).
   again in `static var body`; routes nobody links to (`/up`) are written
   inline in `body` only. Forgetting the `body` line makes the helper link
   to a 404 — keep the two lists adjacent.
+- A filter on some actions (ADR 0108): Rails' `before_action
+  :require_authentication, except: %i[index show]` is
+  `Resources(…).before(RequireAuthentication(), except: .index, .show)`, or
+  `only: .destroy`. It runs after the groups' filters. Keep one `Resources`
+  per controller this way instead of a public and a signed-in one: a path
+  helper on a value that does not serve the route returns a link that 404s
+  and logs an error.
 - Two GETs on one path (Rails: a route `constraints:` lambda on `Accept`,
   ADR 0103): `Get("posts/:slug", ActivityPub.ObjectsController.show, accepts:
   [.activityJSON, .ldJSON])` is chosen when `Accept` names a listed type;

@@ -95,10 +95,12 @@ public struct NestedResources<
 
     /// The collection path under one parent: `/admin/subscribers/42/subscriber_labelings`.
     /// Rails analogue: `admin_subscriber_subscriber_labelings_path(subscriber)`.
-    /// In debug builds, asserts that `index` or `create` is declared.
+    /// Logs an error unless `index` or `create` is declared.
     public func path(_ parent: Q) -> RoutePath {
-        assert(
-            index != nil || create != nil, "\(C.self) has no index or create action in this NestedResources")
+        if index == nil && create == nil {
+            UnservedPath.report(
+                "\(C.self) has no index or create action in this NestedResources", file: file, line: line)
+        }
         return RoutePath.joining(base + [RoutePath.encodeSegment(parent.description), segment])
     }
 

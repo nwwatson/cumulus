@@ -50,6 +50,8 @@ public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>:
     var uploadLimit: Int?
     /// Set by ``acceptingBody(upTo:)``.
     var bodyLimit: Int?
+    /// Set by ``before(_:except:)`` and ``before(_:only:)``, in order.
+    var actionFilters: [ActionFilter] = []
 
     /// Serves, under `/<segment>`: `index` at `GET`, `new` at `GET /new`,
     /// `create` at `POST`, `show` at `GET /:<param>`, `edit` at
@@ -99,14 +101,15 @@ public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>:
         return name.underscored
     }
 
-    /// The collection path: `/posts`. Rails analogue: `posts_path`. In debug
-    /// builds, asserts that the resource has an `index` or a `create` — a
-    /// link to a resource with neither would 404 (ADR 0010 §7).
+    /// The collection path: `/posts`. Rails analogue: `posts_path`. Logs
+    /// an error unless the resource has an `index` or a `create` — a
+    /// link to a resource with neither is a 404 (ADR 0108).
     public func path() -> RoutePath {
-        assert(
-            index != nil || create != nil,
-            "\(C.self) has no index or create action in this Resources; /\(base.joined(separator: "/")) is not served"
-        )
+        if index == nil && create == nil {
+            UnservedPath.report(
+                "\(C.self) has no index or create action in this Resources; /\(base.joined(separator: "/")) is not served",
+                file: file, line: line)
+        }
         return RoutePath.joining(base)
     }
 
@@ -117,18 +120,22 @@ public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>:
     }
 
     /// The new form's path: `/posts/new`. Rails analogue: `new_post_path`.
-    /// In debug builds, asserts that `new` is declared.
+    /// Logs an error unless `new` is declared.
     public func newPath() -> RoutePath {
-        assert(new != nil, "\(C.self) has no new action in this Resources")
+        if new == nil {
+            UnservedPath.report("\(C.self) has no new action in this Resources", file: file, line: line)
+        }
         return RoutePath.joining(base + ["new"])
     }
 
     /// A member's edit form, `value` percent-encoded:
-    /// `/posts/hello-world/edit`. Rails analogue: `edit_post_path(post)`. In
-    /// debug builds, asserts that `edit` is declared. `editPath("new")` is
+    /// `/posts/hello-world/edit`. Rails analogue: `edit_post_path(post)`. Logs
+    /// an error unless `edit` is declared. `editPath("new")` is
     /// `/posts/new/edit` and is served (ADR 0037).
     public func editPath(_ value: P) -> RoutePath {
-        assert(edit != nil, "\(C.self) has no edit action in this Resources")
+        if edit == nil {
+            UnservedPath.report("\(C.self) has no edit action in this Resources", file: file, line: line)
+        }
         return RoutePath.joining(base + [RoutePath.encodeSegment(value.description), "edit"])
     }
 
@@ -199,21 +206,66 @@ public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>:
         return copy
     }
 
+    /// Runs `filters` before every action except the ones named, after the
+    /// filters of the groups this resource is listed in (ADR 0108).
+    ///
+    /// ```swift
+    /// static let posts = Resources(index: PostsController.index, new: PostsController.new, …)
+    ///     .before(RequireAuthentication(), except: .index, .show)
+    /// ```
+    ///
+    /// An action added to the resource later is behind the filters until it
+    /// is named here. A form's `_method` POST runs the filters of `update` or
+    /// `destroy`. For a filter on every action, use a ``Group``.
+    ///
+    /// Rails analogue: `before_action :require_authentication,
+    /// except: %i[index show]`, written with the routes rather than in the
+    /// controller; a misspelt action does not compile.
+    public func before(_ filters: any BeforeFilter..., except actions: ResourceAction...) -> Self {
+        adding(filters, to: Set(ResourceAction.allCases).subtracting(actions))
+    }
+
+    /// Runs `filters` before the actions named and no other, after the
+    /// filters of the groups this resource is listed in (ADR 0108).
+    ///
+    /// ```swift
+    /// static let posts = Resources(…).before(RequireAdmin(), only: .destroy)
+    /// ```
+    ///
+    /// Rails analogue: `before_action :require_admin, only: :destroy`.
+    public func before(_ filters: any BeforeFilter..., only actions: ResourceAction...) -> Self {
+        adding(filters, to: Set(actions))
+    }
+
+    private func adding(_ filters: [any BeforeFilter], to actions: Set<ResourceAction>) -> Self {
+        var copy = self
+        copy.actionFilters += filters.map { ActionFilter(filter: $0, actions: actions) }
+        return copy
+    }
+
     public func collect(into registrar: inout RouteRegistrar) {
-        let filters = registrar.filters
-        func collection(_ action: RouteHandler.Handler?, deferred: Int? = nil) -> RouteHandler.Handler? {
-            action.map { RouteHandler.collection(filters: filters, deferredBody: deferred, action: $0) }
+        let shared = registrar.filters
+        func filters(_ role: ResourceAction) -> [any BeforeFilter] {
+            shared + actionFilters.filter { $0.actions.contains(role) }.map(\.filter)
+        }
+        func collection(
+            _ role: ResourceAction, _ action: RouteHandler.Handler?, deferred: Int? = nil
+        ) -> RouteHandler.Handler? {
+            action.map { RouteHandler.collection(filters: filters(role), deferredBody: deferred, action: $0) }
         }
         func member(
-            _ action: (@Sendable (Request, P) async throws -> Response)?, deferred: Int? = nil
+            _ role: ResourceAction, _ action: (@Sendable (Request, P) async throws -> Response)?,
+            deferred: Int? = nil
         ) -> RouteHandler.Handler? {
             action.map {
                 RouteHandler.member(
-                    placeholder: param, constraint: nil, filters: filters, deferredBody: deferred, action: $0)
+                    placeholder: param, constraint: nil, filters: filters(role), deferredBody: deferred,
+                    action: $0)
             }
         }
         func add(
-            _ method: HTTPMethod, _ suffix: [PendingRoute.Segment], _ role: String?,
+            _ method: HTTPMethod, _ suffix: [PendingRoute.Segment], _ role: ResourceAction,
+            listed: Bool = true,
             _ handler: RouteHandler.Handler?
         ) {
             guard let handler else { return }
@@ -222,43 +274,45 @@ public struct Resources<C: Controller, P: LosslessStringConvertible & Sendable>:
             var route = PendingRoute(
                 method: method, segments: segments, expectedPlaceholders: isMember ? 1 : 0,
                 pattern: String(PendingRoute.display(segments).dropFirst()),
-                controller: String(describing: C.self), action: role, file: file, line: line,
-                filters: filters, parameter: isMember ? String(describing: P.self) : nil,
-                constraint: nil, listed: role != nil, handler: handler)
+                controller: String(describing: C.self), action: listed ? role.rawValue : nil, file: file,
+                line: line,
+                filters: filters(role), parameter: isMember ? String(describing: P.self) : nil,
+                constraint: nil, listed: listed, handler: handler)
             let writes = [.POST, .PATCH, .PUT].contains(method)
             route.uploadLimit = writes ? uploadLimit : nil
             route.bodyLimit = writes ? bodyLimit : nil
             registrar.routes.append(route)
         }
 
-        add(.GET, [], "index", collection(index))
-        add(.GET, [.constant("new")], "new", collection(new))
+        add(.GET, [], .index, collection(.index, index))
+        add(.GET, [.constant("new")], .new, collection(.new, new))
         if bodyLimit != nil {
             // The body is not collected before the filters, so `_method`
             // cannot be read; API clients send the real method (ADR 0081).
-            add(.POST, [], "create", collection(create, deferred: bodyLimit))
+            add(.POST, [], .create, collection(.create, create, deferred: bodyLimit))
         } else {
-            add(.POST, [], "create", collection(create).map { MethodOverride.handler(create: $0) })
+            add(.POST, [], .create, collection(.create, create).map { MethodOverride.handler(create: $0) })
         }
-        add(.GET, [.parameter(param)], "show", member(show))
-        add(.GET, [.parameter(param), .constant("edit")], "edit", member(edit))
+        add(.GET, [.parameter(param)], .show, member(.show, show))
+        add(.GET, [.parameter(param), .constant("edit")], .edit, member(.edit, edit))
         // ADR 0037 decision 1: `/new` is a literal and the router never
         // backtracks to `:param`, so `GET <base>/new/edit` would 404. Serve it
         // as `edit("new")` behind the same filters. GET only, this path only;
-        // unlisted (nil role), so it is not a `routeTable` row.
+        // unlisted, so it is not a `routeTable` row.
         if new != nil, let edit {
             add(
-                .GET, [.constant("new"), .constant("edit")], nil,
+                .GET, [.constant("new"), .constant("edit")], .edit, listed: false,
                 RouteHandler.member(
-                    fixed: "new", placeholder: param, filters: filters, action: edit))
+                    fixed: "new", placeholder: param, filters: filters(.edit), action: edit))
         }
-        add(.PATCH, [.parameter(param)], "update", member(update, deferred: bodyLimit))
-        add(.PUT, [.parameter(param)], "update", member(update, deferred: bodyLimit))
-        add(.DELETE, [.parameter(param)], "destroy", member(destroy))
+        add(.PATCH, [.parameter(param)], .update, member(.update, update, deferred: bodyLimit))
+        add(.PUT, [.parameter(param)], .update, member(.update, update, deferred: bodyLimit))
+        add(.DELETE, [.parameter(param)], .destroy, member(.destroy, destroy))
         if bodyLimit == nil, update != nil || destroy != nil {
             add(
-                .POST, [.parameter(param)], nil,
-                MethodOverride.handler(update: member(update), destroy: member(destroy)))
+                .POST, [.parameter(param)], update == nil ? .destroy : .update, listed: false,
+                MethodOverride.handler(
+                    update: member(.update, update), destroy: member(.destroy, destroy)))
         }
     }
 }

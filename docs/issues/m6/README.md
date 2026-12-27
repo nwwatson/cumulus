@@ -70,7 +70,7 @@ app, and Cumulus gains no static-export feature for it.
 - [ ] [#655](https://github.com/nwwatson/cumulus/issues/655): `docker compose up` fails on a new app while the Cumulus repository is private
 - [ ] [#656](https://github.com/nwwatson/cumulus/issues/656): clearing a number field in a scaffolded form answers a bare 400, not a 422 with the form
 - [ ] [#657](https://github.com/nwwatson/cumulus/issues/657): a scaffolded reference field is a text box prefilled with a random id, and saves an id that matches nothing
-- [ ] [#658](https://github.com/nwwatson/cumulus/issues/658): public reading with signed-in writing splits a resource's routes, and `newPath()` then stops the development server
+- [x] [#658](https://github.com/nwwatson/cumulus/issues/658): public reading with signed-in writing splits a resource's routes, and `newPath()` then stops the development server
 - [ ] [#659](https://github.com/nwwatson/cumulus/issues/659): a scaffold's generated tests fail once its routes require sign-in
 - [ ] [#660](https://github.com/nwwatson/cumulus/issues/660): a layout that reads a request value crashes the generated form tests, and no test result is printed
 - [ ] [#661](https://github.com/nwwatson/cumulus/issues/661): deploying an app with an image needs storage, libvips and a secret that the generated Docker files leave out
