@@ -1048,6 +1048,8 @@ json: { error: }`, Rails 8 `rate_limit`.
   `app/assets/builds/tailwind.css`, served at `/assets/tailwind.css`. It is Foundation-only and polls on purpose: there
   is no `DispatchSource` vnode source on Linux. Prints `built in N.Ns` /
   `rebuilt in N.Ns` / `still serving the previous build` — scripts grep them.
+  A failed build prints its errors without the compile command, and a
+  template error names the view's real path (`BuildOutput`, #662).
 - `cumulus routes [dir]` builds the app and runs `App routes` (registered by
   `app.cumulus.routes(_:)`), stdio inherited; it boots `configure`, so it
   needs the database like `db prepare`.
