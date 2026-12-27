@@ -21,6 +21,31 @@ else
   echo "  test step without one."
 fi
 
+echo "== Checking Tailwind =="
+# The lookup `cumulus dev` and `App assets build` use: bin/tailwindcss, then
+# PATH. `--help` names the version in Tailwind 3 and 4 alike.
+tailwind="$(command -v ./bin/tailwindcss || command -v tailwindcss || true)"
+tailwind_version=""
+if [ -n "$tailwind" ]; then
+  tailwind_help="$(NO_COLOR=1 "$tailwind" --help 2>/dev/null </dev/null || true)"
+  tailwind_version="$(printf '%s\n' "$tailwind_help" | sed -n 's/.*tailwindcss v\([0-9][^[:space:]]*\).*/\1/p' | head -n 1)"
+fi
+case "$tailwind_version" in
+  "" | [0-3].*)
+    if [ -z "$tailwind" ]; then
+      echo "warning: no tailwindcss found in bin/ or on PATH, so pages are unstyled."
+    elif [ -z "$tailwind_version" ]; then
+      echo "warning: could not read the version of $tailwind; this app needs Tailwind 4."
+    else
+      echo "warning: $tailwind is Tailwind $tailwind_version; this app needs Tailwind 4, so pages are unstyled."
+    fi
+    echo "  Download the standalone CLI for this machine from"
+    echo "  https://github.com/tailwindlabs/tailwindcss/releases, save it as bin/tailwindcss"
+    echo "  and run chmod +x bin/tailwindcss."
+    ;;
+  *) echo "Tailwind $tailwind_version found at $tailwind." ;;
+esac
+
 echo "== Running the verification gate =="
 bin/check
 
