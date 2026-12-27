@@ -490,7 +490,7 @@ Already folded into the facts above and into the drafts:
 - [x] #455 (28-port-traffic-and-growth-dashboards) — nwwatson/prose-swift#45
 - [x] #514 — Gap: `NestedResource` gains `show` (ADR 0064 decision 2), found planning #456 (before 29)
 - [x] #456 (29-port-admin-dashboard-and-post-dashboard) — nwwatson/prose-swift#50
-- [ ] #515 — Gap (needs-adr): ODM top-N grouped counts and/or field projection; the top-post lists of #455 and #456 load whole documents (not blocking; found planning #456)
+- [x] #515 — Gap: ODM field projection; the top-post lists of #455 and #456 load whole documents (not blocking; found planning #456) — `Query.pluck`, no top-N grouped count, ADR 0102
 
 **Wave 3: ports pulled by wave 2.**
 - [x] #447 (20-port-site-settings-admin) — nwwatson/prose-swift#56

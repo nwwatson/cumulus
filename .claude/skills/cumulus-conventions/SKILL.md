@@ -418,6 +418,10 @@ CumulusData re-exports as that one name (ADR 0086). A target that applies the pl
   only when this call removed the document (ADR 0067; `try?` needs
   `_ =`). `insert(on:)` writes verbatim, no stamping and no validations
   (imports, seeds).
+- Reading a few fields (ADR 0102): `Post.live.pluck(\.id, on: db)` is
+  `[ObjectID]`, `pluck(\.id, \.lovesCount, on: db)` is `[(ObjectID, Int)]`.
+  Use it instead of `all(on:).map` when the rest of the document is unused.
+  Sort, `skip` and `limit` apply; a missing key reads as the declared default.
 - Bulk writes and walks (ADR 0046): `Query.updateAll(.set(\.x, to: v), …,
   on: db)` sends one `updateMany` and returns the **matched** count, so a
   conditional update is the claim idiom (`if claimed == 1`). It skips
