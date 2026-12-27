@@ -36,6 +36,10 @@ struct GenerateAuth: ParsableCommand {
         let outcomes = try generator.generate(policy: write.policy())
         let manifest =
             (try? String(contentsOf: app.appendingPathComponent("Package.swift"), encoding: .utf8)) ?? ""
-        print(generator.report(outcomes: outcomes, manifest: manifest))
+        let configure =
+            (try? String(
+                contentsOf: app.appendingPathComponent("app/config/configure.swift"), encoding: .utf8))
+            ?? ""
+        print(generator.report(outcomes: outcomes, manifest: manifest, configure: configure))
     }
 }

@@ -1,4 +1,4 @@
-:root { color-scheme: light dark; --line: light-dark(#ddd, #3a3d42); --panel: light-dark(#f6f7f9, #1d2024); }
+:root { color-scheme: light dark; --line: light-dark(#ddd, #3a3d42); --panel: light-dark(#f6f7f9, #1d2024); --bad: light-dark(#b3261e, #ff8170); }
 body { font: 17px/1.6 system-ui, sans-serif; margin: 0 auto; max-width: 44rem; padding: 1rem; }
 header { border-bottom: 1px solid var(--line); padding-bottom: .5rem; }
 pre { overflow-x: auto; background: var(--panel); border-radius: 6px; padding: 1rem; font: 14px/1.5 ui-monospace, monospace; margin: 0; }
@@ -11,3 +11,8 @@ pre { overflow-x: auto; background: var(--panel); border-radius: 6px; padding: 1
 .s { color: light-dark(#b3261e, #ff8170); }
 .n { color: light-dark(#1c00cf, #d9c97c); }
 .c { color: light-dark(#5d6c79, #92a1b1); }
+.failing pre { border-left: 3px solid var(--bad); }
+.failing figcaption strong, .failing .error { color: var(--bad); }
+.failing .error { font-size: 14px; margin: .25rem 0 0; }
+.box { border-left: 3px solid var(--line); background: var(--panel); border-radius: 6px; margin: 1rem 0; padding: .1rem 1rem; }
+.box.warning { border-left-color: var(--bad); }

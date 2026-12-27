@@ -22,7 +22,9 @@ struct AuthGenerator {
 
     /// The template files written only when the app lacks them, and never
     /// overwritten, `--force` included (ADR 0035 decision 2).
-    static let createIfMissingPaths: Set<String> = [currentPath]
+    static let createIfMissingPaths: Set<String> = [
+        currentPath, SharedTemplateFiles.renderedPagePath,
+    ]
 
     /// The app's `Current` declaration, which `g auth` creates only when
     /// missing.
@@ -108,12 +110,15 @@ struct AuthGenerator {
     }
 
     /// What `g auth` prints after writing: a status line per outcome, then
-    /// ``instructions(manifest:keptCurrent:)``, with the kept step when
-    /// ``keptCurrentPath(in:)`` names a file. `manifest` is the app's
-    /// `Package.swift`.
-    func report(outcomes: [GeneratedFileWriter.Outcome], manifest: String) -> String {
+    /// ``instructions(manifest:configure:keptCurrent:)``, with the kept step
+    /// when ``keptCurrentPath(in:)`` names a file. `manifest` is the app's
+    /// `Package.swift`, `configure` its `app/config/configure.swift`.
+    func report(
+        outcomes: [GeneratedFileWriter.Outcome], manifest: String, configure: String = ""
+    ) -> String {
         outcomes.map { $0.line + "\n" }.joined()
-            + Self.instructions(manifest: manifest, keptCurrent: keptCurrentPath(in: outcomes))
+            + Self.instructions(
+                manifest: manifest, configure: configure, keptCurrent: keptCurrentPath(in: outcomes))
     }
 
     // MARK: Printed steps
@@ -131,10 +136,17 @@ struct AuthGenerator {
     /// unique indexes on `users.email` and `sessions.token`.
     static let modelsLine = "User.self, Session.self"
 
-    /// The `configure` lines that go before `try app.cumulus.routes(Routes.self)`.
+    /// The `configure` lines that go before `try app.cumulus.routes(Routes.self)`,
+    /// in an app that does not configure its secrets yet.
     static let configureSnippet = """
             // Signed cookies, flash and form tokens; reads SECRET_KEY_BASE.
             try app.cumulus.secrets.configure()
+        \(passwordsSnippet)
+        """
+
+    /// The same for an app that already calls `secrets.configure()`, as one
+    /// that followed `cumulus g scaffold`'s steps does.
+    static let passwordsSnippet = """
             // A cheap bcrypt cost in tests; elsewhere Vapor's default of 12.
             if app.environment == .testing { app.passwords.use(.bcrypt(cost: 4)) }
         """
@@ -173,18 +185,23 @@ struct AuthGenerator {
     /// The steps printed after the `create` lines: the code to add by hand,
     /// since the generator edits no existing file (ADR 0029 §5). `manifest`
     /// is the app's `Package.swift`; the CumulusTesting step is printed only
-    /// when it does not name the product. `keptCurrent`, the kept
-    /// `Current.swift`'s path, puts ``keptCurrentStep(path:)`` first (ADR
-    /// 0035 decision 3).
-    static func instructions(manifest: String, keptCurrent: String? = nil) -> String {
+    /// when it does not name the product. When `configure`, the app's
+    /// `configure.swift`, already calls `secrets.configure()`, the call and
+    /// the `SECRET_KEY_BASE` step are left out, as `g scaffold` leaves them
+    /// out. `keptCurrent`, the kept `Current.swift`'s path, puts
+    /// ``keptCurrentStep(path:)`` first (ADR 0035 decision 3).
+    static func instructions(
+        manifest: String, configure: String = "", keptCurrent: String? = nil
+    ) -> String {
+        let hasSecrets = GenerateScaffold.callsSecretsConfigure(configure)
         var steps = [
             "In app/config/routes.swift, add inside `body`:\n\n\(routesSnippet)",
             "In app/config/configure.swift, add \(modelsLine) to `app.cumulus.models`.",
             "In app/config/configure.swift, before `try app.cumulus.routes(Routes.self)`, add:\n\n"
-                + configureSnippet,
-            secretHint,
-            "Create the indexes: swift run App db prepare",
+                + (hasSecrets ? passwordsSnippet : configureSnippet),
         ]
+        if !hasSecrets { steps.append(secretHint) }
+        steps.append("Create the indexes: swift run App db prepare")
         if !manifest.contains("CumulusTesting") {
             steps.append(
                 "In Package.swift, add to the AppTests target's dependencies:\n\n\(testingProductLine)")
