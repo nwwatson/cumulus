@@ -728,9 +728,9 @@ Query<Post>(filter: ["featured": true], sort: ["createdAt": -1], skip: none, lim
 In `sort`, `-1` means largest first and `1` means smallest first.
 
 > **Warning:** a query can only use stored fields. A computed property, or a
-> field inside an optional embedded value, compiles, but the server stops when
-> it makes the query. [Models basics](models-basics.md#work-out-a-value) has an
-> example.
+> field inside an optional embedded value, compiles, but the query throws an
+> error when it runs, and the visitor gets a 500. [Models
+> basics](models-basics.md#work-out-a-value) has an example.
 
 ## What's next
 
