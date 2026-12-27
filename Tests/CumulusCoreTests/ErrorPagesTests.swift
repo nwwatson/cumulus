@@ -39,19 +39,33 @@ private enum AnyCodableValue: Decodable, Equatable {
 /// An error that is not an `AbortError`, so it answers 500.
 private struct Boom: Error {}
 
+/// An error whose text needs escaping.
+private struct Unsafe: Error, CustomStringConvertible {
+    var description: String { "<script>alert('x')</script> & more" }
+}
+
+private let developmentApp = Environment(name: "development", arguments: ["App"])
+private let productionApp = Environment(name: "production", arguments: ["App"])
+
 /// Makes an app with error pages from `directory`, a few routes that throw,
 /// runs `test` and shuts the app down.
 private func withErrorPagesApp(
-    in directory: String, logs: LogRecorder = LogRecorder(),
+    in directory: String, environment: Environment = .testingApp, logs: LogRecorder = LogRecorder(),
     _ test: (Application) async throws -> Void
 ) async throws {
     let app = try await Application.make(
-        .testingApp,
+        environment,
         logger: Logger(label: "cumulus.error-pages.test") { _ in CapturingLogHandler(recorder: logs) })
     do {
         app.cumulus.errorPages(in: directory)
         app.get("posts", ":slug") { _ -> String in throw Abort(.notFound) }
         app.get("boom") { _ -> String in throw Boom() }
+        app.get("unsafe") { _ -> String in throw Unsafe() }
+        app.get("field") { _ -> String in throw FormError.missing(field: "title") }
+        app.get("sourced") { _ -> String in
+            throw Abort(
+                .internalServerError, reason: "no author", file: "App/PostsController.swift", line: 18)
+        }
         app.get("teapot") { _ -> String in throw Abort(.imATeapot, reason: "secret detail") }
         app.get("moved") { _ -> String in throw Abort.redirect(to: "/elsewhere") }
         app.get("busy") { _ -> String in
@@ -141,6 +155,85 @@ struct ErrorPagesTests {
                 #expect(response.body.string == serverErrorPage)
             }
         }
+    }
+
+    // ADR 0107.
+    @Test("in development a 500 shows the error and the request, escaped")
+    func developmentShowsTheCause() async throws {
+        let directory = try publicDirectory(["500.html": serverErrorPage])
+        try await withErrorPagesApp(in: directory, environment: developmentApp) { app in
+            try await app.testing().test(.GET, "/unsafe?next=<b>") { response in
+                #expect(response.status == .internalServerError)
+                #expect(response.headers.contentType == .html)
+                #expect(response.headers.first(name: .cacheControl) == "no-store")
+                let body = response.body.string
+                #expect(body.contains("<h1>500 Internal Server Error</h1>"))
+                #expect(
+                    body.contains(
+                        "Unsafe: &lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; more"))
+                #expect(body.contains("GET /unsafe?next="))
+                #expect(!body.contains("<script>"))
+                #expect(!body.contains("next=<b>"))
+                #expect(body.contains("public/500.html"))
+                // A plain Swift error records no place, so none is shown.
+                #expect(!body.contains(".swift"))
+            }
+        }
+    }
+
+    @Test("in development the page names the file and line an error carries")
+    func developmentShowsTheSource() async throws {
+        try await withErrorPagesApp(in: try publicDirectory(), environment: developmentApp) { app in
+            try await app.testing().test(.GET, "/sourced") { response in
+                #expect(response.status == .internalServerError)
+                #expect(response.body.string.contains("Abort: no author"))
+                #expect(response.body.string.contains("App/PostsController.swift:18"))
+            }
+        }
+    }
+
+    @Test("in development a 400 shows its cause; a 404 keeps its page; JSON is unchanged")
+    func developmentOtherStatuses() async throws {
+        let directory = try publicDirectory(["404.html": notFoundPage])
+        try await withErrorPagesApp(in: directory, environment: developmentApp) { app in
+            try await app.testing().test(.GET, "/field") { response in
+                #expect(response.status == .badRequest)
+                #expect(
+                    response.body.string.contains(
+                        "FormError: The form field &#39;title&#39; is missing."))
+            }
+            try await app.testing().test(.GET, "/posts/a-draft") { response in
+                #expect(response.body.string == notFoundPage)
+            }
+            try await app.testing().test(.GET, "/boom", headers: ["Accept": "application/json"]) { response in
+                #expect(response.headers.contentType == .json)
+            }
+        }
+    }
+
+    @Test("production and testing never show the cause", arguments: [productionApp, .testingApp])
+    func otherEnvironmentsHideTheCause(environment: Environment) async throws {
+        let directory = try publicDirectory(["500.html": serverErrorPage])
+        try await withErrorPagesApp(in: directory, environment: environment) { app in
+            for path in ["/boom", "/unsafe", "/sourced"] {
+                try await app.testing().test(.GET, path) { response in
+                    #expect(response.status == .internalServerError)
+                    #expect(response.body.string == serverErrorPage)
+                }
+            }
+            try await app.testing().test(.GET, "/field") { response in
+                #expect(response.status == .badRequest)
+                #expect(!response.body.string.contains("title&#39;"))
+            }
+        }
+    }
+
+    @Test("only a debug build in development shows the cause")
+    func releaseBuildsHideTheCause() {
+        #expect(ErrorPagesMiddleware.showsCause(in: developmentApp, isDebugBuild: true))
+        #expect(!ErrorPagesMiddleware.showsCause(in: developmentApp, isDebugBuild: false))
+        #expect(!ErrorPagesMiddleware.showsCause(in: productionApp, isDebugBuild: true))
+        #expect(!ErrorPagesMiddleware.showsCause(in: .testingApp, isDebugBuild: true))
     }
 
     @Test("with no file for the status, a built-in page names it and hides the reason")
