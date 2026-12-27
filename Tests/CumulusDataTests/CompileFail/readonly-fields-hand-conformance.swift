@@ -10,6 +10,7 @@ struct Post {
     var id: ObjectID
     var title: String
     static var fieldKeyPaths: [PartialKeyPath<Post>] { [] }
+    static var fieldDefaults: [FieldDefault<Post>] { [] }
     static func fieldPath(_ keyPath: PartialKeyPath<Post>) -> FieldPath? {
         keyPath == \Post.id ? "_id" : keyPath == \Post.title ? "title" : nil
     }

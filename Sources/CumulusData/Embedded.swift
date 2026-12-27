@@ -11,7 +11,7 @@
 /// syntax, not whether `Typography` is `@Embedded`. Arrays of embedded
 /// values are stored but not path-queryable either.
 ///
-/// Write `@Embedded` rather than conforming by hand; both requirements are
+/// Write `@Embedded` rather than conforming by hand; every requirement is
 /// generated.
 public protocol Embedded: Codable, Sendable {
     /// Every KeyPath `fieldPath(_:)` resolves, including those composed
@@ -21,6 +21,11 @@ public protocol Embedded: Codable, Sendable {
     /// The BSON path of a stored property relative to this sub-document, or
     /// `nil` when `keyPath` is not one (ADR 0013 §2).
     static func fieldPath(_ keyPath: PartialKeyPath<Self>) -> FieldPath?
+
+    /// The declared defaults, by the key each stands in for when a stored
+    /// document lacks it; `pluck` reads them, so a missing key gives what a
+    /// whole read gives (ADR 0102 §2). `@Embedded` generates it.
+    static var fieldDefaults: [FieldDefault<Self>] { get }
 }
 
 /// Macro support, not API: the fallback for a property whose type is not

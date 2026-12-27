@@ -11,6 +11,7 @@ struct Post: Model {
     var title: String
     var lovesCount: Int
     static var fieldKeyPaths: [PartialKeyPath<Post>] { [] }
+    static var fieldDefaults: [FieldDefault<Post>] { [] }
     static func fieldPath(_ keyPath: PartialKeyPath<Post>) -> FieldPath? {
         switch keyPath {
         case \Post.id: "_id"

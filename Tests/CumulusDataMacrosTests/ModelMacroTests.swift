@@ -103,6 +103,20 @@ struct ModelMacroExpansionTests {
                     return nil
                 }
 
+                static var fieldDefaults: [CumulusData.FieldDefault<Category>] {
+                    var defaults: [CumulusData.FieldDefault<Category>] = []
+                    _ = try? Category(_cumulusDefaults: &defaults)
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Category.name, prefix: "name")
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Category.slug, prefix: "slug")
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Category.position, prefix: "position")
+                    return defaults
+                }
+
+                private init(_cumulusDefaults defaults: inout [CumulusData.FieldDefault<Category>]) throws {
+                    defaults.append(CumulusData._cumulusFieldDefault(self.position, at: \\Category.position, path: "position"))
+                    throw CumulusData._CumulusDefaultsRead()
+                }
+
                 static var readonlyFields: [PartialKeyPath<Category>] {
                     []
                 }
@@ -161,6 +175,10 @@ struct ModelMacroExpansionTests {
                         return "_id"
                     }
                     return nil
+                }
+
+                public static var fieldDefaults: [CumulusData.FieldDefault<Tag>] {
+                    return []
                 }
 
                 public static var readonlyFields: [PartialKeyPath<Tag>] {
@@ -231,6 +249,12 @@ struct ModelMacroExpansionTests {
                         return path
                     }
                     return nil
+                }
+
+                static var fieldDefaults: [CumulusData.FieldDefault<Key>] {
+                    var defaults: [CumulusData.FieldDefault<Key>] = []
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Key.value, prefix: "value")
+                    return defaults
                 }
 
                 static var readonlyFields: [PartialKeyPath<Key>] {
@@ -317,6 +341,18 @@ struct ModelMacroExpansionTests {
                         return "tagIDs"
                     }
                     return nil
+                }
+
+                static var fieldDefaults: [CumulusData.FieldDefault<Page>] {
+                    var defaults: [CumulusData.FieldDefault<Page>] = []
+                    _ = try? Page(_cumulusDefaults: &defaults)
+                    return defaults
+                }
+
+                private init(_cumulusDefaults defaults: inout [CumulusData.FieldDefault<Page>]) throws {
+                    defaults.append(CumulusData._cumulusFieldDefault(self.subtitle, at: \\Page.subtitle, path: "subtitle"))
+                    defaults.append(CumulusData._cumulusFieldDefault(self.tagIDs, at: \\Page.tagIDs, path: "tagIDs"))
+                    throw CumulusData._CumulusDefaultsRead()
                 }
 
                 static var readonlyFields: [PartialKeyPath<Page>] {
@@ -407,6 +443,12 @@ struct ModelMacroExpansionTests {
                     return nil
                 }
 
+                static var fieldDefaults: [CumulusData.FieldDefault<Post>] {
+                    var defaults: [CumulusData.FieldDefault<Post>] = []
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Post.title, prefix: "title")
+                    return defaults
+                }
+
                 static var readonlyFields: [PartialKeyPath<Post>] {
                     []
                 }
@@ -480,6 +522,12 @@ struct ModelMacroExpansionTests {
                         return path
                     }
                     return nil
+                }
+
+                static var fieldDefaults: [CumulusData.FieldDefault<Thing>] {
+                    var defaults: [CumulusData.FieldDefault<Thing>] = []
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Thing.c, prefix: "c")
+                    return defaults
                 }
 
                 static var readonlyFields: [PartialKeyPath<Thing>] {
@@ -591,6 +639,23 @@ struct ModelMacroExpansionTests {
                     return nil
                 }
 
+                static var fieldDefaults: [CumulusData.FieldDefault<Settings>] {
+                    var defaults: [CumulusData.FieldDefault<Settings>] = []
+                    _ = try? Settings(_cumulusDefaults: &defaults)
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Settings.x, prefix: "x")
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Settings.y, prefix: "y")
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Settings.z, prefix: "z")
+                    return defaults
+                }
+
+                private init(_cumulusDefaults defaults: inout [CumulusData.FieldDefault<Settings>]) throws {
+                    defaults.append(CumulusData._cumulusFieldDefault(self.x, at: \\Settings.x, path: "x"))
+                    defaults.append(CumulusData._cumulusFieldDefault(self.y, at: \\Settings.y, path: "y"))
+                    defaults.append(CumulusData._cumulusFieldDefault(self.z, at: \\Settings.z, path: "z"))
+                    defaults.append(CumulusData._cumulusFieldDefault(self.w, at: \\Settings.w, path: "w"))
+                    throw CumulusData._CumulusDefaultsRead()
+                }
+
                 static var readonlyFields: [PartialKeyPath<Settings>] {
                     []
                 }
@@ -675,6 +740,20 @@ struct ModelMacroExpansionTests {
                         return path
                     }
                     return nil
+                }
+
+                static var fieldDefaults: [CumulusData.FieldDefault<Shadowed>] {
+                    var defaults: [CumulusData.FieldDefault<Shadowed>] = []
+                    _ = try? Shadowed(_cumulusDefaults: &defaults)
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Shadowed.x, prefix: "x")
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Shadowed.y, prefix: "y")
+                    return defaults
+                }
+
+                private init(_cumulusDefaults defaults: inout [CumulusData.FieldDefault<Shadowed>]) throws {
+                    defaults.append(CumulusData._cumulusFieldDefault(self.x, at: \\Shadowed.x, path: "x"))
+                    defaults.append(CumulusData._cumulusFieldDefault(self.y, at: \\Shadowed.y, path: "y"))
+                    throw CumulusData._CumulusDefaultsRead()
                 }
 
                 static var readonlyFields: [PartialKeyPath<Shadowed>] {
@@ -766,6 +845,12 @@ struct ModelMacroExpansionTests {
                     return nil
                 }
 
+                static var fieldDefaults: [CumulusData.FieldDefault<Outer.M>] {
+                    var defaults: [CumulusData.FieldDefault<Outer.M>] = []
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Outer.M.k, prefix: "k")
+                    return defaults
+                }
+
                 static var readonlyFields: [PartialKeyPath<Outer.M>] {
                     []
                 }
@@ -851,6 +936,13 @@ struct ModelMacroExpansionTests {
                     return nil
                 }
 
+                static var fieldDefaults: [CumulusData.FieldDefault<Post>] {
+                    var defaults: [CumulusData.FieldDefault<Post>] = []
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Post.createdAt, prefix: "createdAt")
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Post.updatedAt, prefix: "updatedAt")
+                    return defaults
+                }
+
                 static var readonlyFields: [PartialKeyPath<Post>] {
                     []
                 }
@@ -931,6 +1023,12 @@ struct ModelMacroExpansionTests {
                         return path
                     }
                     return nil
+                }
+
+                static var fieldDefaults: [CumulusData.FieldDefault<Note>] {
+                    var defaults: [CumulusData.FieldDefault<Note>] = []
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Note.createdAt, prefix: "createdAt")
+                    return defaults
                 }
 
                 static var readonlyFields: [PartialKeyPath<Note>] {
@@ -1014,6 +1112,12 @@ struct ModelMacroExpansionTests {
                     return nil
                 }
 
+                static var fieldDefaults: [CumulusData.FieldDefault<Note>] {
+                    var defaults: [CumulusData.FieldDefault<Note>] = []
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Note.updatedAt, prefix: "updatedAt")
+                    return defaults
+                }
+
                 static var readonlyFields: [PartialKeyPath<Note>] {
                     []
                 }
@@ -1093,6 +1197,12 @@ struct ModelMacroExpansionTests {
                         return path
                     }
                     return nil
+                }
+
+                public static var fieldDefaults: [CumulusData.FieldDefault<Post>] {
+                    var defaults: [CumulusData.FieldDefault<Post>] = []
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Post.updatedAt, prefix: "updatedAt")
+                    return defaults
                 }
 
                 public static var readonlyFields: [PartialKeyPath<Post>] {
@@ -1187,6 +1297,12 @@ struct ModelMacroExpansionTests {
                     return nil
                 }
 
+                static var fieldDefaults: [CumulusData.FieldDefault<Note>] {
+                    var defaults: [CumulusData.FieldDefault<Note>] = []
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Note.updatedAt, prefix: "updatedAt")
+                    return defaults
+                }
+
                 static var readonlyFields: [PartialKeyPath<Note>] {
                     []
                 }
@@ -1255,6 +1371,12 @@ struct ModelMacroExpansionTests {
                         return path
                     }
                     return nil
+                }
+
+                static var fieldDefaults: [CumulusData.FieldDefault<Note>] {
+                    var defaults: [CumulusData.FieldDefault<Note>] = []
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Note.createdAt, prefix: "createdAt")
+                    return defaults
                 }
 
                 static var readonlyFields: [PartialKeyPath<Note>] {
@@ -1355,6 +1477,13 @@ struct ModelMacroExpansionTests {
                     return nil
                 }
 
+                static var fieldDefaults: [CumulusData.FieldDefault<Outer.M>] {
+                    var defaults: [CumulusData.FieldDefault<Outer.M>] = []
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Outer.M.createdAt, prefix: "createdAt")
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Outer.M.updatedAt, prefix: "updatedAt")
+                    return defaults
+                }
+
                 static var readonlyFields: [PartialKeyPath<Outer.M>] {
                     []
                 }
@@ -1442,6 +1571,10 @@ struct ModelMacroExpansionTests {
                     return nil
                 }
 
+                static var fieldDefaults: [CumulusData.FieldDefault<Post>] {
+                    return []
+                }
+
                 @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<Post>]' in the struct body")
                 var readonlyFields: Never {
                     fatalError()
@@ -1507,6 +1640,10 @@ struct ModelMacroExpansionTests {
                         return "_id"
                     }
                     return nil
+                }
+
+                static var fieldDefaults: [CumulusData.FieldDefault<Outer.M>] {
+                    return []
                 }
 
                 @available(*, unavailable, message: "declare 'static var readonlyFields: [PartialKeyPath<Outer.M>]' in the struct body")
