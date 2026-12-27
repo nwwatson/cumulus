@@ -299,17 +299,12 @@ struct UnlistedAttachmentTests {
         #endif
     }
 
-    @Test("attach's check of an unregistered model's own field traps")
-    func attachPathTraps() async throws {
-        let result = await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
-            _ = UnlistedBanner.attachmentPath(\.banner)
+    @Test("attach's check of an unregistered model's own field throws")
+    func attachPathThrows() throws {
+        let error = #expect(throws: InvalidReadonlyFields.self) {
+            try UnlistedBanner.attachmentPath(\.banner)
         }
-        #if DEBUG
-            let stderr = String(decoding: try #require(result).standardErrorContent, as: UTF8.self)
-            #expect(stderr.contains("UnlistedBanner.readonlyFields: banner is an Attachment"))
-        #else
-            _ = result
-        #endif
-        #expect(Site.attachmentPath(\.branding.logo) == "branding.logo")
+        #expect(error?.message.hasPrefix("UnlistedBanner.readonlyFields: banner is an Attachment") == true)
+        #expect(try Site.attachmentPath(\.branding.logo) == "branding.logo")
     }
 }

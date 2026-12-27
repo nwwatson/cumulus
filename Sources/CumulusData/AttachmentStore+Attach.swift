@@ -48,13 +48,13 @@ extension AttachmentStore {
     ///   reply was lost may have reached the server, and an orphan is better
     ///   than a document whose image is gone. What `save` wrote is stored.
     ///
-    /// Traps, before anything is stored, when `field` is not in the model's
+    /// Throws, before anything is stored, when `field` is not in the model's
     /// `readonlyFields`. A registered model is checked at boot.
     public func attach<M: Model>(
         _ file: UploadedFile?, to field: WritableKeyPath<M, Attachment?>, of model: inout M,
         on db: Database, accepting: AcceptedTypes = .images, save: (inout M) async throws -> Void
     ) async throws {
-        _ = M.attachmentPath(field)
+        _ = try M.attachmentPath(field)
         guard let file else {
             try await save(&model)
             return
@@ -89,7 +89,7 @@ extension AttachmentStore {
         _ image: Attachment, to field: WritableKeyPath<M, Attachment?>, of model: inout M,
         on db: Database, save: (inout M) async throws -> Void
     ) async throws {
-        _ = M.attachmentPath(field)
+        _ = try M.attachmentPath(field)
         let before = model[keyPath: field]
         model[keyPath: field] = image
         do {
@@ -120,12 +120,12 @@ extension AttachmentStore {
     /// The file removed is the stored one, which may be newer than the one
     /// `model` carries. `field` is `nil` on `model` afterwards. Does nothing
     /// more when the document is gone or has no image. Like `updateAll`, it
-    /// runs no validations or hooks and leaves `updatedAt` alone. Traps when
+    /// runs no validations or hooks and leaves `updatedAt` alone. Throws when
     /// `field` is not in the model's `readonlyFields`.
     public func purge<M: Model>(
         _ field: WritableKeyPath<M, Attachment?>, of model: inout M, on db: Database
     ) async throws {
-        _ = M.attachmentPath(field)
+        _ = try M.attachmentPath(field)
         let swap = try await model.swapAttachment(field, to: nil, on: db)
         model[keyPath: field] = nil
         await purge(swap.replaced)

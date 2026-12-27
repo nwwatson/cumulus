@@ -34,6 +34,10 @@ private struct Probe {
     static var indexes: [Index<Probe>] { [.text(\.body)] }
 }
 
+extension Optional where Wrapped == any Error {
+    fileprivate var unqueryable: UnqueryableField<Probe>? { self as? UnqueryableField<Probe> }
+}
+
 private func problem(_ body: () async throws -> Void) async -> UnqueryableField<Probe>? {
     await #expect(throws: UnqueryableField<Probe>.self) { try await body() }
 }
@@ -42,28 +46,28 @@ private func problem(_ body: () async throws -> Void) async -> UnqueryableField<
 struct UnqueryableFieldTests {
     @Test("building a query on a field that is not stored does not stop the process")
     func buildingIsSafe() {
-        #expect((\Probe.words > 3).problem?.reason == .notStored)
-        #expect((\Probe.preview?.title == "a").problem?.reason == .notStored)
-        #expect((\Probe.preview?.title == nil).problem?.reason == .notStored)
-        #expect(Condition<Probe>.exists(\.words).problem?.reason == .notStored)
-        #expect(Condition<Probe>.in(\.words, [1]).problem?.reason == .notStored)
-        #expect(Condition<Probe>.contains(\.labels, "a").problem?.reason == .notStored)
-        #expect(Condition<Probe>.contains(\.preview?.title, "a").problem?.reason == .notStored)
-        #expect(Probe.sort(\.words).problem?.reason == .notStored)
-        #expect(Probe.where(\.words == 1).problem?.reason == .notStored)
-        #expect(Query<Probe>().where(\.words == 1).problem?.reason == .notStored)
-        #expect(FieldUpdate<Probe>.set(\.words, to: 1).problem?.reason == .notStored)
+        #expect((\Probe.words > 3).problem.unqueryable?.reason == .notStored)
+        #expect((\Probe.preview?.title == "a").problem.unqueryable?.reason == .notStored)
+        #expect((\Probe.preview?.title == nil).problem.unqueryable?.reason == .notStored)
+        #expect(Condition<Probe>.exists(\.words).problem.unqueryable?.reason == .notStored)
+        #expect(Condition<Probe>.in(\.words, [1]).problem.unqueryable?.reason == .notStored)
+        #expect(Condition<Probe>.contains(\.labels, "a").problem.unqueryable?.reason == .notStored)
+        #expect(Condition<Probe>.contains(\.preview?.title, "a").problem.unqueryable?.reason == .notStored)
+        #expect(Probe.sort(\.words).problem.unqueryable?.reason == .notStored)
+        #expect(Probe.where(\.words == 1).problem.unqueryable?.reason == .notStored)
+        #expect(Query<Probe>().where(\.words == 1).problem.unqueryable?.reason == .notStored)
+        #expect(FieldUpdate<Probe>.set(\.words, to: 1).problem.unqueryable?.reason == .notStored)
     }
 
     @Test("an encrypted field is refused with its own reason")
     func encryptedField() throws {
         let value = try JSONDecoder().decode(EncryptedString.self, from: Data("\"v1:AAAA\"".utf8))
-        let unqueryable = try #require((\Probe.secret == nil).problem)
+        let unqueryable = try #require((\Probe.secret == nil).problem.unqueryable)
         #expect(unqueryable.reason == .encrypted)
         #expect(unqueryable.description.contains(#"\Probe.secret is an EncryptedString"#))
-        #expect((\Probe.secret == value).problem?.reason == .encrypted)
-        #expect(Probe.sort(\.secret).problem?.reason == .encrypted)
-        #expect(FieldUpdate<Probe>.set(\.secret, to: value).problem?.reason == .encrypted)
+        #expect((\Probe.secret == value).problem.unqueryable?.reason == .encrypted)
+        #expect(Probe.sort(\.secret).problem.unqueryable?.reason == .encrypted)
+        #expect(FieldUpdate<Probe>.set(\.secret, to: value).problem.unqueryable?.reason == .encrypted)
     }
 
     @Test("a stored field has no problem, and neither does an optional embedded value as a whole")
@@ -76,17 +80,17 @@ struct UnqueryableFieldTests {
     @Test("the first problem stays, through .or and through later calls")
     func firstProblemStays() {
         let either = Condition<Probe>.or(\.visits == 1, \.words == 2)
-        #expect(either.problem?.reason == .notStored)
+        #expect(either.problem.unqueryable?.reason == .notStored)
         // Not `{$or: [{visits: 1}, …]}`: nothing of it may match.
         #expect(either.document == ["$expr": false])
         let query = Probe.where(\.visits == 1, either).where(\.body == "a").sort(\.secret).limit(1)
-        #expect(query.problem?.reason == .notStored)
+        #expect(query.problem.unqueryable?.reason == .notStored)
     }
 
     @Test("the messages name the model, and the descriptions show them")
     func messages() throws {
         let query = Probe.sort(\.words)
-        let message = try #require(query.problem).description
+        let message = try #require(query.problem.unqueryable).description
         #expect(message.hasPrefix(#"Probe has no stored field for \Probe."#))
         #expect(query.description == "Query<Probe>(<\(message)>)")
         #expect((\Probe.words == 1).description == "<\(message)>")

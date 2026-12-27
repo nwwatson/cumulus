@@ -669,9 +669,9 @@ Now `text` narrows any query to the posts that match:
 - **An empty search finds nothing.** Leave `text` out to show every post, as the
   `if` above does when there is no `q`.
 
-> **Warning:** the server stops if you call `text` on a model that declares no
-> text index. If the index is declared but you have not run `cumulus db
-> prepare`, the search fails and the visitor gets an error page.
+> **Warning:** the search throws an error if the model declares no text index, or
+> if the index is declared but you have not run `cumulus db prepare`. The visitor
+> gets an error page.
 
 ## Go through many documents
 
@@ -699,7 +699,7 @@ that is added or changed during the loop may or may not be included, but none
 comes twice.
 
 > **Warning:** do not use `each` or `batches` on a query with `skip` or `limit`.
-> It compiles, but the server stops.
+> It compiles, but the loop throws an error before it reads anything.
 
 > **Coming from Rails:** these are `find_each` and `in_batches`.
 

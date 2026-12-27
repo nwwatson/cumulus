@@ -11,8 +11,11 @@
 /// raised when the relation runs. The divergence: a misspelt field does not
 /// compile, so only a property that exists and is not queryable gets here,
 /// and it is found before anything is sent.
-public struct UnqueryableField<M: Model>: Error, Sendable, CustomStringConvertible {
-    /// Why a KeyPath cannot be used in a query.
+///
+/// `create` and `save` throw it too, when a validation rule or `errors.add`
+/// names such a field (ADR 0112).
+public struct UnqueryableField<M: Model>: Error, Sendable, Equatable, CustomStringConvertible {
+    /// Why a KeyPath cannot be used.
     public enum Reason: Sendable, Hashable {
         /// It is a computed property, or a path into an array element or
         /// through an optional value (ADR 0013 §2, ADR 0021).

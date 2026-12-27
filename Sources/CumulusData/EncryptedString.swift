@@ -38,8 +38,9 @@ import Vapor
 ///   before encrypting, and pass the field the value is stored in.
 /// - **No deterministic mode, no key rotation, no queries.** A random-nonce
 ///   ciphertext matches nothing, so a query, sort or update (`.set`) on an
-///   encrypted field throws ``UnqueryableField`` when it runs (ADR 0111), and
-///   an index or validation rule on one traps, naming the model and field.
+///   encrypted field throws ``UnqueryableField`` when it runs (ADR 0111). So
+///   does a write with a validation rule on one (ADR 0112), and an index on
+///   one stops `db prepare`.
 ///   Encrypted fields are written only by `create` and `save`; to replace
 ///   the secret, assign a new `EncryptedString` and `save`.
 ///
@@ -92,7 +93,8 @@ public struct EncryptedString: Codable, Sendable, Equatable, CustomDebugStringCo
         _ plaintext: String, for field: KeyPath<M, EncryptedString>, of id: ObjectID,
         with secrets: Application.Cumulus.Secrets
     ) throws {
-        try self.init(plaintext, model: M.self, path: Self.path(of: field, in: M.self), id: id, with: secrets)
+        try self.init(
+            plaintext, model: M.self, path: try Self.path(of: field, in: M.self), id: id, with: secrets)
     }
 
     /// Encrypts `plaintext` for the optional `field` of the document whose
@@ -104,7 +106,8 @@ public struct EncryptedString: Codable, Sendable, Equatable, CustomDebugStringCo
         _ plaintext: String, for field: KeyPath<M, EncryptedString?>, of id: ObjectID,
         with secrets: Application.Cumulus.Secrets
     ) throws {
-        try self.init(plaintext, model: M.self, path: Self.path(of: field, in: M.self), id: id, with: secrets)
+        try self.init(
+            plaintext, model: M.self, path: try Self.path(of: field, in: M.self), id: id, with: secrets)
     }
 
     private init<M: Model>(
@@ -150,13 +153,11 @@ public struct EncryptedString: Codable, Sendable, Equatable, CustomDebugStringCo
 
     /// The BSON path of `field`, resolved with `fieldPath` directly —
     /// `Condition.path` refuses an encrypted field. A KeyPath that is not a
-    /// stored field (a computed property, a path through an optional) is a
-    /// programmer error (ADR 0013 §2, ADR 0021).
-    static func path<M: Model>(of field: PartialKeyPath<M>, in _: M.Type) -> String {
+    /// stored field (a computed property, a path through an optional) throws
+    /// ``UnqueryableField`` (ADR 0112).
+    static func path<M: Model>(of field: PartialKeyPath<M>, in _: M.Type) throws -> String {
         guard let path = M.fieldPath(field) else {
-            preconditionFailure(
-                "\(M.self) has no stored field for \(field); an EncryptedString is encrypted and decrypted only as a stored field (ADR 0073)"
-            )
+            throw UnqueryableField<M>(keyPath: "\(field)", reason: .notStored)
         }
         return path.string
     }
@@ -211,7 +212,7 @@ extension Model {
     public func decrypt(
         _ field: KeyPath<Self, EncryptedString>, with secrets: Application.Cumulus.Secrets
     ) throws -> String {
-        let path = EncryptedString.path(of: field, in: Self.self)
+        let path = try EncryptedString.path(of: field, in: Self.self)
         return try self[keyPath: field].plaintext(model: Self.self, path: path, id: id, with: secrets)
     }
 
@@ -225,7 +226,7 @@ extension Model {
     public func decrypt(
         _ field: KeyPath<Self, EncryptedString?>, with secrets: Application.Cumulus.Secrets
     ) throws -> String? {
-        let path = EncryptedString.path(of: field, in: Self.self)
+        let path = try EncryptedString.path(of: field, in: Self.self)
         guard let value = self[keyPath: field] else { return nil }
         return try value.plaintext(model: Self.self, path: path, id: id, with: secrets)
     }
