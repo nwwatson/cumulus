@@ -58,13 +58,15 @@ public struct Site {
         return errors
     }
 
-    /// Compiles every block that is meant to fail, with the products of a
-    /// built package (`swift build --show-bin-path`). Returns how many there
-    /// are. Throws `GuideErrors` for those that compile or give another error.
+    /// Compiles every block that is meant to fail, and every earlier version
+    /// of a guide's files, with the products of a built package
+    /// (`swift build --show-bin-path`). Returns how many failing blocks there
+    /// are. Throws `GuideErrors` for those that compile or give another error,
+    /// and for earlier versions that do not compile.
     public func checkFailing(bin: URL) throws -> Int {
         let products = BuildProducts(bin: bin, build: root.appendingPathComponent(".build"))
         let check = FailingBlockCheck(root: root, products: products)
-        let errors = try guides.flatMap { try check.faults(in: $0) }
+        let errors = try guides.flatMap { try check.earlierFaults(in: $0) + check.faults(in: $0) }
         guard errors.isEmpty else { throw GuideErrors(errors: errors) }
         return guides.map(\.failing.count).reduce(0, +)
     }
@@ -113,13 +115,29 @@ public struct Site {
 
     /// The errors in a compiler's or swift-format's output that come from a
     /// guide's code, each at its line in the Markdown:
-    /// `source/trial.md:14:9: error: …`.
+    /// `source/writes.md:14:9: error: …`.
     ///
     /// swiftc names a template by its view path with dots
     /// (`posts.show.html:3:26:`, `PragmaFileName`), which does not say whose
     /// it is, so two guides with the same view path are both named.
     public func guideErrors(in log: String) -> [String] {
         var found: [String] = []
+        for guide in guides {
+            let samples = Dictionary(uniqueKeysWithValues: guide.samples.map { ($0.path, $0) })
+            for place in guide.places(in: log, samples: samples) {
+                let error = "source/\(guide.slug).md:\(place.line):\(place.column): error: \(place.message)"
+                if !found.contains(error) { found.append(error) }
+            }
+        }
+        return found
+    }
+}
+
+extension Guide {
+    /// Where a compiler's errors are in this guide's Markdown, for a log of
+    /// compiling `samples`.
+    func places(in log: String, samples: [String: Sample]) -> [(line: Int, column: Int, message: String)] {
+        var found: [(line: Int, column: Int, message: String)] = []
         // The compiler colours its output even into a pipe.
         let log = log.replacing(#/\u{1B}\[[0-9;]*m/#, with: "")
         for line in log.split(separator: "\n") {
@@ -131,19 +149,14 @@ public struct Site {
                 let number = Int(match.2), let column = Int(match.3)
             else { continue }
             let file = String(match.1)
-            for guide in guides {
-                for sample in guide.samples where sample.origins.indices.contains(number - 1) {
-                    let pragma = sample.path.firstRange(of: "/views/").map {
-                        String(sample.path[$0.upperBound...]).replacing("/", with: ".")
-                    }
-                    guard file.hasSuffix("/\(sample.path)") || file == sample.path || file == pragma else {
-                        continue
-                    }
-                    let origin = sample.origins[number - 1]
-                    let at = "\(origin.line):\(origin.isHidden ? column + 2 : column)"
-                    let error = "source/\(guide.slug).md:\(at): error: \(match.4)"
-                    if !found.contains(error) { found.append(error) }
+            for (name, sample) in samples.sorted(by: { $0.key < $1.key })
+            where sample.origins.indices.contains(number - 1) {
+                let pragma = sample.path.firstRange(of: "/views/").map {
+                    String(sample.path[$0.upperBound...]).replacing("/", with: ".")
                 }
+                guard file.hasSuffix("/\(name)") || file == name || file == pragma else { continue }
+                let origin = sample.origins[number - 1]
+                found.append((origin.line, origin.isHidden ? column + 2 : column, String(match.4)))
             }
         }
         return found

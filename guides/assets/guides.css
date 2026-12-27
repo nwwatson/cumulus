@@ -14,5 +14,8 @@ pre { overflow-x: auto; background: var(--panel); border-radius: 6px; padding: 1
 .failing pre { border-left: 3px solid var(--bad); }
 .failing figcaption strong, .failing .error { color: var(--bad); }
 .failing .error { font-size: 14px; margin: .25rem 0 0; }
+.diff ins, .diff del { text-decoration: none; }
+.diff ins { color: light-dark(#1a6b2f, #7ee08a); }
+.diff del { color: var(--bad); }
 .box { border-left: 3px solid var(--line); background: var(--panel); border-radius: 6px; margin: 1rem 0; padding: .1rem 1rem; }
 .box.warning { border-left-color: var(--bad); }

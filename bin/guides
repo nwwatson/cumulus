@@ -7,10 +7,16 @@
 #                              are meant to fail (ADR 0099), test the
 #                              generator, build the site
 #   bin/guides build [output]  build the site (default: guides/.build/site)
+#   bin/guides follow <guide>  do what the guide tells its reader (ADR 0099):
+#                              generate the app, make the guide's changes, and
+#                              run the app's own bin/check. Needs MongoDB, and
+#                              the first run builds everything. bin/check does
+#                              not run it: run it by hand when the guide or a
+#                              generator changes
 #
 # When a guide's code does not lint or compile, the last lines give its place
 # in the Markdown:
-#   guides/source/trial.md:14:9: error: cannot find type 'Strin' in scope
+#   guides/source/getting-started.md:88:9: error: cannot find type 'Strin' in scope
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -51,8 +57,41 @@ case "${1:-}" in
     shift
     guides build "$@"
     ;;
+  follow)
+    slug="${2:?usage: bin/guides follow <guide>}"
+    swift build --package-path guides --product guides
+    swift build --product cumulus
+    cli="$(swift build --show-bin-path)/cumulus"
+    commands="$(guides commands "$slug")"
+    followed="$PWD/guides/.build/follow/$slug"
+    # The app is made again each time; its build folder is kept, so only the
+    # first run compiles the framework.
+    mkdir -p "$followed"
+    rm -rf "$followed/kept"
+    for old in "$followed"/app/*/.build; do
+      [ ! -d "$old" ] || mv "$old" "$followed/kept"
+    done
+    rm -rf "$followed/app"
+    mkdir "$followed/app"
+    app=""
+    while IFS= read -r command; do
+      echo "== $command =="
+      # shellcheck disable=SC2086 # a generator's arguments are plain words
+      case "$command" in
+        "cumulus new "*)
+          app="$followed/app/${command#cumulus new }"
+          "$cli" new "$app" --path "$PWD"
+          ;;
+        *) (cd "$app" && "$cli" ${command#cumulus }) ;;
+      esac
+    done <<<"$commands"
+    [ -n "$app" ] || { echo "error: $slug has no cumulus new command" >&2; exit 1; }
+    [ ! -d "$followed/kept" ] || mv "$followed/kept" "$app/.build"
+    guides apply "$slug" "$app"
+    "$app/bin/check"
+    ;;
   *)
-    echo "usage: bin/guides check | bin/guides build [output]" >&2
+    echo "usage: bin/guides check | bin/guides build [output] | bin/guides follow <guide>" >&2
     exit 1
     ;;
 esac

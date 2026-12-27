@@ -18,9 +18,18 @@ struct Guide {
     /// The guide's module, `ActiveModels` for `active-models.md`. Its files
     /// go in `Samples/ActiveModels`.
     let module: String
+    /// The last version of each file.
     let samples: [Sample]
+    /// Every version of every file, in the guide's order.
+    let versions: [FileVersion]
     /// The blocks that are meant to fail.
     let failing: [FailingBlock]
+    /// The files the page shows any of.
+    let shownFiles: Set<String>
+    /// The diffs, in the guide's order.
+    let edits: [FileEdit]
+    /// The generator commands among the shell blocks.
+    let commands: [String]
     /// The links to other guides and to sections.
     let links: [Link]
     /// The line of `## What's next`.
@@ -54,8 +63,12 @@ struct Guide {
         guard errors.isEmpty, let title = writer.title else { throw GuideErrors(errors: errors) }
         return Guide(
             slug: slug, title: title, sections: writer.sections, body: SafeHTML(trusted: writer.html),
-            module: module, samples: samples.files.values.sorted { $0.path < $1.path },
-            failing: samples.failing.values.sorted { $0.line < $1.line }, links: writer.links,
+            module: module, samples: samples.latest.values.sorted { $0.path < $1.path },
+            versions: samples.versions,
+            failing: samples.failing.values.sorted { $0.line < $1.line },
+            shownFiles: Set(
+                samples.shown.values.filter { !$0.lines.isEmpty }.map { samples.versions[$0.version].name }),
+            edits: samples.edits, commands: samples.commands, links: writer.links,
             nextLine: writer.sectionLine)
     }
 
@@ -84,26 +97,67 @@ extension CodeBlock {
 private struct SampleCollector: MarkupWalker {
     let file: String
     let directory: String
-    var files: [String: Sample] = [:]
-    /// The lines each block shows, by the block's `firstLine`.
-    var shown: [Int: [Int]] = [:]
+    var versions: [FileVersion] = []
+    /// Which version each block belongs to and the lines it shows, by the
+    /// block's `firstLine`.
+    var shown: [Int: (version: Int, lines: [Int])] = [:]
+    /// The `##` sections read so far.
+    var section = 0
     /// The blocks that are meant to fail, by the block's `firstLine`.
     var failing: [Int: FailingBlock] = [:]
+    var edits: [FileEdit] = []
+    var commands: [String] = []
     var errors: [GuideError] = []
+
+    /// The last version of each file, by name.
+    var latest: [String: Sample] {
+        Dictionary(versions.map { ($0.name, $0.sample) }, uniquingKeysWith: { $1 })
+    }
+
+    mutating func visitHeading(_ heading: Heading) {
+        if heading.level == 2 { section += 1 }
+    }
+
+    /// The version a block adds to, or `nil` when it cannot start one there:
+    /// a version is compiled as it stands at the end of its section, so a
+    /// section holds one version of a file.
+    private mutating func version(of name: String, again: Bool, line: Int) -> Int? {
+        let last = versions.lastIndex { $0.name == name }
+        if let last, !again { return last }
+        if again, last.map({ versions[$0].section >= section }) ?? true {
+            let message = "`again` starts over a file that an earlier ## section shows"
+            errors.append(GuideError(file: file, line: line, message: message))
+            return nil
+        }
+        versions.append(
+            FileVersion(name: name, section: section, sample: Sample(path: "\(directory)/\(name)")))
+        return versions.count - 1
+    }
 
     mutating func visitCodeBlock(_ block: CodeBlock) {
         switch Fence(block.language) {
-        case .plain: break
+        case .plain:
+            guard block.language == "bash" else { return }
+            commands += block.code.split(separator: "\n").map(String.init)
+                .filter { $0.hasPrefix("cumulus new ") || $0.hasPrefix("cumulus g ") }
+        case .edit(let name):
+            let edit = FileEdit(name: name, line: block.firstLine - 1, code: block.code)
+            if let fault = edit.fault {
+                errors.append(GuideError(file: file, line: edit.line, message: fault))
+            }
+            edits.append(edit)
         case .invalid(let message):
             errors.append(GuideError(file: file, line: block.firstLine - 1, message: message))
-        case .sample(let name):
-            shown[block.firstLine] = files[name, default: Sample(path: "\(directory)/\(name)")]
-                .append(block.code, from: block.firstLine)
+        case .sample(let name, let again):
+            guard let version = version(of: name, again: again, line: block.firstLine - 1) else { return }
+            let lines = versions[version].sample.append(block.code, from: block.firstLine)
+            shown[block.firstLine] = (version, lines)
         case .failing(let name, let error):
             var sample = Sample(path: "\(directory)/\(name)")
-            shown[block.firstLine] = sample.append(block.code, from: block.firstLine)
+            let lines = sample.append(block.code, from: block.firstLine)
             failing[block.firstLine] = FailingBlock(
-                name: name, expected: error, line: block.firstLine - 1, sample: sample)
+                name: name, expected: error, line: block.firstLine - 1, section: section, sample: sample,
+                shown: lines)
         }
     }
 }
@@ -165,16 +219,17 @@ private struct GuideWriter: MarkupWalker {
     }
 
     mutating func visitCodeBlock(_ block: CodeBlock) {
-        let shown = samples.shown[block.firstLine] ?? []
         switch Fence(block.language) {
         case .plain:
             html += "<pre><code>\(Highlighter.escape(block.code))</code></pre>\n"
-        case .sample(let file):
-            guard let sample = samples.files[file], !shown.isEmpty else { return }
+        case .sample(let file, _):
+            guard let (version, shown) = samples.shown[block.firstLine], !shown.isEmpty else { return }
+            let sample = samples.versions[version].sample
             html += "<figure class=\"sample\"><figcaption>\(Highlighter.escape(file))</figcaption>"
             html += "<pre><code>\(Highlighter.html(sample, shown: shown))</code></pre></figure>\n"
         case .failing(let file, let error):
-            guard let sample = samples.failing[block.firstLine]?.sample else { return }
+            guard let failing = samples.failing[block.firstLine] else { return }
+            let (sample, shown) = (failing.sample, failing.shown)
             guard !shown.isEmpty else {
                 return fail(block, "a block that is meant to fail shows its mistake")
             }
@@ -182,6 +237,14 @@ private struct GuideWriter: MarkupWalker {
             html += "<strong>Does not compile</strong></figcaption>"
             html += "<pre><code>\(Highlighter.html(sample, shown: shown))</code></pre>"
             html += "<p class=\"error\"><code>\(Highlighter.escape("error: \(error)"))</code></p></figure>\n"
+        case .edit(let file):
+            let lines = block.code.split(separator: "\n", omittingEmptySubsequences: false).map { line in
+                let text = Highlighter.escape(String(line))
+                return line.hasPrefix("+")
+                    ? "<ins>\(text)</ins>" : line.hasPrefix("-") ? "<del>\(text)</del>" : text
+            }
+            html += "<figure class=\"sample diff\"><figcaption>\(Highlighter.escape(file))</figcaption>"
+            html += "<pre><code>\(lines.joined(separator: "\n"))</code></pre></figure>\n"
         case .invalid: break
         }
     }

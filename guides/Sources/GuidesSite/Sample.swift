@@ -39,15 +39,29 @@ struct Sample: Equatable {
     }
 }
 
+/// One version of a file: a guide that walks through changing a file starts
+/// it over with `again` (ADR 0099).
+struct FileVersion: Equatable {
+    /// The file the reader has, inside the guide's module.
+    let name: String
+    /// Which `##` section starts this version, counted from 1.
+    let section: Int
+    var sample: Sample
+}
+
 /// What the words after a code fence ask for.
 enum Fence: Equatable {
     /// Shown as written: shell commands, output.
     case plain
-    /// Compiled as part of this file.
-    case sample(file: String)
+    /// Compiled as part of this file. `again` starts the file over, so the
+    /// blocks before it are an earlier version.
+    case sample(file: String, again: Bool)
     /// Compiled apart from the guide, and refused unless every error holds
     /// this text (ADR 0099).
     case failing(file: String, error: String)
+    /// A change to a file of the reader's app that no guide compiles
+    /// (ADR 0099).
+    case edit(file: String)
     case invalid(String)
 
     private static let compiled: Set = ["swift", "html", "xml", "rss"]
@@ -55,11 +69,24 @@ enum Fence: Equatable {
     init(_ info: String?) {
         let info = info ?? ""
         let words = info.split(whereSeparator: \.isWhitespace).map(String.init)
+        if words.first == "diff" {
+            let isCompiled = words.count > 1 && words[1].hasPrefix("app/")
+            guard words.count == 2, !isCompiled else {
+                self = .invalid(
+                    isCompiled
+                        ? "a file under app/ is shown as a swift or html block, so it is compiled"
+                        : "a diff block names the file it changes: ```diff compose.yaml")
+                return
+            }
+            self = .edit(file: words[1])
+            return
+        }
         guard let language = words.first, Self.compiled.contains(language) else {
             self = .plain
             return
         }
-        guard words.count == 2 || (words.count > 2 && words[2] == "fails:") else {
+        let again = words.count == 3 && words[2] == "again"
+        guard words.count == 2 || again || (words.count > 2 && words[2] == "fails:") else {
             self = .invalid(
                 "a \(language) block names the file it compiles into: ```\(language) Name.\(language)")
             return
@@ -69,8 +96,8 @@ enum Fence: Equatable {
             self = .invalid("\(words[1]) is not a path inside the guide's module")
         } else if !words[1].hasSuffix(".\(language)") {
             self = .invalid("\(words[1]) is not a .\(language) file")
-        } else if words.count == 2 {
-            self = .sample(file: words[1])
+        } else if words.count == 2 || again {
+            self = .sample(file: words[1], again: again)
         } else if let marker = info.firstRange(of: " fails:"), words.count > 3 {
             let error = info[marker.upperBound...].trimmingCharacters(in: .whitespaces)
             self = .failing(file: words[1], error: error)

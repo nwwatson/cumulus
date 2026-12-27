@@ -38,7 +38,7 @@ app, and Cumulus gains no static-export feature for it.
 - [ ] Publish to GitHub Pages (a Pages workflow, or `bin/guides publish` to `gh-pages`), and link the site from README.md
 
 **Guides**
-- [ ] Getting Started (blog, `cumulus new` → deploy)
+- [x] Getting Started (blog, `cumulus new` → deploy); `bin/guides follow getting-started` builds the finished blog and runs its tests
 - [ ] Installing Cumulus
 - [ ] Models basics
 - [ ] Queries
@@ -78,7 +78,7 @@ app, and Cumulus gains no static-export feature for it.
 - [x] [#663](https://github.com/nwwatson/cumulus/issues/663): nothing warns when `db prepare` has not been run, so unique indexes can be missing
 - [x] [#664](https://github.com/nwwatson/cumulus/issues/664): `cumulus dev` picks up Tailwind 3 and fails with "Failed to find 'tailwindcss'"
 - [x] [#665](https://github.com/nwwatson/cumulus/issues/665): an error in development shows the public "Something went wrong" page with no cause
-- [ ] [#666](https://github.com/nwwatson/cumulus/issues/666): deleting a post leaves its comments behind, and nothing tells the developer (the pattern is in the generated README; the box waits for the Getting Started sample to use it)
+- [x] [#666](https://github.com/nwwatson/cumulus/issues/666): deleting a post leaves its comments behind, and nothing tells the developer (the pattern is in the generated README, and Getting Started uses and tests it)
 - [x] [#667](https://github.com/nwwatson/cumulus/issues/667): small Getting Started snags — generator names and messages, password rules, `bin/setup`, view helpers
 
 **Close-out**
