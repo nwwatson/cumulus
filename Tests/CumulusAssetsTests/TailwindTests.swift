@@ -110,7 +110,10 @@ struct TailwindTests {
         try await Self.withTemporaryDirectory { app in
             try Self.writeEntry(in: app)
             try await Self.stub(
-                in: app, body: "echo \"$@\" >> \"$(dirname \"$0\")/argv.txt\"\nprintf '/* built */' > \"$4\"")
+                in: app,
+                body:
+                    "echo \"$@\" >> \"$(dirname \"$0\")/argv.txt\"\n[ \"$1\" = --help ] || printf '/* built */' > \"$4\""
+            )
 
             let built = try await onBlockingThread { try Tailwind.build(in: app, path: "") }
             #expect(built)
@@ -120,7 +123,8 @@ struct TailwindTests {
                 binary: app.appendingPathComponent("bin/tailwindcss"),
                 input: app.appendingPathComponent(Tailwind.entryPath), output: Tailwind.output(in: app)
             ).dropFirst().joined(separator: " ")
-            #expect(argv.trimmingCharacters(in: .whitespacesAndNewlines) == expected)
+            // The version check runs first, once.
+            #expect(argv.split(separator: "\n").map(String.init) == ["--help", expected])
             #expect(
                 try String(contentsOf: Tailwind.output(in: app), encoding: .utf8) == "/* built */")
         }
@@ -145,6 +149,46 @@ struct TailwindTests {
             await #expect(throws: AssetError.tailwindFailed(status: 3)) {
                 try await onBlockingThread { try Tailwind.build(in: app, path: "") }
             }
+        }
+    }
+
+    @Test(
+        "the version is read from --help, in v3's form and v4's",
+        arguments: [
+            ("\ntailwindcss v3.4.19\n\nUsage:\n   tailwindcss build [options]\n", "3.4.19"),
+            ("≈ tailwindcss v4.1.18\n\nUsage:\n  tailwindcss [options]\n", "4.1.18"),
+            ("Usage: tailwindcss version\n", nil), ("", nil),
+        ] as [(String, String?)])
+    func versionInHelp(help: String, expected: String?) {
+        #expect(Tailwind.version(inHelp: help) == expected)
+    }
+
+    @Test("build refuses Tailwind 3, naming its version, its path and the fix, and runs no build")
+    func buildRefusesTailwind3() async throws {
+        try await Self.withTemporaryDirectory { app in
+            try Self.writeEntry(in: app)
+            try await Self.stub(in: app, body: "echo\necho 'tailwindcss v3.4.19'")
+            let binary = app.appendingPathComponent("bin/tailwindcss").path
+
+            let error = await #expect(throws: AssetError.self) {
+                try await onBlockingThread { try Tailwind.build(in: app, path: "") }
+            }
+            #expect(error == .tailwindTooOld(version: "3.4.19", binary: binary))
+            let message = error?.description ?? ""
+            #expect(message.contains("\(binary) is Tailwind 3.4.19"))
+            #expect(message.contains("save it as bin/tailwindcss"))
+            #expect(!FileManager.default.fileExists(atPath: Tailwind.output(in: app).path))
+        }
+    }
+
+    @Test(
+        "a binary that reports version 4 or later, or none, is used",
+        arguments: ["echo '≈ tailwindcss v4.1.18'", "echo 'tailwindcss v10.0.0'", "exit 1"])
+    func usableBinaries(body: String) async throws {
+        try await Self.withTemporaryDirectory { app in
+            try await Self.stub(in: app, body: body)
+            let binary = try await onBlockingThread { try Tailwind.locateUsable(in: app, path: "") }
+            #expect(binary.path == app.appendingPathComponent("bin/tailwindcss").path)
         }
     }
 

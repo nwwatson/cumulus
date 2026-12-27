@@ -4,7 +4,7 @@
 (unbuffered, via `FileHandle.standardOutput.write`). The wording below is
 frozen: #27's demo script (`bin/demo-m0`) greps it, so nothing here changes
 without updating the pins in `Tests/CumulusCLITests/DevLoopTests.swift`
-first (or, for the Tailwind line, which has no unit pin, this doc alone).
+(or `DevRunnerTests.swift`, for the Tailwind lines) first.
 The child `swift build`, the `App serve` process, and `tailwindcss`
 inherit the parent's stdout/stderr, so their own output is interleaved on
 the same stream — a reader must not assume the contract lines below are the
@@ -18,7 +18,8 @@ only lines it sees.
 | `rebuilt in <N.N>s` | Any later build succeeds. | `DevLoopTests` "the duration is printed every cycle" |
 | `build failed after <N.N>s — still serving the previous build` | A rebuild fails while a server from an earlier good build is still running. | `DevLoopTests` "a failed build keeps the previous server" |
 | `build failed after <N.N>s — nothing to serve yet; save a change to rebuild` | The **first** build fails (nothing has ever served). | `DevLoopTests` "a failed first build serves nothing and says so" |
-| `tailwind: no tailwindcss binary in bin/ or on PATH; skipping CSS (install the standalone CLI to build app/assets/builds/tailwind.css)` | The app has a Tailwind entry stylesheet but no `tailwindcss` binary can be located. | No unit test — `startTailwind` is private and the line goes through `say`. Covered by `TailwindTests` "locate returns nil when absent" for the *condition*, and by the PR #55 manual run for the *wording*. Contract by doc, not by test. |
+| `tailwind: no tailwindcss binary in bin/ or on PATH; skipping CSS (install the standalone CLI to build app/assets/builds/tailwind.css)` | The app has a Tailwind entry stylesheet but no `tailwindcss` binary can be located. | `DevRunnerTests` "a missing or old Tailwind is one line that says why" |
+| `tailwind: <path> is Tailwind <version>, but app/assets/tailwind/application.css needs Tailwind 4 or later — download the standalone CLI from https://github.com/tailwindlabs/tailwindcss/releases and save it as bin/tailwindcss, which is used before PATH; skipping CSS` | The first `tailwindcss` found is older than version 4 (#664). | The same test |
 
 #27's script starts `cumulus dev` cold, so the "nothing to serve yet" line
 is the one it would see if the generated app failed to compile.

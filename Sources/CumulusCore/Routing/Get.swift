@@ -17,12 +17,43 @@ import Vapor
 /// A collection action takes no placeholder and a member action exactly one;
 /// a mismatch is a ``RouteError/placeholderCount(pattern:expected:found:file:line:)``
 /// at boot.
+///
+/// ## Choosing a route by the `Accept` header
+///
+/// `accepts:` lets a second route share a path. It is chosen when the
+/// request's `Accept` header names one of the types; the plain route on the
+/// path (a `Get`, `Root` or a resource's action) answers everything else,
+/// wherever either is declared (ADR 0103):
+///
+/// ```swift
+/// static let postObject = Get(
+///     "posts/:slug", ActivityPub.ObjectsController.show, accepts: [.activityJSON, .ldJSON])
+///
+/// Group(before: RequireFederation(), errors: .json) { postObject }
+/// Group(before: LoadSiteContext(), StartFormToken()) { posts }
+/// ```
+///
+/// - A wildcard (`*/*`, `application/*`) and a missing header go to the plain
+///   route. Parameters and `q` are ignored.
+/// - The choice comes first: only the chosen route's param check, filters and
+///   action run, and if it answers 404, that is the answer.
+/// - With no plain route on the path, a request that names none of the types
+///   is a 404.
+/// - `Vary: Accept` is added to every response the routes on the path return.
+///   An error page Vapor's `ErrorMiddleware` renders does not carry it.
+/// - Routes that share a path go in one `routes(_:)` table, and no type may
+///   appear in two of them: ``RouteError/duplicate(method:path:)`` at boot.
+///
+/// Rails analogue: a route's `constraints: ->(request) { … }`. The
+/// divergence: it takes types, not a closure, so an overlap is refused at
+/// boot, `cumulus routes` prints the types and `Vary` is set.
 public struct Get<C: Controller, P: Sendable>: RouteContent {
     let pattern: String
     let segments: [PendingRoute.Segment]
     let expectedPlaceholders: Int
     let parameter: String?
     let constraint: ParamConstraint?
+    let accepts: [HTTPMediaType]
     let file: String
     let line: Int
     /// Builds the handler from the enclosing filters and the placeholder's
@@ -43,7 +74,7 @@ public struct Get<C: Controller, P: Sendable>: RouteContent {
                 pattern: pattern,
                 controller: String(describing: C.self), action: nil, file: file, line: line,
                 filters: registrar.filters, parameter: parameter, constraint: constraint,
-                handler: makeHandler(registrar.filters, placeholder)))
+                accepts: accepts, handler: makeHandler(registrar.filters, placeholder)))
     }
 }
 
@@ -59,7 +90,7 @@ extension Get where P == Void {
     public init(
         _ pattern: String,
         _ action: @escaping @Sendable (C) -> @Sendable (Request) async throws -> some AsyncResponseEncodable,
-        file: String = #fileID, line: Int = #line
+        accepts: [HTTPMediaType] = [], file: String = #fileID, line: Int = #line
     ) {
         let bound = action(C())
         let erased: @Sendable (Request) async throws -> Response = { req in
@@ -67,7 +98,7 @@ extension Get where P == Void {
         }
         self.init(
             pattern: pattern, segments: PendingRoute.parse(pattern), expectedPlaceholders: 0, parameter: nil,
-            constraint: nil, file: file, line: line,
+            constraint: nil, accepts: accepts, file: file, line: line,
             makeHandler: { filters, _ in RouteHandler.collection(filters: filters, action: erased) })
     }
 
@@ -77,12 +108,12 @@ extension Get where P == Void {
     public init(
         _ pattern: String,
         _ action: @escaping @Sendable (C) -> @Sendable (Request) async throws -> any AsyncResponseEncodable,
-        file: String = #fileID, line: Int = #line
+        accepts: [HTTPMediaType] = [], file: String = #fileID, line: Int = #line
     ) {
         let erased = RouteHandler.bind(action, to: C())
         self.init(
             pattern: pattern, segments: PendingRoute.parse(pattern), expectedPlaceholders: 0, parameter: nil,
-            constraint: nil, file: file, line: line,
+            constraint: nil, accepts: accepts, file: file, line: line,
             makeHandler: { filters, _ in RouteHandler.collection(filters: filters, action: erased) })
     }
 
@@ -113,7 +144,8 @@ extension Get where P: LosslessStringConvertible {
         _ pattern: String,
         _ action:
             @escaping @Sendable (C) -> @Sendable (Request, P) async throws -> some AsyncResponseEncodable,
-        constraint: ParamConstraint? = nil, file: String = #fileID, line: Int = #line
+        constraint: ParamConstraint? = nil, accepts: [HTTPMediaType] = [], file: String = #fileID,
+        line: Int = #line
     ) {
         let bound = action(C())
         let erased: @Sendable (Request, P) async throws -> Response = { req, value in
@@ -121,7 +153,8 @@ extension Get where P: LosslessStringConvertible {
         }
         self.init(
             pattern: pattern, segments: PendingRoute.parse(pattern), expectedPlaceholders: 1,
-            parameter: String(describing: P.self), constraint: constraint, file: file, line: line,
+            parameter: String(describing: P.self), constraint: constraint, accepts: accepts, file: file,
+            line: line,
             makeHandler: { filters, placeholder in
                 RouteHandler.member(
                     placeholder: placeholder, constraint: constraint, filters: filters, action: erased)
@@ -136,12 +169,14 @@ extension Get where P: LosslessStringConvertible {
         _ pattern: String,
         _ action:
             @escaping @Sendable (C) -> @Sendable (Request, P) async throws -> any AsyncResponseEncodable,
-        constraint: ParamConstraint? = nil, file: String = #fileID, line: Int = #line
+        constraint: ParamConstraint? = nil, accepts: [HTTPMediaType] = [], file: String = #fileID,
+        line: Int = #line
     ) {
         let erased = RouteHandler.bind(action, to: C())
         self.init(
             pattern: pattern, segments: PendingRoute.parse(pattern), expectedPlaceholders: 1,
-            parameter: String(describing: P.self), constraint: constraint, file: file, line: line,
+            parameter: String(describing: P.self), constraint: constraint, accepts: accepts, file: file,
+            line: line,
             makeHandler: { filters, placeholder in
                 RouteHandler.member(
                     placeholder: placeholder, constraint: constraint, filters: filters, action: erased)

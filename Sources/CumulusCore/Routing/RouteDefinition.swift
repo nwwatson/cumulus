@@ -79,6 +79,9 @@ struct PendingRoute: Sendable {
     var filters: [any BeforeFilter]
     var parameter: String?
     var constraint: ParamConstraint?
+    /// The media types a `Get(…, accepts:)` route is chosen for; empty for a
+    /// plain route, which every other request on its path gets (ADR 0103).
+    var accepts: [HTTPMediaType] = []
     /// Whether the route is a row in `routeTable`. False only for the POST
     /// handler that exists just for `_method` (ADR 0027 decision 2) and the
     /// `GET <base>/new/edit` alias (ADR 0037).

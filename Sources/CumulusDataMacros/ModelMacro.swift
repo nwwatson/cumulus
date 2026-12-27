@@ -38,6 +38,7 @@ struct ModelMacro: ExtensionMacro {
             properties.fieldKeyPaths(type: typeName, idKey: "_id"),
             properties.fieldPath(type: typeName, idKey: "_id"),
         ]
+        members += properties.fieldDefaults(type: typeName, idKey: "_id")
         if readonly == .absent {
             members.append(
                 "\(properties.access)static var readonlyFields: [PartialKeyPath<\(typeName)>] {\n    []\n}")
