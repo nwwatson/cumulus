@@ -124,13 +124,14 @@ struct RouteTableCommandTests {
         _ path: String, _ controller: String, method: HTTPMethod = .GET, action: String? = nil, line: Int = 0,
         filters: [String] = ["LoadSiteContext"], parameter: String? = nil, constraint: String? = nil,
         checksFormToken: Bool? = nil, uploadLimit: Int? = nil, errorFormat: ErrorFormat? = nil,
-        bodyLimit: Int? = nil
+        bodyLimit: Int? = nil, accepts: [String] = []
     ) -> RouteEntry {
         RouteEntry(
             method: method, path: path, controller: controller, action: action,
             file: "App/routes.swift", line: line, filters: filters, parameter: parameter,
             constraint: constraint, checksFormToken: checksFormToken ?? (method != .GET),
-            uploadLimit: uploadLimit, errorFormat: errorFormat, bodyLimit: bodyLimit)
+            uploadLimit: uploadLimit, errorFormat: errorFormat, bodyLimit: bodyLimit,
+            accepts: accepts)
     }
 
     private static let prose: [RouteEntry] = [
