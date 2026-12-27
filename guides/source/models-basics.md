@@ -238,7 +238,8 @@ struct Tag: Equatable {
 ```
 
 It also writes the short initializer. The `validations` line refuses to save a
-tag without a name.
+tag without a name. [Validations and callbacks](validations-and-callbacks.md)
+has the other rules.
 
 Write each field as its name, a colon and a type. The types are `string`,
 `text`, `int`, `double`, `bool`, `datetime` and `references`. A field without a
@@ -515,7 +516,7 @@ of these names, is a `var` and has the type `Date`. It does not set a `Date?`.
 Two ways to write skip this. `insert` stores a document exactly as you give it,
 which is what you want when you copy posts from another blog and keep their
 dates. `updateAll` changes many documents at once and does not touch
-`updatedAt`.
+`updatedAt`. [Writes](writes.md) explains both.
 
 > **Coming from Rails:** these are `created_at` and `updated_at`, and
 > `updateAll` skips them as `update_all` does.
