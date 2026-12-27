@@ -94,6 +94,20 @@ check. A non-GET row whose form-token check is off ends its filters with
 `formToken: .skip` (see "Forms"). The command boots `configure`, so it
 needs the database like `db prepare` does.
 
+To let anyone read and only signed-in users write, put the filter on the
+resource and name the public actions (Rails' `before_action …, except:`):
+
+```swift
+static let posts = Resources(
+    index: PostsController.index, new: PostsController.new, create: PostsController.create,
+    show: PostsController.show, edit: PostsController.edit, update: PostsController.update,
+    destroy: PostsController.destroy
+).before(RequireAuthentication(), except: .index, .show)
+```
+
+`only: .destroy` names the actions instead. A filter for every action goes
+on a `Group(before:)`. `RequireAuthentication` comes from `cumulus g auth`.
+
 ## Forms
 
 Every non-GET route in `Routes` checks a form token. A request with a

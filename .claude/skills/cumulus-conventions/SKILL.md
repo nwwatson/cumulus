@@ -566,6 +566,13 @@ private key).
   again in `static var body`; routes nobody links to (`/up`) are written
   inline in `body` only. Forgetting the `body` line makes the helper link
   to a 404 — keep the two lists adjacent.
+- A filter on some actions (ADR 0108): Rails' `before_action
+  :require_authentication, except: %i[index show]` is
+  `Resources(…).before(RequireAuthentication(), except: .index, .show)`, or
+  `only: .destroy`. It runs after the groups' filters. Keep one `Resources`
+  per controller this way instead of a public and a signed-in one: a path
+  helper on a value that does not serve the route returns a link that 404s
+  and logs an error.
 - Member and nested writes (ADR 0057): Rails' `member { post :send_newsletter }`
   is `Member(of: adminNewsletters, post: "send_newsletter",
   Admin.NewslettersController.sendNewsletter)` — `(Request, P) -> FormOutcome`,

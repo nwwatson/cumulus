@@ -105,3 +105,4 @@ sessions append here before implementation begins.
 - [0101 — `app.cumulus.secrets.key(for:)`: a key derived from `SECRET_KEY_BASE` for one named purpose](0101-app-keys-by-purpose.md)
 - [0102 — `Query.pluck`: read chosen fields as typed values, and no top-N grouped count](0102-query-pluck.md)
 - [0103 — `Get(…, accepts:)`: two GET routes on one path, chosen by the `Accept` header](0103-routes-chosen-by-accept.md)
+- [0108 — `Resources.before(_:except:)`: a filter on some of a resource's actions, and an unserved path is logged](0108-filters-on-some-actions.md)
