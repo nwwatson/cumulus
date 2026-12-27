@@ -52,7 +52,7 @@ public struct RenderContext: Sendable {
     /// The importmap `<script type="importmap" data-turbo-track="reload">`,
     /// one `<link rel="modulepreload">` per preloaded pin, and
     /// `<script type="module">import "application"</script>`. Empty when no
-    /// importmap is configured (`app.assets.configure(importmap:)`).
+    /// importmap is configured (`app.cumulus.assets.configure(importmap:)`).
     ///
     /// Rails analogue: `javascript_importmap_tags`. Pulled by M1, ADR 0011.
     public let importmapTags: SafeHTML

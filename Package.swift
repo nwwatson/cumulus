@@ -112,7 +112,7 @@ let package = Package(
             swiftSettings: strictWarnings
         ),
         // Foundation + CumulusView only (ADR 0011): the digest, load-path scan,
-        // manifest and build. The Vapor glue (`app.assets`, the middleware,
+        // manifest and build. The Vapor glue (`app.cumulus.assets`, the middleware,
         // the `assets` command) lives in CumulusCore, which depends on this.
         .target(name: "CumulusAssets", dependencies: ["CumulusView"], swiftSettings: strictWarnings),
 

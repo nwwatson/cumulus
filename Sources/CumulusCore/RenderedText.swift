@@ -19,7 +19,8 @@ public struct RenderedText<Document: TextTemplate>: AsyncResponseEncodable, Send
     /// into a `.buffer` response body — never a `String`, as `Rendered` does.
     public func encodeResponse(for request: Request) async throws -> Response {
         var buffer = TextBuffer()
-        document.render(into: &buffer, context: try request.application.assets.renderContext(for: request))
+        document.render(
+            into: &buffer, context: try request.application.cumulus.assets.renderContext(for: request))
         let body = buffer.withUnsafeBytes { request.byteBufferAllocator.buffer(bytes: $0) }
         let response = Response(status: status, body: .init(buffer: body))
         response.headers.contentType = .plainText

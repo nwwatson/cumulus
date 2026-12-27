@@ -109,7 +109,7 @@ engine ships so its own test suite has something real to boot.
 - **One page layout** — `views/layouts/public.html`, compiled to `Layouts.Public`;
   its `<link rel="stylesheet" href={ context.assetPath("fixture.css") }>` is
   the integration test of `RenderContext.assetPath` (#116, ADR 0011), and
-  `configure` mounts `app.assets` the way the generated app does.
+  `configure` mounts `app.cumulus.assets` the way the generated app does.
 - **Four components** — `views/components/greeting.html`, compiled to
   `Greeting`; the reminder form's `views/components/reminder_fields.html`
   and `views/components/form_errors.html` (ADR 0028's error box), compiled

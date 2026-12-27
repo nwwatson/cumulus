@@ -94,7 +94,7 @@ struct RenderedTests {
             _ = try AssetBuild.run(appRoot: root, path: "")
             try await withAssetsApp(
                 .production(), root: root,
-                configure: { app in try app.assets.configure(importmap: jsImportmap) }
+                configure: { app in try app.cumulus.assets.configure(importmap: jsImportmap) }
             ) { app in
                 try await app.asyncBoot()
                 let response = try await ImportmapProbeController().render(ImportmapProbe())

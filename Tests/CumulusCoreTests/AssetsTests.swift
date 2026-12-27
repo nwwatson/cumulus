@@ -74,12 +74,12 @@ enum AssetFixture {
 }
 
 /// An app in `environment` whose working directory is `root`, logging into
-/// `logs`. `configure` defaults to `app.assets.configure()` plus the
+/// `logs`. `configure` defaults to `app.cumulus.assets.configure()` plus the
 /// template's `FileMiddleware`.
 func withAssetsApp(
     _ environment: Environment, root: URL, logs: LogRecorder = LogRecorder(),
     configure: (Application) async throws -> Void = { app in
-        app.assets.configure()
+        app.cumulus.assets.configure()
         app.middleware.use(
             FileMiddleware(publicDirectory: app.directory.workingDirectory + "public/", cachePolicy: .noCache)
         )
@@ -233,8 +233,8 @@ struct AssetsDevelopmentTests {
             try await withAssetsApp(
                 .developmentApp, root: root, logs: logs,
                 configure: { app in
-                    app.assets.configure()
-                    app.assets.configure()
+                    app.cumulus.assets.configure()
+                    app.cumulus.assets.configure()
                 }
             ) { app in
                 try await app.testing().test(.GET, "/assets/missing.css") { response in
@@ -318,7 +318,7 @@ struct AssetsProductionTests {
             try await withAssetsApp(
                 .production(), root: root,
                 configure: { app in
-                    app.assets.configure()
+                    app.cumulus.assets.configure()
                     app.get("probe", use: AssetProbeController().show)
                 }
             ) { app in
@@ -330,7 +330,7 @@ struct AssetsProductionTests {
                                 == "<link rel=\"stylesheet\" href=\"/assets/\(AssetFixture.digested)\">")
                     }
                 }
-                #expect(app.assets.manifestLoads == 1)
+                #expect(app.cumulus.assets.manifestLoads == 1)
             }
         }
     }
@@ -359,8 +359,8 @@ struct AssetsBootTests {
         try await withAssetRoot { root in
             try await withAssetsApp(.production(["App", "assets", "build"]), root: root) { app in
                 _ = try app.testing()
-                #expect(app.assets.state == nil)
-                #expect(app.assets.manifestLoads == 0)
+                #expect(app.cumulus.assets.state == nil)
+                #expect(app.cumulus.assets.manifestLoads == 0)
             }
         }
     }
@@ -373,9 +373,11 @@ struct AssetsBootTests {
             _ = try AssetBuild.run(appRoot: root)
             try await withAssetsApp(environment, root: root) { app in
                 _ = try app.testing()
-                #expect(app.assets.state == nil)
+                #expect(app.cumulus.assets.state == nil)
                 let request = Request(application: app, on: app.eventLoopGroup.next())
-                #expect(try app.assets.renderContext(for: request).assetPath("app.css") == "/assets/app.css")
+                #expect(
+                    try app.cumulus.assets.renderContext(for: request).assetPath("app.css")
+                        == "/assets/app.css")
             }
         }
     }
@@ -399,7 +401,7 @@ struct AssetsCommandTests {
         try await withAssetRoot { root in
             try await withAssetsApp(.developmentApp, root: root, configure: { _ in }) { app in
                 #expect(app.asyncCommands.commands["assets"] == nil)
-                app.assets.configure()
+                app.cumulus.assets.configure()
                 #expect(app.asyncCommands.commands["assets"] is AssetsCommandGroup)
             }
         }
@@ -468,7 +470,7 @@ struct ImportmapProbeController: Controller {
 
 private func configureProbe(_ importmap: Importmap) -> (Application) async throws -> Void {
     { app in
-        try app.assets.configure(importmap: importmap)
+        try app.cumulus.assets.configure(importmap: importmap)
         app.get("probe", use: ImportmapProbeController().show)
     }
 }
@@ -483,7 +485,9 @@ struct AssetsImportmapTests {
                 .developmentApp, root: root, logs: logs,
                 configure: { app in
                     #expect(throws: AssetError.missingApplicationPin) {
-                        try app.assets.configure(importmap: [.pin("@hotwired/turbo", to: "turbo.min.js")])
+                        try app.cumulus.assets.configure(importmap: [
+                            .pin("@hotwired/turbo", to: "turbo.min.js")
+                        ])
                     }
                 }
             ) { app in
@@ -555,7 +559,7 @@ struct AssetsImportmapTests {
                         #expect(!body.contains("/assets/application.js"))
                     }
                 }
-                #expect(app.assets.manifestLoads == 1)
+                #expect(app.cumulus.assets.manifestLoads == 1)
             }
         }
     }
@@ -581,7 +585,7 @@ struct AssetsImportmapTests {
                 .production(["App", "assets", "build"]), root: root, configure: configureProbe(map)
             ) { app in
                 _ = try app.testing()
-                #expect(app.assets.state == nil)
+                #expect(app.cumulus.assets.state == nil)
             }
         }
     }
