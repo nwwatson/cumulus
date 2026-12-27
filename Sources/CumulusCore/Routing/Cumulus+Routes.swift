@@ -73,6 +73,11 @@ extension Application.Cumulus {
         }
         let collectLimit = max(formBodyLimit, application.routes.defaultMaxBodySize.value)
         let formBody = HTTPBodyStreamStrategy.collect(maxSize: ByteCount(value: collectLimit))
+        // Every route on a path that has an `accepts:` route is served by one
+        // Vapor handler, which picks between them (ADR 0103).
+        let negotiated = Set(registrar.routes.filter { !$0.accepts.isEmpty }.map(RouteValidation.key))
+        var candidates: [String: [AcceptRouting.Candidate]] = [:]
+        var paths: [(key: String, components: [PathComponent])] = []
         for route in registrar.routes {
             let components: [PathComponent] = route.segments.map {
                 switch $0 {
@@ -97,8 +102,14 @@ extension Application.Cumulus {
             if route.errorFormat == .json {
                 handler = JSONErrors.wrapping(handler)
             }
-            let streams = route.uploadLimit != nil || route.bodyLimit != nil
-            application.on(route.method, components, body: streams ? .stream : body, use: handler)
+            let key = RouteValidation.key(route)
+            if negotiated.contains(key) {
+                if candidates[key] == nil { paths.append((key, components)) }
+                candidates[key, default: []].append(.init(accepts: route.accepts, handler: handler))
+            } else {
+                let streams = route.uploadLimit != nil || route.bodyLimit != nil
+                application.on(route.method, components, body: streams ? .stream : body, use: handler)
+            }
             guard route.listed else {
                 hidden.append((route.method, route.path))
                 continue
@@ -111,7 +122,11 @@ extension Application.Cumulus {
                     filters: route.filters.map { String(describing: type(of: $0)) },
                     parameter: route.parameter, constraint: route.constraint?.description,
                     checksFormToken: checksFormToken, uploadLimit: route.uploadLimit,
-                    errorFormat: route.errorFormat, bodyLimit: route.bodyLimit))
+                    errorFormat: route.errorFormat, bodyLimit: route.bodyLimit,
+                    accepts: route.accepts.map(AcceptRouting.name)))
+        }
+        for (key, components) in paths {
+            application.on(.GET, components, use: AcceptRouting.handler(choosing: candidates[key] ?? []))
         }
         application.storage[RouteTableKey.self] = entries
         application.storage[HiddenRoutesKey.self] = hidden
@@ -336,7 +351,6 @@ enum RouteValidation {
         // Check here so the failure is a typed error at boot with nothing
         // registered.
         var placeholderNames: [String: String] = [:]
-        var registered: Set<String> = []
         for (method, segments) in all {
             for (position, segment) in segments.enumerated() {
                 guard case .parameter(let name) = segment else { continue }
@@ -347,10 +361,45 @@ enum RouteValidation {
                 }
                 placeholderNames[key] = name
             }
-            if !registered.insert("\(method.rawValue) \(shape(segments[...]))").inserted {
-                throw RouteError.duplicate(method: method.rawValue, path: PendingRoute.display(segments))
+        }
+        try refuseDuplicates(routes, after: taken)
+    }
+
+    /// Two routes on one method and path are refused, unless they are in one
+    /// table and `accepts:` tells them apart: at most one plain route, and no
+    /// media type listed by two routes (ADR 0103 decision 4).
+    private static func refuseDuplicates(_ routes: [PendingRoute], after taken: [(HTTPMethod, String)]) throws
+    {
+        let earlier = Set(taken.map { key($0.0, PendingRoute.parse($0.1)) })
+        var plain: Set<String> = []
+        var types: Set<String> = []
+        for route in routes {
+            let key = key(route)
+            let method = route.method.rawValue
+            if earlier.contains(key) || (route.accepts.isEmpty && !plain.insert(key).inserted) {
+                throw RouteError.duplicate(method: method, path: route.path)
+            }
+            // A set, so a type repeated inside one list is harmless.
+            for type in Set(route.accepts.map(AcceptRouting.name)).sorted() {
+                if type.contains("*") {
+                    throw RouteError.wildcardAccepts(
+                        path: route.path, type: type, file: route.file, line: route.line)
+                }
+                if !types.insert("\(key) \(type)").inserted {
+                    throw RouteError.duplicate(method: method, path: "\(route.path) (accepts: \(type))")
+                }
             }
         }
+    }
+
+    /// What two routes share when they answer the same requests: the method
+    /// and the path with its placeholder names erased.
+    static func key(_ route: PendingRoute) -> String {
+        key(route.method, route.segments)
+    }
+
+    private static func key(_ method: HTTPMethod, _ segments: [PendingRoute.Segment]) -> String {
+        "\(method.rawValue) \(shape(segments[...]))"
     }
 
     /// A path with its placeholder names erased: `posts/:`.
