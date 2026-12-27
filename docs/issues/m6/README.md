@@ -27,12 +27,12 @@ app, and Cumulus gains no static-export feature for it.
 - [ ] Expand the epic into issues (`/expand-milestone 6`, after M5 closes)
 
 **Design first (`needs-adr`)**
-- [ ] ADR: guides toolchain (recommended: our own generator on swift-markdown with Cumulus-template layouts; Saga as fallback; GitHub Pages; see epic #560): which Swift static site generator, how it includes compiled samples, static hosting, API reference
+- [x] ADR: guides toolchain: [ADR 0098](../../adr/0098-guides-toolchain.md) (our own generator on swift-markdown; code lives in the guide's Markdown and is compiled; no API reference in M6; the host is chosen before publishing, GitHub Pages recommended)
 - [ ] ADR: guide anatomy and house style
 
 **Site**
 - [ ] Swift static site generator set up, with layout (index, TOC, prev/next, highlighting)
-- [ ] Sample compilation in `bin/check`
+- [x] Sample compilation in `bin/check` (`bin/guides check`, ADR 0098)
 - [ ] Client-side search
 - [ ] Publish to GitHub Pages (a Pages workflow, or `bin/guides publish` to `gh-pages`), and link the site from README.md
 

@@ -1,6 +1,6 @@
 # 0098 — The guides toolchain: our own generator in `guides/`, compiling the code in each guide's Markdown
 
-**Status:** proposed · 2026-12-26 · M6, epic #560
+**Status:** accepted · 2026-12-26 · M6, epic #560
 
 The site is static and its generator is written in Swift (owner,
 2026-12-17). This record settles which generator, how a compiled sample
