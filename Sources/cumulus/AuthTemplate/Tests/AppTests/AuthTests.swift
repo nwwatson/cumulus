@@ -13,9 +13,9 @@ import VaporTesting
 /// stay on: each test drives a `TestBrowser`, which keeps the cookies and
 /// sends the token the last page gave it (ADR 0032).
 ///
-/// This suite is the only one that writes `users` and `sessions`, so each
-/// test starts by deleting every document in both. Tests write
-/// `App.Session`, because Vapor has a `Session` too.
+/// Each test starts with no users and no sessions, and no other test uses
+/// either until it ends (`withUsers`). Tests write `App.Session`, because
+/// Vapor has a `Session` too.
 @Suite("Auth", .serialized)
 struct AuthTests {
     private static let password = "Correct-Horse-9"
@@ -462,9 +462,7 @@ struct AuthTests {
     private func withAuthApp(_ test: (Application, Database) async throws -> Void) async throws {
         try await withApp(configure: configure) { app in
             let db = try #require(app.cumulus.database.current)
-            for session in try await App.Session.all(on: db) { try await session.delete(on: db) }
-            for user in try await User.all(on: db) { try await user.delete(on: db) }
-            try await test(app, db)
+            try await withUsers(db) { try await test(app, db) }
         }
     }
 

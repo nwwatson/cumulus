@@ -22,7 +22,9 @@ struct AuthGenerator {
 
     /// The template files written only when the app lacks them, and never
     /// overwritten, `--force` included (ADR 0035 decision 2).
-    static let createIfMissingPaths: Set<String> = [currentPath]
+    static let createIfMissingPaths: Set<String> = [
+        currentPath, SharedTemplateFiles.renderedPagePath,
+    ]
 
     /// The app's `Current` declaration, which `g auth` creates only when
     /// missing.

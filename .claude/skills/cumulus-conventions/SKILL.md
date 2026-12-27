@@ -952,7 +952,15 @@ json: { error: }`, Rails 8 `rate_limit`.
   `AdminPostFields` (the fields new and edit share), `AdminPostsTests`
   (request tests through `TestBrowser`) and `AdminPostsFormTests`
   (`RenderedForm` round trips; both write the model `App.Post` and one
-  record `record`, so a model named `Flag` or `Form` never clashes). Apply
+  record `record`, so a model named `Flag` or `Form` never clashes).
+  Generated form tests render through `renderedPage(_:)`
+  (`Tests/AppTests/RenderedPage.swift`, shared with `g auth`, never
+  overwritten), which opens a `RequestScope`: a layout that reads a
+  `RequestLocal` gets its test value there. Behind sign-in, the request
+  tests' `withCleanApp` ends with `withSignedInBrowser(app, db) { browser in … }`
+  (`SignedInBrowser.swift`, from `g auth`; Rails: `sign_in_as`); a suite
+  that writes `users` or `sessions` itself runs inside `withUsers(db)`,
+  which keeps parallel suites apart. Apply
   assigns `self.title = draft.title`. It prints the
   `Group(before: StartFormToken()) { adminPosts }` line, the models line,
   the secrets call and the `SECRET_KEY_BASE` step (the `compose.yaml` line and

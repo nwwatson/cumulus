@@ -28,6 +28,8 @@ let generatedAuthFiles: [String] = [
     "app/views/components/form_errors.html",
     "Tests/AppTests/AuthTests.swift",
     "Tests/AppTests/AuthFormTests.swift",
+    "Tests/AppTests/RenderedPage.swift",
+    "Tests/AppTests/SignedInBrowser.swift",
 ]
 
 @Suite("cumulus g auth")
