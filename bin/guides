@@ -3,7 +3,8 @@
 # framework's own (it depends on swift-markdown; the framework does not).
 #
 #   bin/guides check           what bin/check runs: write out the guides' code
-#                              blocks, lint and compile them, test the
+#                              blocks, lint and compile them, check those that
+#                              are meant to fail (ADR 0099), test the
 #                              generator, build the site
 #   bin/guides build [output]  build the site (default: guides/.build/site)
 #
@@ -40,6 +41,8 @@ case "${1:-}" in
       exit 1
     }
     explained swift build --package-path guides --build-tests
+    bin="$(swift build --package-path guides --show-bin-path)"
+    guides failing "$bin"
     swift test --package-path guides --skip-build
     guides build
     ;;
