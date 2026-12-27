@@ -6,11 +6,18 @@ import Foundation
 /// is compiled: its text is in the Markdown, and `extract()` writes it out.
 public struct Site {
     let root: URL
+    /// The guides that are written, in the site's order.
     let guides: [Guide]
+    /// The same guides by group, without the groups that have none yet.
+    let groups: [GroupedGuides]
 
     /// Reads every guide under `root`, the `guides/` directory. Throws
     /// `GuideErrors` with all of their faults.
     public init(root: URL) throws {
+        try self.init(root: root, groups: GuideGroup.all)
+    }
+
+    init(root: URL, groups: [GuideGroup]) throws {
         let files = try FileManager.default.contentsOfDirectory(
             atPath: root.appendingPathComponent("source").path)
         var guides: [Guide] = []
@@ -22,10 +29,20 @@ public struct Site {
                 errors += error.errors
             }
         }
+        let slugs = groups.flatMap(\.slugs)
+        for guide in guides where !slugs.contains(guide.slug) {
+            let message = "no group has this guide: add \"\(guide.slug)\" to GuideGroup.all"
+            errors.append(GuideError(file: "source/\(guide.slug).md", line: 1, message: message))
+        }
         if errors.isEmpty { errors = Self.linkFaults(in: guides) }
         guard errors.isEmpty else { throw GuideErrors(errors: errors) }
         self.root = root
-        self.guides = guides
+        self.groups = groups.map { group in
+            GroupedGuides(
+                name: group.name,
+                guides: group.slugs.compactMap { slug in guides.first { $0.slug == slug } })
+        }.filter { !$0.guides.isEmpty }
+        self.guides = self.groups.flatMap(\.guides)
     }
 
     /// Links that lead nowhere, and a "What's next" that does not name two or
@@ -76,15 +93,22 @@ public struct Site {
     public func write(to output: URL) throws {
         let files = FileManager.default
         try files.createDirectory(at: output, withIntermediateDirectories: true)
-        for guide in guides {
-            let page = GuidesShow(guide: guide).renderedHTML()
-            try page.write(
-                to: output.appendingPathComponent("\(guide.slug).html"), atomically: true, encoding: .utf8)
+        func write(_ text: String, _ name: String) throws {
+            try text.write(to: output.appendingPathComponent(name), atomically: true, encoding: .utf8)
         }
-        let index = GuidesIndex(guides: guides).renderedHTML()
-        try index.write(to: output.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
-        let css = try Data(contentsOf: root.appendingPathComponent("assets/guides.css"))
-        try css.write(to: output.appendingPathComponent("guides.css"))
+        for (index, guide) in guides.enumerated() {
+            let page = GuidesShow(
+                guide: guide, groups: groups,
+                previous: index > 0 ? guides[index - 1] : nil,
+                next: index + 1 < guides.count ? guides[index + 1] : nil)
+            try write(page.renderedHTML(), "\(guide.slug).html")
+        }
+        try write(GuidesIndex(groups: groups).renderedHTML(), "index.html")
+        try write(SearchIndex(guides: guides).script(), "search-index.js")
+        for asset in ["guides.css", "search.js"] {
+            let data = try Data(contentsOf: root.appendingPathComponent("assets/\(asset)"))
+            try data.write(to: output.appendingPathComponent(asset))
+        }
     }
 
     /// Writes every guide's code blocks to the files they name, under

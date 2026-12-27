@@ -72,8 +72,8 @@ is the first sentence of its introduction.
 - It is a script and not a JSON file because the site must also work from a
   local folder. Tried in Chrome on 2026-12-27 on a `file:` page: `fetch` and a
   module script failed, and a plain script loaded.
-- Getting Started's Markdown is 48 KB, 11 KB compressed. If all 25 guides were
-  that long, the index would be about 300 KB compressed.
+- With Getting Started alone the index is 30 KB, 9 KB compressed. If all 25
+  guides were that long, it would be about 230 KB compressed.
 
 **Without JavaScript** the search box is not shown. Everything else works: the
 front page, the menu, the links and the colored code.

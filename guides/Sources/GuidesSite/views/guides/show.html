@@ -1,13 +1,41 @@
-@template(guide: Guide)
-@layout(Layouts.Guide(title: guide.title))
-<main>
-  <h1>{ guide.title }</h1>
-  <nav aria-label="On this page">
-    <ol>
-      @for section in guide.sections {
+@template(guide: Guide, groups: [GroupedGuides], previous: Guide?, next: Guide?)
+@layout(Layouts.Guide(title: "\(guide.title) · Cumulus Guides", heading: guide.title, description: guide.summary))
+@fill(introduction) { { guide.introduction } }
+@fill(menu) {
+  <details class="menu">
+    <summary>All guides</summary>
+    <nav aria-label="All guides">
+      @for group in groups {
+        <section>
+          <strong>{ group.name }</strong>
+          <ul>
+            @for other in group.guides {
+              <li><a href="{ other.slug }.html" @if other.slug == guide.slug { aria-current="page" }>{ other.title }</a></li>
+            }
+          </ul>
+        </section>
+      }
+    </nav>
+  </details>
+}
+<div class="page">
+  <nav class="contents" aria-label="On this page">
+    <strong>On this page</strong>
+    <ul>
+      @for section in guide.sections.filter({ $0.level == 2 }) {
         <li><a href="#{ section.anchor }">{ section.title }</a></li>
       }
-    </ol>
+    </ul>
   </nav>
-  { guide.body }
-</main>
+  <main>
+    { guide.body }
+    <nav class="neighbors" aria-label="Previous and next guide">
+      @if let previous {
+        <a href="{ previous.slug }.html" rel="prev"><span>Previous</span> { previous.title }</a>
+      }
+      @if let next {
+        <a class="next" href="{ next.slug }.html" rel="next"><span>Next</span> { next.title }</a>
+      }
+    </nav>
+  </main>
+</div>

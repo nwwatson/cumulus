@@ -33,9 +33,9 @@ app, and Cumulus gains no static-export feature for it.
 - [x] Build ADR 0099's checks into `bin/guides check`, before the first guide
 
 **Site**
-- [ ] Swift static site generator set up, with layout (index, TOC, prev/next, highlighting)
+- [x] Swift static site generator set up, with layout (index, TOC, prev/next, highlighting) ([ADR 0110](../../adr/0110-guides-site-design.md))
 - [x] Sample compilation in `bin/check` (`bin/guides check`, ADR 0098)
-- [ ] Client-side search
+- [x] Client-side search ([ADR 0110](../../adr/0110-guides-site-design.md))
 - [ ] Publish to GitHub Pages (a Pages workflow, or `bin/guides publish` to `gh-pages`), and link the site from README.md
 
 **Guides**
