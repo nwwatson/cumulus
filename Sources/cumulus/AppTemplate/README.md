@@ -8,7 +8,7 @@ A Cumulus application.
 bin/setup
 ```
 
-Checks the Swift toolchain, checks for a local MongoDB (`mongosh` ping),
+Checks the Swift toolchain, checks that MongoDB answers at `MONGO_URL` (`mongosh` ping),
 says whether it found Tailwind 4 (see "Run"), runs `bin/check` (format lint,
 build with tests, test), then
 `swift run App db prepare` and `swift run App db seed` (see "Seeds").

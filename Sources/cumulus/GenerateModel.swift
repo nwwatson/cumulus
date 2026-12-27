@@ -30,6 +30,9 @@ struct GenerateModel: ParsableCommand {
     @Option(help: "Application directory; defaults to the current directory.")
     var directory: String = "."
 
+    @Flag(help: "Keep a model name that looks plural.")
+    var forcePlural = false
+
     @OptionGroup var write: WriteOptions
 
     func validate() throws {
@@ -48,7 +51,9 @@ struct GenerateModel: ParsableCommand {
     /// The names and fields, or a usage error naming what is wrong.
     func parsed() throws -> (GeneratorNames, [FieldSpec]) {
         do {
-            return (try GeneratorNames.model(name), try FieldSpec.parse(all: fields))
+            return (
+                try GeneratorNames.model(name, forcePlural: forcePlural), try FieldSpec.parse(all: fields)
+            )
         } catch let error as GeneratorNameError {
             throw ValidationError(error.description)
         } catch let error as FieldSpecError {
