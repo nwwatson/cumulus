@@ -64,26 +64,32 @@ public struct Resource<C: Controller>: RouteContent {
         self.line = line
     }
 
-    /// The resource's path: `/session`. Rails analogue: `session_path`. In
-    /// debug builds, asserts that an action is served there.
+    /// The resource's path: `/session`. Rails analogue: `session_path`. Logs
+    /// an error unless an action is served there.
     public func path() -> RoutePath {
-        assert(
-            create != nil || show != nil || update != nil || destroy != nil,
-            "\(C.self) has no action at /\(base.joined(separator: "/")) in this Resource")
+        if create == nil && show == nil && update == nil && destroy == nil {
+            UnservedPath.report(
+                "\(C.self) has no action at /\(base.joined(separator: "/")) in this Resource", file: file,
+                line: line)
+        }
         return RoutePath.joining(base)
     }
 
     /// The new form's path: `/session/new`. Rails analogue:
-    /// `new_session_path`. In debug builds, asserts that `new` is declared.
+    /// `new_session_path`. Logs an error unless `new` is declared.
     public func newPath() -> RoutePath {
-        assert(new != nil, "\(C.self) has no new action in this Resource")
+        if new == nil {
+            UnservedPath.report("\(C.self) has no new action in this Resource", file: file, line: line)
+        }
         return RoutePath.joining(base + ["new"])
     }
 
     /// The edit form's path: `/session/edit`. Rails analogue:
-    /// `edit_session_path`. In debug builds, asserts that `edit` is declared.
+    /// `edit_session_path`. Logs an error unless `edit` is declared.
     public func editPath() -> RoutePath {
-        assert(edit != nil, "\(C.self) has no edit action in this Resource")
+        if edit == nil {
+            UnservedPath.report("\(C.self) has no edit action in this Resource", file: file, line: line)
+        }
         return RoutePath.joining(base + ["edit"])
     }
 

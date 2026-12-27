@@ -11,10 +11,20 @@ fi
 swift --version
 
 echo "== Checking MongoDB =="
-if command -v mongosh >/dev/null && mongosh --quiet --eval 'db.runCommand({ping:1}).ok' >/dev/null 2>&1; then
-  echo "MongoDB reachable on localhost."
+# MONGO_URL as the app finds it: the environment, then .env, then the default.
+mongo_url="${MONGO_URL:-}"
+if [ -z "$mongo_url" ] && [ -f .env ]; then
+  mongo_url="$(sed -n 's/^[[:space:]]*MONGO_URL[[:space:]]*=[[:space:]]*//p' .env | tail -n 1 | tr -d "\"'\r")"
+fi
+mongo_url="${mongo_url:-mongodb://localhost:27017/__DATABASE_NAME___development}"
+# The host only: the address can hold a password.
+mongo_host="$(printf '%s\n' "$mongo_url" | sed -E 's#^[^:]*://(.*@)?([^/?]*).*#\2#')"
+if ! command -v mongosh >/dev/null; then
+  echo "warning: mongosh not found, so MongoDB at $mongo_host was not checked."
+elif mongosh "$mongo_url" --quiet --eval 'db.runCommand({ping:1}).ok' >/dev/null 2>&1; then
+  echo "MongoDB reachable at $mongo_host."
 else
-  echo "warning: no local MongoDB found (mongosh ping failed)."
+  echo "warning: no MongoDB answered at $mongo_host (mongosh ping failed)."
   echo "  The app connects at boot, so 'cumulus dev' needs a server at MONGO_URL and"
   echo "  'swift test' needs one at CUMULUS_TEST_MONGO_URL (default"
   echo "  mongodb://localhost:27017/__DATABASE_NAME___test); bin/check will fail at its"

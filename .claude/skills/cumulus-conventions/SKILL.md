@@ -186,6 +186,12 @@ Rules that must hold in every template you write:
   may (below) — and never inside a comment: delete a tag rather than commenting
   it out. `children` is not an attribute (`<Card children={ x } />` is an
   error); put the content between the tags.
+- There are no view helpers for paragraphs, plurals or dates (ADR 0109):
+  `<div style="white-space: pre-line">{ post.body }</div>` keeps a plain
+  text's line breaks (the scaffold writes this for a `text` field),
+  `{ n } { n == 1 ? "comment" : "comments" }` a count, and
+  `{ post.createdAt.formatted(date: .long, time: .omitted) }` a date, in the
+  server's locale and time zone.
 - Forms are plain HTML (ADR 0028): put `{ context.csrfTokenField }` first,
   and type each `name` to match its `Draft` field. Every form needs a round-trip
   test, because a misspelt optional field erases its stored value. In a
@@ -393,8 +399,9 @@ CumulusData re-exports as that one name (ADR 0086). A target that applies the pl
   without `--prune` (undeclared) or `--force` (conflicting, data-affecting);
   `--check` is the deploy gate (exit 1 when anything would change). Generated
   startup paths (`bin/setup`, the container entrypoint) run it plain — the
-  flags are a hand-run after the old version has drained. Output contract:
-  `docs/cli/db-prepare-output.md`.
+  flags are a hand-run after the old version has drained. `App serve` in
+  development logs one warning while a declared index is missing (#663).
+  Output contract: `docs/cli/db-prepare-output.md`.
 - Text search: `query.text(q)` is a filter that keeps the query's sort
   (`Post.byPublicationDate.text(q)` is newest-first); a blank `q` matches
   nothing without a round trip; every token must match; there is no
@@ -576,6 +583,13 @@ private key).
   again in `static var body`; routes nobody links to (`/up`) are written
   inline in `body` only. Forgetting the `body` line makes the helper link
   to a 404 — keep the two lists adjacent.
+- A filter on some actions (ADR 0108): Rails' `before_action
+  :require_authentication, except: %i[index show]` is
+  `Resources(…).before(RequireAuthentication(), except: .index, .show)`, or
+  `only: .destroy`. It runs after the groups' filters. Keep one `Resources`
+  per controller this way instead of a public and a signed-in one: a path
+  helper on a value that does not serve the route returns a link that 404s
+  and logs an error.
 - Two GETs on one path (Rails: a route `constraints:` lambda on `Accept`,
   ADR 0103): `Get("posts/:slug", ActivityPub.ObjectsController.show, accepts:
   [.activityJSON, .ldJSON])` is chosen when `Accept` names a listed type;
@@ -942,6 +956,9 @@ json: { error: }`, Rails 8 `rate_limit`.
   `app/models/Post.swift` (`@Model`, timestamps, `indexes`/`validations`
   when any, `init()` with empty values); it prints the models and `db
   prepare` steps only when the model has an index. No model test.
+  A name that looks plural (`Comments`) is a usage error suggesting the
+  singular; `--force-plural` keeps it (Rails' flag). `g scaffold` does the
+  same.
 - `cumulus g scaffold Post title body:text [--namespace admin]` writes the
   model, `Post+Draft.swift`, the namespace enum and `<FormErrors>` (shared
   with `g auth`, byte for byte), `Admin.PostsController` (Rails' seven
@@ -1038,6 +1055,8 @@ json: { error: }`, Rails 8 `rate_limit`.
   `app/assets/builds/tailwind.css`, served at `/assets/tailwind.css`. It is Foundation-only and polls on purpose: there
   is no `DispatchSource` vnode source on Linux. Prints `built in N.Ns` /
   `rebuilt in N.Ns` / `still serving the previous build` — scripts grep them.
+  A failed build prints its errors without the compile command, and a
+  template error names the view's real path (`BuildOutput`, #662).
 - `cumulus routes [dir]` builds the app and runs `App routes` (registered by
   `app.cumulus.routes(_:)`), stdio inherited; it boots `configure`, so it
   needs the database like `db prepare`.

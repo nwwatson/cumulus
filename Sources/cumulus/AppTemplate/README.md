@@ -8,7 +8,7 @@ A Cumulus application.
 bin/setup
 ```
 
-Checks the Swift toolchain, checks for a local MongoDB (`mongosh` ping),
+Checks the Swift toolchain, checks that MongoDB answers at `MONGO_URL` (`mongosh` ping),
 says whether it found Tailwind 4 (see "Run"), runs `bin/check` (format lint,
 build with tests, test), then
 `swift run App db prepare` and `swift run App db seed` (see "Seeds").
@@ -57,7 +57,9 @@ swift run App db prepare
 `db prepare` creates every declared index the database lacks and prints one
 line per index; a second run prints `nothing to do`. It is idempotent and
 only adds indexes, so it is safe to run at every deploy, and `bin/setup`
-runs it. An index whose definition changed, or that no model declares any
+runs it. In development the server logs one warning at start while a declared
+index is missing, naming it and this command: until then a `unique` index is
+not enforced. An index whose definition changed, or that no model declares any
 more, is reported but never dropped by default; `db prepare --help` lists
 the options that drop indexes and when it is safe to use them. `db prepare
 --check` exits 1 when anything would change, without writing.
@@ -109,6 +111,20 @@ row shows the controller and where it is declared
 check. A non-GET row whose form-token check is off ends its filters with
 `formToken: .skip` (see "Forms"). The command boots `configure`, so it
 needs the database like `db prepare` does.
+
+To let anyone read and only signed-in users write, put the filter on the
+resource and name the public actions (Rails' `before_action …, except:`):
+
+```swift
+static let posts = Resources(
+    index: PostsController.index, new: PostsController.new, create: PostsController.create,
+    show: PostsController.show, edit: PostsController.edit, update: PostsController.update,
+    destroy: PostsController.destroy
+).before(RequireAuthentication(), except: .index, .show)
+```
+
+`only: .destroy` names the actions instead. A filter for every action goes
+on a `Group(before:)`. `RequireAuthentication` comes from `cumulus g auth`.
 
 ## Forms
 

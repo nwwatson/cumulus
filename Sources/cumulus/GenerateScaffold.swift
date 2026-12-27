@@ -36,6 +36,9 @@ struct GenerateScaffold: ParsableCommand {
     @Option(help: "Application directory; defaults to the current directory.")
     var directory: String = "."
 
+    @Flag(help: "Keep a model name that looks plural.")
+    var forcePlural = false
+
     @OptionGroup var write: WriteOptions
 
     func validate() throws {
@@ -69,7 +72,7 @@ struct GenerateScaffold: ParsableCommand {
     /// scaffold needs at least one field.
     func parsed() throws -> (GeneratorNames, [FieldSpec]) {
         do {
-            let names = try GeneratorNames.model(name, namespace: namespace)
+            let names = try GeneratorNames.model(name, namespace: namespace, forcePlural: forcePlural)
             let specs = try FieldSpec.parse(all: fields)
             guard !specs.isEmpty else {
                 throw ValidationError("a scaffold needs at least one field spec, such as title:string")
