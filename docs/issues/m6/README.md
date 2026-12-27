@@ -66,20 +66,20 @@ app, and Cumulus gains no static-export feature for it.
 
 **Gaps from the Getting Started dry run (2026-12-26)**
 - [ ] [#653](https://github.com/nwwatson/cumulus/issues/653): `g auth` offers no signed-in user on public pages, and reading `Current.user` there stops the whole server
-- [ ] [#654](https://github.com/nwwatson/cumulus/issues/654): nothing says how to install the `cumulus` command
+- [x] [#654](https://github.com/nwwatson/cumulus/issues/654): nothing says how to install the `cumulus` command
 - [ ] [#655](https://github.com/nwwatson/cumulus/issues/655): `docker compose up` fails on a new app while the Cumulus repository is private
 - [ ] [#656](https://github.com/nwwatson/cumulus/issues/656): clearing a number field in a scaffolded form answers a bare 400, not a 422 with the form
 - [ ] [#657](https://github.com/nwwatson/cumulus/issues/657): a scaffolded reference field is a text box prefilled with a random id, and saves an id that matches nothing
-- [ ] [#658](https://github.com/nwwatson/cumulus/issues/658): public reading with signed-in writing splits a resource's routes, and `newPath()` then stops the development server
-- [ ] [#659](https://github.com/nwwatson/cumulus/issues/659): a scaffold's generated tests fail once its routes require sign-in
-- [ ] [#660](https://github.com/nwwatson/cumulus/issues/660): a layout that reads a request value crashes the generated form tests, and no test result is printed
-- [ ] [#661](https://github.com/nwwatson/cumulus/issues/661): deploying an app with an image needs storage, libvips and a secret that the generated Docker files leave out
-- [ ] [#662](https://github.com/nwwatson/cumulus/issues/662): a small template mistake prints several screens of compiler command, and its location is not a path
-- [ ] [#663](https://github.com/nwwatson/cumulus/issues/663): nothing warns when `db prepare` has not been run, so unique indexes can be missing
+- [x] [#658](https://github.com/nwwatson/cumulus/issues/658): public reading with signed-in writing splits a resource's routes, and `newPath()` then stops the development server
+- [x] [#659](https://github.com/nwwatson/cumulus/issues/659): a scaffold's generated tests fail once its routes require sign-in
+- [x] [#660](https://github.com/nwwatson/cumulus/issues/660): a layout that reads a request value crashes the generated form tests, and no test result is printed
+- [x] [#661](https://github.com/nwwatson/cumulus/issues/661): deploying an app with an image needs storage, libvips and a secret that the generated Docker files leave out
+- [x] [#662](https://github.com/nwwatson/cumulus/issues/662): a small template mistake prints several screens of compiler command, and its location is not a path
+- [x] [#663](https://github.com/nwwatson/cumulus/issues/663): nothing warns when `db prepare` has not been run, so unique indexes can be missing
 - [x] [#664](https://github.com/nwwatson/cumulus/issues/664): `cumulus dev` picks up Tailwind 3 and fails with "Failed to find 'tailwindcss'"
 - [x] [#665](https://github.com/nwwatson/cumulus/issues/665): an error in development shows the public "Something went wrong" page with no cause
-- [ ] [#666](https://github.com/nwwatson/cumulus/issues/666): deleting a post leaves its comments behind, and nothing tells the developer
-- [ ] [#667](https://github.com/nwwatson/cumulus/issues/667): small Getting Started snags — generator names and messages, password rules, `bin/setup`, view helpers
+- [ ] [#666](https://github.com/nwwatson/cumulus/issues/666): deleting a post leaves its comments behind, and nothing tells the developer (the pattern is in the generated README; the box waits for the Getting Started sample to use it)
+- [x] [#667](https://github.com/nwwatson/cumulus/issues/667): small Getting Started snags — generator names and messages, password rules, `bin/setup`, view helpers
 
 **Close-out**
 - [ ] M6 demo: cold read-through of Getting Started, recorded in `docs/demos/m6/`

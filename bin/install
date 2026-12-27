@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Builds the `cumulus` command from this checkout and links it into a
+# directory on your PATH, ~/.local/bin unless you name another:
+#
+#   git clone https://github.com/nwwatson/cumulus.git
+#   cumulus/bin/install [<directory>]
+#
+# It is a link, not a copy: the command finds its app templates in this
+# checkout, so keep the checkout. To update, `git pull` and run this again.
+set -euo pipefail
+
+if [ $# -gt 1 ]; then
+  echo "usage: bin/install [<directory>]" >&2
+  exit 64
+fi
+directory="${1:-$HOME/.local/bin}"
+mkdir -p "$directory"
+directory="$(cd "$directory" && pwd)"
+link="$directory/cumulus"
+
+cd "$(dirname "$0")/.."
+
+if ! command -v swift >/dev/null; then
+  echo "error: swift not found. Install Swift 6.2 or later from https://www.swift.org/install" >&2
+  exit 1
+fi
+if [ -e "$link" ] && [ ! -L "$link" ]; then
+  echo "error: $link exists and is not a link made by this script; move it first." >&2
+  exit 1
+fi
+
+echo "== Building the cumulus command (the first build takes several minutes) =="
+swift build --product cumulus
+binary="$(swift build --show-bin-path)/cumulus"
+"$binary" --version >/dev/null
+ln -sf "$binary" "$link"
+echo "Installed $link"
+
+case ":$PATH:" in
+  *":$directory:"*) echo "Run: cumulus new blog" ;;
+  *)
+    echo
+    echo "$directory is not on your PATH yet. Add this line to ~/.zshrc (macOS) or"
+    echo "~/.bashrc (Ubuntu), then open a new terminal and run: cumulus new blog"
+    echo
+    echo "  export PATH=\"$directory:\$PATH\""
+    ;;
+esac

@@ -364,7 +364,8 @@ Known soft spots, stated:
   shows what is served. Routes nobody links to (`/up`, `/robots.txt`) are
   written inline and declared once.
 - **Shape presence is not in the type.** `Routes.categories.path()`
-  compiles, even though categories have no index. In debug the call
+  compiles, even though categories have no index. (Since ADR 0108 the call
+  logs an error in every build instead.) In debug the call
   asserts that the resource declared a collection action. In release it
   returns the path, so the link 404s. Phantom-typing each combination of
   actions is combinatorial once M2's seven roles arrive.

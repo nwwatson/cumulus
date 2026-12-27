@@ -230,6 +230,42 @@ struct GeneratorNamesTests {
         }
     }
 
+    @Test(
+        "a plural model name is refused with the singular suggested",
+        arguments: [
+            ("comments", "Comment"), ("BlogPosts", "BlogPost"), ("blog_categories", "BlogCategory"),
+            ("Boxes", "Box"), ("Addresses", "Address"), ("Statuses", "Status"), ("Movies", "Movie"),
+            ("Houses", "House"), ("People", "Person"), ("Settings", "Setting"),
+        ])
+    func refusesPluralModels(typed: String, singular: String) throws {
+        for arguments in [["g", "model", typed, "title"], ["g", "scaffold", typed, "title"]] {
+            do {
+                _ = try CumulusCLI.parseAsRoot(arguments)
+                Issue.record("\(typed) was accepted")
+            } catch {
+                #expect(CumulusCLI.exitCode(for: error) == .validationFailure)
+                let message = CumulusCLI.message(for: error)
+                #expect(message.contains("use \(singular), or add --force-plural"), "\(message)")
+            }
+        }
+        let type = try GeneratorNames.typeName(typed)
+        #expect(try GeneratorNames.model(typed, forcePlural: true).singular == type)
+        let forced = try #require(
+            CumulusCLI.parseAsRoot(["g", "scaffold", typed, "title", "--force-plural"]) as? GenerateScaffold)
+        #expect(try forced.parsed().0.singular == type)
+        #expect(try CumulusCLI.parseAsRoot(["g", "model", typed, "--force-plural"]) is GenerateModel)
+    }
+
+    @Test(
+        "a singular name that ends in s is not taken for a plural",
+        arguments: [
+            "Status", "Address", "Bus", "Gas", "Analysis", "Canvas", "Lens", "News", "TimeSeries", "DNS",
+            "Process",
+        ])
+    func singularNamesInS(name: String) throws {
+        #expect(GeneratorNames.singularSuggestion(for: try GeneratorNames.typeName(name)) == nil)
+    }
+
     /// The fence the PR #248 round-2 review walked: each of these was
     /// generated into a fresh app and built, or (`Note`, `User`, `Author`) meets the
     /// existing file instead.
