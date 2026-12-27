@@ -288,12 +288,14 @@ struct ScaffoldEmitter {
     // MARK: Components
 
     /// `app/views/components/admin/post_item.html`: one record's fields
-    /// (Rails' `_post.html.erb`).
+    /// (Rails' `_post.html.erb`). A `text` field keeps its line breaks with
+    /// CSS, where a Rails app would call `simple_format` (ADR 0109).
     func itemComponent() -> String {
         Self.file(
             ["@template(\(variable): \(type))"]
                 + fields.map { field in
-                    "<p><strong>\(label(field)):</strong> \(displayValue(field))</p>"
+                    let style = field.type == .text ? " style=\"white-space: pre-line\"" : ""
+                    return "<p\(style)><strong>\(label(field)):</strong> \(displayValue(field))</p>"
                 })
     }
 

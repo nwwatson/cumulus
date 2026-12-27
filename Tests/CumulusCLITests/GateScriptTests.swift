@@ -22,6 +22,9 @@ import Testing
         "run --package-path guides --skip-build guides extract",
         "format lint --strict --recursive guides/Package.swift guides/Sources guides/Tests",
         "build --package-path guides --build-tests",
+        "build --package-path guides --show-bin-path",
+        // Ends in the path the call above printed: nothing, from a stub.
+        "run --package-path guides --skip-build guides failing ",
         "test --package-path guides --skip-build",
         "run --package-path guides --skip-build guides build",
     ]

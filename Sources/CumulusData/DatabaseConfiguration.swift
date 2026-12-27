@@ -106,6 +106,7 @@ public struct DatabaseConfiguration: Sendable {
         // connection registers them; `connect` is once-only, so the
         // registration is too (#106, #127).
         application.asyncCommands.use(DatabaseCommandGroup(), as: "db")
+        application.lifecycle.use(MissingIndexesBootHandler())
         return database
     }
 

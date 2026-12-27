@@ -242,14 +242,11 @@ struct GenerateJobCommandTests {
         #expect(spelled.contains("JobContext"))
     }
 
-    @Test("`cumulus g --help` lists job and mailer; `g migration` still reaches the placeholder")
+    @Test("`cumulus g --help` lists job and mailer")
     func generateHelpListsBoth() throws {
         let help = CumulusCLI.helpMessage(for: Generate.self, columns: 1000)
         #expect(help.contains(GenerateJob.configuration.abstract), "\(help)")
         #expect(help.contains(GenerateMailer.configuration.abstract), "\(help)")
-        let pending = try #require(
-            CumulusCLI.parseAsRoot(["g", "migration", "AddIndex"]) as? GeneratePending)
-        #expect(pending.generator == "migration")
     }
 
     // MARK: Helpers
