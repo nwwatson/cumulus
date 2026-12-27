@@ -82,5 +82,8 @@ app, and Cumulus gains no static-export feature for it.
 - [x] [#666](https://github.com/nwwatson/cumulus/issues/666): deleting a post leaves its comments behind, and nothing tells the developer (the pattern is in the generated README, and Getting Started uses and tests it)
 - [x] [#667](https://github.com/nwwatson/cumulus/issues/667): small Getting Started snags — generator names and messages, password rules, `bin/setup`, view helpers
 
+**Gaps from writing the guides**
+- [x] [#694](https://github.com/nwwatson/cumulus/issues/694): a query on a field that isn't stored stops the server ([ADR 0111](../../adr/0111-a-query-that-cannot-run-throws.md))
+
 **Close-out**
 - [ ] M6 demo: cold read-through of Getting Started, recorded in `docs/demos/m6/`

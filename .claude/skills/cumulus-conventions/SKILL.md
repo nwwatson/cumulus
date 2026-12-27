@@ -374,6 +374,9 @@ CumulusData re-exports as that one name (ADR 0086). A target that applies the pl
   field, `.contains(\.title, q, caseSensitive: false)` (Rails `LIKE '%q%'`,
   ADR 0059; admin lists only, public search is `text`). Never `\.status.in(…)` — a key-path
   literal swallows the call and it does not compile. No string field names.
+  Only stored fields: a computed property, a path through an optional
+  embedded value or an `EncryptedString` compiles, and the query then throws
+  `UnqueryableField` when it runs (ADR 0111).
 - Scopes are computed `static var`s returning `Query<Self>` — never
   `static let` (it would freeze `.now`). Write `Post.where(…)` inside them.
 - Boot: `try await app.cumulus.database.connect()` first in `configure`
