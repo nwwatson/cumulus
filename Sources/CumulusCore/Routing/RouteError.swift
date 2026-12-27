@@ -9,7 +9,17 @@ public enum RouteError: Error, Equatable, CustomStringConvertible {
     /// `destroy` also takes POST at its path, for `_method` (ADR 0027
     /// decision 2), and one with both `new` and `edit` also takes
     /// `GET <base>/new/edit` (ADR 0037).
+    ///
+    /// Also two `Get(…, accepts:)` routes on one path that list the same
+    /// type; `path` then ends with it: `/posts/:slug (accepts:
+    /// application/ld+json)`. A plain route and an `accepts:` route may
+    /// share a path, but only in one `routes(_:)` call (ADR 0103).
     case duplicate(method: String, path: String)
+
+    /// A `Get(…, accepts:)` that lists a wildcard, such as `*/*` or
+    /// `application/*`. Such a route is chosen only by a type the request
+    /// names, so list each type (ADR 0103).
+    case wildcardAccepts(path: String, type: String, file: String, line: Int)
 
     /// Two routes that name the placeholder at one position differently
     /// (`/:slug` and `/:handle`). Vapor's router would trap
@@ -54,6 +64,8 @@ public enum RouteError: Error, Equatable, CustomStringConvertible {
             "\(method) \(path) is declared twice"
                 + (method == "POST"
                     ? " (a resource with update or destroy also answers POST at its path, for _method)" : "")
+        case .wildcardAccepts(let path, let type, let file, let line):
+            "\(file):\(line): \(path) lists \(type) in accepts:; a wildcard never chooses a route, so list each type"
         case .conflictingParameterNames(let path, let names):
             "routes under \(path) name one placeholder differently (\(names.map { ":\($0)" }.joined(separator: ", "))); use one name"
         case .secretsNotConfigured(let method, let path):
