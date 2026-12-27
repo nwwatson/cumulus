@@ -49,7 +49,16 @@ RUN apt-get -q update && apt-get -q install -y --no-install-recommends ca-certif
 # uid 1000 is the stock `ubuntu` user (in the sudo group) on this base image;
 # remove it so the app runs as an unprivileged user of its own.
 RUN userdel ubuntu && groupadd --gid 1000 app && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /app app
+# Resizes uploaded images. Uncomment once configure.swift registers image
+# variants (`attachments.configure(root:variants:)`): production then refuses
+# to boot without the `vips` command. Adds about 240 MB. See the README's
+# "Uploads and images".
+# RUN apt-get -q update && apt-get -q install -y --no-install-recommends libvips-tools && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
+# Uploaded files, the only directory the app user can write. compose.yaml
+# mounts a named volume here; a new volume takes this directory's owner, so
+# create it before anything mounts it.
+RUN install -d -o app -g app storage
 
 COPY --from=build /build/.build/release/App ./App
 # Like Rails' bin/docker-entrypoint: runs `db prepare` before the server.

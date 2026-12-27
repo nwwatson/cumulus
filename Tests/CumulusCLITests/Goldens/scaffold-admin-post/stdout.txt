@@ -10,6 +10,7 @@ create  app/views/admin/posts/edit.html
 create  app/views/components/admin/post_item.html
 create  app/views/components/admin/post_fields.html
 create  app/views/components/form_errors.html
+create  Tests/AppTests/RenderedPage.swift
 create  Tests/AppTests/AdminPostsTests.swift
 create  Tests/AppTests/AdminPostsFormTests.swift
 
@@ -34,4 +35,16 @@ In compose.yaml, under the app service's environment:, add this line (uncomment 
 Then set SECRET_KEY_BASE in the environment, or in the .env beside compose.yaml. `openssl rand -hex 64` makes one.
 
 5. Create the indexes: swift run App db prepare
+
+6. Only if you put `adminPosts` behind sign-in: in Tests/AppTests/AdminPostsTests.swift, at the end of
+   `withCleanApp`, replace
+
+            var browser = TestBrowser()
+            try await test(app, db, &browser)
+
+   with these, which call the helper `cumulus g auth` wrote:
+
+            try await withSignedInBrowser(app, db) { browser in
+                try await test(app, db, &browser)
+            }
 

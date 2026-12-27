@@ -76,11 +76,12 @@ public struct NestedResource<C: Controller, Q: LosslessStringConvertible & Senda
     }
 
     /// The resource's path under one parent, `parent` percent-encoded:
-    /// `/posts/hello-world/love`. Rails analogue: `post_love_path(post)`. In
-    /// debug builds, asserts that an action is served there.
+    /// `/posts/hello-world/love`. Rails analogue: `post_love_path(post)`. Logs
+    /// an error unless an action is served there.
     public func path(_ parent: Q) -> RoutePath {
-        assert(
-            create != nil || show != nil || destroy != nil, "\(C.self) has no action in this NestedResource")
+        if create == nil && show == nil && destroy == nil {
+            UnservedPath.report("\(C.self) has no action in this NestedResource", file: file, line: line)
+        }
         return RoutePath.joining(base + [RoutePath.encodeSegment(parent.description)] + name)
     }
 

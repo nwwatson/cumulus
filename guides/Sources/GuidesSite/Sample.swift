@@ -45,17 +45,21 @@ enum Fence: Equatable {
     case plain
     /// Compiled as part of this file.
     case sample(file: String)
+    /// Compiled apart from the guide, and refused unless every error holds
+    /// this text (ADR 0099).
+    case failing(file: String, error: String)
     case invalid(String)
 
     private static let compiled: Set = ["swift", "html", "xml", "rss"]
 
     init(_ info: String?) {
-        let words = (info ?? "").split(whereSeparator: \.isWhitespace).map(String.init)
+        let info = info ?? ""
+        let words = info.split(whereSeparator: \.isWhitespace).map(String.init)
         guard let language = words.first, Self.compiled.contains(language) else {
             self = .plain
             return
         }
-        guard words.count == 2 else {
+        guard words.count == 2 || (words.count > 2 && words[2] == "fails:") else {
             self = .invalid(
                 "a \(language) block names the file it compiles into: ```\(language) Name.\(language)")
             return
@@ -65,8 +69,13 @@ enum Fence: Equatable {
             self = .invalid("\(words[1]) is not a path inside the guide's module")
         } else if !words[1].hasSuffix(".\(language)") {
             self = .invalid("\(words[1]) is not a .\(language) file")
-        } else {
+        } else if words.count == 2 {
             self = .sample(file: words[1])
+        } else if let marker = info.firstRange(of: " fails:"), words.count > 3 {
+            let error = info[marker.upperBound...].trimmingCharacters(in: .whitespaces)
+            self = .failing(file: words[1], error: error)
+        } else {
+            self = .invalid("fails: is followed by part of the error the block gives")
         }
     }
 }

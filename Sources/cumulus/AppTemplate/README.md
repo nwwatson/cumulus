@@ -8,7 +8,7 @@ A Cumulus application.
 bin/setup
 ```
 
-Checks the Swift toolchain, checks for a local MongoDB (`mongosh` ping),
+Checks the Swift toolchain, checks that MongoDB answers at `MONGO_URL` (`mongosh` ping),
 says whether it found Tailwind 4 (see "Run"), runs `bin/check` (format lint,
 build with tests, test), then
 `swift run App db prepare` and `swift run App db seed` (see "Seeds").
@@ -22,6 +22,22 @@ connect to `CUMULUS_TEST_MONGO_URL`, else
 `mongodb://localhost:27017/__DATABASE_NAME___test` — never `MONGO_URL` — so
 `swift test` needs a reachable server too.
 
+## Generators
+
+`cumulus g` writes models, controllers, pages and their tests, then prints
+the lines to add by hand:
+
+| Command | Writes |
+| --- | --- |
+| `cumulus g scaffold Post title body:text` | a model with its controller, routes, pages and tests |
+| `cumulus g model Tag name:string:unique` | a model |
+| `cumulus g controller Reports index` | a read-only controller, its routes, pages and tests |
+| `cumulus g auth` | sign-in, sign-out and first-user setup |
+| `cumulus g job SendNewsletter newsletter:references` | a background job and its test |
+| `cumulus g mailer Subscriber welcome` | a mailer, its templates and its test |
+
+`cumulus g <generator> --help` lists the field types and options.
+
 ## Database indexes
 
 Declare a model's indexes on the model (`static var indexes` in
@@ -29,7 +45,7 @@ Declare a model's indexes on the model (`static var indexes` in
 `app/config/configure.swift`, then create them:
 
 ```
-"$(cd <cumulus> && swift build --show-bin-path)/cumulus" db prepare
+cumulus db prepare
 ```
 
 or, with the app's own binary:
@@ -41,7 +57,9 @@ swift run App db prepare
 `db prepare` creates every declared index the database lacks and prints one
 line per index; a second run prints `nothing to do`. It is idempotent and
 only adds indexes, so it is safe to run at every deploy, and `bin/setup`
-runs it. An index whose definition changed, or that no model declares any
+runs it. In development the server logs one warning at start while a declared
+index is missing, naming it and this command: until then a `unique` index is
+not enforced. An index whose definition changed, or that no model declares any
 more, is reported but never dropped by default; `db prepare --help` lists
 the options that drop indexes and when it is safe to use them. `db prepare
 --check` exits 1 when anything would change, without writing.
@@ -54,7 +72,7 @@ The development data set is one function, `seeds(_:_:)` in
 natural key, then run it:
 
 ```
-"$(cd <cumulus> && swift build --show-bin-path)/cumulus" db seed
+cumulus db seed
 ```
 
 or, with the app's own binary:
@@ -78,7 +96,7 @@ data, so `db seed` refuses a production environment and exits 1 unless
 Print the route table, one line per route in registration order:
 
 ```
-"$(cd <cumulus> && swift build --show-bin-path)/cumulus" routes
+cumulus routes
 ```
 
 or, with the app's own binary:
@@ -93,6 +111,20 @@ row shows the controller and where it is declared
 check. A non-GET row whose form-token check is off ends its filters with
 `formToken: .skip` (see "Forms"). The command boots `configure`, so it
 needs the database like `db prepare` does.
+
+To let anyone read and only signed-in users write, put the filter on the
+resource and name the public actions (Rails' `before_action …, except:`):
+
+```swift
+static let posts = Resources(
+    index: PostsController.index, new: PostsController.new, create: PostsController.create,
+    show: PostsController.show, edit: PostsController.edit, update: PostsController.update,
+    destroy: PostsController.destroy
+).before(RequireAuthentication(), except: .index, .show)
+```
+
+`only: .destroy` names the actions instead. A filter for every action goes
+on a `Group(before:)`. `RequireAuthentication` comes from `cumulus g auth`.
 
 ## Forms
 
@@ -146,19 +178,40 @@ line in `compose.yaml`.
 Tests keep the check on: load the page into a `TestBrowser`
 (`CumulusTesting`), then send `browser.headers` with the write.
 
+## Deleting a record with its children
+
+Deleting a record deletes nothing else. When a post has comments, its
+controller's `destroy` deletes them too (Rails: `dependent: :delete_all`):
+
+```swift
+try await Comment.where(\.postID == post.id).deleteAll(on: req.db)
+try await post.delete(on: req.db)
+```
+
+Delete the children first. There is no transaction around the two, so if the
+second delete fails the post is still there, without its comments, and
+deleting it again finishes the job. The other way round, a failure leaves
+comments that no page can reach.
+
+A comment saved between the two deletes stays behind, so a page that lists
+comments on their own should expect a post to be missing. `deleteAll` runs no
+code for each record: children that have attached files, or children of their
+own, need a loop that deletes those first.
+
 ## Run
 
-The `cumulus` binary is not installed on `PATH` in M0; run `cumulus dev`
-out of a Cumulus checkout, from this directory, either way:
+From this directory:
 
 ```
-"$(cd <cumulus> && swift build --show-bin-path)/cumulus" dev
-swift run --package-path <cumulus> cumulus dev "$PWD"
+cumulus dev
 ```
 
-Pass the app directory as an absolute path (`"$PWD"`) with
-`swift run --package-path`: a relative one is resolved against whatever
-working directory the CLI ends up in, not necessarily this one.
+If the shell does not find `cumulus`, install it from a Cumulus checkout:
+
+```
+git clone https://github.com/nwwatson/cumulus.git
+cumulus/bin/install
+```
 
 Then open http://localhost:8080.
 
@@ -253,8 +306,8 @@ restart.
 
 ## Deploy
 
-The production-shaped local run is the app image plus MongoDB on a named
-volume, nothing else:
+The production-shaped local run is the app image plus MongoDB, each with a
+named volume, nothing else:
 
 ```
 docker compose up
@@ -351,6 +404,36 @@ docker compose -f compose.yaml -f compose.override.yaml up --no-build
 
 The image does not terminate TLS or proxy; that is the host's job (a later
 milestone).
+
+### Uploads and images
+
+An app that stores uploaded files calls `app.cumulus.attachments.configure`
+in `app/config/configure.swift` with this root:
+
+```swift
+try app.cumulus.attachments.configure(root: app.directory.workingDirectory + "storage/")
+```
+
+What its deploy needs:
+
+- **A place for the files.** Nothing to do under `docker compose`: the image
+  has a `storage/` directory the app user can write, and `compose.yaml` keeps
+  it on the `app-storage` volume. On another host, mount a volume at
+  `/app/storage` that uid 1000 can write; without one, each deploy deletes the
+  uploads. Production refuses to boot when it cannot write there.
+- **`vips`, once you register image variants** (`variants:` in the call
+  above). Uncomment the `libvips-tools` line in the `Dockerfile` and rebuild
+  the image (`docker compose build`); production refuses to boot without it.
+  In development, `brew install vips` on macOS or `apt-get install
+  libvips-tools` on Ubuntu; without it, a variant shows the original image.
+- **`SECRET_KEY_BASE`,** because an upload form needs a form token (see
+  "Forms"). Uncomment its line in `compose.yaml` and set the variable in the
+  environment or in `.env`; `openssl rand -hex 64` makes one.
+
+Back up the `app-storage` volume with the database: documents refer to its
+files. `docker compose down -v` deletes both volumes. `storage/` is
+git- and docker-ignored, so files uploaded in development stay out of the
+repository and the image.
 
 ### When `db prepare` fails at start
 
