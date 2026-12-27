@@ -5,7 +5,7 @@ extension Query {
     /// Every matching document, in sort order, after `skip` and within
     /// `limit`. Rails analogue: `relation.to_a` (`Post.live.limit(10)`).
     public func all(on db: Database) async throws -> [M] {
-        try checkFields()
+        try checkRunnable()
         // A blank text search is known-empty (ADR 0016 §3); no command is
         // sent — `TextSearchIntegrationTests` proves it with a closed handle.
         guard !isKnownEmpty else { return [] }
@@ -16,7 +16,7 @@ extension Query {
     /// matches — always `nil` for a blank text search. Any `limit` is
     /// replaced by 1. Rails analogue: `relation.first`.
     public func first(on db: Database) async throws -> M? {
-        try checkFields()
+        try checkRunnable()
         guard !isKnownEmpty else { return nil }
         return try await limit(1).cursor(in: db).decode(M.self).firstResult()
     }
@@ -47,7 +47,7 @@ extension Query {
     /// ignored, as Rails' `count` on an offset relation is used for totals.
     /// Rails analogue: `relation.count`.
     public func count(on db: Database) async throws -> Int {
-        try checkFields()
+        try checkRunnable()
         guard !isKnownEmpty else { return 0 }
         return try await db.mongo[M.collection].count(filter)
     }
@@ -57,7 +57,7 @@ extension Query {
     /// at most one `_id` — never a count. Rails analogue: `exists?`. A sort
     /// is sent too; on an unindexed field that makes Mongo sort the matches.
     public func exists(on db: Database) async throws -> Bool {
-        try checkFields()
+        try checkRunnable()
         guard !isKnownEmpty else { return false }
         return try await cursor(in: db).limit(1).project(["_id": 1]).firstResult() != nil
     }
@@ -74,7 +74,7 @@ extension Query {
     public func count<V: Hashable & Decodable>(groupedBy keyPath: KeyPath<M, V>, on db: Database) async throws
         -> [V: Int]
     {
-        try checkFields()
+        try checkRunnable()
         let group = try groupStage(for: keyPath)
         guard !isKnownEmpty else { return [:] }
         let rows = try await db.mongo[M.collection].buildAggregate {
@@ -103,7 +103,7 @@ extension Query {
     public func count<E: Hashable & Decodable>(
         groupedByElementOf keyPath: KeyPath<M, [E]>, on db: Database
     ) async throws -> [E: Int] {
-        try checkFields()
+        try checkRunnable()
         let path = try Condition<M>.queryPath(keyPath)
         guard !isKnownEmpty else { return [:] }
         let rows = try await db.mongo[M.collection].buildAggregate {
@@ -179,7 +179,7 @@ extension Query {
     /// The pipeline is `[{$match: filter}, {$group: {_id: "$path"}},
     /// {$match: {_id: {$ne: null}}}, {$count: "count"}]`.
     public func countDistinct<V>(_ keyPath: KeyPath<M, V>, on db: Database) async throws -> Int {
-        try checkFields()
+        try checkRunnable()
         let path = try Condition<M>.queryPath(keyPath)
         guard !isKnownEmpty else { return 0 }
         let rows = try await db.mongo[M.collection].buildAggregate {
@@ -212,7 +212,7 @@ extension Query {
     public func countDistinct<V, K: Hashable & Decodable>(
         _ keyPath: KeyPath<M, V>, groupedBy groupKey: KeyPath<M, K>, on db: Database
     ) async throws -> [K: Int] {
-        try checkFields()
+        try checkRunnable()
         let path = try Condition<M>.queryPath(keyPath)
         let groupPath = try Condition<M>.queryPath(groupKey)
         guard !isKnownEmpty else { return [:] }
@@ -275,7 +275,7 @@ extension Query {
     private func count(groupedByDateAt path: String, per unit: DateBucketUnit, on db: Database)
         async throws -> DateBucketCounts
     {
-        try checkFields()
+        try checkRunnable()
         guard !isKnownEmpty else { return DateBucketCounts(unit: unit, counts: []) }
         let rows = try await db.mongo[M.collection].buildAggregate {
             Match(where: filter)

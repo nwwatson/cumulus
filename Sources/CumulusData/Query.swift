@@ -22,8 +22,9 @@ public struct Query<M: Model>: Sendable, CustomStringConvertible {
     package var limitCount: Int?
     /// The text search `text(_:)` set, if any.
     package var textSearch: TextSearch?
-    /// The first condition or sort key that cannot run, if any (ADR 0111).
-    package var problem: UnqueryableField<M>?
+    /// The first thing about this query that cannot run, if any (ADR 0111,
+    /// ADR 0112).
+    package var problem: (any Error)?
 
     /// Every document in the collection. Rails analogue: `Post.all`.
     public init() {}
@@ -32,12 +33,26 @@ public struct Query<M: Model>: Sendable, CustomStringConvertible {
     /// (ADR 0016 §3). The terminals answer it without a server round trip.
     package var isKnownEmpty: Bool { textSearch == .blank }
 
-    /// Throws ``UnqueryableField`` when a condition or sort key of this query
-    /// names a field that cannot be queried. Every terminal calls it first,
-    /// before the blank-search answer too, so the mistake shows on the first
-    /// run whatever the search is (ADR 0111).
-    func checkFields() throws(UnqueryableField<M>) {
+    /// Throws ``UnqueryableField`` or ``InvalidQuery`` when this query cannot
+    /// run. Every terminal calls it first, before the blank-search answer
+    /// too, so the mistake shows on the first run whatever the search is
+    /// (ADR 0111, ADR 0112).
+    func checkRunnable() throws {
         if let problem { throw problem }
+    }
+
+    /// This query, carrying that `method` cannot honour its `skip` or `limit`
+    /// if it has either (ADR 0046 §1, §3). An earlier problem stays.
+    func refusingSkipOrLimit(for method: String) -> Query {
+        guard skipCount != nil || limitCount != nil else { return self }
+        return refusing(.skipOrLimit(method: method))
+    }
+
+    /// This query, unable to run for `reason` unless it already is.
+    func refusing(_ reason: InvalidQuery<M>.Reason) -> Query {
+        var copy = self
+        copy.problem = copy.problem ?? InvalidQuery<M>(reason)
+        return copy
     }
 
     /// The filter document sent to Mongo: `[:]` with no conditions, the one
@@ -51,7 +66,7 @@ public struct Query<M: Model>: Sendable, CustomStringConvertible {
         case 0: filter = [:]
         case 1: filter = conditions[0]
         default:
-            filter = ["$and": Condition<M>.bson(conditions, at: "$and")]
+            filter = ["$and": Condition<M>.array(conditions)]
         }
         if case .phrases(let search) = textSearch {
             filter["$text"] = ["$search": search] as Document
@@ -97,20 +112,14 @@ public struct Query<M: Model>: Sendable, CustomStringConvertible {
     /// 0016 §4): no relevance ordering, no prefix match on the last token,
     /// and matching uses Mongo's English stemmer.
     ///
-    /// Traps when `M.indexes` declares no text index (`Index.text`) — a
-    /// programmer error, caught on the first request rather than as Mongo's
-    /// "text index required" (code 27) — even for a blank search. A debug
-    /// build prints a message naming the model first; a release build stops
-    /// without one (ADR 0021). The check
-    /// evaluates `M.indexes` on each call.
+    /// When `M.indexes` declares no text index (`Index.text`), the query
+    /// throws ``InvalidQuery`` when it runs, even for a blank search, and
+    /// sends nothing (ADR 0112). The check evaluates `M.indexes` on each call.
     public func text(_ search: String) -> Query {
-        precondition(
-            M.indexes.contains {
-                if case .text = $0.kind { true } else { false }
-            },
-            "\(M.self) declares no text index: add .text(\\.field, …) to its indexes before calling text(_:) (ADR 0016)"
-        )
-        var copy = self
+        let hasTextIndex = M.indexes.contains {
+            if case .text = $0.kind { true } else { false }
+        }
+        var copy = hasTextIndex ? self : refusing(.noTextIndex)
         copy.textSearch = Self.searchString(search).map(TextSearch.phrases) ?? .blank
         return copy
     }

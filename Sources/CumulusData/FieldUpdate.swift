@@ -42,16 +42,18 @@ public struct FieldUpdate<M: Model>: Sendable, CustomStringConvertible {
     package let path: String
     /// What the change does to `path`.
     package let kind: Kind
-    /// Why this change cannot be sent, if its KeyPath cannot be queried;
-    /// `updateDocument(_:)` throws it (ADR 0111).
-    package let problem: UnqueryableField<M>?
+    /// Why this change cannot be sent, if its KeyPath cannot be queried or
+    /// its value does not encode; `updateDocument(_:)` throws it (ADR 0111,
+    /// ADR 0112).
+    package let problem: (any Error)?
 
     /// The change `kind` makes from the path of `keyPath`, or one that
     /// carries why there is no such path.
-    private init(_ keyPath: PartialKeyPath<M>, _ kind: (String) -> Kind) {
+    private init(_ keyPath: PartialKeyPath<M>, _ kind: (String) throws -> Kind) {
         do {
-            path = try Condition<M>.queryPath(keyPath)
-            self.kind = kind(path)
+            let path = try Condition<M>.queryPath(keyPath)
+            self.kind = try kind(path)
+            self.path = path
             problem = nil
         } catch {
             path = ""
@@ -62,14 +64,14 @@ public struct FieldUpdate<M: Model>: Sendable, CustomStringConvertible {
 
     /// Sets the field to `value`. Rails analogue: `update_all(title: value)`.
     public static func set<V: Encodable>(_ keyPath: KeyPath<M, V>, to value: V) -> FieldUpdate {
-        FieldUpdate(keyPath) { setting(value, at: $0) }
+        FieldUpdate(keyPath) { try setting(value, at: $0) }
     }
 
     /// Sets the optional field to `value`, or unsets it when `value` is
     /// `nil` — the absent key `@Model` stores for a `nil` optional. Rails
     /// analogue: `update_all(subscribers_notified_at: value)`.
     public static func set<V: Encodable>(_ keyPath: KeyPath<M, V?>, to value: V?) -> FieldUpdate {
-        FieldUpdate(keyPath) { path in value.map { setting($0, at: path) } ?? .unset }
+        FieldUpdate(keyPath) { path in try value.map { try setting($0, at: path) } ?? .unset }
     }
 
     /// Adds `element` to the array field unless it already holds an equal
@@ -82,7 +84,7 @@ public struct FieldUpdate<M: Model>: Sendable, CustomStringConvertible {
     /// encodes as a sub-document follows Mongo's own `$addToSet` equality,
     /// which is sensitive to field order (ADR 0054 §1).
     public static func addToSet<E: Encodable>(_ keyPath: KeyPath<M, [E]>, _ element: E) -> FieldUpdate {
-        FieldUpdate(keyPath) { .addToSet(Condition<M>.bson(element, at: $0)) }
+        FieldUpdate(keyPath) { .addToSet(try Condition<M>.bson(element, at: $0)) }
     }
 
     /// Removes every element equal to `element` from the array field
@@ -95,7 +97,7 @@ public struct FieldUpdate<M: Model>: Sendable, CustomStringConvertible {
     /// encodes as a sub-document follows Mongo's `$pull` query matching,
     /// which ADR 0054 §1 does not pin.
     public static func pull<E: Encodable>(_ keyPath: KeyPath<M, [E]>, _ element: E) -> FieldUpdate {
-        FieldUpdate(keyPath) { .pull(Condition<M>.bson(element, at: $0)) }
+        FieldUpdate(keyPath) { .pull(try Condition<M>.bson(element, at: $0)) }
     }
 
     /// Adds `amount` to the `Int` field atomically (`$inc`), so concurrent
@@ -124,8 +126,8 @@ public struct FieldUpdate<M: Model>: Sendable, CustomStringConvertible {
     /// Encodes `value` at `path`; a value that encodes as `null` (a `nil`
     /// reaching the non-optional overload through a generic `V == T?`)
     /// unsets rather than writing `null`.
-    private static func setting(_ value: some Encodable, at path: String) -> Kind {
-        let primitive = Condition<M>.bson(value, at: path)
+    private static func setting(_ value: some Encodable, at path: String) throws -> Kind {
+        let primitive = try Condition<M>.bson(value, at: path)
         return primitive is Null ? .unset : .set(primitive)
     }
 
@@ -133,7 +135,7 @@ public struct FieldUpdate<M: Model>: Sendable, CustomStringConvertible {
     /// `["$unset": [path: ""]]`, `["$addToSet": [path: element]]`,
     /// `["$pull": [path: element]]` or `["$inc": [path: amount]]`.
     package var document: Document {
-        get throws(UnqueryableField<M>) { try Self.updateDocument([self]) }
+        get throws { try Self.updateDocument([self]) }
     }
 
     /// The update document, rendered for logs and test failures; what is
@@ -147,15 +149,12 @@ public struct FieldUpdate<M: Model>: Sendable, CustomStringConvertible {
     /// `$addToSet`, every pull under one `$pull`, every increment under one
     /// `$inc`, an empty operator omitted.
     ///
-    /// Traps — a programmer error, caught before anything is sent — when a
-    /// change targets `_id` (Mongo refuses it, code 66) or when two changes
-    /// overlap: the same path, or a path and its own sub-path (Mongo refuses
-    /// the conflict, code 40). A debug build prints a message naming the
-    /// model first; a release build stops without one (ADR 0021).
-    ///
-    /// Throws ``UnqueryableField`` when a change names a field that cannot be
-    /// queried, before those traps, so a change is never left out silently.
-    package static func updateDocument(_ changes: [FieldUpdate]) throws(UnqueryableField<M>) -> Document {
+    /// Throws ``InvalidQuery``, before anything is sent, when a change
+    /// targets `_id` (Mongo refuses it, code 66) or when two changes overlap:
+    /// the same path, or a path and its own sub-path (Mongo refuses the
+    /// conflict, code 40). A change that cannot be sent at all throws its own
+    /// problem first, so it is never left out silently.
+    package static func updateDocument(_ changes: [FieldUpdate]) throws -> Document {
         if let problem = changes.lazy.compactMap(\.problem).first { throw problem }
         var sets: Document = [:]
         var unsets: Document = [:]
@@ -168,15 +167,10 @@ public struct FieldUpdate<M: Model>: Sendable, CustomStringConvertible {
             // The resolved path, not the KeyPath: nothing resolves a KeyPath
             // through the `Model.id` requirement, but `\.id` on a concrete
             // `@Model` resolves to `"_id"`.
-            precondition(
-                path != "_id",
-                "\(M.self): updateAll cannot change `_id`; Mongo refuses a change to a document's _id (ADR 0046)"
-            )
-            for earlier in seen {
-                precondition(
-                    !(path == earlier || path.hasPrefix(earlier + ".") || earlier.hasPrefix(path + ".")),
-                    "\(M.self): updateAll changes `\(earlier)` and `\(path)` in one call; Mongo refuses overlapping paths (ADR 0046)"
-                )
+            guard path != "_id" else { throw InvalidQuery<M>(.changesID) }
+            for earlier in seen
+            where path == earlier || path.hasPrefix(earlier + ".") || earlier.hasPrefix(path + ".") {
+                throw InvalidQuery<M>(.overlappingChanges(FieldPath(earlier), FieldPath(path)))
             }
             seen.append(path)
             switch change.kind {

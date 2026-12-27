@@ -20,14 +20,15 @@ import MongoKitten
 /// path into an array element or through an optional) compiles, and so does
 /// one to an ``EncryptedString`` field, whose random-nonce ciphertext matches
 /// nothing (ADR 0073 decision 6). A query with such a condition throws
-/// ``UnqueryableField`` when it runs, and sends nothing (ADR 0111).
+/// ``UnqueryableField`` when it runs, and sends nothing (ADR 0111). A value
+/// that does not encode as BSON makes it throw ``InvalidQuery`` (ADR 0112).
 public struct Condition<M: Model>: Sendable, CustomStringConvertible {
     /// The filter fragment this condition contributes, as Mongo reads it.
     package let document: Document
     /// Why this condition cannot run, if its KeyPath cannot be queried. A
     /// query that takes the condition carries it, and every terminal throws
     /// it before anything is sent (ADR 0111).
-    package let problem: UnqueryableField<M>?
+    package let problem: (any Error)?
 
     package init(_ document: Document) {
         self.document = document
@@ -36,7 +37,7 @@ public struct Condition<M: Model>: Sendable, CustomStringConvertible {
 
     /// A condition that cannot run. Its fragment matches no document, so
     /// even code that sent it without reading `problem` would touch nothing.
-    private init(_ problem: UnqueryableField<M>) {
+    private init(problem: any Error) {
         self.document = ["$expr": false]
         self.problem = problem
     }
@@ -60,8 +61,8 @@ public struct Condition<M: Model>: Sendable, CustomStringConvertible {
         return path.string
     }
 
-    /// The dotted BSON path of `keyPath`, or a trap: what a model's own
-    /// declarations (`indexes`, `validations`) resolve through. A debug build
+    /// The dotted BSON path of `keyPath`, or a trap: what a model's
+    /// `indexes` resolve through. A debug build
     /// prints a message naming the model first; a release build stops without
     /// one (ADR 0021).
     static func path(_ keyPath: PartialKeyPath<M>) -> String {
@@ -74,23 +75,30 @@ public struct Condition<M: Model>: Sendable, CustomStringConvertible {
 
     /// The condition `fragment` builds from the path of `keyPath`, or one
     /// that carries why there is no such path.
-    private static func at(_ keyPath: PartialKeyPath<M>, _ fragment: (String) -> Document) -> Condition {
+    private static func at(_ keyPath: PartialKeyPath<M>, _ fragment: (String) throws -> Document) -> Condition
+    {
         do {
-            return Condition(fragment(try queryPath(keyPath)))
+            return Condition(try fragment(try queryPath(keyPath)))
         } catch {
-            return Condition(error)
+            return Condition(problem: error)
         }
     }
 
-    /// `value` as BSON. Encoding failure is a programmer error, like an
-    /// unresolvable path; a value that encodes nothing is `null`.
-    static func bson(_ value: some Encodable, at path: String) -> Primitive {
+    /// `value` as BSON, or a thrown ``InvalidQuery`` when it does not encode
+    /// (ADR 0112); a value that encodes nothing is `null`.
+    static func bson(_ value: some Encodable, at path: String) throws(InvalidQuery<M>) -> Primitive {
         do {
             return try BSONEncoder().encodePrimitive(value) ?? Null()
         } catch {
-            preconditionFailure(
-                "\(M.self).\(path): the query value \(value) does not encode as BSON: \(error)")
+            throw InvalidQuery(.unencodableValue(FieldPath(path), message: "\(error)"))
         }
+    }
+
+    /// `documents` as a BSON array, for `$and` and `$or`.
+    static func array(_ documents: [Document]) -> Document {
+        var array = Document(isArray: true)
+        for document in documents { array.append(document) }
+        return array
     }
 
     /// `{path: value}` for a KeyPath and an already-encoded value.
@@ -100,12 +108,12 @@ public struct Condition<M: Model>: Sendable, CustomStringConvertible {
 
     /// `{path: value}`, encoding `value` at the path.
     static func equal(_ keyPath: PartialKeyPath<M>, _ value: some Encodable) -> Condition {
-        at(keyPath) { [$0: bson(value, at: $0)] }
+        at(keyPath) { [$0: try bson(value, at: $0)] }
     }
 
     /// `{path: {op: value}}`, encoding `value` at the path.
     static func field(_ keyPath: PartialKeyPath<M>, _ op: String, _ value: some Encodable) -> Condition {
-        at(keyPath) { [$0: [op: bson(value, at: $0)] as Document] }
+        at(keyPath) { [$0: [op: try bson(value, at: $0)] as Document] }
     }
 }
 
@@ -228,14 +236,14 @@ extension Condition {
     /// Any one of `conditions` holds. Rails analogue: `a.or(b)`
     /// (`published.where(...).or(scheduled.where(...))`).
     public static func or(_ conditions: Condition...) -> Condition {
-        if let problem = conditions.firstProblem() { return Condition(problem) }
-        return Condition(["$or": bson(conditions.map(\.document), at: "$or")])
+        if let problem = conditions.firstProblem() { return Condition(problem: problem) }
+        return Condition(["$or": array(conditions.map(\.document))])
     }
 }
 
 extension Array {
     /// The first of these conditions that cannot run, by what is wrong.
-    func firstProblem<M>() -> UnqueryableField<M>? where Element == Condition<M> {
+    func firstProblem<M>() -> (any Error)? where Element == Condition<M> {
         lazy.compactMap(\.problem).first
     }
 }

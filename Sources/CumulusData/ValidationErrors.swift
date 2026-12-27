@@ -19,6 +19,9 @@ public struct ValidationErrors<M: Model>: Sendable, Equatable {
 
     /// In insertion order.
     private(set) var entries: [Entry] = []
+    /// The first field a rule named that cannot hold an error, if any. The
+    /// write throws it once the rules have run (ADR 0112).
+    private(set) var problem: UnqueryableField<M>?
 
     init() {}
 
@@ -26,12 +29,10 @@ public struct ValidationErrors<M: Model>: Sendable, Equatable {
     public var isEmpty: Bool { entries.isEmpty }
 
     /// The messages on one field, in the order they were added; `[]` for a
-    /// field without any. Rails analogue: `errors[:title]`.
-    ///
-    /// A KeyPath that is not a stored field traps, as in every path-taking
-    /// API (ADR 0013 §2).
+    /// field without any, which includes a KeyPath that is not a stored
+    /// field. Rails analogue: `errors[:title]`.
     public subscript(_ keyPath: PartialKeyPath<M>) -> [String] {
-        let field = FieldPath(Condition<M>.path(keyPath))
+        guard let field = try? FieldPath(Condition<M>.queryPath(keyPath)) else { return [] }
         return entries.filter { $0.field == field }.map(\.message)
     }
 
@@ -48,10 +49,15 @@ public struct ValidationErrors<M: Model>: Sendable, Equatable {
     /// Adds `message` on a field, for a ``ValidationRule/custom(_:)`` rule.
     /// Rails analogue: `errors.add(:title, "must be …")`.
     ///
-    /// A KeyPath that is not a stored field traps, as in every path-taking
-    /// API (ADR 0013 §2).
+    /// With a KeyPath that is not a stored field, or one to an
+    /// ``EncryptedString``, the write throws ``UnqueryableField`` once the
+    /// rules have run, and nothing is written (ADR 0112).
     public mutating func add(_ keyPath: PartialKeyPath<M>, _ message: String) {
-        add(field: FieldPath(Condition<M>.path(keyPath)), message)
+        do {
+            add(field: FieldPath(try Condition<M>.queryPath(keyPath)), message)
+        } catch {
+            problem = problem ?? error
+        }
     }
 
     /// Adds `message` on the model as a whole. Rails analogue:

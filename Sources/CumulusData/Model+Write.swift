@@ -113,7 +113,7 @@ extension Model {
         var stamped = self
         stamped.stampTimestamps(at: write.now, creating: false)
         let reply: UpdateReply
-        let readonly = Self.readonlyFieldNames
+        let readonly = try Self.readonlyFieldNames
         if readonly.isEmpty {
             reply = try await db.mongo[Self.collection].updateEncoded(where: ["_id": id], to: stamped)
         } else {
@@ -136,14 +136,16 @@ extension Model {
         self = stamped
     }
 
-    /// The dotted field names `readonlyFields` declares, or a trap with
-    /// ``readonlyFieldsProblem``'s message for a KeyPath that is not one
-    /// (ADR 0061 §1, ADR 0062). A debug build prints the message; a release
-    /// build stops without it (ADR 0021).
+    /// The dotted field names `readonlyFields` declares, or a thrown
+    /// ``InvalidReadonlyFields`` for a KeyPath that is not one (ADR 0061 §1).
+    /// Only a model left out of `app.cumulus.models` gets that far: a
+    /// registered one stops the app at boot (ADR 0062, ADR 0112).
     static var readonlyFieldNames: [String] {
-        let resolved = resolvedReadonlyFields
-        if let problem = resolved.problem { preconditionFailure(problem) }
-        return resolved.names
+        get throws {
+            let resolved = resolvedReadonlyFields
+            if let problem = resolved.problem { throw InvalidReadonlyFields(message: problem) }
+            return resolved.names
+        }
     }
 
     /// Why `readonlyFields` cannot be honoured — the first KeyPath that is
@@ -156,7 +158,7 @@ extension Model {
 
     /// `readonlyFields` resolved in order: every field name, or the message
     /// for the first KeyPath `save` cannot leave alone.
-    private static var resolvedReadonlyFields: (names: [String], problem: String?) {
+    static var resolvedReadonlyFields: (names: [String], problem: String?) {
         var names: [String] = []
         for keyPath in readonlyFields {
             let prefix = "\(Self.self).readonlyFields: \(keyPath) is"

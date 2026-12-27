@@ -28,14 +28,14 @@ extension Query {
     /// Setting an optional field to `nil` unsets it, as `save` stores a
     /// `nil` optional. The query's filter is sent; its sort is ignored, as
     /// `count` ignores it. A query carrying `skip` or `limit` (even
-    /// `skip(0)`) traps, because `updateMany` cannot honour them and would
+    /// `skip(0)`) throws, because `updateMany` cannot honour them and would
     /// update every match; so does a change to `_id` or two changes that
-    /// overlap (`\.seo` and `\.seo.title`). A debug build prints a message
-    /// naming the model first; a release build stops without one (ADR 0021).
+    /// overlap (`\.seo` and `\.seo.title`).
     /// A blank text search returns 0 and sends nothing (ADR 0016 §3).
     ///
     /// - Throws: ``UnqueryableField`` when a condition or a change names a
-    ///   field that cannot be queried, and nothing is updated;
+    ///   field that cannot be queried, or ``InvalidQuery`` for the mistakes
+    ///   above, and nothing is updated;
     ///   ``UpdateAllFailed`` when the server refuses the update for
     ///   any document, for example a duplicate key (code 11000) — even on a
     ///   unique index `indexes` declares, since no validation ran. The update
@@ -45,10 +45,9 @@ extension Query {
     public func updateAll(_ first: FieldUpdate<M>, _ rest: FieldUpdate<M>..., on db: Database)
         async throws -> Int
     {
-        preconditionNoSkipOrLimit("updateAll")
-        // The traps and field checks come before the blank-search short circuit, so a
-        // programmer error fails on its first run whatever the search is.
-        try checkFields()
+        // The checks come before the blank-search short circuit, so a mistake
+        // fails on its first run whatever the search is.
+        try refusingSkipOrLimit(for: "updateAll").checkRunnable()
         let update = try FieldUpdate<M>.updateDocument([first] + rest)
         guard !isKnownEmpty else { return 0 }
         let reply = try await db.mongo[M.collection].updateMany(where: filter, to: update)
@@ -58,13 +57,5 @@ extension Query {
             throw UpdateAllFailed(query: self, code: refusal.code, message: refusal.message)
         }
         return reply.updatableCount
-    }
-
-    /// Traps when this query carries `skip` or `limit`, which `terminal`
-    /// cannot honour (ADR 0046 §1, §3).
-    func preconditionNoSkipOrLimit(_ terminal: String) {
-        precondition(
-            skipCount == nil && limitCount == nil,
-            "\(M.self): \(terminal) cannot honour skip or limit; remove them from the query (ADR 0046)")
     }
 }

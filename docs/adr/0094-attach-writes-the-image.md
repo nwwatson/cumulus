@@ -2,6 +2,7 @@
 
 **Status:** accepted · 2026-12-26 · extends 0069 decision 9 · amends 0061
 and 0062
+· amended by 0112 (`attach` and `purge` on a model that is not registered throw)
 
 Issue #554 (M5). Found in #450's review.
 
