@@ -1435,7 +1435,13 @@ with an error when it does not start. `docker compose logs app` then says why.
 
 Open [localhost:8080](http://localhost:8080) again. This is the production app
 with a database of its own, so it has no posts and asks you to create the first
-user again. When you have finished, stop it:
+user again.
+
+> **Note:** use Chrome for this step. In production the app's cookies need HTTPS.
+> Chrome makes an exception for `localhost` and Safari does not, so in Safari
+> every form says it has expired. On a site with HTTPS both work.
+
+When you have finished, stop it:
 
 ```bash
 docker compose down
