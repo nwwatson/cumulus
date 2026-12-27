@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The verification gate — single source of truth for "is this commit-worthy".
 # Called by /preflight, the issue-implementer agent, /implement-issue build,
-# and bin/setup. CI (.github/workflows/ci.yml) runs the guard plus the same
+# and bin/setup. CI (.github/workflows/ci.yml) runs the guard plus the first
 # four steps as separate jobs for log granularity — keep them in sync with
 # this file.
 #
@@ -24,6 +24,12 @@
 # last line says so). Plain `swift test` still skips Mongo suites cleanly.
 # Local only like the fast path: ci.yml has no equivalent.
 #
+# The fifth step is the guides (M6, #560): `bin/guides check` compiles every
+# sample the guides show, tests the site generator and builds the site. Its
+# package has its own .build, so the first run compiles the dependencies again
+# (2 min 45 s and 1.9 GB measured); a run with nothing to rebuild takes
+# seconds. Local only: ci.yml (disabled) has no equivalent.
+#
 # bin/bench-rebuild is measurement (#26), not part of this gate — it is
 # never run here. bin/check-docker is the opt-in Docker proof (#119), also
 # never run here, and bin/linux-check is the opt-in Linux build-and-test proof
@@ -35,7 +41,7 @@
 # CUMULUS_GENERATOR_BUILD=1 is set (`CUMULUS_GENERATOR_BUILD=1 swift test
 # --filter CumulusCLITests`, ~3 minutes) — skipped here and in the steps
 # below, and run instead as CI's own generator-linux/generator-macos
-# jobs, so this file's "the guard plus the same four steps" stays
+# jobs, so this file's "the guard plus the first four steps" stays
 # literally true.
 #
 # Docs-only fast path (#565, owner-approved 2026-12-17). When every path the
@@ -49,10 +55,12 @@
 # the same change. The full gate runs when CUMULUS_FULL_GATE is set to any
 # non-empty value (document it as CUMULUS_FULL_GATE=1), when origin/master
 # or the diff cannot be computed, when the diff is empty, and for any path
-# off the allowlist. The base is the merge base, and the gate never fetches
+# off the allowlist. guides/** (ADR 0098) is on the allowlist too, but a diff
+# that holds any of it still runs the fifth step: the guides' code is compiled
+# against a framework the diff does not change. The base is the merge base, and the gate never fetches
 # (a stale origin/master only makes the diff larger). The fast path is local
-# only: ci.yml (disabled) has no equivalent, so "the guard plus the same
-# four steps" still describes the full gate.
+# only: ci.yml (disabled) has no equivalent, so "the guard plus the first
+# four steps" still describes what it runs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -65,6 +73,7 @@ fi
 
 gate_changed=""
 gate_reason=""
+gate_guides=""
 docs_only() {
   if [ -n "${CUMULUS_FULL_GATE:-}" ]; then
     gate_reason="CUMULUS_FULL_GATE is set"
@@ -97,6 +106,7 @@ docs_only() {
         return 1
         ;;
       docs/* | .claude/* | CLAUDE.md | README.md) ;;
+      guides/*) gate_guides=1 ;;
       *)
         gate_reason="$path is not a docs-only path"
         return 1
@@ -186,6 +196,16 @@ mongo_skips() { # <test output file> <url>; 1 when a Mongo suite skipped or ran 
 # <<< mongo gate
 
 if docs_only; then
+  if [ -n "$gate_guides" ]; then
+    echo "== guides-only fast path (#560) =="
+    echo "Every changed path against origin/master is in guides/ or docs-only:"
+    printf '%s\n' "$gate_changed" | sed 's/^/  /'
+    echo "skipped: the framework's swift format lint, build, test, queue soak"
+    echo "hint: CUMULUS_FULL_GATE=1 bin/check runs the full gate."
+    bin/guides check
+    echo "Gate passed (guides-only fast path; the framework was not tested)."
+    exit 0
+  fi
   echo "== docs-only fast path (#565) =="
   echo "Every changed path against origin/master is docs-only:"
   printf '%s\n' "$gate_changed" | sed 's/^/  /'
@@ -243,6 +263,9 @@ elif [ "$require_mongo" = 0 ]; then
 else
   run_logged env CUMULUS_QUEUE_SOAK=1 swift test --skip-build --filter QueueSoakTests
 fi
+
+echo "== guides (#560) =="
+bin/guides check
 
 if [ "$require_mongo" = 0 ]; then
   echo "Gate passed (MongoDB not required: CUMULUS_TEST_REQUIRE_MONGO=0; Mongo suites may have skipped)."

@@ -1,0 +1,13 @@
+@template(guide: Guide)
+@layout(Layouts.Guide(title: guide.title))
+<main>
+  <h1>{ guide.title }</h1>
+  <nav aria-label="On this page">
+    <ol>
+      @for section in guide.sections {
+        <li><a href="#{ section.anchor }">{ section.title }</a></li>
+      }
+    </ol>
+  </nav>
+  { guide.body }
+</main>
