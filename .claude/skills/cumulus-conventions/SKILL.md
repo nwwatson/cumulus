@@ -566,6 +566,12 @@ private key).
   again in `static var body`; routes nobody links to (`/up`) are written
   inline in `body` only. Forgetting the `body` line makes the helper link
   to a 404 — keep the two lists adjacent.
+- Two GETs on one path (Rails: a route `constraints:` lambda on `Accept`,
+  ADR 0103): `Get("posts/:slug", ActivityPub.ObjectsController.show, accepts:
+  [.activityJSON, .ldJSON])` is chosen when `Accept` names a listed type;
+  the plain route on the path answers the rest, `*/*` and no header included.
+  Each runs only its own group's filters, and both answers get `Vary:
+  Accept`. Keep both in one table. Never branch on `Accept` in an action.
 - Member and nested writes (ADR 0057): Rails' `member { post :send_newsletter }`
   is `Member(of: adminNewsletters, post: "send_newsletter",
   Admin.NewslettersController.sendNewsletter)` — `(Request, P) -> FormOutcome`,
@@ -595,7 +601,7 @@ private key).
   cannot recover a method name (ADR 0010 §6); no helper-name column. A
   non-GET row inside `Group(formToken: .skip)` ends its filters cell with
   `formToken: .skip` (`RouteEntry.checksFormToken`, ADR 0033 decision 7),
-  then `errors: .json`, `body: 16mb` and `uploads: 10mb` where they apply
+  then `accepts: [application/ld+json]` (ADR 0103), `errors: .json`, `body: 16mb` and `uploads: 10mb` where they apply
   (ADR 0079, ADR 0081).
 - `Resources` has no `only:`: the actions are the labelled method
   references you pass, in the order `index:`, `new:`, `create:`, `show:`,

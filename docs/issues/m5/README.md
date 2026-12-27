@@ -536,7 +536,7 @@ Already folded into the facts above and into the drafts:
 - [x] #469 (42-port-outgoing-webhooks) — nwwatson/prose-swift#54; request-bin check of a signed `ping` pending the owner
 - [x] #470 (43-port-exports) — nwwatson/prose-swift#77; manual check (live row update, ZIP opens in Finder) passed, recorded on prose-swift#77
 - [x] #473 (46-port-activitypub-actor-and-inbox) — nwwatson/prose-swift#61 (phase A, merged), #63 (phase B, merged), #64 (phase C, merged); Mastodon manual check pending a public https host (#618)
-- [ ] #550 — Gap: routing cannot choose a route by request header (found by #473; interim app filter in prose-swift)
+- [x] #550 — Gap: routing cannot choose a route by request header (found by #473; interim app filter in prose-swift) — `Get(…, accepts:)`, ADR 0103
 - [x] #474 (47-port-activitypub-post-federation) — nwwatson/prose-swift#73; Mastodon manual check pending a public https host (#618)
 - [x] #563 — shrink the prose-swift test suite's Mongo footprint — nwwatson/prose-swift#66
 
