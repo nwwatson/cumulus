@@ -73,7 +73,7 @@ app, and Cumulus gains no static-export feature for it.
 - [x] [#658](https://github.com/nwwatson/cumulus/issues/658): public reading with signed-in writing splits a resource's routes, and `newPath()` then stops the development server
 - [x] [#659](https://github.com/nwwatson/cumulus/issues/659): a scaffold's generated tests fail once its routes require sign-in
 - [x] [#660](https://github.com/nwwatson/cumulus/issues/660): a layout that reads a request value crashes the generated form tests, and no test result is printed
-- [ ] [#661](https://github.com/nwwatson/cumulus/issues/661): deploying an app with an image needs storage, libvips and a secret that the generated Docker files leave out
+- [x] [#661](https://github.com/nwwatson/cumulus/issues/661): deploying an app with an image needs storage, libvips and a secret that the generated Docker files leave out
 - [x] [#662](https://github.com/nwwatson/cumulus/issues/662): a small template mistake prints several screens of compiler command, and its location is not a path
 - [x] [#663](https://github.com/nwwatson/cumulus/issues/663): nothing warns when `db prepare` has not been run, so unique indexes can be missing
 - [x] [#664](https://github.com/nwwatson/cumulus/issues/664): `cumulus dev` picks up Tailwind 3 and fails with "Failed to find 'tailwindcss'"

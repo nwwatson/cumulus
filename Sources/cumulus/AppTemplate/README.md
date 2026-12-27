@@ -286,8 +286,8 @@ restart.
 
 ## Deploy
 
-The production-shaped local run is the app image plus MongoDB on a named
-volume, nothing else:
+The production-shaped local run is the app image plus MongoDB, each with a
+named volume, nothing else:
 
 ```
 docker compose up
@@ -384,6 +384,36 @@ docker compose -f compose.yaml -f compose.override.yaml up --no-build
 
 The image does not terminate TLS or proxy; that is the host's job (a later
 milestone).
+
+### Uploads and images
+
+An app that stores uploaded files calls `app.cumulus.attachments.configure`
+in `app/config/configure.swift` with this root:
+
+```swift
+try app.cumulus.attachments.configure(root: app.directory.workingDirectory + "storage/")
+```
+
+What its deploy needs:
+
+- **A place for the files.** Nothing to do under `docker compose`: the image
+  has a `storage/` directory the app user can write, and `compose.yaml` keeps
+  it on the `app-storage` volume. On another host, mount a volume at
+  `/app/storage` that uid 1000 can write; without one, each deploy deletes the
+  uploads. Production refuses to boot when it cannot write there.
+- **`vips`, once you register image variants** (`variants:` in the call
+  above). Uncomment the `libvips-tools` line in the `Dockerfile` and rebuild
+  the image (`docker compose build`); production refuses to boot without it.
+  In development, `brew install vips` on macOS or `apt-get install
+  libvips-tools` on Ubuntu; without it, a variant shows the original image.
+- **`SECRET_KEY_BASE`,** because an upload form needs a form token (see
+  "Forms"). Uncomment its line in `compose.yaml` and set the variable in the
+  environment or in `.env`; `openssl rand -hex 64` makes one.
+
+Back up the `app-storage` volume with the database: documents refer to its
+files. `docker compose down -v` deletes both volumes. `storage/` is
+git- and docker-ignored, so files uploaded in development stay out of the
+repository and the image.
 
 ### When `db prepare` fails at start
 
