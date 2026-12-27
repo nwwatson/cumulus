@@ -72,7 +72,8 @@ Only error statuses (400 and above) get a page. A thrown redirect
 The page never shows the error's message. The error is logged exactly as
 Vapor's `ErrorMiddleware` logs it, so development reads the message in the
 log. There is no development-only debug page (Rails' `DebugExceptions`); that
-would be a feature no Prose need pulls.
+would be a feature no Prose need pulls. *(Amended by ADR 0107: a debug build
+in development shows the cause of a 500 or a 400.)*
 
 ### 4. It replaces Vapor's `ErrorMiddleware` in place
 

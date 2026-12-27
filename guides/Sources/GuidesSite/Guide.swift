@@ -19,6 +19,22 @@ struct Guide {
     /// go in `Samples/ActiveModels`.
     let module: String
     let samples: [Sample]
+    /// The blocks that are meant to fail.
+    let failing: [FailingBlock]
+    /// The links to other guides and to sections.
+    let links: [Link]
+    /// The line of `## What's next`.
+    let nextLine: Int
+
+    /// A link to another guide or to a section, and whether it is in
+    /// "What's next".
+    struct Link: Equatable {
+        let line: Int
+        /// The guide's slug; this guide's own for `#a-section`.
+        let slug: String
+        let anchor: String?
+        let isNext: Bool
+    }
 
     /// Reads one guide. `root` is the `guides/` directory.
     static func load(slug: String, root: URL) throws -> Guide {
@@ -30,18 +46,17 @@ struct Guide {
         // later blocks can add to that file.
         var samples = SampleCollector(file: file, directory: "Samples/\(module)")
         samples.visit(document)
-        var writer = GuideWriter(file: file, samples: samples)
+        var writer = GuideWriter(file: file, slug: slug, samples: samples)
         writer.visit(document)
-        let errors = (samples.errors + writer.errors).sorted { $0.line < $1.line }
-        guard errors.isEmpty else { throw GuideErrors(errors: errors) }
-        guard let title = writer.title else {
-            throw GuideErrors(errors: [
-                GuideError(file: file, line: 1, message: "a guide starts with one # heading")
-            ])
-        }
+        let shape = GuideShape.faults(in: document, file: file)
+        let errors = (samples.errors + writer.errors + shape).sorted { $0.line < $1.line }
+        // `GuideShape` has refused a guide with no title.
+        guard errors.isEmpty, let title = writer.title else { throw GuideErrors(errors: errors) }
         return Guide(
             slug: slug, title: title, sections: writer.sections, body: SafeHTML(trusted: writer.html),
-            module: module, samples: samples.files.values.sorted { $0.path < $1.path })
+            module: module, samples: samples.files.values.sorted { $0.path < $1.path },
+            failing: samples.failing.values.sorted { $0.line < $1.line }, links: writer.links,
+            nextLine: writer.sectionLine)
     }
 
     /// `active-models` → `ActiveModels`.
@@ -72,6 +87,8 @@ private struct SampleCollector: MarkupWalker {
     var files: [String: Sample] = [:]
     /// The lines each block shows, by the block's `firstLine`.
     var shown: [Int: [Int]] = [:]
+    /// The blocks that are meant to fail, by the block's `firstLine`.
+    var failing: [Int: FailingBlock] = [:]
     var errors: [GuideError] = []
 
     mutating func visitCodeBlock(_ block: CodeBlock) {
@@ -82,6 +99,11 @@ private struct SampleCollector: MarkupWalker {
         case .sample(let name):
             shown[block.firstLine] = files[name, default: Sample(path: "\(directory)/\(name)")]
                 .append(block.code, from: block.firstLine)
+        case .failing(let name, let error):
+            var sample = Sample(path: "\(directory)/\(name)")
+            shown[block.firstLine] = sample.append(block.code, from: block.firstLine)
+            failing[block.firstLine] = FailingBlock(
+                name: name, expected: error, line: block.firstLine - 1, sample: sample)
         }
     }
 }
@@ -90,14 +112,20 @@ private struct SampleCollector: MarkupWalker {
 /// refused, rather than dropped.
 private struct GuideWriter: MarkupWalker {
     let file: String
+    let slug: String
     let samples: SampleCollector
     var html = ""
     var title: String?
+    /// The `##` section being read.
+    var section: String?
+    var sectionLine = 1
     var sections: [Section] = []
+    var links: [Guide.Link] = []
     var errors: [GuideError] = []
 
-    init(file: String, samples: SampleCollector) {
+    init(file: String, slug: String, samples: SampleCollector) {
         self.file = file
+        self.slug = slug
         self.samples = samples
     }
 
@@ -127,20 +155,35 @@ private struct GuideWriter: MarkupWalker {
         if sections.contains(where: { $0.anchor == anchor }) {
             fail(heading, "two headings share #\(anchor)")
         }
+        if heading.level == 2 {
+            section = GuideShape.text(of: heading)
+            sectionLine = GuideShape.line(of: heading)
+        }
         sections.append(Section(anchor: anchor, title: heading.plainText))
         wrap("h\(heading.level)", heading, attributes: " id=\"\(Highlighter.escape(anchor))\"")
         html += "\n"
     }
 
     mutating func visitCodeBlock(_ block: CodeBlock) {
-        guard case .sample(let file) = Fence(block.language) else {
+        let shown = samples.shown[block.firstLine] ?? []
+        switch Fence(block.language) {
+        case .plain:
             html += "<pre><code>\(Highlighter.escape(block.code))</code></pre>\n"
-            return
+        case .sample(let file):
+            guard let sample = samples.files[file], !shown.isEmpty else { return }
+            html += "<figure class=\"sample\"><figcaption>\(Highlighter.escape(file))</figcaption>"
+            html += "<pre><code>\(Highlighter.html(sample, shown: shown))</code></pre></figure>\n"
+        case .failing(let file, let error):
+            guard let sample = samples.failing[block.firstLine]?.sample else { return }
+            guard !shown.isEmpty else {
+                return fail(block, "a block that is meant to fail shows its mistake")
+            }
+            html += "<figure class=\"sample failing\"><figcaption>\(Highlighter.escape(file)) "
+            html += "<strong>Does not compile</strong></figcaption>"
+            html += "<pre><code>\(Highlighter.html(sample, shown: shown))</code></pre>"
+            html += "<p class=\"error\"><code>\(Highlighter.escape("error: \(error)"))</code></p></figure>\n"
+        case .invalid: break
         }
-        guard let sample = samples.files[file], let shown = samples.shown[block.firstLine], !shown.isEmpty
-        else { return }
-        html += "<figure class=\"sample\"><figcaption>\(Highlighter.escape(file))</figcaption>"
-        html += "<pre><code>\(Highlighter.html(sample, shown: shown))</code></pre></figure>\n"
     }
 
     mutating func visitParagraph(_ paragraph: Paragraph) {
@@ -150,7 +193,13 @@ private struct GuideWriter: MarkupWalker {
     mutating func visitUnorderedList(_ list: UnorderedList) { wrap("ul", list) }
     mutating func visitOrderedList(_ list: OrderedList) { wrap("ol", list) }
     mutating func visitListItem(_ item: ListItem) { wrap("li", item) }
-    mutating func visitBlockQuote(_ quote: BlockQuote) { wrap("blockquote", quote) }
+    mutating func visitBlockQuote(_ quote: BlockQuote) {
+        guard let box = GuideBox(quote) else {
+            let labels = GuideBox.allCases.map { "**\($0.rawValue)**" }.joined(separator: ", ")
+            return fail(quote, "a block quote is a box, and starts with one of \(labels)")
+        }
+        wrap("aside", quote, attributes: " class=\"box \(box.cssClass)\"")
+    }
     mutating func visitEmphasis(_ emphasis: Emphasis) { wrap("em", emphasis) }
     mutating func visitStrong(_ strong: Strong) { wrap("strong", strong) }
     mutating func visitText(_ text: Text) { html += Highlighter.escape(text.string) }
@@ -159,6 +208,20 @@ private struct GuideWriter: MarkupWalker {
         html += "<code>\(Highlighter.escape(code.code))</code>"
     }
     mutating func visitLink(_ link: Link) {
-        wrap("a", link, attributes: " href=\"\(Highlighter.escape(link.destination ?? ""))\"")
+        let destination = link.destination ?? ""
+        let target = GuideLink(destination)
+        switch target {
+        case .external: break
+        case .guide(let other, let anchor):
+            links.append(
+                Guide.Link(
+                    line: GuideShape.line(of: link), slug: other ?? slug, anchor: anchor,
+                    isNext: section == GuideShape.end))
+        case .invalid:
+            fail(
+                link,
+                "\(destination) is not a web address, another guide (writes.md) or a section (#a-section)")
+        }
+        wrap("a", link, attributes: " href=\"\(Highlighter.escape(target.href(destination)))\"")
     }
 }

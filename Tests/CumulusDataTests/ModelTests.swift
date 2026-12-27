@@ -10,12 +10,14 @@ import Testing
 private struct Post: Model {
     var id = ObjectID()
     static var fieldKeyPaths: [PartialKeyPath<Post>] { [] }
+    static var fieldDefaults: [FieldDefault<Post>] { [] }
     static func fieldPath(_ keyPath: PartialKeyPath<Post>) -> FieldPath? { nil }
     static var readonlyFields: [PartialKeyPath<Post>] { [] }
 }
 private struct Category: Model {
     var id = ObjectID()
     static var fieldKeyPaths: [PartialKeyPath<Category>] { [] }
+    static var fieldDefaults: [FieldDefault<Category>] { [] }
     static func fieldPath(_ keyPath: PartialKeyPath<Category>) -> FieldPath? { nil }
     static var readonlyFields: [PartialKeyPath<Category>] { [] }
 }

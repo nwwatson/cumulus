@@ -14,7 +14,8 @@ public enum SecretsError: Error, Equatable, CustomStringConvertible {
     case tooShort(variable: String, bytes: Int)
 
     /// `feature` needs a key whose call was not made: `configure()` for
-    /// cookies, form tokens and `SignedMessage`, `configureEncryption()` for
+    /// cookies, form tokens, `SignedMessage` and `secrets.key(for:)`,
+    /// `configureEncryption()` for
     /// `EncryptedString`. Thrown when the feature runs (`StartFormToken`
     /// makes it a 500; signing a `SignedMessage` or encrypting and
     /// decrypting an `EncryptedString` throws it to the caller), not at boot.

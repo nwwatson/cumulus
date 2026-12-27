@@ -73,6 +73,13 @@ public struct RouteEntry: Sendable, Hashable {
     /// analogue: `rails routes` shows no body limit.
     public let bodyLimit: Int?
 
+    /// The media types, lowercased, a route declared with `Get(…, accepts:)`
+    /// is chosen for, such as `["application/activity+json"]`; empty for a
+    /// plain route (ADR 0103). Two rows may then share a method and path.
+    /// `cumulus routes` marks the row with `accepts: [<types>]`. No Rails
+    /// analogue: `rails routes` shows a lambda constraint only as a `Proc`.
+    public let accepts: [String]
+
     // `HTTPMethod` is `Equatable` but not `Hashable`; it hashes by its raw
     // value.
     public func hash(into hasher: inout Hasher) {
@@ -89,5 +96,6 @@ public struct RouteEntry: Sendable, Hashable {
         hasher.combine(uploadLimit)
         hasher.combine(errorFormat)
         hasher.combine(bodyLimit)
+        hasher.combine(accepts)
     }
 }

@@ -160,7 +160,10 @@ second session store beside Prose's.
 type. PRD §4.7's `req.identity` and `Authenticatable` are dropped.
 
 `Current.user` is set only inside `RequireAuthentication`. Reading it on a
-public page traps. No M2 public page needs it.
+public page traps. No M2 public page needs it. *(Amended by ADR 0104:
+`Current.user` is optional and reads `nil` where nobody is signed in;
+`Current.signedInUser` is the one only `RequireAuthentication` sets, and it
+keeps the trap.)*
 
 *Rejected:* a framework identity protocol. It is more magic than it's worth
 for one user type.
