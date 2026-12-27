@@ -84,7 +84,8 @@ struct MissingIndexesBootTests {
     }
 
     /// Boots an app with `models` as `app.execute()` does, and returns what
-    /// it logged at `.warning`.
+    /// it logged at `.warning` about indexes. Attachment storage's boot sweep
+    /// can warn too, when another suite's app sweeps the same directory.
     private func warnings(at environment: Environment, models: [any Model.Type]) async throws -> [String] {
         let app = try await Application.make(environment)
         let log = WarningLog()
@@ -98,7 +99,7 @@ struct MissingIndexesBootTests {
             throw error
         }
         try await app.asyncShutdown()
-        return log.lines.withLock { $0 }
+        return log.lines.withLock { $0.filter { $0.contains("missing from the database") } }
     }
 }
 
