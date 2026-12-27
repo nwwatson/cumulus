@@ -1,3 +1,4 @@
+import CumulusAssets
 import CumulusQueue
 import CumulusTestSubprocess
 import Foundation
@@ -27,6 +28,22 @@ struct DevRunnerTests {
         // user's and still rebuilds.
         #expect(FileSnapshot.changes(from: before, to: resolvedOnly) == ["Package.resolved"])
         #expect(FileSnapshot.changes(from: before, to: both) == ["Package.resolved", "app/a.swift"])
+    }
+
+    /// The wording is contract: `docs/cli/dev-output.md` records it.
+    @Test("a missing or old Tailwind is one line that says why")
+    func tailwindSkippedLines() {
+        #expect(
+            DevRunner.tailwindSkipped(because: AssetError.tailwindNotFound(path: "/usr/bin"))
+                == "tailwind: no tailwindcss binary in bin/ or on PATH; skipping CSS "
+                + "(install the standalone CLI to build app/assets/builds/tailwind.css)")
+        #expect(
+            DevRunner.tailwindSkipped(
+                because: AssetError.tailwindTooOld(version: "3.4.19", binary: "/opt/bin/tailwindcss"))
+                == "tailwind: /opt/bin/tailwindcss is Tailwind 3.4.19, but "
+                + "app/assets/tailwind/application.css needs Tailwind 4 or later — download the "
+                + "standalone CLI from https://github.com/tailwindlabs/tailwindcss/releases and save it "
+                + "as bin/tailwindcss, which is used before PATH; skipping CSS")
     }
 
     @Test("shutdown during the build ends the loop without launching")
