@@ -3,6 +3,8 @@
 // Source: https://html.spec.whatwg.org/entities.json, retrieved 2026-12-04,
 // vendored at Tests/CumulusViewTests/Sanitizer/Fixtures/whatwg/entities.json
 // sha256 d741d877ac77c4194c4ad526b5b4a19aef8dfe411ab840a466891cdbb9f362e6, 2231 entries.
+// Copyright © WHATWG (Apple, Google, Mozilla, Microsoft). BSD 3-Clause; the
+// license text is in THIRD_PARTY_NOTICES.md.
 // Generator: tools/sanitizer/generate-entities (see its header for the
 // command and for why this is a string, not a dictionary literal).
 
