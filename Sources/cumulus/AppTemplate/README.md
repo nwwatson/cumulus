@@ -22,6 +22,22 @@ connect to `CUMULUS_TEST_MONGO_URL`, else
 `mongodb://localhost:27017/__DATABASE_NAME___test` — never `MONGO_URL` — so
 `swift test` needs a reachable server too.
 
+## Generators
+
+`cumulus g` writes models, controllers, pages and their tests, then prints
+the lines to add by hand:
+
+| Command | Writes |
+| --- | --- |
+| `cumulus g scaffold Post title body:text` | a model with its controller, routes, pages and tests |
+| `cumulus g model Tag name:string:unique` | a model |
+| `cumulus g controller Reports index` | a read-only controller, its routes, pages and tests |
+| `cumulus g auth` | sign-in, sign-out and first-user setup |
+| `cumulus g job SendNewsletter newsletter:references` | a background job and its test |
+| `cumulus g mailer Subscriber welcome` | a mailer, its templates and its test |
+
+`cumulus g <generator> --help` lists the field types and options.
+
 ## Database indexes
 
 Declare a model's indexes on the model (`static var indexes` in
@@ -29,7 +45,7 @@ Declare a model's indexes on the model (`static var indexes` in
 `app/config/configure.swift`, then create them:
 
 ```
-"$(cd <cumulus> && swift build --show-bin-path)/cumulus" db prepare
+cumulus db prepare
 ```
 
 or, with the app's own binary:
@@ -56,7 +72,7 @@ The development data set is one function, `seeds(_:_:)` in
 natural key, then run it:
 
 ```
-"$(cd <cumulus> && swift build --show-bin-path)/cumulus" db seed
+cumulus db seed
 ```
 
 or, with the app's own binary:
@@ -80,7 +96,7 @@ data, so `db seed` refuses a production environment and exits 1 unless
 Print the route table, one line per route in registration order:
 
 ```
-"$(cd <cumulus> && swift build --show-bin-path)/cumulus" routes
+cumulus routes
 ```
 
 or, with the app's own binary:
@@ -164,17 +180,18 @@ Tests keep the check on: load the page into a `TestBrowser`
 
 ## Run
 
-The `cumulus` binary is not installed on `PATH` in M0; run `cumulus dev`
-out of a Cumulus checkout, from this directory, either way:
+From this directory:
 
 ```
-"$(cd <cumulus> && swift build --show-bin-path)/cumulus" dev
-swift run --package-path <cumulus> cumulus dev "$PWD"
+cumulus dev
 ```
 
-Pass the app directory as an absolute path (`"$PWD"`) with
-`swift run --package-path`: a relative one is resolved against whatever
-working directory the CLI ends up in, not necessarily this one.
+If the shell does not find `cumulus`, install it from a Cumulus checkout:
+
+```
+git clone https://github.com/nwwatson/cumulus.git
+cumulus/bin/install
+```
 
 Then open http://localhost:8080.
 
