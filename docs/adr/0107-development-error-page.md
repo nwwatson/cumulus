@@ -18,7 +18,7 @@ pulled a debug page. The guides pull M6, and this is one.
 MissingAuthor: post 42 has no author
 
 GET /posts/42
-app/controllers/PostsController.swift:18
+App/PostsController.swift:18
 
 The full log entry is in the terminal running the app.
 This page appears only in development. Visitors see public/500.html.
@@ -37,7 +37,8 @@ No app code changes: `app.cumulus.errorPages(in:)` serves it.
   does.
 - **What:** the status, the error's type and text, the request's method and
   URL, and the file and line when the error carries them. Vapor's `Abort`
-  does; a plain Swift error does not, and the page then leaves the line out.
+  does, as module and file name; a plain Swift error does not, and the page
+  then leaves the line out.
   Everything is HTML-escaped.
 - A client that ranks JSON above HTML gets the JSON body as before. The log
   entry is unchanged.
