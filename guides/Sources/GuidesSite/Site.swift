@@ -22,9 +22,51 @@ public struct Site {
                 errors += error.errors
             }
         }
+        if errors.isEmpty { errors = Self.linkFaults(in: guides) }
         guard errors.isEmpty else { throw GuideErrors(errors: errors) }
         self.root = root
         self.guides = guides
+    }
+
+    /// Links that lead nowhere, and a "What's next" that does not name two or
+    /// three guides. While there are fewer than three, it names those there are.
+    private static func linkFaults(in guides: [Guide]) -> [GuideError] {
+        var errors: [GuideError] = []
+        for guide in guides {
+            func fail(_ line: Int, _ message: String) {
+                errors.append(GuideError(file: "source/\(guide.slug).md", line: line, message: message))
+            }
+            for link in guide.links {
+                guard let target = guides.first(where: { $0.slug == link.slug }) else {
+                    fail(link.line, "there is no guide \(link.slug).md")
+                    continue
+                }
+                if let anchor = link.anchor, !target.sections.contains(where: { $0.anchor == anchor }) {
+                    fail(link.line, "\(link.slug).md has no section #\(anchor)")
+                }
+            }
+            let next = Set(guide.links.filter(\.isNext).map(\.slug)).subtracting([guide.slug])
+            let least = min(2, guides.count - 1)
+            if !(least...3).contains(next.count) {
+                let wanted = least == 2 ? "two or three" : least == 1 ? "the other" : "at most three"
+                fail(
+                    guide.nextLine,
+                    "\"\(GuideShape.end)\" links to \(wanted) guide\(least == 1 ? "" : "s"), not \(next.count)"
+                )
+            }
+        }
+        return errors
+    }
+
+    /// Compiles every block that is meant to fail, with the products of a
+    /// built package (`swift build --show-bin-path`). Returns how many there
+    /// are. Throws `GuideErrors` for those that compile or give another error.
+    public func checkFailing(bin: URL) throws -> Int {
+        let products = BuildProducts(bin: bin, build: root.appendingPathComponent(".build"))
+        let check = FailingBlockCheck(root: root, products: products)
+        let errors = try guides.flatMap { try check.faults(in: $0) }
+        guard errors.isEmpty else { throw GuideErrors(errors: errors) }
+        return guides.map(\.failing.count).reduce(0, +)
     }
 
     /// Writes the site to `output`: plain files with relative links, so it
