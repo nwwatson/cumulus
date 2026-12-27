@@ -59,3 +59,7 @@ command-line tool, run as a child process; no library is linked.
 - **Deploy image:** add `libvips-tools` to the runtime stage
   (`apt-get install -y --no-install-recommends libvips-tools` on `ubuntu:noble`, about 240 MB).
   Outside development and testing an app with a variant set refuses to boot without it.
+
+## License
+
+Cumulus is released under the [MIT License](LICENSE).
