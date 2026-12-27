@@ -10,15 +10,14 @@ admin and M5. Prose has exactly four streams, each fed from a job:
 | Stream | Page that subscribes | Broadcasts |
 |---|---|---|
 | `membership_tiers` | `admin/membership_tiers/index.html.erb:4` | two `replace`s per tier sync (`sync_membership_tier_job.rb:29-42`) — draft 31 |
-| `chat_<id>` | `admin/posts/_editor_panel.html.erb:90`, `admin/ai/conversations/show.html.erb:1` | `append` a placeholder, `append` each text chunk as raw `html:`, then `replace` (`ai_response_job.rb:12,32-36,43,50`) — draft 39 |
+| `chat_<id>` | `admin/posts/_editor_panel.html.erb:90`, `admin/ai/conversations/show.html.erb:1` | `append` a placeholder, `append` each text chunk, then `replace` (`ai_response_job.rb:12,32-36,43,50`) — draft 39 |
 | `post_<id>_ai_image` | `admin/posts/_featured_image_modal.html.erb:1` | `replace` with the preview or the error (`generate_featured_image_job.rb:16,23`) — draft 40 |
 | `exports` | `admin/exports/index.html.erb:2` | `replace` the export row (`export_job.rb:23-28`) — draft 43 |
 
 Transport in Prose: Action Cable with `solid_cable` in production, which
 polls a database table every 0.1 s and keeps messages a day
 (`cable.yml:11-17`); `@rails/actioncable` is pinned (`importmap.rb:5`).
-There is no `app/channels/`, so no connection authentication: the only
-guard is turbo-rails' signed stream name.
+Subscriptions use turbo-rails' signed stream names.
 
 What Cumulus has:
 - `TurboStream` (ADR 0063) is `Sendable` with `append` and `replace`, but
@@ -54,7 +53,7 @@ enum Streams {
 try await job.application.cumulus.streams.broadcast(
     to: Streams.exports, .replace("export_\(export.id.hexString)", ExportRow(export: export)))
 
-// AiResponseJob: one chunk, escaped as text (owner decision 2, fixed: Prose appends raw HTML)
+// AiResponseJob: one chunk, escaped as text (owner decision 2)
 try await job.application.cumulus.streams.broadcast(
     to: Streams.chat(chat.id), .append("ai-streaming-content-\(chat.id.hexString)", TextChunk(delta)))
 ```
@@ -85,14 +84,12 @@ The ADR must decide:
    `button_to` (`admin/exports/_export.html.erb:23`). With no form token
    in the context it relies on Turbo's `X-CSRF-Token` from the page's meta
    tag. Confirm that, and test it.
-6. **Subscribing is authorised.** Prose relies on a signed stream name
-   alone. Decide: a `SignedMessage` stream name (ADR 0041), plus the
+6. **Subscribing is authorised.** Decide: a `SignedMessage` stream name (ADR 0041), plus the
    subscribe route inside the admin group so the session cookie is
    checked. A non-admin must get no stream.
 7. **Actions and text.** Prose broadcasts `append` and `replace` only. A
-   text chunk needs an escaped-text template, not raw HTML (Prose's raw
-   chunk is a defect the owner decided to fix, owner decision 2,
-   2026-12-15).
+   text chunk needs an escaped-text template, not raw HTML (owner
+   decision 2, 2026-12-15).
 8. **Delivery guarantees.** Order per stream; what a late subscriber
    misses (Prose: everything before it joined); back-pressure on a slow
    client; message retention if polling.

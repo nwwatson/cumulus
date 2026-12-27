@@ -308,7 +308,7 @@ Prose also has the first two.
 | Resuming the session on public pages | M3: app code, ADR 0041 decisions 5 and 6 |
 | Magic-link sessions | M3: ADR 0041 decision 2 |
 | Passkeys, API tokens, `require_admin` sections | fenced to M5 |
-| Password reset, rate limiting | not in Prose; no milestone |
+| Password reset, rate limiting | no milestone |
 
 ## Evidence
 

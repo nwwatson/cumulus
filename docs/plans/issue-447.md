@@ -494,7 +494,7 @@ Paths are in `prose-swift-447` unless they start with `cumulus:`.
    extension Routes {
        /// `GET /admin/settings/edit`, `PATCH` and `PUT /admin/settings`.
        /// Rails analogue: `resource :settings, only: [:edit, :update]`.
-       /// Admin-only (owner decision 2, 2026-12-15), unlike Prose.
+       /// Admin-only (owner decision 2, 2026-12-15).
        /// Multipart for the default OG image.
        static let adminSettings = Resource(
            "settings", in: admin, edit: Admin.SettingsController.edit,

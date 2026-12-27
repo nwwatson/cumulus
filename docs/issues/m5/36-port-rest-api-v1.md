@@ -43,15 +43,10 @@ Prose's behaviour (`routes.rb:6-20`, `app/controllers/api/v1/`):
   `file`, or base64 `data` + `filename`; neither is 422; 201 with `url`,
   `filename`, `content_type`, `byte_size`).
 
-**Owner decision 2, checked against the code.** The ledger lists the API
-under paywall leaks and missing role checks. Every token belongs to a
-`User`, and staff bypass the paywall (`membership_access.rb:8`), so the
-API shows paid bodies only to people who can already read them. And the
-web admin also lets a writer edit or delete any post
-(`admin/posts_controller.rb:63-64`). So the API is not weaker than the
-admin today; the fix is to make both use one rule. The owner decided to
-fix Prose's defects (owner decision 2, 2026-12-15), so the API applies
-exactly the admin's post rule, in shared code: whatever the admin allows
+**Owner decision 2.** Every token belongs to a `User`, and staff read
+every post (`membership_access.rb:8`), so the API shows paid bodies only
+to people who can already read them. The API applies exactly the admin's
+post rule (owner decision 2, 2026-12-15), in shared code: whatever the admin allows
 a writer, the API allows, and no more. The owner set that rule on
 2026-12-15: **writers edit only their own posts**. It is built once in draft
 57 as `Post.editable(by:)`.
@@ -75,8 +70,7 @@ func create(_ req: Request) async throws -> JSONOutcome {      // names from dra
 `ActionController::API`, `rate_limit`, `rescue_from`. Divergences:
 - Posts are found by ObjectID hex or slug (no numeric ids in Mongo).
 - Markdown goes through cmark-gfm (already in prose-swift) and then the
-  post sanitizer, the one path to a stored body (`Post+Sanitizer.swift:9-11`);
-  Prose stores the unsafe render and relies on Action Text at display.
+  post sanitizer, the one path to a stored body (`Post+Sanitizer.swift:9-11`).
 - Publishing through the API enqueues the new-post mail exactly as the
   admin does.
 

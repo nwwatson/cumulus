@@ -49,8 +49,7 @@ the dormant feature is ported as below. A reply button would be new UI,
 not Prose's, and is not proposed here.
 
 **Prose defects, fixed (owner decision 2, 2026-12-15):**
-- The trigger is `after_create_commit`, so a pending (unapproved) reply
-  would be mailed before moderation. The port mails only an approved
+- The port mails only an approved
   reply: at create when approved, else when the admin approves it.
 - The broken GET link. The port follows prose-swift's unsubscribe
   pattern (`app/config/routes.swift:37-42`): GET shows a confirmation

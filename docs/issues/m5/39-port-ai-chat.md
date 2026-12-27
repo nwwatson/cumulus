@@ -51,13 +51,7 @@ Prose's behaviour:
   Claude key is blank (`concerns/ai/configurable.rb:11-15`). Any signed-in
   admin user, writers included, may chat (`admin/ai/base_controller.rb`).
 
-**Prose defects (owner decision 2):**
-- **Raw-HTML chunks** (`ai_response_job.rb:32-36`): chunks are broadcast
-  with `html:`, so model output is parsed as markup inside the admin page
-  before `streaming_markdown_controller.js` reads `textContent`. Model
-  output can carry text from the post or a pasted prompt, so this is an
-  injection path into an authenticated page. The port fixes it (owner
-  decision 2, 2026-12-15).
+**Prose defect (owner decision 2):**
 - **Clear conversation** (`ai_chat_controller.js:75-83`) creates a new
   chat, then `Turbo.visit`s the standalone page, where
   `find_or_create_by!` (`chat.rb:12`, no ordering) returns the oldest chat

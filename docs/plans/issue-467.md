@@ -56,12 +56,8 @@ the routes redirect to settings.
 - **Routes** `config/routes.rb:101-103`: `POST
   /admin/posts/:slug/ai/featured_image` (`create`) and `POST
   …/ai/featured_image/suggest_prompt`.
-- **Who:** `Admin::Ai::BaseController` (`base_controller.rb:3-8`) extends
-  `Admin::BaseController`, whose only gate is `require_authentication`
-  (`admin/base_controller.rb:5`). There is no `require_admin`: every
-  signed-in user, writers included, reaches both routes, for any post
-  (`Admin::PostScoped#set_post`, `post_scoped.rb:11-13`, is a bare
-  `find_by!(slug:)`).
+- **Who:** writers use both routes. The port limits them to posts they may
+  edit (#483).
 - **Guard** `concerns/ai/configurable.rb:11-24`: `require_ai_configured`
   (Claude key) runs first, then `require_image_ai_configured` (Claude key
   and the image provider's key, `site_setting/ai_configuration.rb:33-41`).
@@ -202,8 +198,8 @@ following what #466 did for the chat models (`app/config/AIModels.swift`):
 as Prose's `image_model` is. No environment variable for the model.
 
 **D3. "Admin-only" (criterion 2) means the admin area, writers included.**
-Criterion 1 requires writers to reach the routes on their own posts, Prose
-has no `require_admin` here, and #466 took the same reading
+Criterion 1 requires writers to reach the routes on their own posts,
+and #466 took the same reading
 (`app/config/routes.swift:171-176`). The routes sit under
 `RequireAuthentication` and `LoadAdminLayout`, **not** under
 `RequireAdmin`. A writer on another writer's post gets 404 from

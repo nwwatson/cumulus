@@ -88,7 +88,7 @@ try verifier.verify(publicKeyPEM: actor.publicKeyPEM, now: .now)   // PKCS#1 v1.
 A straight port of Prose's hand-written ActivityPub (no gem). `Accept`
 negotiation on `/posts/:slug` happens inside `PostsController.show`
 unless Cumulus routing can match on a header. Remote keys under 2048 bits
-are refused (Prose accepted any size). The inbox rate limit is draft
+are refused. The inbox rate limit is draft
 12's; if 12 ships none, that is a gap filed before this port.
 
 ## Acceptance Criteria

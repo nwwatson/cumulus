@@ -3,13 +3,9 @@
 ## Understanding
 
 Prose has two roles, `admin` and `writer`
-(`prose-rails/app/models/user.rb:9`), but its admin finds a post by slug
-alone (`prose-rails/app/controllers/admin/posts_controller.rb:63-65`,
-`set_post`; the same in `app/controllers/concerns/admin/post_scoped.rb`,
-which the versions controller includes). So any writer can edit, publish or
-delete any post. prose-swift ported that faithfully. The owner decided on
-2026-12-15 that this is a defect: **writers change only their own posts;
-admins change every post.**
+(`prose-rails/app/models/user.rb:9`). The owner decided on 2026-12-15 what
+each may change in the port: **writers change only their own posts; admins
+change every post.** prose-swift has no such rule yet.
 
 The issue asks for that rule to be written once, as a named query scope on
 `Post`, and used by every admin action that looks a post up to change it or

@@ -18,7 +18,7 @@ admin and in M5. Prose has four, each sent from a job and each one-way:
 | Stream | Subscribing page | Broadcasts | Port |
 |---|---|---|---|
 | `membership_tiers` | `admin/membership_tiers/index.html.erb:3-5`, only while a tier is unsynced | two `replace`s per sync (`sync_membership_tier_job.rb:29-42`) | #458 |
-| `chat_<id>` | `admin/posts/_editor_panel.html.erb:89-91`, `admin/ai/conversations/show.html.erb:1` | `append` a placeholder (`ai_response_job.rb:12-17`), `append` each chunk as raw `html:` (`:32-36`), `replace` with the stored message (`:43-48`) or an error box (`:50-54`) | #466 |
+| `chat_<id>` | `admin/posts/_editor_panel.html.erb:89-91`, `admin/ai/conversations/show.html.erb:1` | `append` a placeholder (`ai_response_job.rb:12-17`), `append` each chunk (`:32-36`), `replace` with the stored message (`:43-48`) or an error box (`:50-54`) | #466 |
 | `post_<id>_ai_image` | `admin/posts/_featured_image_modal.html.erb:1` | `replace` with the preview or the error (`generate_featured_image_job.rb:16-21,23-28`) | #467 |
 | `exports` | `admin/exports/index.html.erb:2` | `replace` the row, at start and at end (`export_job.rb:7-8,17,22-28`) | #470 |
 
@@ -31,19 +31,15 @@ Surveyed in `prose-rails` on 2026-12-15.
   (`config/cable.yml:11-17`). Development uses the `async` adapter, which is
   in-process only (`cable.yml:1-6`, whose comment says a console broadcast
   does not reach the browser).
-- **No connection authentication.** There is no `app/channels/`. The only
-  guard is turbo-rails' signed stream name in `turbo_stream_from`. Any
-  browser holding the signed name can subscribe, signed in or not.
-- **Who sees which page.** `Admin::BaseController` requires only a
-  signed-in user (`admin/base_controller.rb:5`), so writers reach the post
-  editor and its AI chat. `Admin::ExportsController` adds `require_admin`
-  (`exports_controller.rb:3`). Membership tiers become admin-only by owner
-  decision 2.
-- **Raw chunks.** Each AI chunk is appended with `html: chunk.content`
-  (`ai_response_job.rb:32-36`) into a hidden span whose text a Stimulus
-  controller renders as Markdown (`admin/ai/messages/_assistant_streaming.html.erb:4-10`).
-  LLM output is therefore parsed as HTML. The owner decided to fix this
-  (owner decision 2, 2026-12-15).
+- **Signed names.** `turbo_stream_from` signs the stream name.
+- **Who sees which page in the port.** Writers use the post editor and its
+  AI chat. Exports are admin-only, and membership tiers become admin-only by
+  owner decision 2.
+- **Chunks.** Each AI chunk is appended (`ai_response_job.rb:32-36`) into a
+  hidden span whose text a Stimulus controller renders as Markdown
+  (`admin/ai/messages/_assistant_streaming.html.erb:4-10`). LLM output must
+  not be parsed as HTML, so the port escapes it (owner decision 2,
+  2026-12-15).
 - **A form in broadcast markup.** The export row has a `button_to` delete
   (`admin/exports/_export.html.erb:23-25`). A broadcast partial has no
   request, so Rails renders it with no per-session token.
@@ -131,7 +127,7 @@ import CumulusCore
 extension Routes {
     /// `GET /admin/streams?s=<signed names>`: the page's server-sent event
     /// stream. Rails analogue: the Action Cable mount and
-    /// `Turbo::StreamsChannel`, which Prose never authenticates.
+    /// `Turbo::StreamsChannel`.
     static let adminStreams = Broadcasts("streams", in: admin)
 }
 
@@ -440,7 +436,7 @@ goes to every subscriber of the stream, and each has a different token.
   sign.
 
 *Rejected:*
-- The signed name alone, as Prose does: any browser holding a page's HTML
+- The signed name alone: any browser holding a page's HTML
   could listen signed out.
 - The filter alone: any signed-in writer could subscribe to `exports` or to
   another writer's chat by typing the name.
@@ -459,8 +455,7 @@ chunk stream adds one factory to `TurboStream`:
 ```swift
 extension TurboStream {
     /// Appends `text`, HTML-escaped, to the element whose id is `target`.
-    /// For streamed text such as AI chunks. Rails has no counterpart;
-    /// Prose's `html:` chunk is the defect this replaces.
+    /// For streamed text such as AI chunks. Rails has no counterpart.
     public static func append(_ target: String, text: String) -> TurboStream
 }
 ```

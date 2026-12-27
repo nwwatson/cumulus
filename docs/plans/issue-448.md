@@ -207,7 +207,7 @@ the cumulus worktree.
 - One embedded document `email` instead of 14 columns; flat form field
   names (ADR 0027).
 - The header logo must be a JPEG, PNG, GIF or WebP by its bytes (ADR 0069
-  decision 8); Prose accepts any file. The file input's `accept` lists
+  decision 8). The file input's `accept` lists
   the four types instead of `image/*`.
 - The colour picker has no name and copies into the text field (the
   port's existing `color_field_controller.js`, as on the label form),

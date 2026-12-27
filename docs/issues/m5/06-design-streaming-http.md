@@ -113,5 +113,5 @@ files) carries the tests.
   broadcasts use SSE).
 - MCP's streamable HTTP transport (draft 37): Prose answers it whole.
 - Non-streaming AI calls and image generation (drafts 39, 40).
-- Prose's raw-HTML chunk append, a Prose defect the owner decided to fix
-  (owner decision 2, 2026-12-15), handled in drafts 03 and 39.
+- Escaping streamed chunks (owner decision 2, 2026-12-15), handled in
+  drafts 03 and 39.

@@ -1,5 +1,5 @@
 ---
-title: "Port: post visibility and the paywall — choose it in the admin, gate the page for members and staff, and stop the RSS and search leaks"
+title: "Port: post visibility and the paywall — choose it in the admin, gate the page for members and staff, and apply it to the RSS feed and search"
 labels: [complexity:high, area:port, kind:feature]
 depends_on: []
 ---
@@ -30,21 +30,13 @@ Prose's behaviour:
 - **Admin:** a visibility select with help text in the settings
   (`admin/posts/_settings_fields.html.erb:57-63`); `:visibility` permitted
   (`admin/posts_controller.rb:72`).
-- **Leaks** (ledger, owner decision 2): RSS `content:encoded` is
-  `post.content` for every post (`feeds/index.xml.builder:17`), and so are
-  the REST API, MCP `get_post` and the JSON and Markdown exports
-  (`exports/json_exporter.rb:96`, `markdown_exporter.rb:51`). Only
-  ActivityPub checks (`activity_pub/article_serializer.rb:32`). One more,
-  not in the ledger: search snippets are cut from the whole body
-  (`post/searchable.rb:17-32`), so a search shows 32 words from anywhere in
-  a paid post; the port copies that (`helpers/SearchSnippets.swift:38`).
 
-The owner decided to fix the paywall leaks (owner decision 2,
-2026-12-15). This draft fixes the
-two leak sites it owns (RSS, search snippets). The others are fixed where
-they are ported: REST API (36), MCP `get_post` (37), exports (43) — each
+The port applies one visibility rule everywhere a body is served (owner
+decision 2, 2026-12-15). This draft owns two of those places: the RSS feed
+and search snippets (`helpers/SearchSnippets.swift:38`). The others are
+covered where they are ported: REST API (36), MCP `get_post` (37), exports (43) — each
 of those drafts must carry a "gated body is not served to a reader who
-can't view it" criterion. ActivityPub (47) keeps Prose's check.
+can't view it" criterion. ActivityPub is draft 47.
 
 ## App-developer API
 App code (prose-swift):
@@ -67,7 +59,7 @@ extension Current { static let viewer = RequestLocal<Viewer>() }   // set by Res
 ## Rails analogue / deliberate divergence
 `Post::Accessible` and `MembershipAccess`, with one `Viewer` value built
 once per request (the session is already resumed in `ResumeIdentity.swift:22`).
-Divergences, all leak fixes: the feed and search snippets.
+Divergences: the feed and search snippets.
 `paid_member?` is false for everyone until draft 32 adds memberships and
 sets `Viewer.isPaidMember`; until then a paid post is readable by staff
 only, and the paywall shows no upgrade link (payments are not configured).
@@ -107,6 +99,6 @@ prose-swift `AppTests` against a real Mongo: `PostsControllerTests`,
 
 ## Out of scope
 - Memberships, `paid_member?` and the upgrade link (31, 32).
-- The REST API, MCP and export leak fixes (36, 37, 43).
+- Visibility in the REST API, MCP and exports (36, 37, 43).
 - Gating comments or loves by visibility: Prose doesn't.
 - Hiding gated posts from listings, the sitemap or search results.

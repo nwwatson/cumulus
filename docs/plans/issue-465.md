@@ -1007,7 +1007,7 @@ The interleaving arm of step 8.5.
   MongoKitten call in the app to get around it.
 - Passkeys for subscribers or readers; passwordless account creation;
   conditional UI (autofill); attestation trust (only `none` is
-  accepted, as the library allows); rate limiting (Prose has none).
+  accepted, as the library allows); rate limiting.
 - Renaming a passkey, showing the authenticator model (AAGUID), backup
   state, or transports. Prose has none of them.
 - Requiring user verification. Prose does not; the library default
@@ -1071,7 +1071,7 @@ The interleaving arm of step 8.5.
   tests, so keep the parser to scheme, host and port and compare the
   rebuilt string with the input.
 - **Unauthenticated writes.** `options` stores a document per request;
-  the sweep bounds it and there is no rate limit, as in Prose.
+  the sweep bounds it and there is no rate limit.
 - **`Closes #465` is on the cumulus PR**, the port in another
   repository: merge order matters.
 

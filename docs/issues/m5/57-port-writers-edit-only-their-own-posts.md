@@ -8,12 +8,10 @@ M5, track B. Owner decision 2 (2026-12-15), "fix the defects", plus the
 owner's answer the same day: **writers only edit their own posts.**
 
 Prose has two roles, `admin` and `writer` (`prose-rails/app/models/user.rb:9`).
-Its admin finds a post by slug alone
-(`app/controllers/admin/posts_controller.rb:63-64`, `set_post`). So a
-writer can edit, publish or delete any post, and so can any API token or
-MCP client, because every token belongs to a user.
+The port adds an ownership rule for writers. It covers API tokens and MCP
+clients too, because every token belongs to a user.
 
-prose-swift ports this as Prose has it (`origin/master`):
+prose-swift before this issue (`origin/master`):
 - `User.Role` is `admin` or `writer` (`app/models/User.swift:40-41`).
 - `Post.authorID` is the author's identity (`Post.swift:39`, indexed at
   :73).
@@ -21,7 +19,7 @@ prose-swift ports this as Prose has it (`origin/master`):
   and `destroy` (`AdminPostsController.swift:83,93,116`).
 - `index` lists every post (:41).
 
-The same unscoped lookup reaches every page nested under a post:
+The rule reaches every page nested under a post:
 - versions, with "Save version", the diff and restore
   (`admin_posts_routes.swift`, ADR 0064);
 - autosave (#403).

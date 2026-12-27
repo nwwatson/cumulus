@@ -40,8 +40,8 @@ read at their tags through the GitHub API: stripe-ruby `v19.6.2`
     first `t` must parse with `Integer()`. Every `v1` item is a candidate
     signature. Other keys are ignored (`webhook.rb:104-109`).
   - The candidate list must not be empty (`:131`).
-  - **The secret must not be empty** (`:138-144`). Prose's Stripe endpoint
-    therefore already fails closed when no secret is configured.
+  - **The secret must not be empty** (`:138-144`), so the gem fails
+    closed when no secret is configured.
   - The expected signature is the lowercase hex of
     `HMAC-SHA256(secret, "#{t}.#{payload}")`. The key is the whole secret
     string, `whsec_` prefix included (`:84-86`).
@@ -56,17 +56,14 @@ read at their tags through the GitHub API: stripe-ruby `v19.6.2`
 **SendGrid** (`app/controllers/webhooks/sendgrid_controller.rb:3-33`):
 
 - A `before_action` reads `ENV["SENDGRID_WEBHOOK_VERIFICATION_KEY"]`.
-  **When it is blank, the action returns without checking anything, and
-  every request is accepted** (`:16-17`).
-- Otherwise the key is base64-decoded and parsed as DER
+- The key is base64-decoded and parsed as DER
   (`OpenSSL::PKey::EC.new`, `eventwebhook.rb:12-15`). The headers are
   `X-Twilio-Email-Event-Webhook-Signature` and `…-Timestamp`.
 - The gem hashes `"#{timestamp}#{payload}"` with SHA-256 and checks the
   base64-decoded DER signature with `dsa_verify_asn1`. Any exception becomes
   `false` (`eventwebhook.rb:22-30`). A failure, or any exception, is
   answered 401 (`sendgrid_controller.rb:27-32`).
-- **The timestamp's age is never checked**, either by the gem or by the
-  controller.
+- The gem does not check the timestamp's age.
 - The accepted events then:
   - set `opened_at` and add 1 to `open_count` on `open`;
   - set `clicked_at` on `click`;
@@ -287,8 +284,7 @@ extension Request {
   - The parts that go wrong are the security parts, not the arithmetic:
     a constant-time compare, malformed input refused and never a 500 or a
     trap, a refusal whose reason the caller cannot read, failing closed,
-    and logs without secrets. Prose got one of these wrong in app code
-    (the SendGrid fail-open).
+    and logs without secrets.
   - These are exactly the rules that should be written and tested once
     against vectors from the gems, not again in each port.
   - The cost is one file of roughly 150 lines in CumulusCore, built on
@@ -389,8 +385,7 @@ extension Request {
 
 - An unconfigured value (a nil or blank secret or key) refuses **every**
   request with `.notConfigured`, before the headers are read. This is the
-  owner's decision 2 (fix Prose's SendGrid fail-open), recorded, not chosen
-  here. For Stripe it is what the gem already does (`webhook.rb:138`).
+  owner's decision 2, recorded, not chosen here. For Stripe it is what the gem already does (`webhook.rb:138`).
 - **Logged once at boot** by the app's `configureWebhooks`, as a warning
   naming the variable. Each refused request also logs its own line
   (decision 7), so a misconfigured production log shows one line per
@@ -584,7 +579,7 @@ these ways:
   `construct_from` to build one dynamically.
 - **The failure modes are fixed in one typed place.** Each refusal is a
   `Cause` and a status, not a string message from a blanket `rescue`.
-- **It fails closed** when unconfigured (the SendGrid fix).
+- **It fails closed** when unconfigured, for both providers.
 - **The Stripe window is symmetric.** A future timestamp is refused too.
 - **A bad SendGrid key refuses boot**, where Prose failed per request.
 
@@ -593,8 +588,7 @@ these ways:
 - **App code only, in prose-swift.** Defensible, and the issue offered it.
   It was rejected because the dangerous parts (fail-closed, constant time,
   never a 500, quiet refusals, log hygiene) would be written twice, without
-  the framework's tests, by the same process that produced Prose's
-  fail-open.
+  the framework's tests.
 - **A public `WebhookScheme` protocol or a generic
   HMAC-over-timestamped-payload builder.** More magic than it's worth: two
   providers do not make a plug-in system, and a generic builder invites
@@ -643,7 +637,7 @@ these ways:
 - Signing outgoing webhooks (`X-Prose-Signature`, #469).
 - What the events do (#460, #468), and `StripeEvent` and `SendGridEvent`
   decoding.
-- Rate limiting the webhook routes (Prose has none).
+- Rate limiting the webhook routes.
 - ActivityPub HTTP Signatures (#473).
 - IP allow-listing (Stripe recommends it). That is a deploy concern for
   #477, not app code.

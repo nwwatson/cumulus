@@ -49,9 +49,7 @@ Prose's behaviour:
 **Prose defects, fixed (owner decision 2, 2026-12-15):**
 - `post.updated` fires on every autosave of a published post. The port
   emits it only for a non-autosave save.
-- `comment.created` fires for unapproved fediverse comments
-  (`comment.rb:19,40`), sending unmoderated text to third parties. The
-  port emits it only for comments created approved.
+- The port emits `comment.created` only for comments created approved.
 
 ## App-developer API
 App code:

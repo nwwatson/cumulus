@@ -29,9 +29,7 @@ Prose's behaviour:
   over `timestamp + raw body`, SHA-256, with the base64 DER signature in
   `X-Twilio-Email-Event-Webhook-Signature` and the timestamp in
   `X-Twilio-Email-Event-Webhook-Timestamp`; the public key is
-  `ENV["SENDGRID_WEBHOOK_VERIFICATION_KEY"]` (base64 DER). **If the
-  variable is blank, every request is accepted** (`:17`). No timestamp
-  age is checked. Any verification error is 401; bad JSON is 400.
+  `ENV["SENDGRID_WEBHOOK_VERIFICATION_KEY"]` (base64 DER). Any verification error is 401; bad JSON is 400.
 - **Processing** (`email_service/sendgrid/webhook_processor.rb`): the
   body is an array of events (a lone object is accepted). Each event's ids
   are read from `unique_args` or the top level; an unknown pair is
@@ -47,8 +45,8 @@ Prose's behaviour:
   `engagement` `active` keeps subscribers with a delivery opened or
   clicked and sent in the last 90 days; `inactive` keeps the rest.
 
-**Prose defect (new; fixed, owner decision 2, 2026-12-15):** the
-fail-open check when the key is unset. The port fails closed.
+**Missing key (owner decision 2, 2026-12-15):** when the key is unset, the
+port fails closed.
 
 ## App-developer API
 App code. The verifier is draft 14's; the ECDSA primitives are swift-crypto

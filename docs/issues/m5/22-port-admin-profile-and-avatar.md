@@ -64,9 +64,8 @@ A port of the controller and `Identity::Profileable` / `Handleable`.
 Divergences:
 - `bioHTML` is rendered on save, not on every read, and cleaned with
   `HTMLSanitizer.comment` (ADR 0065), the Markdown-in preset;
-- the avatar must be a raster image (JPEG, PNG, GIF, WebP): Prose accepts
-  any file, and an uploaded SVG served from the site's origin is a stored
-  XSS. The owner decided to fix this (owner decision 2, 2026-12-15);
+- the avatar must be a raster image (JPEG, PNG, GIF, WebP), never
+  an SVG (owner decision 2, 2026-12-15);
 - a blank handle clears it (nil), rather than failing: the sparse unique
   index (`Identity.swift:31`) needs nil, not `""`.
 
