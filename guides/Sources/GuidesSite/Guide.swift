@@ -24,6 +24,12 @@ struct Guide {
     let versions: [FileVersion]
     /// The blocks that are meant to fail.
     let failing: [FailingBlock]
+    /// The files the page shows any of.
+    let shownFiles: Set<String>
+    /// The diffs, in the guide's order.
+    let edits: [FileEdit]
+    /// The generator commands among the shell blocks.
+    let commands: [String]
     /// The links to other guides and to sections.
     let links: [Link]
     /// The line of `## What's next`.
@@ -57,8 +63,12 @@ struct Guide {
         guard errors.isEmpty, let title = writer.title else { throw GuideErrors(errors: errors) }
         return Guide(
             slug: slug, title: title, sections: writer.sections, body: SafeHTML(trusted: writer.html),
-            module: module, samples: samples.latest.values.sorted { $0.path < $1.path }, versions: samples.versions,
-            failing: samples.failing.values.sorted { $0.line < $1.line }, links: writer.links,
+            module: module, samples: samples.latest.values.sorted { $0.path < $1.path },
+            versions: samples.versions,
+            failing: samples.failing.values.sorted { $0.line < $1.line },
+            shownFiles: Set(
+                samples.shown.values.filter { !$0.lines.isEmpty }.map { samples.versions[$0.version].name }),
+            edits: samples.edits, commands: samples.commands, links: writer.links,
             nextLine: writer.sectionLine)
     }
 
@@ -95,6 +105,8 @@ private struct SampleCollector: MarkupWalker {
     var section = 0
     /// The blocks that are meant to fail, by the block's `firstLine`.
     var failing: [Int: FailingBlock] = [:]
+    var edits: [FileEdit] = []
+    var commands: [String] = []
     var errors: [GuideError] = []
 
     /// The last version of each file, by name.
@@ -124,7 +136,16 @@ private struct SampleCollector: MarkupWalker {
 
     mutating func visitCodeBlock(_ block: CodeBlock) {
         switch Fence(block.language) {
-        case .plain: break
+        case .plain:
+            guard block.language == "bash" else { return }
+            commands += block.code.split(separator: "\n").map(String.init)
+                .filter { $0.hasPrefix("cumulus new ") || $0.hasPrefix("cumulus g ") }
+        case .edit(let name):
+            let edit = FileEdit(name: name, line: block.firstLine - 1, code: block.code)
+            if let fault = edit.fault {
+                errors.append(GuideError(file: file, line: edit.line, message: fault))
+            }
+            edits.append(edit)
         case .invalid(let message):
             errors.append(GuideError(file: file, line: block.firstLine - 1, message: message))
         case .sample(let name, let again):
@@ -216,6 +237,14 @@ private struct GuideWriter: MarkupWalker {
             html += "<strong>Does not compile</strong></figcaption>"
             html += "<pre><code>\(Highlighter.html(sample, shown: shown))</code></pre>"
             html += "<p class=\"error\"><code>\(Highlighter.escape("error: \(error)"))</code></p></figure>\n"
+        case .edit(let file):
+            let lines = block.code.split(separator: "\n", omittingEmptySubsequences: false).map { line in
+                let text = Highlighter.escape(String(line))
+                return line.hasPrefix("+")
+                    ? "<ins>\(text)</ins>" : line.hasPrefix("-") ? "<del>\(text)</del>" : text
+            }
+            html += "<figure class=\"sample diff\"><figcaption>\(Highlighter.escape(file))</figcaption>"
+            html += "<pre><code>\(lines.joined(separator: "\n"))</code></pre></figure>\n"
         case .invalid: break
         }
     }

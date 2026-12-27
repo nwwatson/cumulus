@@ -59,6 +59,9 @@ enum Fence: Equatable {
     /// Compiled apart from the guide, and refused unless every error holds
     /// this text (ADR 0099).
     case failing(file: String, error: String)
+    /// A change to a file of the reader's app that no guide compiles
+    /// (ADR 0099).
+    case edit(file: String)
     case invalid(String)
 
     private static let compiled: Set = ["swift", "html", "xml", "rss"]
@@ -66,6 +69,18 @@ enum Fence: Equatable {
     init(_ info: String?) {
         let info = info ?? ""
         let words = info.split(whereSeparator: \.isWhitespace).map(String.init)
+        if words.first == "diff" {
+            let isCompiled = words.count > 1 && words[1].hasPrefix("app/")
+            guard words.count == 2, !isCompiled else {
+                self = .invalid(
+                    isCompiled
+                        ? "a file under app/ is shown as a swift or html block, so it is compiled"
+                        : "a diff block names the file it changes: ```diff compose.yaml")
+                return
+            }
+            self = .edit(file: words[1])
+            return
+        }
         guard let language = words.first, Self.compiled.contains(language) else {
             self = .plain
             return

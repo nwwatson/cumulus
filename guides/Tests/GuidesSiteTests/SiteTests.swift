@@ -116,6 +116,9 @@ import Testing
         ("```swift A.swift fails:\nlet x = 1\n```", 17, "is followed by part of the error"),
         ("```swift A.swift fails: x\n# let x = 1\n```", 17, "shows its mistake"),
         ("```swift A.swift again\nlet x = 1\n```", 17, "an earlier ## section shows"),
+        ("```diff\n-a\n+b\n```", 17, "names the file it changes"),
+        ("```diff app/A.swift\n-a\n+b\n```", 17, "so it is compiled"),
+        ("```diff A.yaml\n+b\n```", 17, "some of the file it changes"),
         ("> A quote.", 17, "a block quote is a box"),
         ("[a](writes.html)", 17, "is not a web address"),
         ("[a](writes.md)", 17, "there is no guide writes.md"),
@@ -248,6 +251,51 @@ import Testing
             let error = try #require(throws: GuideErrors.self) { try site.checkFailing(bin: root) }
             #expect(error.errors.map(\.line) == [18])
             #expect(error.description.contains("cannot convert value of type 'String'"))
+        }
+    }
+
+    @Test func aGuideIsFollowedInAGeneratedApp() throws {
+        let part = """
+            ```bash
+            cumulus new blog
+            cd blog
+            ```
+
+            ```swift A.swift
+            # // hidden
+            let a = 1
+            ```
+
+            ```swift Generated.swift
+            # let standIn = 1
+            ```
+
+            ```diff Tests/T.swift
+             one
+            -two
+            +three
+            ```
+            """
+        try withGuide(guide(part)) { root in
+            let site = try Site(root: root)
+            #expect(try site.generatorCommands(in: "my-guide") == ["cumulus new blog"])
+            #expect(site.guides[0].body.value.contains("<del>-two</del>\n<ins>+three</ins>"))
+
+            let app = root.appendingPathComponent("blog")
+            let test = app.appendingPathComponent("Tests/T.swift")
+            try FileManager.default.createDirectory(
+                at: test.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try "one\ntwo\nfour\n".write(to: test, atomically: true, encoding: .utf8)
+            try site.apply("my-guide", to: app)
+            #expect(try String(contentsOf: test, encoding: .utf8) == "one\nthree\nfour\n")
+            let a = try String(contentsOf: app.appendingPathComponent("A.swift"), encoding: .utf8)
+            #expect(a == "// hidden\nlet a = 1\n")
+            #expect(
+                !FileManager.default.fileExists(atPath: app.appendingPathComponent("Generated.swift").path))
+
+            // The old lines are gone now.
+            let error = try #require(throws: GuideErrors.self) { try site.apply("my-guide", to: app) }
+            #expect(error.errors.map(\.line) == [31])
         }
     }
 

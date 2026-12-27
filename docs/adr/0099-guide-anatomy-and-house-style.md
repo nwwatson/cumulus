@@ -158,6 +158,35 @@ name one file are joined, so only its last version could be shown.
   the earlier ones as it does failing blocks, by reading the same build folder,
   with the same risk. `swift format` checks only the last versions.
 
+## Following a guide (added 2026-12-27)
+
+The check compiles a guide's code and runs none of it. `bin/guides follow
+getting-started` does what the guide tells its reader:
+
+1. It runs the guide's own `cumulus new` and `cumulus g` commands, with the
+   checkout's CLI.
+2. It writes the last version of every file the guide shows, then makes the
+   guide's diffs. A file the guide compiles but never shows is a stand-in for a
+   generated one, and the app keeps the real one.
+3. It runs the app's own `bin/check`: format, build and tests.
+
+A diff block changes a file no guide compiles, such as a generated test or
+`compose.yaml`:
+
+````markdown
+```diff compose.yaml
+-      # SECRET_KEY_BASE: …
++      SECRET_KEY_BASE: …
+```
+````
+
+Its old lines must be in the app's file exactly once. A file under `app/`
+cannot be a diff, so its code is still compiled by the gate.
+
+`bin/check` does not run this, because it builds a whole app and needs
+MongoDB. Run it when the guide or a generator changes, and say so in the pull
+request.
+
 ## House style
 
 - **Speak to the reader as "you",** in the present tense and the active voice.
