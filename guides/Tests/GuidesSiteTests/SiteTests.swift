@@ -115,6 +115,7 @@ import Testing
         ("<b>raw</b>", 17, "no rule for"),
         ("```swift A.swift fails:\nlet x = 1\n```", 17, "is followed by part of the error"),
         ("```swift A.swift fails: x\n# let x = 1\n```", 17, "shows its mistake"),
+        ("```swift A.swift again\nlet x = 1\n```", 17, "an earlier ## section shows"),
         ("> A quote.", 17, "a block quote is a box"),
         ("[a](writes.html)", 17, "is not a web address"),
         ("[a](writes.md)", 17, "there is no guide writes.md"),
@@ -204,6 +205,49 @@ import Testing
                     source/my-guide.md:29: error: this block is meant to fail with "cannot convert", but it \
                     gives: cannot find 'missing' in scope
                     """)
+        }
+    }
+
+    /// `A.swift` starts over in the second part, where `B.swift` first needs
+    /// its new version.
+    private func startingOver(first: String) -> String {
+        guide(
+            """
+            ```swift A.swift
+            \(first)
+            ```
+
+            ## Second part
+
+            ```swift A.swift again
+            let a = "two"
+            ```
+
+            ```swift B.swift
+            let b: String = a
+            ```
+            """)
+    }
+
+    @Test func aFileStartsOverInALaterSection() throws {
+        try withGuide(startingOver(first: "let a = 1")) { root in
+            let site = try Site(root: root)
+            let html = site.guides[0].body.value
+            #expect(html.contains("a = <span class=\"n\">1</span>") || html.contains("a = 1"))
+            #expect(html.contains("two"))
+            #expect(try site.extract() == ["MyGuide"])
+            let file = root.appendingPathComponent("Samples/MyGuide/A.swift")
+            #expect(try String(contentsOf: file, encoding: .utf8) == "let a = \"two\"\n")
+            #expect(try site.checkFailing(bin: root) == 0)
+        }
+    }
+
+    @Test func anEarlierVersionThatDoesNotCompileIsNamed() throws {
+        try withGuide(startingOver(first: "let a: Int = \"one\"")) { root in
+            let site = try Site(root: root)
+            let error = try #require(throws: GuideErrors.self) { try site.checkFailing(bin: root) }
+            #expect(error.errors.map(\.line) == [18])
+            #expect(error.description.contains("cannot convert value of type 'String'"))
         }
     }
 

@@ -39,12 +39,23 @@ struct Sample: Equatable {
     }
 }
 
+/// One version of a file: a guide that walks through changing a file starts
+/// it over with `again` (ADR 0099).
+struct FileVersion: Equatable {
+    /// The file the reader has, inside the guide's module.
+    let name: String
+    /// Which `##` section starts this version, counted from 1.
+    let section: Int
+    var sample: Sample
+}
+
 /// What the words after a code fence ask for.
 enum Fence: Equatable {
     /// Shown as written: shell commands, output.
     case plain
-    /// Compiled as part of this file.
-    case sample(file: String)
+    /// Compiled as part of this file. `again` starts the file over, so the
+    /// blocks before it are an earlier version.
+    case sample(file: String, again: Bool)
     /// Compiled apart from the guide, and refused unless every error holds
     /// this text (ADR 0099).
     case failing(file: String, error: String)
@@ -59,7 +70,8 @@ enum Fence: Equatable {
             self = .plain
             return
         }
-        guard words.count == 2 || (words.count > 2 && words[2] == "fails:") else {
+        let again = words.count == 3 && words[2] == "again"
+        guard words.count == 2 || again || (words.count > 2 && words[2] == "fails:") else {
             self = .invalid(
                 "a \(language) block names the file it compiles into: ```\(language) Name.\(language)")
             return
@@ -69,8 +81,8 @@ enum Fence: Equatable {
             self = .invalid("\(words[1]) is not a path inside the guide's module")
         } else if !words[1].hasSuffix(".\(language)") {
             self = .invalid("\(words[1]) is not a .\(language) file")
-        } else if words.count == 2 {
-            self = .sample(file: words[1])
+        } else if words.count == 2 || again {
+            self = .sample(file: words[1], again: again)
         } else if let marker = info.firstRange(of: " fails:"), words.count > 3 {
             let error = info[marker.upperBound...].trimmingCharacters(in: .whitespaces)
             self = .failing(file: words[1], error: error)

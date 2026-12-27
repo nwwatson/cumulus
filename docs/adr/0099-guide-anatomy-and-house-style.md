@@ -139,6 +139,25 @@ block, which is slower. A new Swift version can also reword an error, and the
 guide is then edited. Quoting only the telling part of an error makes that
 rarer.
 
+## A file that changes twice (added 2026-12-27)
+
+Getting Started has the reader edit `routes.swift` in three steps. Blocks that
+name one file are joined, so only its last version could be shown.
+
+````markdown
+```swift app/config/routes.swift again
+````
+
+- `again` starts the file over. The blocks before it are an earlier version.
+- Each version is compiled with the other files as they stand at the end of
+  its `##` section, which is what the reader has when they finish the step. So
+  a section holds one version of a file.
+- In a guide that uses `again`, a block that is meant to fail is also compiled
+  with the files of its own section, and not with later ones.
+- The package's build compiles the last versions. `bin/guides check` compiles
+  the earlier ones as it does failing blocks, by reading the same build folder,
+  with the same risk. `swift format` checks only the last versions.
+
 ## House style
 
 - **Speak to the reader as "you",** in the present tense and the active voice.

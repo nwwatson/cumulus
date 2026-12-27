@@ -11,7 +11,11 @@ struct FailingBlock: Equatable {
     let expected: String
     /// The line of the block's fence in the Markdown.
     let line: Int
+    /// Which `##` section the block is in, counted from 1.
+    let section: Int
     let sample: Sample
+    /// The indexes of the sample's lines that the page shows.
+    let shown: [Int]
 }
 
 /// The products of a built guides package, as `swiftc` needs them.
@@ -61,8 +65,30 @@ struct BuildProducts {
     }
 }
 
-/// Compiles each failing block with its guide's other files, and checks the
-/// errors.
+extension Guide {
+    /// The files a reader has at the end of a `##` section: the last version
+    /// each file had by then. A guide that never starts a file over can show
+    /// its files in any order, so there it is all of them.
+    func files(after section: Int) -> [String: Sample] {
+        let isInOrder = Set(versions.map(\.name)).count < versions.count
+        return Dictionary(
+            versions.filter { !isInOrder || $0.section <= section }.map { ($0.name, $0.sample) },
+            uniquingKeysWith: { $1 })
+    }
+
+    /// The sections whose files the package's own build does not compile as
+    /// they stand, because a later section starts one of them over.
+    var earlierSections: [Int] {
+        let last = files(after: .max)
+        return Set(versions.map(\.section)).sorted().filter { section in
+            files(after: section).contains { last[$0.key] != $0.value }
+        }
+    }
+}
+
+/// Compiles what the package's own build leaves out: each failing block with
+/// its guide's other files, and the files as they stand at the end of a
+/// section that a later one changes.
 struct FailingBlockCheck {
     let root: URL
     let products: BuildProducts
@@ -97,13 +123,46 @@ struct FailingBlockCheck {
         }
     }
 
+    /// The errors in the guide's earlier versions, each at its line in the
+    /// Markdown.
+    func earlierFaults(in guide: Guide) throws -> [GuideError] {
+        let sections = guide.earlierSections
+        guard !sections.isEmpty else { return [] }
+        let directory = root.appendingPathComponent(".build/earlier/\(guide.module)")
+        try? FileManager.default.removeItem(at: directory)
+        let flags = products.compilerFlags()
+        var faults: [GuideError] = []
+        for section in sections {
+            let files = guide.files(after: section)
+            let folder = directory.appendingPathComponent("\(section)")
+            let output = try compile(files, of: guide, in: folder, flags: flags)
+            guard output.failed else { continue }
+            let found = guide.places(in: output.text, samples: files).map {
+                GuideError(file: "source/\(guide.slug).md", line: $0.line, message: $0.message)
+            }
+            let start = guide.versions.first { $0.section == section }?.sample.origins.first?.line ?? 1
+            faults += found.isEmpty ? [unexplained(guide, line: start, output.text)] : found
+        }
+        return faults.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
+
+    private func unexplained(_ guide: Guide, line: Int, _ log: String) -> GuideError {
+        GuideError(
+            file: "source/\(guide.slug).md", line: line,
+            message: "this section's files do not compile: \(Self.errors(in: log).first ?? log)")
+    }
+
     private func compile(
         _ block: FailingBlock, of guide: Guide, in folder: URL, flags: [String]
     ) throws -> (text: String, failed: Bool) {
-        let prefix = "Samples/\(guide.module)/"
-        var files = Dictionary(
-            uniqueKeysWithValues: guide.samples.map { (String($0.path.dropFirst(prefix.count)), $0) })
+        var files = guide.files(after: block.section)
         files[block.name] = block.sample
+        return try compile(files, of: guide, in: folder, flags: flags)
+    }
+
+    private func compile(
+        _ files: [String: Sample], of guide: Guide, in folder: URL, flags: [String]
+    ) throws -> (text: String, failed: Bool) {
         var sources: [String] = []
         for (index, (name, sample)) in files.sorted(by: { $0.key < $1.key }).enumerated() {
             let file = folder.appendingPathComponent(name)
