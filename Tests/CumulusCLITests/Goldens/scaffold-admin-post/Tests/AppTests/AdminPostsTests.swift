@@ -29,10 +29,9 @@ extension App.Post {
 struct AdminPostsTests {
     @Test("index lists the posts")
     func indexListsThem() async throws {
-        try await withCleanApp { app, db in
+        try await withCleanApp { app, db, browser in
             var record = App.Post.filled
             try await record.create(on: db)
-            var browser = TestBrowser()
             let answer = try await get(app, indexPath(), &browser)
             #expect(answer.status == .ok)
             #expect(answer.body.contains(showPath(record.id)))
@@ -41,10 +40,9 @@ struct AdminPostsTests {
 
     @Test("show shows a post")
     func showShowsOne() async throws {
-        try await withCleanApp { app, db in
+        try await withCleanApp { app, db, browser in
             var record = App.Post.filled
             try await record.create(on: db)
-            var browser = TestBrowser()
             let answer = try await get(app, showPath(record.id), &browser)
             #expect(answer.status == .ok)
             #expect(answer.body.contains(#"id="delete_post_form""#))
@@ -53,8 +51,7 @@ struct AdminPostsTests {
 
     @Test("new renders the form")
     func newRendersTheForm() async throws {
-        try await withCleanApp { app, db in
-            var browser = TestBrowser()
+        try await withCleanApp { app, db, browser in
             let answer = try await get(app, newPath(), &browser)
             #expect(answer.status == .ok)
             #expect(answer.body.contains(#"id="post_form""#))
@@ -63,8 +60,7 @@ struct AdminPostsTests {
 
     @Test("create stores a valid post and redirects to it")
     func createStoresAValidOne() async throws {
-        try await withCleanApp { app, db in
-            var browser = TestBrowser()
+        try await withCleanApp { app, db, browser in
             _ = try await get(app, newPath(), &browser)
             let filled = App.Post.filled
             let answer = try await submit(app, indexPath(), fields(filled), &browser)
@@ -83,8 +79,7 @@ struct AdminPostsTests {
 
     @Test("create refuses an invalid post with a 422 and stores nothing")
     func createRefusesAnInvalidOne() async throws {
-        try await withCleanApp { app, db in
-            var browser = TestBrowser()
+        try await withCleanApp { app, db, browser in
             _ = try await get(app, newPath(), &browser)
             let blank = fields(.filled).map { $0.0 == "title" ? ($0.0, "") : $0 }
             let answer = try await submit(app, indexPath(), blank, &browser)
@@ -96,10 +91,9 @@ struct AdminPostsTests {
 
     @Test("edit renders the form")
     func editRendersTheForm() async throws {
-        try await withCleanApp { app, db in
+        try await withCleanApp { app, db, browser in
             var record = App.Post.filled
             try await record.create(on: db)
-            var browser = TestBrowser()
             let answer = try await get(app, editPath(record.id), &browser)
             #expect(answer.status == .ok)
             #expect(answer.body.contains(#"<input type="hidden" name="_method" value="patch">"#))
@@ -108,10 +102,9 @@ struct AdminPostsTests {
 
     @Test("update saves the changes and redirects to the post")
     func updateSavesTheChanges() async throws {
-        try await withCleanApp { app, db in
+        try await withCleanApp { app, db, browser in
             var record = App.Post.filled
             try await record.create(on: db)
-            var browser = TestBrowser()
             _ = try await get(app, editPath(record.id), &browser)
             var changed = record
             changed.title = "Changed"
@@ -131,10 +124,9 @@ struct AdminPostsTests {
 
     @Test("destroy deletes the post and redirects to the index")
     func destroyDeletesIt() async throws {
-        try await withCleanApp { app, db in
+        try await withCleanApp { app, db, browser in
             var record = App.Post.filled
             try await record.create(on: db)
-            var browser = TestBrowser()
             _ = try await get(app, showPath(record.id), &browser)
             let answer = try await submit(app, showPath(record.id), [("_method", "delete")], &browser)
             #expect(answer.status == .seeOther)
@@ -174,14 +166,17 @@ struct AdminPostsTests {
         Routes.adminPosts.editPath(id).description
     }
 
-    /// Boots the app, empties `posts`, and runs `test`.
-    private func withCleanApp(_ test: (Application, Database) async throws -> Void) async throws {
+    /// Boots the app, empties `posts`, and runs `test` with a new browser.
+    private func withCleanApp(
+        _ test: (Application, Database, inout TestBrowser) async throws -> Void
+    ) async throws {
         try await withApp(configure: configure) { app in
             let db = try #require(app.cumulus.database.current)
             for record in try await App.Post.all(on: db) {
                 try await record.delete(on: db)
             }
-            try await test(app, db)
+            var browser = TestBrowser()
+            try await test(app, db, &browser)
         }
     }
 

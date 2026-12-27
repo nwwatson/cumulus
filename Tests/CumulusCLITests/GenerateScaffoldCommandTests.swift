@@ -375,19 +375,20 @@ struct GenerateScaffoldCommandTests {
         let configure = try GeneratorTestSupport.configureSource()
         let fresh = GenerateScaffold.steps(
             names, configure: configure, manifest: try GeneratorTestSupport.manifest(withTesting: true))
-        #expect(fresh.count == 5)
+        #expect(fresh.count == 6)
         #expect(fresh[0].contains("        Group(before: StartFormToken()) { adminPosts }"))
         #expect(fresh[1] == "In app/config/configure.swift, add Post.self to `app.cumulus.models`.")
         #expect(fresh[2].contains(GenerateScaffold.secretsSnippet))
         #expect(fresh[3] == AuthGenerator.secretHint)
         #expect(fresh[4] == GenerateModel.prepareStep)
+        #expect(fresh[5] == GenerateScaffold.signInTestsStep(names))
 
         let configured = configure.replacingOccurrences(
             of: "    try app.cumulus.routes(Routes.self)",
             with: GenerateScaffold.secretsSnippet + "\n    try app.cumulus.routes(Routes.self)")
         let withSecrets = GenerateScaffold.steps(
             names, configure: configured, manifest: try GeneratorTestSupport.manifest(withTesting: true))
-        #expect(withSecrets.count == 3)
+        #expect(withSecrets.count == 4)
         #expect(!withSecrets.contains { $0.contains("secrets.configure()") })
         #expect(!withSecrets.contains(AuthGenerator.secretHint))
         #expect(!withSecrets.contains { $0.contains("SECRET_KEY_BASE") })
