@@ -124,21 +124,26 @@ extension Application.Cumulus.Secrets {
     }
 }
 
-/// The signing keys for ``SignedMessage`` tokens, one per purpose, derived
-/// from `SECRET_KEY_BASE` on first use and cached.
+/// The keys derived from `SECRET_KEY_BASE` for one purpose each, on first
+/// use, and cached: ``SignedMessage`` tokens' signing keys, and the app's own
+/// (``Application/Cumulus/Secrets/key(for:)``, ADR 0101).
 ///
-/// The cache is keyed by purpose only, never by anything read from a token
-/// or a request, so it holds at most one key per ``SignedMessage`` type in
-/// the app, plus one per `Broadcasts` route (whose tokens' purpose is the
-/// route's path, fixed in the route table).
+/// The caches are keyed by purpose only, never by anything read from a token
+/// or a request, so they hold at most one key per ``SignedMessage`` type in
+/// the app, one per `Broadcasts` route (whose tokens' purpose is the route's
+/// path, fixed in the route table) and one per purpose the app's code names.
 /// It keeps the secret itself in memory for the life of the app, because
 /// purposes are not known at boot; never log or describe it.
 final class MessageKeys: Sendable {
     /// The HKDF input key material: the bytes of `SECRET_KEY_BASE`.
     private let material: SymmetricKey
 
-    /// The keys derived so far, by purpose.
+    /// The message keys derived so far, by purpose.
     let derived = Mutex<[String: SymmetricKey]>([:])
+
+    /// The app keys derived so far, by purpose. Apart from ``derived``, so an
+    /// app purpose and a message purpose of one name stay two keys.
+    private let derivedForApp = Mutex<[String: SymmetricKey]>([:])
 
     init(base: String) {
         material = SymmetricKey(data: Data(base.utf8))
@@ -148,11 +153,23 @@ final class MessageKeys: Sendable {
     /// 32 bytes. The cookie key's info, `"cumulus signed cookie"`, has no
     /// `:`, so no purpose derives it.
     func key(for purpose: String) -> SymmetricKey {
-        derived.withLock { keys in
+        key(for: purpose, label: "cumulus signed message:", cache: derived)
+    }
+
+    /// `HKDF<SHA256>(SECRET_KEY_BASE, info: "cumulus app key:" + purpose)`, 32
+    /// bytes. No purpose derives the cookie key or a message key, whose infos
+    /// start differently.
+    func appKey(for purpose: String) -> SymmetricKey {
+        key(for: purpose, label: "cumulus app key:", cache: derivedForApp)
+    }
+
+    private func key(
+        for purpose: String, label: String, cache: borrowing Mutex<[String: SymmetricKey]>
+    ) -> SymmetricKey {
+        cache.withLock { keys in
             if let key = keys[purpose] { return key }
             let key = HKDF<SHA256>.deriveKey(
-                inputKeyMaterial: material, info: Data(("cumulus signed message:" + purpose).utf8),
-                outputByteCount: 32)
+                inputKeyMaterial: material, info: Data((label + purpose).utf8), outputByteCount: 32)
             keys[purpose] = key
             return key
         }
