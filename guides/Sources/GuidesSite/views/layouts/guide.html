@@ -1,0 +1,14 @@
+@template(title: String, children: Slot)
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{ title } · Cumulus Guides</title>
+    <link rel="stylesheet" href="guides.css">
+  </head>
+  <body>
+    <header><a href="index.html">Cumulus Guides</a></header>
+    @children
+  </body>
+</html>

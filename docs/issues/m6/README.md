@@ -27,12 +27,12 @@ app, and Cumulus gains no static-export feature for it.
 - [ ] Expand the epic into issues (`/expand-milestone 6`, after M5 closes)
 
 **Design first (`needs-adr`)**
-- [ ] ADR: guides toolchain (recommended: our own generator on swift-markdown with Cumulus-template layouts; Saga as fallback; GitHub Pages; see epic #560): which Swift static site generator, how it includes compiled samples, static hosting, API reference
+- [x] ADR: guides toolchain: [ADR 0098](../../adr/0098-guides-toolchain.md) (our own generator on swift-markdown; code lives in the guide's Markdown and is compiled; no API reference in M6; the host is chosen before publishing, GitHub Pages recommended)
 - [ ] ADR: guide anatomy and house style
 
 **Site**
 - [ ] Swift static site generator set up, with layout (index, TOC, prev/next, highlighting)
-- [ ] Sample compilation in `bin/check`
+- [x] Sample compilation in `bin/check` (`bin/guides check`, ADR 0098)
 - [ ] Client-side search
 - [ ] Publish to GitHub Pages (a Pages workflow, or `bin/guides publish` to `gh-pages`), and link the site from README.md
 
@@ -62,6 +62,23 @@ app, and Cumulus gains no static-export feature for it.
 - [ ] The command line
 - [ ] Configuring Cumulus apps
 - [ ] Deploying
+
+**Gaps from the Getting Started dry run (2026-12-26)**
+- [ ] [#653](https://github.com/nwwatson/cumulus/issues/653): `g auth` offers no signed-in user on public pages, and reading `Current.user` there stops the whole server
+- [ ] [#654](https://github.com/nwwatson/cumulus/issues/654): nothing says how to install the `cumulus` command
+- [ ] [#655](https://github.com/nwwatson/cumulus/issues/655): `docker compose up` fails on a new app while the Cumulus repository is private
+- [ ] [#656](https://github.com/nwwatson/cumulus/issues/656): clearing a number field in a scaffolded form answers a bare 400, not a 422 with the form
+- [ ] [#657](https://github.com/nwwatson/cumulus/issues/657): a scaffolded reference field is a text box prefilled with a random id, and saves an id that matches nothing
+- [ ] [#658](https://github.com/nwwatson/cumulus/issues/658): public reading with signed-in writing splits a resource's routes, and `newPath()` then stops the development server
+- [ ] [#659](https://github.com/nwwatson/cumulus/issues/659): a scaffold's generated tests fail once its routes require sign-in
+- [ ] [#660](https://github.com/nwwatson/cumulus/issues/660): a layout that reads a request value crashes the generated form tests, and no test result is printed
+- [ ] [#661](https://github.com/nwwatson/cumulus/issues/661): deploying an app with an image needs storage, libvips and a secret that the generated Docker files leave out
+- [ ] [#662](https://github.com/nwwatson/cumulus/issues/662): a small template mistake prints several screens of compiler command, and its location is not a path
+- [ ] [#663](https://github.com/nwwatson/cumulus/issues/663): nothing warns when `db prepare` has not been run, so unique indexes can be missing
+- [ ] [#664](https://github.com/nwwatson/cumulus/issues/664): `cumulus dev` picks up Tailwind 3 and fails with "Failed to find 'tailwindcss'"
+- [ ] [#665](https://github.com/nwwatson/cumulus/issues/665): an error in development shows the public "Something went wrong" page with no cause
+- [ ] [#666](https://github.com/nwwatson/cumulus/issues/666): deleting a post leaves its comments behind, and nothing tells the developer
+- [ ] [#667](https://github.com/nwwatson/cumulus/issues/667): small Getting Started snags — generator names and messages, password rules, `bin/setup`, view helpers
 
 **Close-out**
 - [ ] M6 demo: cold read-through of Getting Started, recorded in `docs/demos/m6/`
