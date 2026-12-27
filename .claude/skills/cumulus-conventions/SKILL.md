@@ -393,8 +393,9 @@ CumulusData re-exports as that one name (ADR 0086). A target that applies the pl
   without `--prune` (undeclared) or `--force` (conflicting, data-affecting);
   `--check` is the deploy gate (exit 1 when anything would change). Generated
   startup paths (`bin/setup`, the container entrypoint) run it plain — the
-  flags are a hand-run after the old version has drained. Output contract:
-  `docs/cli/db-prepare-output.md`.
+  flags are a hand-run after the old version has drained. `App serve` in
+  development logs one warning while a declared index is missing (#663).
+  Output contract: `docs/cli/db-prepare-output.md`.
 - Text search: `query.text(q)` is a filter that keeps the query's sort
   (`Post.byPublicationDate.text(q)` is newest-first); a blank `q` matches
   nothing without a round trip; every token must match; there is no
