@@ -41,7 +41,9 @@ swift run App db prepare
 `db prepare` creates every declared index the database lacks and prints one
 line per index; a second run prints `nothing to do`. It is idempotent and
 only adds indexes, so it is safe to run at every deploy, and `bin/setup`
-runs it. An index whose definition changed, or that no model declares any
+runs it. In development the server logs one warning at start while a declared
+index is missing, naming it and this command: until then a `unique` index is
+not enforced. An index whose definition changed, or that no model declares any
 more, is reported but never dropped by default; `db prepare --help` lists
 the options that drop indexes and when it is safe to use them. `db prepare
 --check` exits 1 when anything would change, without writing.
