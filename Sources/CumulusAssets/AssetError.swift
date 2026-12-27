@@ -32,6 +32,10 @@ public enum AssetError: Error, Equatable, CustomStringConvertible {
     /// was found at `bin/tailwindcss` or on `PATH` (`path`).
     case tailwindNotFound(path: String)
 
+    /// The `tailwindcss` found first (`binary`, its path) reports a `version`
+    /// older than 4, which cannot read the generated entry stylesheet.
+    case tailwindTooOld(version: String, binary: String)
+
     /// `tailwindcss` exited with a non-zero status.
     case tailwindFailed(status: Int32)
 
@@ -53,6 +57,8 @@ public enum AssetError: Error, Equatable, CustomStringConvertible {
             "importmap pinAll \"\(directory)\" is not under an asset load path (app/assets/*, app/javascript, vendor/javascript)"
         case .tailwindNotFound(let path):
             "\(Tailwind.entryPath) exists but no tailwindcss binary was found at bin/tailwindcss or on PATH (\(path)) — download the standalone CLI from https://github.com/tailwindlabs/tailwindcss/releases and save it as bin/tailwindcss"
+        case .tailwindTooOld(let version, let binary):
+            "\(binary) is Tailwind \(version), but \(Tailwind.entryPath) needs Tailwind 4 or later — download the standalone CLI from https://github.com/tailwindlabs/tailwindcss/releases and save it as bin/tailwindcss, which is used before PATH"
         case .tailwindFailed(let status):
             "tailwindcss exited with status \(status)"
         }
