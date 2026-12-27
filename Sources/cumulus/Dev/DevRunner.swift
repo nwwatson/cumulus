@@ -181,16 +181,16 @@ struct DevRunner {
     }
 
     /// Starts Tailwind's watcher when the app has an entry stylesheet and a
-    /// binary can be found; otherwise says why not, once, and carries on.
+    /// usable binary can be found; otherwise says why not, once, and carries
+    /// on.
     private func startTailwind(_ inbox: Inbox) -> ChildProcess? {
         guard let input = Tailwind.configuration(in: app) else { return nil }
         let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-        guard let binary = Tailwind.locate(in: app, path: path) else {
-            // Wording is recorded verbatim in `docs/cli/dev-output.md`; it is
-            // contract by doc only (no unit pin), so keep it in sync by hand.
-            Self.say(
-                "tailwind: no tailwindcss binary in bin/ or on PATH; skipping CSS "
-                    + "(install the standalone CLI to build \(Tailwind.outputPath))")
+        let binary: URL
+        do {
+            binary = try Tailwind.locateUsable(in: app, path: path)
+        } catch {
+            Self.say(Self.tailwindSkipped(because: error))
             return nil
         }
         let command = Tailwind.watchCommand(binary: binary, input: input, output: Tailwind.output(in: app))
@@ -205,6 +205,16 @@ struct DevRunner {
         }
         Self.say("tailwind: watching \(Tailwind.entryPath) into \(Tailwind.outputPath)")
         return child
+    }
+
+    /// The one line that says why no CSS is built. Its wording is recorded
+    /// verbatim in `docs/cli/dev-output.md` and pinned by `DevRunnerTests`.
+    static func tailwindSkipped(because error: any Error) -> String {
+        if case AssetError.tailwindNotFound = error {
+            return "tailwind: no tailwindcss binary in bin/ or on PATH; skipping CSS "
+                + "(install the standalone CLI to build \(Tailwind.outputPath))"
+        }
+        return "tailwind: \(error); skipping CSS"
     }
 
     /// SIGINT (Ctrl-C) and SIGTERM (a script) request shutdown. `SIG_IGN`
