@@ -574,6 +574,54 @@ struct NewCommandTests {
         }
     }
 
+    /// Runs only the Tailwind step of the generated `bin/setup`: the rest of
+    /// the script builds and tests the app (#664).
+    @Test(
+        "bin/setup says whether a usable Tailwind was found",
+        arguments: [
+            ("echo; echo 'tailwindcss v3.4.19'", "is Tailwind 3.4.19; this app needs Tailwind 4"),
+            ("echo '≈ tailwindcss v4.1.18'", "Tailwind 4.1.18 found at ./bin/tailwindcss."),
+            ("exit 1", "could not read the version of ./bin/tailwindcss"),
+            (nil, "no tailwindcss found in bin/ or on PATH"),
+        ] as [(String?, String)])
+    func setupReportsTailwind(binary: String?, expected: String) async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cumulus-setup-tailwind-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = directory.appendingPathComponent("hello")
+        _ = try AppGenerator(
+            destination: app, appName: "hello", cumulusDependency: .path("../cumulus")
+        ).generate()
+        if let binary {
+            try await TestScript.write(
+                "#!/bin/sh\n\(binary)\n", to: app.appendingPathComponent("bin/tailwindcss"))
+        }
+
+        let setup = try String(contentsOf: app.appendingPathComponent("bin/setup"), encoding: .utf8)
+        let start = try #require(setup.range(of: "echo \"== Checking Tailwind ==\"")).lowerBound
+        let end = try #require(setup.range(of: "echo \"== Running the verification gate ==\"")).lowerBound
+        let step = "set -euo pipefail\n" + setup[start..<end]
+
+        let (status, output) = try await onBlockingThread { () -> (Int32, String) in
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/bash")
+            process.arguments = ["-c", step]
+            process.currentDirectoryURL = app
+            // Only the system tools: a developer's own tailwindcss stays out.
+            process.environment = ["PATH": "/usr/bin:/bin"]
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = pipe
+            var data = Data()
+            let status = try runToCompletion(process) {
+                data = pipe.fileHandleForReading.readDataToEndOfFile()
+            }
+            return (status, String(decoding: data, as: UTF8.self))
+        }
+        #expect(status == 0)
+        #expect(output.contains(expected), "\(output)")
+    }
+
     @Test("vendored JavaScript is copied byte for byte")
     func vendoredJavaScriptIsCopiedByteForByte() throws {
         try Self.withTemporaryDirectory { directory in

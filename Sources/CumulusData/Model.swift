@@ -102,6 +102,11 @@ public protocol Model: Codable, Sendable {
     /// is in `readonlyFields` walks it (ADR 0094 §1).
     static var fieldKeyPaths: [PartialKeyPath<Self>] { get }
 
+    /// The declared defaults, by the key each stands in for when a stored
+    /// document lacks it; `pluck` reads them, so a missing key gives what a
+    /// whole read gives (ADR 0102 §2). `@Model` generates it.
+    static var fieldDefaults: [FieldDefault<Self>] { get }
+
     /// Sets `createdAt` (only when `creating`) and `updatedAt` to `now`;
     /// called by `create(on:)` and `save(on:)` just before they write, never
     /// by `insert` (ADR 0026 §8). Defaults to doing nothing.

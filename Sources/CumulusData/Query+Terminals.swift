@@ -320,9 +320,9 @@ extension Query {
         ["_id": "$" + Condition<M>.path(keyPath), "count": ["$sum": Int32(1)] as Document]
     }
 
-    /// Every read goes through here, so `all`, `first` and `exists` apply
+    /// Every read goes through here, so `all`, `first`, `exists` and `pluck` apply
     /// filter, sort, skip and limit identically.
-    private func cursor(in db: Database) -> FindQueryBuilder {
+    func cursor(in db: Database) -> FindQueryBuilder {
         var cursor = db.mongo[M.collection].find(filter)
         if !sortDocument.isEmpty { cursor = cursor.sort(sortDocument) }
         if let skipCount { cursor = cursor.skip(skipCount) }

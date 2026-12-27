@@ -36,7 +36,7 @@ public typealias ObjectID = ObjectId
 /// and generates, in an extension (the memberwise initializer survives):
 /// `collection`, `CodingKeys` with `id` → `"_id"`, an `init(from:)` that
 /// applies declared defaults to missing keys, `encode(to:)`, and
-/// `fieldPath(_:)`. The struct needs a stored `var id: ObjectID` (also
+/// `fieldPath(_:)` and `fieldDefaults`. The struct needs a stored `var id: ObjectID` (also
 /// spelled `CumulusData.ObjectID`). `id` may carry a default
 /// (`var id: ObjectID = ObjectID()`),
 /// which only fills the memberwise initializer: decoding a document without
@@ -74,7 +74,8 @@ public typealias ObjectID = ObjectId
 @attached(
     extension, conformances: Model,
     names: named(collection), named(CodingKeys), named(init(from:)), named(encode(to:)),
-    named(fieldKeyPaths), named(fieldPath), named(readonlyFields), named(stampTimestamps)
+    named(fieldKeyPaths), named(fieldPath), named(fieldDefaults), named(init(_cumulusDefaults:)),
+    named(readonlyFields), named(stampTimestamps)
 )
 public macro Model(_ collection: String) = #externalMacro(module: "CumulusDataMacros", type: "ModelMacro")
 
@@ -91,7 +92,7 @@ public macro Model(_ collection: String) = #externalMacro(module: "CumulusDataMa
 ///
 /// Rails analogue: Mongoid's `embeds_one`. Generates the same default-aware
 /// Codable and `fieldPath(_:)` as `@Model`, minus the collection and the `_id`
-/// rename, plus `fieldKeyPaths`. Hold it non-optionally (see `Embedded`).
+/// rename, plus `fieldKeyPaths` and `fieldDefaults`. Hold it non-optionally (see `Embedded`).
 /// Stored properties follow `@Model`'s rules: one per declaration, and a
 /// default needs a `var`. As with `@Model`, the struct may be nested in
 /// another type and name that type's members bare, in annotations and
@@ -99,6 +100,6 @@ public macro Model(_ collection: String) = #externalMacro(module: "CumulusDataMa
 @attached(
     extension, conformances: Embedded,
     names: named(CodingKeys), named(init(from:)), named(encode(to:)), named(fieldPath),
-    named(fieldKeyPaths)
+    named(fieldKeyPaths), named(fieldDefaults), named(init(_cumulusDefaults:))
 )
 public macro Embedded() = #externalMacro(module: "CumulusDataMacros", type: "EmbeddedMacro")
