@@ -429,6 +429,12 @@ CumulusData re-exports as that one name (ADR 0086). A target that applies the pl
   (`[M]` per batch) and `each(batchSize:on:)` (one `M` at a time) walk by
   `_id` ascending, replacing the query's sort, one fresh query per batch —
   use them in jobs instead of `all(on:)` over an audience.
+- Bulk deletes (ADR 0100): `PostView.where(\.postID == id).deleteAll(on: db)`
+  sends one `delete` and returns the count removed. No hooks, no cascade and
+  **no attached file is purged**: a model with an `Attachment` keeps a loop.
+  With no conditions it throws `DeleteAllRefused`; `force: true` empties the
+  collection on purpose. `skip`/`limit` trap, so "all but the newest" collects
+  ids first and matches them with `.in(\.id, ids)`.
 - Readonly fields (ADR 0061, ADR 0062): `static var readonlyFields:
   [PartialKeyPath<Post>] { [\.subscribersNotifiedAt] }` in the struct body,
   spelled exactly so; it counts only there. `save` leaves those fields as
