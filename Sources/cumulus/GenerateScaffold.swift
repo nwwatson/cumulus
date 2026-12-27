@@ -103,6 +103,7 @@ struct GenerateScaffold: ParsableCommand {
                 path: "app/views/" + names.fieldsComponentViewPath, text: emitter.fieldsComponent()),
             GeneratedFile(
                 path: SharedTemplateFiles.formErrorsPath, contents: try SharedTemplateFiles.formErrors()),
+            try SharedTemplateFiles.renderedPage(),
             GeneratedFile(path: names.testPath(names.testsType), text: emitter.requestTests()),
             GeneratedFile(path: names.testPath(names.formTestsType), text: emitter.formTests()),
         ]
@@ -115,6 +116,15 @@ struct GenerateScaffold: ParsableCommand {
     /// group that starts the form token.
     static func routesSnippet(_ names: GeneratorNames) -> String {
         "        Group(before: StartFormToken()) { \(names.routeStatic) }"
+    }
+
+    /// How the request tests sign in once the routes require it (#659).
+    static func signInTestsStep(_ names: GeneratorNames) -> String {
+        "Only if you put `\(names.routeStatic)` behind sign-in: in \(names.testPath(names.testsType)), at the "
+            + "end of\n   `withCleanApp`, replace\n\n"
+            + ScaffoldEmitter.browserLines.joined(separator: "\n")
+            + "\n\n   with these, which call the helper `cumulus g auth` wrote:\n\n"
+            + ScaffoldEmitter.signedInBrowserLines.joined(separator: "\n")
     }
 
     /// The secrets call `configure` needs before the routes: a non-GET route
@@ -141,6 +151,7 @@ struct GenerateScaffold: ParsableCommand {
             steps.append(AuthGenerator.secretHint)
         }
         steps.append(GenerateModel.prepareStep)
+        steps.append(signInTestsStep(names))
         if !manifest.contains("CumulusTesting") {
             steps.append(
                 "In Package.swift, add to the AppTests target's dependencies:\n\n"

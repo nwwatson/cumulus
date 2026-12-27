@@ -1,6 +1,6 @@
 import Foundation
 
-/// The two files `cumulus g scaffold` shares with `cumulus g auth`, read
+/// The files `cumulus g scaffold` shares with `cumulus g auth`, read
 /// from the one `AuthTemplate` resource so the generators cannot drift
 /// apart byte-wise (ADR 0033 decision 1). A scaffold run after `g auth`
 /// finds both `identical`.
@@ -11,6 +11,19 @@ enum SharedTemplateFiles {
     /// The bytes of `app/views/components/form_errors.html`.
     static func formErrors() throws -> Data {
         try Data(contentsOf: AuthGenerator.templateRoot().appendingPathComponent(formErrorsPath))
+    }
+
+    /// The path of the helper both generators' form tests render through.
+    static let renderedPagePath = "Tests/AppTests/RenderedPage.swift"
+
+    /// `Tests/AppTests/RenderedPage.swift`, created only when missing: an app
+    /// whose layout reads a `RequestLocal` sets it there (#660).
+    static func renderedPage() throws -> GeneratedFile {
+        GeneratedFile(
+            path: renderedPagePath,
+            contents: try Data(
+                contentsOf: AuthGenerator.templateRoot().appendingPathComponent(renderedPagePath)),
+            createIfMissing: true)
     }
 
     /// The namespace enum for `names.namespace`: AuthTemplate's
