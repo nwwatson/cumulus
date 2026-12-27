@@ -49,6 +49,10 @@ specs here), plus `--force` and `--skip` (decision 2).
 | `datetime` | `Date` | `<input type="datetime-local" step="1">` with `.datetimeLocal` (ADR 0028 decision 5) | — |
 | `references` | `ObjectID`, field named `<name>ID` | text input of `.hexString` | `Index(\.<name>ID)` |
 
+*(Amended by ADR 0105: a non-optional `int`, `double` or `datetime` input is
+`required`. Amended by ADR 0106: a non-optional reference is `required` too,
+and is empty on the new form.)*
+
 - **`?` makes the field optional** (`published_at:datetime?` →
   `var publishedAt: Date?`). A non-optional `String` gets `.presence`; an
   optional one gets nothing. Blank becomes nil for optionals only (ADR 0027
