@@ -29,12 +29,13 @@ app, and Cumulus gains no static-export feature for it.
 **Design first (`needs-adr`)**
 - [x] ADR: guides toolchain: [ADR 0098](../../adr/0098-guides-toolchain.md) (our own generator on swift-markdown; code lives in the guide's Markdown and is compiled; no API reference in M6; the host is chosen before publishing, GitHub Pages recommended)
 - [x] ADR: guide anatomy and house style: [ADR 0099](../../adr/0099-guide-anatomy-and-house-style.md) (written for Swift developers; a fixed start and end; one blog; failing code is checked)
+- [x] ADR: the site's design: [ADR 0110](../../adr/0110-guides-site-design.md) (the Sky look; six groups, models first; a menu at the top; full-text search)
 - [x] Build ADR 0099's checks into `bin/guides check`, before the first guide
 
 **Site**
-- [ ] Swift static site generator set up, with layout (index, TOC, prev/next, highlighting)
+- [x] Swift static site generator set up, with layout (index, TOC, prev/next, highlighting) ([ADR 0110](../../adr/0110-guides-site-design.md))
 - [x] Sample compilation in `bin/check` (`bin/guides check`, ADR 0098)
-- [ ] Client-side search
+- [x] Client-side search ([ADR 0110](../../adr/0110-guides-site-design.md))
 - [ ] Publish to GitHub Pages (a Pages workflow, or `bin/guides publish` to `gh-pages`), and link the site from README.md
 
 **Guides**

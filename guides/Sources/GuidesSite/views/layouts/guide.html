@@ -1,14 +1,32 @@
-@template(title: String, children: Slot)
+@template(title: String, heading: String, description: String, introduction: Slot?, menu: Slot?, children: Slot)
 <!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{ title } · Cumulus Guides</title>
+    <meta name="description" content={ description }>
+    <title>{ title }</title>
     <link rel="stylesheet" href="guides.css">
+    <script src="search.js" defer></script>
   </head>
   <body>
-    <header><a href="index.html">Cumulus Guides</a></header>
+    <header class="sky">
+      <div class="bar">
+        <a class="home" href="index.html">Cumulus Guides</a>
+        <!-- search.js shows this: without JavaScript it would do nothing. -->
+        <div class="search" hidden>
+          <input type="search" placeholder="Search the guides" aria-label="Search the guides" autocomplete="off" spellcheck="false">
+          <p class="count" role="status"></p>
+          <div class="hits" hidden></div>
+        </div>
+        @slot(menu)
+      </div>
+      <div class="title">
+        <h1>{ heading }</h1>
+        @slot(introduction)
+      </div>
+      <Clouds />
+    </header>
     @children
   </body>
 </html>

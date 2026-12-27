@@ -10,7 +10,7 @@ import Testing
     ) throws -> T {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        var files = ["source/my-guide.md": markdown, "assets/guides.css": "body {}"]
+        var files = ["source/my-guide.md": markdown, "assets/guides.css": "body {}", "assets/search.js": ""]
         for (slug, text) in others { files["source/\(slug).md"] = text }
         for (path, text) in files {
             let url = root.appendingPathComponent(path)
@@ -19,6 +19,12 @@ import Testing
             try text.write(to: url, atomically: true, encoding: .utf8)
         }
         return try body(root)
+    }
+
+    private func site(_ root: URL) throws -> Site {
+        try Site(
+            root: root,
+            groups: [GuideGroup("One", ["my-guide", "a", "unwritten"]), GuideGroup("Two", ["b"])])
     }
 
     /// A guide with every fixed part around `part`, which starts at line 17.
@@ -73,7 +79,7 @@ import Testing
         """
 
     @Test func aBlockIsShownHighlightedWithoutItsHiddenLinesOrIndentation() throws {
-        let html = try withGuide(guide(twoBlocks)) { root in try Site(root: root).guides[0].body.value }
+        let html = try withGuide(guide(twoBlocks)) { root in try site(root).guides[0].body.value }
         #expect(html.contains("<code><span class=\"k\">let</span> x = "))
         #expect(html.contains("&lt;b&gt;"))
         #expect(html.contains("<code><span class=\"k\">let</span> y = "))
@@ -84,13 +90,13 @@ import Testing
     @Test func blocksThatNameOneFileAreJoinedAndStaleFilesRemoved() throws {
         try withGuide(guide(twoBlocks)) { root in
             let samples = root.appendingPathComponent("Samples/MyGuide")
-            #expect(try Site(root: root).extract() == ["MyGuide"])
+            #expect(try site(root).extract() == ["MyGuide"])
             let source = try String(contentsOf: samples.appendingPathComponent("A.swift"), encoding: .utf8)
             #expect(source == "import Foundation\n\nstruct A {\n    let x = \"<b>\"\n    let y = 1\n}\n")
 
             try guide("Text.").write(
                 to: root.appendingPathComponent("source/my-guide.md"), atomically: true, encoding: .utf8)
-            #expect(try Site(root: root).extract() == [])
+            #expect(try site(root).extract() == [])
             #expect(!FileManager.default.fileExists(atPath: samples.appendingPathComponent("A.swift").path))
         }
     }
@@ -98,13 +104,126 @@ import Testing
     @Test func theSitesPagesLinkRelatively() throws {
         try withGuide(guide("Text.")) { root in
             let output = root.appendingPathComponent("out")
-            try Site(root: root).write(to: output)
+            try site(root).write(to: output)
             let page = try String(contentsOf: output.appendingPathComponent("my-guide.html"), encoding: .utf8)
             let index = try String(contentsOf: output.appendingPathComponent("index.html"), encoding: .utf8)
             #expect(page.contains("<a href=\"#first-part\">First part</a>"))
             #expect(page.contains("<h2 id=\"first-part\">"))
             #expect(index.contains("<a href=\"my-guide.html\">My guide</a>"))
             #expect(!(page + index).contains("=\"/"))
+        }
+    }
+
+    /// Three guides, in two groups, and one that is not written yet.
+    private func withThreeGuides<T>(_ body: (URL) throws -> T) throws -> T {
+        let next = "[M](my-guide.md) [B](b.md)"
+        return try withGuide(
+            guide("Text.", next: "[A](a.md) [B](b.md)"),
+            others: [
+                "a": guide("Text.", next: next).replacing("# My guide", with: "# A guide"),
+                "b": guide("Text.", next: "[M](my-guide.md) [A](a.md)").replacing(
+                    "# My guide", with: "# Bees"),
+            ], body)
+    }
+
+    private func pages(_ root: URL, _ names: String...) throws -> [String] {
+        let output = root.appendingPathComponent("out")
+        try site(root).write(to: output)
+        return try names.map {
+            try String(contentsOf: output.appendingPathComponent($0), encoding: .utf8)
+        }
+    }
+
+    @Test func theGroupsDecideTheOrderAndTheNeighbors() throws {
+        try withThreeGuides { root in
+            #expect(try site(root).guides.map(\.slug) == ["my-guide", "a", "b"])
+            let pages = try pages(root, "index.html", "my-guide.html", "a.html", "b.html")
+            let front = pages[0]
+            let one = try #require(front.range(of: "<h2>One</h2>"))
+            let second = try #require(front.range(of: "href=\"a.html\""))
+            let two = try #require(front.range(of: "<h2>Two</h2>"))
+            #expect(one.lowerBound < second.lowerBound && second.lowerBound < two.lowerBound)
+            #expect(front.contains("<p>An introduction.</p>"))
+            #expect(!pages.joined().contains("unwritten"))
+
+            #expect(!pages[1].contains("rel=\"prev\""))
+            #expect(pages[1].contains("href=\"a.html\" rel=\"next\""))
+            #expect(pages[2].contains("href=\"my-guide.html\" rel=\"prev\""))
+            #expect(pages[2].contains("href=\"b.html\" rel=\"next\""))
+            #expect(!pages[3].contains("rel=\"next\""))
+            // The menu marks the guide being read, and no other.
+            #expect(pages[2].contains("<a href=\"a.html\"  aria-current=\"page\" >A guide</a>"))
+            #expect(pages[2].components(separatedBy: "aria-current").count == 2)
+        }
+    }
+
+    @Test func aGuideInNoGroupIsRefused() throws {
+        try withGuide(guide("Text.")) { root in
+            let error = try #require(throws: GuideErrors.self) {
+                try Site(root: root, groups: [GuideGroup("One", ["a"])])
+            }
+            #expect(
+                error.description
+                    == "source/my-guide.md:1: error: no group has this guide: add \"my-guide\" to GuideGroup.all"
+            )
+        }
+    }
+
+    @Test func everyGuideIsInOneGroup() {
+        let slugs = GuideGroup.all.flatMap(\.slugs)
+        #expect(slugs.count == 25)
+        #expect(Set(slugs).count == slugs.count)
+    }
+
+    @Test func theIntroductionIsUnderTheTitleAndItsFirstSentenceDescribesTheGuide() throws {
+        let markdown = guide("Text.").replacing(
+            "An introduction.", with: "Reads a\n`Post`. Then more.\n\nA second paragraph.")
+        try withGuide(markdown) { root in
+            let guide = try site(root).guides[0]
+            #expect(guide.summary == "Reads a Post.")
+            #expect(guide.introduction.value == "<p>Reads a\n<code>Post</code>. Then more.</p>\n")
+            #expect(guide.body.value.hasPrefix("<p>A second paragraph.</p>"))
+        }
+    }
+
+    @Test func onThisPageListsOnlyTheMainSections() throws {
+        try withGuide(guide("Text.\n\n### A detail\n\nMore.")) { root in
+            let page = try pages(root, "my-guide.html")[0]
+            #expect(page.contains("<h3 id=\"a-detail\">"))
+            #expect(!page.contains("href=\"#a-detail\""))
+        }
+    }
+
+    @Test func theSearchIndexHasTheTextAndTheShownCode() throws {
+        try withGuide(guide("Use `find`.\n\n> **Note:** a box\n\n\(twoBlocks)\n\n### A detail\n\nMore.")) {
+            root in
+            let script = try pages(root, "search-index.js")[0]
+            let start = "window.guidesSearchIndex = "
+            #expect(script.hasPrefix(start) && script.hasSuffix(";\n"))
+            let entries = try JSONDecoder().decode(
+                [SearchIndex.Entry].self, from: Data(script.dropFirst(start.count).dropLast(2).utf8))
+            #expect(
+                entries.map(\.section) == [
+                    nil, "Before you start", "First part", "A detail", "What\u{2019}s next",
+                ])
+            #expect(entries[0].url == "my-guide.html")
+            #expect(entries[0].lines.starts(with: ["An introduction."]))
+            #expect(entries[0].lines.suffix(3) == ["one", "two", "three"])
+            #expect(entries[2].url == "my-guide.html#first-part")
+            #expect(
+                entries[2].lines == [
+                    "Use find.", "Note: a box", "let x = \"<b>\"", "Then:", "let y = 1", "<p>{ a }</p>",
+                ])
+        }
+    }
+
+    /// Without JavaScript the search would do nothing, so `search.js` shows it.
+    @Test func theSearchIsHiddenUntilItsScriptRuns() throws {
+        try withGuide(guide("Text.")) { root in
+            for page in try pages(root, "index.html", "my-guide.html") {
+                #expect(page.contains("<div class=\"search\" hidden>"))
+                #expect(page.contains("<script src=\"search.js\" defer>"))
+            }
         }
     }
 
@@ -126,7 +245,7 @@ import Testing
     ])
     func aFaultNamesTheGuideAndLine(part: String, line: Int, message: String) throws {
         try withGuide(guide(part)) { root in
-            let error = try #require(throws: GuideErrors.self) { try Site(root: root) }
+            let error = try #require(throws: GuideErrors.self) { try site(root) }
             #expect(error.errors.first?.file == "source/my-guide.md")
             #expect(error.errors.first?.line == line)
             #expect(error.errors.first?.message.contains(message) == true)
@@ -147,7 +266,7 @@ import Testing
         let markdown = guide("Text.")
         try #require(markdown.contains(part))
         try withGuide(markdown.replacing(part, with: replacement)) { root in
-            let error = try #require(throws: GuideErrors.self) { try Site(root: root) }
+            let error = try #require(throws: GuideErrors.self) { try site(root) }
             #expect(error.errors.contains { $0.line == line && $0.message.contains(message) }, "\(error)")
         }
     }
@@ -157,12 +276,12 @@ import Testing
         let others = ["a": guide("Text.", next: "[M](my-guide.md) [B](b.md)")]
         let b = guide("Text.", next: "[M](my-guide.md) [A](a.md)")
         try withGuide(guide("Text.", next: both), others: others.merging(["b": b]) { $1 }) { root in
-            let site = try Site(root: root)
+            let site = try site(root)
             let page = try #require(site.guides.first { $0.slug == "my-guide" }).body.value
             #expect(page.contains("<a href=\"b.html#first-part\">"))
         }
         try withGuide(guide("Text.", next: "[A](a.md)"), others: others.merging(["b": b]) { $1 }) { root in
-            let error = try #require(throws: GuideErrors.self) { try Site(root: root) }
+            let error = try #require(throws: GuideErrors.self) { try site(root) }
             #expect(
                 error.description
                     == "source/my-guide.md:19: error: \"What's next\" links to two or three guides, not 1")
@@ -171,7 +290,7 @@ import Testing
 
     @Test func aBoxIsNamedByItsLabel() throws {
         let part = "> **Coming from Rails:** a\n\n> **Warning:** b"
-        let html = try withGuide(guide(part)) { root in try Site(root: root).guides[0].body.value }
+        let html = try withGuide(guide(part)) { root in try site(root).guides[0].body.value }
         #expect(html.contains("<aside class=\"box rails\"><p><strong>Coming from Rails:</strong> a</p>"))
         #expect(html.contains("<aside class=\"box warning\">"))
     }
@@ -196,7 +315,7 @@ import Testing
             ```
             """
         try withGuide(guide(part)) { root in
-            let site = try Site(root: root)
+            let site = try site(root)
             let html = site.guides[0].body.value
             #expect(html.contains("B.swift <strong>Does not compile</strong>"))
             #expect(html.contains("<code>error: cannot convert</code>"))
@@ -234,7 +353,7 @@ import Testing
 
     @Test func aFileStartsOverInALaterSection() throws {
         try withGuide(startingOver(first: "let a = 1")) { root in
-            let site = try Site(root: root)
+            let site = try site(root)
             let html = site.guides[0].body.value
             #expect(html.contains("a = <span class=\"n\">1</span>") || html.contains("a = 1"))
             #expect(html.contains("two"))
@@ -247,7 +366,7 @@ import Testing
 
     @Test func anEarlierVersionThatDoesNotCompileIsNamed() throws {
         try withGuide(startingOver(first: "let a: Int = \"one\"")) { root in
-            let site = try Site(root: root)
+            let site = try site(root)
             let error = try #require(throws: GuideErrors.self) { try site.checkFailing(bin: root) }
             #expect(error.errors.map(\.line) == [18])
             #expect(error.description.contains("cannot convert value of type 'String'"))
@@ -277,7 +396,7 @@ import Testing
             ```
             """
         try withGuide(guide(part)) { root in
-            let site = try Site(root: root)
+            let site = try site(root)
             #expect(try site.generatorCommands(in: "my-guide") == ["cumulus new blog"])
             #expect(site.guides[0].body.value.contains("<del>-two</del>\n<ins>+three</ins>"))
 
@@ -306,7 +425,7 @@ import Testing
             /x/guides/Samples/Other/A.swift:1:8: error: another guide
             a.b.html:1:4: error: a template
             """
-        let errors = try withGuide(guide(twoBlocks)) { root in try Site(root: root).guideErrors(in: log) }
+        let errors = try withGuide(guide(twoBlocks)) { root in try site(root).guideErrors(in: log) }
         #expect(
             errors == [
                 "source/my-guide.md:27:9: error: second block",

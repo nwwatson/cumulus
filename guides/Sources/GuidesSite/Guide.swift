@@ -2,18 +2,30 @@ import CumulusView
 import Foundation
 import Markdown
 
-/// One entry of a guide's table of contents.
+/// A `##` or `###` section of a guide.
 struct Section: Equatable {
     let anchor: String
     let title: String
+    /// 2 for `##`. "On this page" lists only those.
+    let level: Int
+    /// The section's paragraphs and shown lines of code, for the search.
+    var lines: [String] = []
 }
 
-/// A guide read from `source/<slug>.md`: its title, its sections, its HTML
-/// body and the files its code blocks make up.
+/// A guide read from `source/<slug>.md`: its title, its introduction, its
+/// sections, its HTML body and the files its code blocks make up.
 struct Guide {
     let slug: String
     let title: String
+    /// The first paragraph, which the page shows under the title.
+    let introduction: SafeHTML
+    /// The introduction's first sentence, which describes the guide on the
+    /// front page (ADR 0099).
+    let summary: String
+    /// The text before the first section, for the search.
+    let opening: [String]
     let sections: [Section]
+    /// Everything after the introduction.
     let body: SafeHTML
     /// The guide's module, `ActiveModels` for `active-models.md`. Its files
     /// go in `Samples/ActiveModels`.
@@ -62,7 +74,9 @@ struct Guide {
         // `GuideShape` has refused a guide with no title.
         guard errors.isEmpty, let title = writer.title else { throw GuideErrors(errors: errors) }
         return Guide(
-            slug: slug, title: title, sections: writer.sections, body: SafeHTML(trusted: writer.html),
+            slug: slug, title: title, introduction: SafeHTML(trusted: writer.introduction),
+            summary: firstSentence(of: writer.opening.first ?? ""), opening: writer.opening,
+            sections: writer.sections, body: SafeHTML(trusted: writer.html),
             module: module, samples: samples.latest.values.sorted { $0.path < $1.path },
             versions: samples.versions,
             failing: samples.failing.values.sorted { $0.line < $1.line },
@@ -70,6 +84,11 @@ struct Guide {
                 samples.shown.values.filter { !$0.lines.isEmpty }.map { samples.versions[$0.version].name }),
             edits: samples.edits, commands: samples.commands, links: writer.links,
             nextLine: writer.sectionLine)
+    }
+
+    /// `One. Two.` → `One.`
+    static func firstSentence(of text: String) -> String {
+        text.firstMatch(of: #/^.*?[.!?](?=\s|$)/#).map { String($0.output) } ?? text
     }
 
     /// `active-models` → `ActiveModels`.
@@ -169,7 +188,10 @@ private struct GuideWriter: MarkupWalker {
     let slug: String
     let samples: SampleCollector
     var html = ""
+    var introduction = ""
     var title: String?
+    /// The text before the first section, for the search.
+    var opening: [String] = []
     /// The `##` section being read.
     var section: String?
     var sectionLine = 1
@@ -187,6 +209,25 @@ private struct GuideWriter: MarkupWalker {
         errors.append(GuideError(file: file, line: markup.range?.lowerBound.line ?? 1, message: message))
     }
 
+    /// Adds to the text the search finds in the section being read.
+    private mutating func index(_ lines: [String]) {
+        if sections.isEmpty {
+            opening += lines
+        } else {
+            sections[sections.count - 1].lines += lines
+        }
+    }
+
+    /// What a reader sees of some markup. `plainText` keeps the backticks.
+    private func shownText(_ markup: any Markup) -> String {
+        switch markup {
+        case let text as Text: text.string
+        case let code as InlineCode: code.code
+        case is SoftBreak: " "
+        default: markup.children.map(shownText).joined()
+        }
+    }
+
     private mutating func wrap(_ tag: String, _ markup: any Markup, attributes: String = "") {
         html += "<\(tag)\(attributes)>"
         descendInto(markup)
@@ -201,7 +242,7 @@ private struct GuideWriter: MarkupWalker {
     mutating func visitHeading(_ heading: Heading) {
         if heading.level == 1 {
             if title != nil { fail(heading, "a guide has one # heading") }
-            title = heading.plainText
+            title = shownText(heading)
             return
         }
         let words = heading.plainText.lowercased().split { !$0.isLetter && !$0.isNumber }
@@ -213,7 +254,7 @@ private struct GuideWriter: MarkupWalker {
             section = GuideShape.text(of: heading)
             sectionLine = GuideShape.line(of: heading)
         }
-        sections.append(Section(anchor: anchor, title: heading.plainText))
+        sections.append(Section(anchor: anchor, title: shownText(heading), level: heading.level))
         wrap("h\(heading.level)", heading, attributes: " id=\"\(Highlighter.escape(anchor))\"")
         html += "\n"
     }
@@ -221,10 +262,12 @@ private struct GuideWriter: MarkupWalker {
     mutating func visitCodeBlock(_ block: CodeBlock) {
         switch Fence(block.language) {
         case .plain:
+            index(block.code.split(separator: "\n").map(String.init))
             html += "<pre><code>\(Highlighter.escape(block.code))</code></pre>\n"
         case .sample(let file, _):
             guard let (version, shown) = samples.shown[block.firstLine], !shown.isEmpty else { return }
             let sample = samples.versions[version].sample
+            index(shown.map { sample.lines[$0] })
             html += "<figure class=\"sample\"><figcaption>\(Highlighter.escape(file))</figcaption>"
             html += "<pre><code>\(Highlighter.html(sample, shown: shown))</code></pre></figure>\n"
         case .failing(let file, let error):
@@ -233,11 +276,13 @@ private struct GuideWriter: MarkupWalker {
             guard !shown.isEmpty else {
                 return fail(block, "a block that is meant to fail shows its mistake")
             }
+            index(shown.map { sample.lines[$0] } + [error])
             html += "<figure class=\"sample failing\"><figcaption>\(Highlighter.escape(file)) "
             html += "<strong>Does not compile</strong></figcaption>"
             html += "<pre><code>\(Highlighter.html(sample, shown: shown))</code></pre>"
             html += "<p class=\"error\"><code>\(Highlighter.escape("error: \(error)"))</code></p></figure>\n"
         case .edit(let file):
+            index(block.code.split(separator: "\n").map(String.init))
             let lines = block.code.split(separator: "\n", omittingEmptySubsequences: false).map { line in
                 let text = Highlighter.escape(String(line))
                 return line.hasPrefix("+")
@@ -250,8 +295,16 @@ private struct GuideWriter: MarkupWalker {
     }
 
     mutating func visitParagraph(_ paragraph: Paragraph) {
+        // The first paragraph goes under the title, apart from the body.
+        let isIntroduction = opening.isEmpty && sections.isEmpty
+        let before = html
+        index([shownText(paragraph)])
         wrap("p", paragraph)
         html += "\n"
+        if isIntroduction {
+            introduction = String(html.dropFirst(before.count))
+            html = before
+        }
     }
     mutating func visitUnorderedList(_ list: UnorderedList) { wrap("ul", list) }
     mutating func visitOrderedList(_ list: OrderedList) { wrap("ol", list) }
