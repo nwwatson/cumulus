@@ -32,7 +32,8 @@ func configure(_ app: Application) async throws {
 
     // Errors answer public/<status>.html (404.html, 422.html, 500.html) to
     // browsers, and Vapor's JSON error body to clients whose Accept header
-    // asks for JSON (ADR 0039). Rails analogue: ActionDispatch::PublicExceptions.
+    // asks for JSON (ADR 0039). In development a 500 or a 400 shows its cause
+    // instead (ADR 0107). Rails analogue: ActionDispatch::PublicExceptions.
     app.cumulus.errorPages(in: app.directory.workingDirectory + "public/")
 
     // The origin absolute URLs (mail links) are built from: APP_URL, such as

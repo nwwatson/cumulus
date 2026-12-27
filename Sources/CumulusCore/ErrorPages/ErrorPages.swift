@@ -18,8 +18,13 @@ extension Application.Cumulus {
     ///   its reason phrase.
     /// - The status and the error's headers are kept. Only statuses of 400
     ///   and above get a page; a thrown redirect is untouched.
-    /// - The page never shows the error's message; the error is logged as
-    ///   Vapor's `ErrorMiddleware` logs it, in every environment.
+    /// - The page never shows the error's message, with one exception: a debug
+    ///   build in the `development` environment answers a 500 or a 400 with a
+    ///   page naming the error, the request and, when the error carries it, the
+    ///   file and line (ADR 0107). Rails analogue:
+    ///   `ActionDispatch::DebugExceptions`, without the backtrace, which a
+    ///   Swift error does not record. The error is logged as Vapor's
+    ///   `ErrorMiddleware` logs it, in every environment.
     ///
     /// It replaces each `ErrorMiddleware` in `app.middleware` at the same
     /// position, so middleware outside it (signed cookies, ADR 0029) stays
@@ -47,13 +52,22 @@ extension Application.Cumulus {
 struct ErrorPagesMiddleware: AsyncMiddleware {
     /// Where `<status>.html` is looked up, ending in `/`.
     let directory: String
+    /// Whether a 500 or a 400 shows its cause (ADR 0107).
+    let showsCause: Bool
     /// Vapor's own error handling: it logs the error and builds the status,
     /// headers and JSON body this middleware starts from.
     private let vapor: ErrorMiddleware
 
     init(directory: String, environment: Environment) {
         self.directory = directory.hasSuffix("/") ? directory : directory + "/"
+        self.showsCause = Self.showsCause(in: environment, isDebugBuild: !environment.isRelease)
         self.vapor = ErrorMiddleware.default(environment: environment)
+    }
+
+    /// Only a debug build, and only in `development`: a release build started
+    /// there by mistake stays silent, and a test sees what a visitor does.
+    static func showsCause(in environment: Environment, isDebugBuild: Bool) -> Bool {
+        isDebugBuild && environment == .development
     }
 
     func respond(to request: Request, chainingTo next: any AsyncResponder) async throws -> Response {
@@ -70,7 +84,14 @@ struct ErrorPagesMiddleware: AsyncMiddleware {
         var headers = response.headers
         headers.remove(name: .contentLength)
         headers.contentType = .html
-        let body = await page(for: response.status, request: request)
+        let body: String
+        if showsCause, response.status == .internalServerError || response.status == .badRequest {
+            // It changes with each error, and quotes the request.
+            headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+            body = Self.causePage(for: error, status: response.status, request: request)
+        } else {
+            body = await page(for: response.status, request: request)
+        }
         return Response(status: response.status, headers: headers, body: .init(string: body))
     }
 
@@ -91,6 +112,33 @@ struct ErrorPagesMiddleware: AsyncMiddleware {
             <html lang="en">
             <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>\(title)</title></head>
             <body><h1>\(title)</h1></body>
+            </html>
+
+            """
+    }
+
+    /// The development page: the status, the error's type and text, the
+    /// request line and the error's own file and line, all escaped (ADR 0107).
+    static func causePage(for error: any Error, status: HTTPResponseStatus, request: Request) -> String {
+        let title = escape("\(status.code) \(status.reasonPhrase)")
+        let text = (error as? any AbortError)?.reason ?? String(describing: error)
+        let cause = escape("\(String(describing: type(of: error))): \(text)")
+        let line = escape("\(request.method.rawValue) \(request.url.string)")
+        // Only a source the error recorded: Vapor's fallback names the
+        // middleware that caught it.
+        let source = (error as? any DebuggableError)?.source
+        let place = source.map { "\n<p><code>\(escape("\($0.file):\($0.line)"))</code></p>" } ?? ""
+        return """
+            <!DOCTYPE html>
+            <html lang="en">
+            <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>\(title)</title>
+            <style>body{font:16px/1.5 system-ui,sans-serif;margin:2rem auto;max-width:50rem;padding:0 1rem}pre{background:#f4f4f5;color:#18181b;padding:1rem;white-space:pre-wrap;overflow-wrap:anywhere}</style></head>
+            <body><h1>\(title)</h1>
+            <pre>\(cause)</pre>
+            <p><code>\(line)</code></p>\(place)
+            <p>The full log entry is in the terminal running the app.</p>
+            <p>This page appears only in development. Visitors see <code>public/\(status.code).html</code>.</p>
+            </body>
             </html>
 
             """
