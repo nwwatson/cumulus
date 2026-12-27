@@ -62,6 +62,20 @@ struct EmbeddedMacroExpansionTests {
                     }
                     return nil
                 }
+
+                static var fieldDefaults: [CumulusData.FieldDefault<Typography>] {
+                    var defaults: [CumulusData.FieldDefault<Typography>] = []
+                    _ = try? Typography(_cumulusDefaults: &defaults)
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Typography.headingFont, prefix: "headingFont")
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Typography.headingFontSize, prefix: "headingFontSize")
+                    return defaults
+                }
+
+                private init(_cumulusDefaults defaults: inout [CumulusData.FieldDefault<Typography>]) throws {
+                    defaults.append(CumulusData._cumulusFieldDefault(self.headingFont, at: \\Typography.headingFont, path: "headingFont"))
+                    defaults.append(CumulusData._cumulusFieldDefault(self.headingFontSize, at: \\Typography.headingFontSize, path: "headingFontSize"))
+                    throw CumulusData._CumulusDefaultsRead()
+                }
             }
             """)
     }
@@ -108,6 +122,10 @@ struct EmbeddedMacroExpansionTests {
                         return "id"
                     }
                     return nil
+                }
+
+                static var fieldDefaults: [CumulusData.FieldDefault<Link>] {
+                    return []
                 }
             }
             """)
@@ -158,6 +176,18 @@ struct EmbeddedMacroExpansionTests {
                         return path
                     }
                     return nil
+                }
+
+                static var fieldDefaults: [CumulusData.FieldDefault<E>] {
+                    var defaults: [CumulusData.FieldDefault<E>] = []
+                    _ = try? E(_cumulusDefaults: &defaults)
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\E.x, prefix: "x")
+                    return defaults
+                }
+
+                private init(_cumulusDefaults defaults: inout [CumulusData.FieldDefault<E>]) throws {
+                    defaults.append(CumulusData._cumulusFieldDefault(self.x, at: \\E.x, path: "x"))
+                    throw CumulusData._CumulusDefaultsRead()
                 }
             }
             """, compilerAddsConformance: false)
@@ -210,6 +240,18 @@ struct EmbeddedMacroExpansionTests {
                         return path
                     }
                     return nil
+                }
+
+                static var fieldDefaults: [CumulusData.FieldDefault<Link>] {
+                    var defaults: [CumulusData.FieldDefault<Link>] = []
+                    _ = try? Link(_cumulusDefaults: &defaults)
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Link.id, prefix: "id")
+                    return defaults
+                }
+
+                private init(_cumulusDefaults defaults: inout [CumulusData.FieldDefault<Link>]) throws {
+                    defaults.append(CumulusData._cumulusFieldDefault(self.id, at: \\Link.id, path: "id"))
+                    throw CumulusData._CumulusDefaultsRead()
                 }
             }
             """)
@@ -264,6 +306,18 @@ struct EmbeddedMacroExpansionTests {
                         return path
                     }
                     return nil
+                }
+
+                static var fieldDefaults: [CumulusData.FieldDefault<Box>] {
+                    var defaults: [CumulusData.FieldDefault<Box>] = []
+                    _ = try? Box(_cumulusDefaults: &defaults)
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Box.x, prefix: "x")
+                    return defaults
+                }
+
+                private init(_cumulusDefaults defaults: inout [CumulusData.FieldDefault<Box>]) throws {
+                    defaults.append(CumulusData._cumulusFieldDefault(self.x, at: \\Box.x, path: "x"))
+                    throw CumulusData._CumulusDefaultsRead()
                 }
             }
             """)
@@ -362,6 +416,20 @@ struct EmbeddedMacroExpansionTests {
                     }
                     return nil
                 }
+
+                static var fieldDefaults: [CumulusData.FieldDefault<Outer.Inner>] {
+                    var defaults: [CumulusData.FieldDefault<Outer.Inner>] = []
+                    _ = try? Outer.Inner(_cumulusDefaults: &defaults)
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Outer.Inner.k, prefix: "k")
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Outer.Inner.x, prefix: "x")
+                    return defaults
+                }
+
+                private init(_cumulusDefaults defaults: inout [CumulusData.FieldDefault<Outer.Inner>]) throws {
+                    defaults.append(CumulusData._cumulusFieldDefault(self.k, at: \\Outer.Inner.k, path: "k"))
+                    defaults.append(CumulusData._cumulusFieldDefault(self.x, at: \\Outer.Inner.x, path: "x"))
+                    throw CumulusData._CumulusDefaultsRead()
+                }
             }
             """)
     }
@@ -429,6 +497,19 @@ struct EmbeddedMacroExpansionTests {
                         return path
                     }
                     return nil
+                }
+
+                static var fieldDefaults: [CumulusData.FieldDefault<Box>] {
+                    var defaults: [CumulusData.FieldDefault<Box>] = []
+                    _ = try? Box(_cumulusDefaults: &defaults)
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Box.value, prefix: "value")
+                    defaults += CumulusData._cumulusEmbeddedDefaults(through: \\Box.n, prefix: "n")
+                    return defaults
+                }
+
+                private init(_cumulusDefaults defaults: inout [CumulusData.FieldDefault<Box>]) throws {
+                    defaults.append(CumulusData._cumulusFieldDefault(self.n, at: \\Box.n, path: "n"))
+                    throw CumulusData._CumulusDefaultsRead()
                 }
             }
             """)

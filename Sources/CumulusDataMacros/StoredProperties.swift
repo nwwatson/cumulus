@@ -318,6 +318,44 @@ struct StoredProperties {
         return block("\(access)static var fieldKeyPaths: [PartialKeyPath<\(type)>]", lines)
     }
 
+    /// `fieldDefaults` (ADR 0102 §2): each declared default, by the key whose
+    /// absence it stands in for, then those of nested `@Embedded` values.
+    /// `idKey` is as in ``fieldPath(type:idKey:)``: `@Model`'s `id` has no
+    /// default to read, as in ``initFromDecoder(idKey:in:)``.
+    ///
+    /// The defaults are read, never copied, for the reason
+    /// ``initFromDecoder(idKey:in:)`` gives (#186): a defaulted property
+    /// already holds its value when an initializer starts, so
+    /// `init(_cumulusDefaults:)` reads them there and then always throws,
+    /// which spares it a value for the properties without one. It is emitted
+    /// only when the struct has a default.
+    func fieldDefaults(type: String, idKey: String?) -> [String] {
+        let defaulted = properties.filter { $0.hasDefault && !(idKey != nil && $0.key == "id") }
+        let composed = composable(excludingID: idKey != nil)
+        let element = "CumulusData.FieldDefault<\(type)>"
+        var members: [String] = []
+        var lines: [String] = []
+        if defaulted.isEmpty && composed.isEmpty {
+            lines = ["return []"]
+        } else {
+            lines = ["var defaults: [\(element)] = []"]
+            if !defaulted.isEmpty {
+                lines.append("_ = try? \(type)(_cumulusDefaults: &defaults)")
+                members.append(
+                    block(
+                        "private init(_cumulusDefaults defaults: inout [\(element)]) throws",
+                        defaulted.map {
+                            "defaults.append(CumulusData._cumulusFieldDefault(self.\($0.name), at: \\\(type).\($0.name), path: \"\($0.key)\"))"
+                        } + ["throw CumulusData._CumulusDefaultsRead()"]))
+            }
+            lines += composed.map {
+                "defaults += CumulusData._cumulusEmbeddedDefaults(through: \\\(type).\($0.name), prefix: \"\($0.key)\")"
+            }
+            lines.append("return defaults")
+        }
+        return [block("\(access)static var fieldDefaults: [\(element)]", lines)] + members
+    }
+
     /// `stampTimestamps(at:creating:)` (ADR 0026 §8), or `nil` when the
     /// struct declares neither conventional timestamp in a stampable form —
     /// the protocol's no-op default then stands. A property is stamped when
