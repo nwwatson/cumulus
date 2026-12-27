@@ -100,3 +100,4 @@ sessions append here before implementation begins.
 - [0096 — `String.parameterized` spells accented letters in ASCII, and keeps `_` a separator](0096-parameterized-transliterates.md)
 - [0097 — `app.cumulus.assets`: the asset pipeline joins the `app.cumulus` namespace](0097-assets-under-app-cumulus.md)
 - [0098 — The guides toolchain: our own generator in `guides/`, compiling the code in each guide's Markdown](0098-guides-toolchain.md)
+- [0099 — Guide anatomy and house style: a fixed start and end, one blog, and failing code that is checked](0099-guide-anatomy-and-house-style.md)
