@@ -594,6 +594,8 @@ change the documents before you start the new version of the app.
 
 ## What's next
 
+- [Queries](queries.md) shows how to find, sort, count and search the documents
+  you describe here.
 - [Getting Started](getting-started.md) uses these models in a whole app, with
   pages, forms and tests. It also shows how to [check a post before saving
   it](getting-started.md#check-a-post-before-saving-it).
