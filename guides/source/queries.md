@@ -734,6 +734,7 @@ In `sort`, `-1` means largest first and `1` means smallest first.
 
 ## What's next
 
+- [Writes](writes.md) changes or deletes the documents that a query matches.
 - [Models basics](models-basics.md) explains how to choose the fields that your
   queries use, and when to keep data in one document.
 - [Getting Started](getting-started.md) uses queries in a whole app, with pages,
