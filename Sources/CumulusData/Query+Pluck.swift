@@ -19,18 +19,19 @@ extension Query {
     /// thrown error.
     ///
     /// A blank text search returns `[]` and sends nothing (ADR 0016 §3). A
-    /// KeyPath that names no stored field, or an ``EncryptedString``, traps as
-    /// it does in `where`.
+    /// KeyPath that names no stored field, or an ``EncryptedString``, throws
+    /// ``UnqueryableField``, as it does in `where`.
     ///
     /// The divergence from Rails (ADR 0102): fields are KeyPaths, so a
     /// misspelt one does not compile and each value has its field's type.
     /// There are no SQL fragments.
     ///
-    /// - Throws: ``PluckFailed`` when a document lacks a field that has no
+    /// - Throws: ``UnqueryableField`` for a KeyPath that cannot be queried,
+    ///   and nothing is sent; ``PluckFailed`` when a document lacks a field that has no
     ///   default and is not optional; the decoder's error when a stored value
     ///   is not a `V`.
     public func pluck<V: Decodable & Sendable>(_ field: KeyPath<M, V>, on db: Database) async throws -> [V] {
-        let field = PluckedField(field)
+        let field = try PluckedField(field)
         return try await pluckedRows([field.path], on: db).map { try field.value(in: $0) }
     }
 
@@ -47,9 +48,9 @@ extension Query {
     public func pluck<A: Decodable & Sendable, B: Decodable & Sendable, each V: Decodable & Sendable>(
         _ first: KeyPath<M, A>, _ second: KeyPath<M, B>, _ rest: repeat KeyPath<M, each V>, on db: Database
     ) async throws -> [(A, B, repeat each V)] {
-        let first = PluckedField(first)
-        let second = PluckedField(second)
-        let rest = (repeat PluckedField(each rest))
+        let first = try PluckedField(first)
+        let second = try PluckedField(second)
+        let rest = (repeat try PluckedField(each rest))
         var paths = [first.path, second.path]
         for field in repeat each rest { paths.append(field.path) }
         return try await pluckedRows(paths, on: db).map { row in
@@ -59,6 +60,7 @@ extension Query {
 
     /// Every matching document cut down to `paths`.
     private func pluckedRows(_ paths: [String], on db: Database) async throws -> [Document] {
+        try checkFields()
         guard !isKnownEmpty else { return [] }
         return try await cursor(in: db).project(Self.pluckProjection(paths)).drain()
     }
@@ -102,9 +104,9 @@ private struct PluckedField<M: Model, V: Decodable> {
     let path: String
     let keys: [String]
 
-    init(_ keyPath: KeyPath<M, V>) {
+    init(_ keyPath: KeyPath<M, V>) throws {
         self.keyPath = keyPath
-        path = Condition<M>.path(keyPath)
+        path = try Condition<M>.queryPath(keyPath)
         keys = path.components(separatedBy: ".")
     }
 

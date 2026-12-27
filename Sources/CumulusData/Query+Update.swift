@@ -34,7 +34,9 @@ extension Query {
     /// naming the model first; a release build stops without one (ADR 0021).
     /// A blank text search returns 0 and sends nothing (ADR 0016 §3).
     ///
-    /// - Throws: ``UpdateAllFailed`` when the server refuses the update for
+    /// - Throws: ``UnqueryableField`` when a condition or a change names a
+    ///   field that cannot be queried, and nothing is updated;
+    ///   ``UpdateAllFailed`` when the server refuses the update for
     ///   any document, for example a duplicate key (code 11000) — even on a
     ///   unique index `indexes` declares, since no validation ran. The update
     ///   is not atomic across documents: those updated before the refused
@@ -44,9 +46,10 @@ extension Query {
         async throws -> Int
     {
         preconditionNoSkipOrLimit("updateAll")
-        // The traps fire before the blank-search short circuit, so a
+        // The traps and field checks come before the blank-search short circuit, so a
         // programmer error fails on its first run whatever the search is.
-        let update = FieldUpdate<M>.updateDocument([first] + rest)
+        try checkFields()
+        let update = try FieldUpdate<M>.updateDocument([first] + rest)
         guard !isKnownEmpty else { return 0 }
         let reply = try await db.mongo[M.collection].updateMany(where: filter, to: update)
         // A refused update comes back as `ok: 1` with `writeErrors`, so they

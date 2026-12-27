@@ -1,6 +1,7 @@
 # 0013 — The ODM surface: `@Model` macro, KeyPath queries, scopes as values, plain-id relations
 
-**Status:** accepted · 2026-09-25
+**Status:** accepted · 2026-09-25 · amended by 0111 (§2: a query on a KeyPath
+that is not a stored field throws when it runs)
 
 CumulusData's app-facing API is a `@Model` macro over a plain struct, KeyPath-
 typed `Query<M>` values with an explicit `on: db` terminal, scopes as computed

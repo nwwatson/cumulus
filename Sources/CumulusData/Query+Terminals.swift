@@ -5,6 +5,7 @@ extension Query {
     /// Every matching document, in sort order, after `skip` and within
     /// `limit`. Rails analogue: `relation.to_a` (`Post.live.limit(10)`).
     public func all(on db: Database) async throws -> [M] {
+        try checkFields()
         // A blank text search is known-empty (ADR 0016 §3); no command is
         // sent — `TextSearchIntegrationTests` proves it with a closed handle.
         guard !isKnownEmpty else { return [] }
@@ -15,6 +16,7 @@ extension Query {
     /// matches — always `nil` for a blank text search. Any `limit` is
     /// replaced by 1. Rails analogue: `relation.first`.
     public func first(on db: Database) async throws -> M? {
+        try checkFields()
         guard !isKnownEmpty else { return nil }
         return try await limit(1).cursor(in: db).decode(M.self).firstResult()
     }
@@ -45,6 +47,7 @@ extension Query {
     /// ignored, as Rails' `count` on an offset relation is used for totals.
     /// Rails analogue: `relation.count`.
     public func count(on db: Database) async throws -> Int {
+        try checkFields()
         guard !isKnownEmpty else { return 0 }
         return try await db.mongo[M.collection].count(filter)
     }
@@ -54,6 +57,7 @@ extension Query {
     /// at most one `_id` — never a count. Rails analogue: `exists?`. A sort
     /// is sent too; on an unindexed field that makes Mongo sort the matches.
     public func exists(on db: Database) async throws -> Bool {
+        try checkFields()
         guard !isKnownEmpty else { return false }
         return try await cursor(in: db).limit(1).project(["_id": 1]).firstResult() != nil
     }
@@ -70,8 +74,9 @@ extension Query {
     public func count<V: Hashable & Decodable>(groupedBy keyPath: KeyPath<M, V>, on db: Database) async throws
         -> [V: Int]
     {
+        try checkFields()
+        let group = try groupStage(for: keyPath)
         guard !isKnownEmpty else { return [:] }
-        let group = groupStage(for: keyPath)
         let rows = try await db.mongo[M.collection].buildAggregate {
             Match(where: filter)
             Group(group)
@@ -98,8 +103,9 @@ extension Query {
     public func count<E: Hashable & Decodable>(
         groupedByElementOf keyPath: KeyPath<M, [E]>, on db: Database
     ) async throws -> [E: Int] {
+        try checkFields()
+        let path = try Condition<M>.queryPath(keyPath)
         guard !isKnownEmpty else { return [:] }
-        let path = Condition<M>.path(keyPath)
         let rows = try await db.mongo[M.collection].buildAggregate {
             Match(where: filter)
             Unwind(fieldPath: MongoKitten.FieldPath(components: path.components(separatedBy: ".")))
@@ -136,7 +142,7 @@ extension Query {
     public func count(groupedBy keyPath: KeyPath<M, Date>, per unit: DateBucketUnit, on db: Database)
         async throws -> DateBucketCounts
     {
-        try await count(groupedByDateAt: Condition<M>.path(keyPath), per: unit, on: db)
+        try await count(groupedByDateAt: try Condition<M>.queryPath(keyPath), per: unit, on: db)
     }
 
     /// `count(groupedBy:per:on:)` on an optional date field: a document whose
@@ -156,7 +162,7 @@ extension Query {
     public func count(groupedBy keyPath: KeyPath<M, Date?>, per unit: DateBucketUnit, on db: Database)
         async throws -> DateBucketCounts
     {
-        try await count(groupedByDateAt: Condition<M>.path(keyPath), per: unit, on: db)
+        try await count(groupedByDateAt: try Condition<M>.queryPath(keyPath), per: unit, on: db)
     }
 
     /// How many distinct values of `keyPath` the matching documents hold, in
@@ -173,8 +179,9 @@ extension Query {
     /// The pipeline is `[{$match: filter}, {$group: {_id: "$path"}},
     /// {$match: {_id: {$ne: null}}}, {$count: "count"}]`.
     public func countDistinct<V>(_ keyPath: KeyPath<M, V>, on db: Database) async throws -> Int {
+        try checkFields()
+        let path = try Condition<M>.queryPath(keyPath)
         guard !isKnownEmpty else { return 0 }
-        let path = Condition<M>.path(keyPath)
         let rows = try await db.mongo[M.collection].buildAggregate {
             Match(where: filter)
             Group(distinctGroupStage(path))
@@ -205,8 +212,10 @@ extension Query {
     public func countDistinct<V, K: Hashable & Decodable>(
         _ keyPath: KeyPath<M, V>, groupedBy groupKey: KeyPath<M, K>, on db: Database
     ) async throws -> [K: Int] {
+        try checkFields()
+        let path = try Condition<M>.queryPath(keyPath)
+        let groupPath = try Condition<M>.queryPath(groupKey)
         guard !isKnownEmpty else { return [:] }
-        let (path, groupPath) = (Condition<M>.path(keyPath), Condition<M>.path(groupKey))
         let rows = try await db.mongo[M.collection].buildAggregate {
             Match(where: filter)
             Group(distinctPairGroupStage(path, groupedBy: groupPath))
@@ -220,10 +229,12 @@ extension Query {
     /// `[{$match: filter}, {$group: {_id: {$dateTrunc: {date: "$path", unit:
     /// "day"|"month", timezone: "UTC"}}, count: {$sum: 1}}}, {$match: {_id:
     /// {$ne: null}}}, {$sort: {_id: 1}}]`.
-    package func dateBucketPipeline<V>(for keyPath: KeyPath<M, V>, per unit: DateBucketUnit) -> [Document] {
+    package func dateBucketPipeline<V>(for keyPath: KeyPath<M, V>, per unit: DateBucketUnit) throws
+        -> [Document]
+    {
         [
             ["$match": filter],
-            ["$group": dateBucketGroupStage(Condition<M>.path(keyPath), per: unit)],
+            ["$group": dateBucketGroupStage(try Condition<M>.queryPath(keyPath), per: unit)],
             ["$match": nonNullIDStage()],
             ["$sort": ["_id": Int32(1)] as Document],
         ]
@@ -232,10 +243,10 @@ extension Query {
     /// The pipeline `countDistinct(_:on:)` sends: `[{$match: filter},
     /// {$group: {_id: "$path"}}, {$match: {_id: {$ne: null}}}, {$count:
     /// "count"}]`.
-    package func distinctCountPipeline<V>(_ keyPath: KeyPath<M, V>) -> [Document] {
+    package func distinctCountPipeline<V>(_ keyPath: KeyPath<M, V>) throws -> [Document] {
         [
             ["$match": filter],
-            ["$group": distinctGroupStage(Condition<M>.path(keyPath))],
+            ["$group": distinctGroupStage(try Condition<M>.queryPath(keyPath))],
             ["$match": nonNullIDStage()],
             ["$count": "count"],
         ]
@@ -246,13 +257,13 @@ extension Query {
     /// {"_id.v": {$ne: null}}}, {$group: {_id: "$_id.k", count: {$sum:
     /// 1}}}]`.
     package func distinctCountPipeline<V, K>(_ keyPath: KeyPath<M, V>, groupedBy groupKey: KeyPath<M, K>)
-        -> [Document]
+        throws -> [Document]
     {
         [
             ["$match": filter],
             [
                 "$group": distinctPairGroupStage(
-                    Condition<M>.path(keyPath), groupedBy: Condition<M>.path(groupKey))
+                    try Condition<M>.queryPath(keyPath), groupedBy: try Condition<M>.queryPath(groupKey))
             ],
             ["$match": nonNullPairValueStage()],
             ["$group": pairCountGroupStage()],
@@ -264,6 +275,7 @@ extension Query {
     private func count(groupedByDateAt path: String, per unit: DateBucketUnit, on db: Database)
         async throws -> DateBucketCounts
     {
+        try checkFields()
         guard !isKnownEmpty else { return DateBucketCounts(unit: unit, counts: []) }
         let rows = try await db.mongo[M.collection].buildAggregate {
             Match(where: filter)
@@ -310,14 +322,14 @@ extension Query {
 
     /// The pipeline `count(groupedBy:on:)` sends: `[{$match: filter},
     /// {$group: {_id: "$path", count: {$sum: 1}}}]`.
-    package func groupPipeline<V>(for keyPath: KeyPath<M, V>) -> [Document] {
-        [["$match": filter], ["$group": groupStage(for: keyPath)]]
+    package func groupPipeline<V>(for keyPath: KeyPath<M, V>) throws -> [Document] {
+        [["$match": filter], ["$group": try groupStage(for: keyPath)]]
     }
 
     /// The `$group` stage's body, shared by the pipeline the terminal sends
     /// and the one `groupPipeline(for:)` shows.
-    private func groupStage<V>(for keyPath: KeyPath<M, V>) -> Document {
-        ["_id": "$" + Condition<M>.path(keyPath), "count": ["$sum": Int32(1)] as Document]
+    private func groupStage<V>(for keyPath: KeyPath<M, V>) throws -> Document {
+        ["_id": "$" + (try Condition<M>.queryPath(keyPath)), "count": ["$sum": Int32(1)] as Document]
     }
 
     /// Every read goes through here, so `all`, `first`, `exists` and `pluck` apply

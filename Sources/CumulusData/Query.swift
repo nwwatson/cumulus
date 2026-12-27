@@ -22,6 +22,8 @@ public struct Query<M: Model>: Sendable, CustomStringConvertible {
     package var limitCount: Int?
     /// The text search `text(_:)` set, if any.
     package var textSearch: TextSearch?
+    /// The first condition or sort key that cannot run, if any (ADR 0111).
+    package var problem: UnqueryableField<M>?
 
     /// Every document in the collection. Rails analogue: `Post.all`.
     public init() {}
@@ -29,6 +31,14 @@ public struct Query<M: Model>: Sendable, CustomStringConvertible {
     /// Whether the query is known to match nothing — a blank text search
     /// (ADR 0016 §3). The terminals answer it without a server round trip.
     package var isKnownEmpty: Bool { textSearch == .blank }
+
+    /// Throws ``UnqueryableField`` when a condition or sort key of this query
+    /// names a field that cannot be queried. Every terminal calls it first,
+    /// before the blank-search answer too, so the mistake shows on the first
+    /// run whatever the search is (ADR 0111).
+    func checkFields() throws(UnqueryableField<M>) {
+        if let problem { throw problem }
+    }
 
     /// The filter document sent to Mongo: `[:]` with no conditions, the one
     /// condition as is, otherwise every condition under `$and` — so two
@@ -52,8 +62,10 @@ public struct Query<M: Model>: Sendable, CustomStringConvertible {
     /// The filter, sort, skip and limit this query sends, for logs and for
     /// tests that need no database:
     /// `Query<Post>(filter: ["featured": true], sort: ["publishedAt": -1], skip: none, limit: 10)`.
-    /// A blank text search shows as `filter: <blank text search>`.
+    /// A blank text search shows as `filter: <blank text search>`, and a
+    /// query that cannot run as `Query<Post>(<what is wrong>)`.
     public var description: String {
+        if let problem { return "Query<\(M.self)>(<\(problem)>)" }
         let filter = isKnownEmpty ? "<blank text search>" : filter.debugDescription
         return "Query<\(M.self)>(filter: \(filter), sort: \(sortDocument.debugDescription), "
             + "skip: \(skipCount.map(String.init) ?? "none"), limit: \(limitCount.map(String.init) ?? "none"))"
@@ -89,7 +101,7 @@ public struct Query<M: Model>: Sendable, CustomStringConvertible {
     /// programmer error, caught on the first request rather than as Mongo's
     /// "text index required" (code 27) — even for a blank search. A debug
     /// build prints a message naming the model first; a release build stops
-    /// without one, as ADR 0021 records for the KeyPath trap. The check
+    /// without one (ADR 0021). The check
     /// evaluates `M.indexes` on each call.
     public func text(_ search: String) -> Query {
         precondition(
@@ -119,6 +131,7 @@ public struct Query<M: Model>: Sendable, CustomStringConvertible {
     public func `where`(_ conditions: Condition<M>...) -> Query {
         var copy = self
         copy.conditions += conditions.map(\.document)
+        copy.problem = copy.problem ?? conditions.firstProblem()
         return copy
     }
 
@@ -126,9 +139,17 @@ public struct Query<M: Model>: Sendable, CustomStringConvertible {
     /// the first `sort` call is the primary key; sorting a key already
     /// present moves it to the end. Rails analogue:
     /// `order(:position, :title)`, one call per key.
+    ///
+    /// Sorting by a property that is not stored compiles, and the query then
+    /// throws ``UnqueryableField`` when it runs (ADR 0111).
     public func sort<V>(_ keyPath: KeyPath<M, V>, _ direction: SortDirection = .ascending) -> Query {
         var copy = self
-        copy.sortDocument[Condition<M>.path(keyPath)] = direction == .ascending ? Int32(1) : Int32(-1)
+        do {
+            copy.sortDocument[try Condition<M>.queryPath(keyPath)] =
+                direction == .ascending ? Int32(1) : Int32(-1)
+        } catch {
+            copy.problem = copy.problem ?? error
+        }
         return copy
     }
 

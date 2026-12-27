@@ -17,39 +17,69 @@ import MongoKitten
 /// The value is BSON-encoded when the condition is built, so a `Condition`
 /// is a plain `Sendable` value with no reference to the Swift value it was
 /// built from. A KeyPath that is not a stored field (a computed property, a
-/// path into an array element or through an optional) is a programmer error
-/// and traps (ADR 0013 §2). A debug build prints a message naming the model
-/// first; a release build stops without one (ADR 0021). So does a KeyPath to
-/// an ``EncryptedString`` field, in a condition, sort, update, index or
-/// validation rule alike: a random-nonce ciphertext matches nothing (ADR 0073
-/// decision 6).
+/// path into an array element or through an optional) compiles, and so does
+/// one to an ``EncryptedString`` field, whose random-nonce ciphertext matches
+/// nothing (ADR 0073 decision 6). A query with such a condition throws
+/// ``UnqueryableField`` when it runs, and sends nothing (ADR 0111).
 public struct Condition<M: Model>: Sendable, CustomStringConvertible {
     /// The filter fragment this condition contributes, as Mongo reads it.
     package let document: Document
+    /// Why this condition cannot run, if its KeyPath cannot be queried. A
+    /// query that takes the condition carries it, and every terminal throws
+    /// it before anything is sent (ADR 0111).
+    package let problem: UnqueryableField<M>?
 
     package init(_ document: Document) {
         self.document = document
+        self.problem = nil
     }
 
-    /// The filter fragment, rendered for logs and test failures.
-    public var description: String { document.debugDescription }
+    /// A condition that cannot run. Its fragment matches no document, so
+    /// even code that sent it without reading `problem` would touch nothing.
+    private init(_ problem: UnqueryableField<M>) {
+        self.document = ["$expr": false]
+        self.problem = problem
+    }
 
-    /// The dotted BSON path of `keyPath`, or a trap. A debug build prints a
-    /// message naming the model first; a release build stops without one
-    /// (ADR 0021).
-    static func path(_ keyPath: PartialKeyPath<M>) -> String {
+    /// The filter fragment, rendered for logs and test failures; what is
+    /// wrong, for a condition that cannot run.
+    public var description: String {
+        problem.map { "<\($0)>" } ?? document.debugDescription
+    }
+
+    /// The dotted BSON path of `keyPath`, or a thrown ``UnqueryableField``:
+    /// what a query resolves a KeyPath through (ADR 0111).
+    static func queryPath(_ keyPath: PartialKeyPath<M>) throws(UnqueryableField<M>) -> String {
         guard let path = M.fieldPath(keyPath) else {
-            preconditionFailure(
-                "\(M.self) has no stored field for \(keyPath); paths into array elements and through optionals are not queryable (ADR 0013 §2)"
-            )
+            throw UnqueryableField(keyPath: "\(keyPath)", reason: .notStored)
         }
         let valueType = type(of: keyPath).valueType
         if valueType == EncryptedString.self || valueType == EncryptedString?.self {
-            preconditionFailure(
-                "\(M.self).\(path.string) is an EncryptedString: it cannot be queried, sorted, updated, indexed or validated by KeyPath — a random-nonce ciphertext matches nothing. Encrypted fields are written only by create and save (ADR 0073 decision 6)"
-            )
+            throw UnqueryableField(keyPath: "\\\(M.self).\(path.string)", reason: .encrypted)
         }
         return path.string
+    }
+
+    /// The dotted BSON path of `keyPath`, or a trap: what a model's own
+    /// declarations (`indexes`, `validations`) resolve through. A debug build
+    /// prints a message naming the model first; a release build stops without
+    /// one (ADR 0021).
+    static func path(_ keyPath: PartialKeyPath<M>) -> String {
+        do {
+            return try queryPath(keyPath)
+        } catch {
+            preconditionFailure(error.description)
+        }
+    }
+
+    /// The condition `fragment` builds from the path of `keyPath`, or one
+    /// that carries why there is no such path.
+    private static func at(_ keyPath: PartialKeyPath<M>, _ fragment: (String) -> Document) -> Condition {
+        do {
+            return Condition(fragment(try queryPath(keyPath)))
+        } catch {
+            return Condition(error)
+        }
     }
 
     /// `value` as BSON. Encoding failure is a programmer error, like an
@@ -65,13 +95,17 @@ public struct Condition<M: Model>: Sendable, CustomStringConvertible {
 
     /// `{path: value}` for a KeyPath and an already-encoded value.
     static func field(_ keyPath: PartialKeyPath<M>, _ value: Primitive) -> Condition {
-        Condition([path(keyPath): value])
+        at(keyPath) { [$0: value] }
+    }
+
+    /// `{path: value}`, encoding `value` at the path.
+    static func equal(_ keyPath: PartialKeyPath<M>, _ value: some Encodable) -> Condition {
+        at(keyPath) { [$0: bson(value, at: $0)] }
     }
 
     /// `{path: {op: value}}`, encoding `value` at the path.
     static func field(_ keyPath: PartialKeyPath<M>, _ op: String, _ value: some Encodable) -> Condition {
-        let path = path(keyPath)
-        return Condition([path: [op: bson(value, at: path)] as Document])
+        at(keyPath) { [$0: [op: bson(value, at: $0)] as Document] }
     }
 }
 
@@ -106,8 +140,7 @@ extension Condition {
     /// The array field has `element` among its elements. Rails analogue: a
     /// join through `post_tags` (`joins(:tags).where(tags: {id: tag})`).
     public static func contains<E: Encodable>(_ keyPath: KeyPath<M, [E]>, _ element: E) -> Condition {
-        let path = path(keyPath)
-        return Condition([path: bson(element, at: path)])
+        equal(keyPath, element)
     }
 
     /// The array field shares at least one element with `values`. Rails
@@ -162,7 +195,7 @@ extension Condition {
     ) -> Condition {
         var match: Document = ["$regex": literalPattern(substring)]
         if !caseSensitive { match["$options"] = "i" }
-        return Condition([path(keyPath): match])
+        return field(keyPath, match)
     }
 
     /// `text` as a PCRE pattern matching exactly that text: each
@@ -195,7 +228,15 @@ extension Condition {
     /// Any one of `conditions` holds. Rails analogue: `a.or(b)`
     /// (`published.where(...).or(scheduled.where(...))`).
     public static func or(_ conditions: Condition...) -> Condition {
-        Condition(["$or": bson(conditions.map(\.document), at: "$or")])
+        if let problem = conditions.firstProblem() { return Condition(problem) }
+        return Condition(["$or": bson(conditions.map(\.document), at: "$or")])
+    }
+}
+
+extension Array {
+    /// The first of these conditions that cannot run, by what is wrong.
+    func firstProblem<M>() -> UnqueryableField<M>? where Element == Condition<M> {
+        lazy.compactMap(\.problem).first
     }
 }
 
@@ -203,15 +244,13 @@ extension Condition {
 
 /// The field equals `value`. Rails analogue: `where(title: value)`.
 public func == <M: Model, V: Encodable>(keyPath: KeyPath<M, V>, value: V) -> Condition<M> {
-    let path = Condition<M>.path(keyPath)
-    return Condition([path: Condition<M>.bson(value, at: path)])
+    Condition.equal(keyPath, value)
 }
 
 /// The optional field holds `value`; a missing or `nil` field never does.
 /// Rails analogue: `where(published_at: value)`.
 public func == <M: Model, V: Encodable>(keyPath: KeyPath<M, V?>, value: V) -> Condition<M> {
-    let path = Condition<M>.path(keyPath)
-    return Condition([path: Condition<M>.bson(value, at: path)])
+    Condition.equal(keyPath, value)
 }
 
 /// The optional field is `nil` or absent — `@Model` stores `nil` as an
@@ -229,8 +268,7 @@ public func == <M: Model, V: Encodable>(keyPath: KeyPath<M, V>, value: V?) -> Co
     guard let value else {
         return Condition.field(keyPath, "$in", [V]())
     }
-    let path = Condition<M>.path(keyPath)
-    return Condition([path: Condition<M>.bson(value, at: path)])
+    return Condition.equal(keyPath, value)
 }
 
 /// The field does not equal `value`. Rails analogue: `where.not(title:
