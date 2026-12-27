@@ -488,9 +488,10 @@ Already folded into the facts above and into the drafts:
 - [x] #443 (16-view-sanitizer-attachments-and-embeds)
 - [x] #496 — prose-swift: PostSanitizerTests and README keep tables; `.post` names its attachment kinds (follow-up from #443)
 - [x] #455 (28-port-traffic-and-growth-dashboards) — nwwatson/prose-swift#45
+- [x] #506 — Gap: `Query.deleteAll(force:on:)` deletes every match in one command (found planning #454) — ADR 0100
 - [x] #514 — Gap: `NestedResource` gains `show` (ADR 0064 decision 2), found planning #456 (before 29)
 - [x] #456 (29-port-admin-dashboard-and-post-dashboard) — nwwatson/prose-swift#50
-- [ ] #515 — Gap (needs-adr): ODM top-N grouped counts and/or field projection; the top-post lists of #455 and #456 load whole documents (not blocking; found planning #456)
+- [x] #515 — Gap: ODM field projection; the top-post lists of #455 and #456 load whole documents (not blocking; found planning #456) — `Query.pluck`, no top-N grouped count, ADR 0102
 
 **Wave 3: ports pulled by wave 2.**
 - [x] #447 (20-port-site-settings-admin) — nwwatson/prose-swift#56
@@ -510,6 +511,7 @@ Already folded into the facts above and into the drafts:
 - [x] #629 — Port: write Action Text's `[caption or filename]` marker for body attachments in `PlainText` (follow-up from #623's plan) — nwwatson/prose-swift#100
 - [x] #554 — Attachments: a stale whole-document save can write back an image an upload just purged (the ADR 0069 sample; found in #450's review; `defaultOGImage`, `email.headerLogo`, `Identity.avatar`) — ADR 0094; nwwatson/prose-swift#104
 - [x] #255 — the Lexxy editor (after 10, 16, 25) — ADRs 0092, 0093; nwwatson/prose-swift#91, nwwatson/prose-swift#93, nwwatson/prose-swift#97
+- [x] #507 — Gap: `app.cumulus.secrets.key(for:)` derives a key for one named purpose from `SECRET_KEY_BASE` (found planning #454) — ADR 0101
 - [x] #567 — Gap: CumulusTesting clears `RateLimit` windows and sets its clock (`app.cumulus.rateLimits`; found planning #463; blocks #463 and #464) — ADR 0090
 - [x] #591 — Gap: `AttachmentStore.read(_:)` reads a public attachment's bytes (found planning #470; blocks #470) — ADR 0091
 - [x] #463 (36-port-rest-api-v1) — nwwatson/prose-swift#71; rate-limit tests on #567 (ADR 0090)
@@ -536,7 +538,7 @@ Already folded into the facts above and into the drafts:
 - [x] #469 (42-port-outgoing-webhooks) — nwwatson/prose-swift#54; request-bin check of a signed `ping` pending the owner
 - [x] #470 (43-port-exports) — nwwatson/prose-swift#77; manual check (live row update, ZIP opens in Finder) passed, recorded on prose-swift#77
 - [x] #473 (46-port-activitypub-actor-and-inbox) — nwwatson/prose-swift#61 (phase A, merged), #63 (phase B, merged), #64 (phase C, merged); Mastodon manual check pending a public https host (#618)
-- [ ] #550 — Gap: routing cannot choose a route by request header (found by #473; interim app filter in prose-swift)
+- [x] #550 — Gap: routing cannot choose a route by request header (found by #473; interim app filter in prose-swift) — `Get(…, accepts:)`, ADR 0103
 - [x] #474 (47-port-activitypub-post-federation) — nwwatson/prose-swift#73; Mastodon manual check pending a public https host (#618)
 - [x] #563 — shrink the prose-swift test suite's Mongo footprint — nwwatson/prose-swift#66
 

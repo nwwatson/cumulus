@@ -28,7 +28,8 @@ app, and Cumulus gains no static-export feature for it.
 
 **Design first (`needs-adr`)**
 - [x] ADR: guides toolchain: [ADR 0098](../../adr/0098-guides-toolchain.md) (our own generator on swift-markdown; code lives in the guide's Markdown and is compiled; no API reference in M6; the host is chosen before publishing, GitHub Pages recommended)
-- [ ] ADR: guide anatomy and house style
+- [x] ADR: guide anatomy and house style: [ADR 0099](../../adr/0099-guide-anatomy-and-house-style.md) (written for Swift developers; a fixed start and end; one blog; failing code is checked)
+- [ ] Build ADR 0099's checks into `bin/guides check`, before the first guide
 
 **Site**
 - [ ] Swift static site generator set up, with layout (index, TOC, prev/next, highlighting)
@@ -75,7 +76,7 @@ app, and Cumulus gains no static-export feature for it.
 - [ ] [#661](https://github.com/nwwatson/cumulus/issues/661): deploying an app with an image needs storage, libvips and a secret that the generated Docker files leave out
 - [ ] [#662](https://github.com/nwwatson/cumulus/issues/662): a small template mistake prints several screens of compiler command, and its location is not a path
 - [ ] [#663](https://github.com/nwwatson/cumulus/issues/663): nothing warns when `db prepare` has not been run, so unique indexes can be missing
-- [ ] [#664](https://github.com/nwwatson/cumulus/issues/664): `cumulus dev` picks up Tailwind 3 and fails with "Failed to find 'tailwindcss'"
+- [x] [#664](https://github.com/nwwatson/cumulus/issues/664): `cumulus dev` picks up Tailwind 3 and fails with "Failed to find 'tailwindcss'"
 - [x] [#665](https://github.com/nwwatson/cumulus/issues/665): an error in development shows the public "Something went wrong" page with no cause
 - [ ] [#666](https://github.com/nwwatson/cumulus/issues/666): deleting a post leaves its comments behind, and nothing tells the developer
 - [ ] [#667](https://github.com/nwwatson/cumulus/issues/667): small Getting Started snags — generator names and messages, password rules, `bin/setup`, view helpers
