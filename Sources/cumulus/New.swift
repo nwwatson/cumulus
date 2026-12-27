@@ -40,5 +40,24 @@ struct New: ParsableCommand {
         for relativePath in created {
             print("create  \(relativePath)")
         }
+        print(Self.nextSteps(path: name), terminator: "")
+    }
+
+    /// The commands to run next, printed after the `create` lines. `path` is
+    /// the directory as it was typed, quoted for the shell when it needs it.
+    static func nextSteps(path: String) -> String {
+        let plain = path.allSatisfy { $0.isLetter || $0.isNumber || "/._-+~".contains($0) }
+        let directory = plain ? path : "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        return """
+
+            Next steps:
+
+              cd \(directory)
+              bin/setup      # check the tools, build, test and prepare the database
+              cumulus dev    # start the app on http://localhost:8080
+
+            bin/setup needs MongoDB, and its first build takes several minutes.
+
+            """
     }
 }
