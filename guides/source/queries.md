@@ -738,6 +738,5 @@ In `sort`, `-1` means largest first and `1` means smallest first.
   queries use, and when to keep data in one document.
 - [Getting Started](getting-started.md) uses queries in a whole app, with pages,
   forms and tests.
-- MongoDB's own manual explains
-  [query performance](https://www.mongodb.com/docs/manual/tutorial/optimize-query-performance-with-indexes-and-projections/)
-  and how an index makes a query on a large collection fast.
+- [Indexes, migrations and seeds](indexes-migrations-and-seeds.md) shows how to
+  keep a query fast when its collection grows.

@@ -361,7 +361,8 @@ struct Comment: Equatable {
 
 `cumulus g model Comment post:references author body:text` writes this field and
 its index. An index lets MongoDB find the comments of one post without reading
-all of them.
+all of them. [Indexes, migrations and
+seeds](indexes-migrations-and-seeds.md#make-a-list-fast) says more.
 
 A post refers to other documents in the same way. It has one writer and any
 number of tags:
