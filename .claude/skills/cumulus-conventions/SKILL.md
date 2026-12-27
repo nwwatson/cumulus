@@ -418,6 +418,10 @@ CumulusData re-exports as that one name (ADR 0086). A target that applies the pl
   only when this call removed the document (ADR 0067; `try?` needs
   `_ =`). `insert(on:)` writes verbatim, no stamping and no validations
   (imports, seeds).
+- Reading a few fields (ADR 0102): `Post.live.pluck(\.id, on: db)` is
+  `[ObjectID]`, `pluck(\.id, \.lovesCount, on: db)` is `[(ObjectID, Int)]`.
+  Use it instead of `all(on:).map` when the rest of the document is unused.
+  Sort, `skip` and `limit` apply; a missing key reads as the declared default.
 - Bulk writes and walks (ADR 0046): `Query.updateAll(.set(\.x, to: v), …,
   on: db)` sends one `updateMany` and returns the **matched** count, so a
   conditional update is the claim idiom (`if claimed == 1`). It skips
@@ -429,6 +433,12 @@ CumulusData re-exports as that one name (ADR 0086). A target that applies the pl
   (`[M]` per batch) and `each(batchSize:on:)` (one `M` at a time) walk by
   `_id` ascending, replacing the query's sort, one fresh query per batch —
   use them in jobs instead of `all(on:)` over an audience.
+- Bulk deletes (ADR 0100): `PostView.where(\.postID == id).deleteAll(on: db)`
+  sends one `delete` and returns the count removed. No hooks, no cascade and
+  **no attached file is purged**: a model with an `Attachment` keeps a loop.
+  With no conditions it throws `DeleteAllRefused`; `force: true` empties the
+  collection on purpose. `skip`/`limit` trap, so "all but the newest" collects
+  ids first and matches them with `.in(\.id, ids)`.
 - Readonly fields (ADR 0061, ADR 0062): `static var readonlyFields:
   [PartialKeyPath<Post>] { [\.subscribersNotifiedAt] }` in the struct body,
   spelled exactly so; it counts only there. `save` leaves those fields as
@@ -566,6 +576,12 @@ private key).
   again in `static var body`; routes nobody links to (`/up`) are written
   inline in `body` only. Forgetting the `body` line makes the helper link
   to a 404 — keep the two lists adjacent.
+- Two GETs on one path (Rails: a route `constraints:` lambda on `Accept`,
+  ADR 0103): `Get("posts/:slug", ActivityPub.ObjectsController.show, accepts:
+  [.activityJSON, .ldJSON])` is chosen when `Accept` names a listed type;
+  the plain route on the path answers the rest, `*/*` and no header included.
+  Each runs only its own group's filters, and both answers get `Vary:
+  Accept`. Keep both in one table. Never branch on `Accept` in an action.
 - Member and nested writes (ADR 0057): Rails' `member { post :send_newsletter }`
   is `Member(of: adminNewsletters, post: "send_newsletter",
   Admin.NewslettersController.sendNewsletter)` — `(Request, P) -> FormOutcome`,
@@ -595,7 +611,7 @@ private key).
   cannot recover a method name (ADR 0010 §6); no helper-name column. A
   non-GET row inside `Group(formToken: .skip)` ends its filters cell with
   `formToken: .skip` (`RouteEntry.checksFormToken`, ADR 0033 decision 7),
-  then `errors: .json`, `body: 16mb` and `uploads: 10mb` where they apply
+  then `accepts: [application/ld+json]` (ADR 0103), `errors: .json`, `body: 16mb` and `uploads: 10mb` where they apply
   (ADR 0079, ADR 0081).
 - `Resources` has no `only:`: the actions are the labelled method
   references you pass, in the order `index:`, `new:`, `create:`, `show:`,
@@ -796,6 +812,12 @@ json: { error: }`, Rails 8 `rate_limit`.
   (`nil` for expired, altered or wrong-purpose tokens). Signed, not
   encrypted: the holder can read the payload, so never put a secret in it.
   Never rename `purpose`: that voids every link already sent.
+- A key of the app's own (Rails: `key_generator.generate_key(salt)`, ADR
+  0101): `try req.application.cumulus.secrets.key(for: "post view ip hash")`
+  gives a `SymmetricKey` derived from `SECRET_KEY_BASE` for that purpose, for
+  a keyed hash. Never read `SECRET_KEY_BASE` in app code, never take the
+  purpose from a request, and don't encrypt stored data with it (that is
+  `EncryptedString`): changing `SECRET_KEY_BASE` changes the key.
 - Flash (Rails: `flash` / `flash.now`), `notice` and `alert` only:
   - next page: `.redirect(to: Routes.adminRoot.path(), notice: "…")`, or
     `req.flash.alert = "…"` in a filter before throwing a redirect;

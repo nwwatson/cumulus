@@ -56,8 +56,8 @@ public func pluck<A: Decodable & Sendable, B: Decodable & Sendable, each V: Deco
 the key (ADR 0013). `pluck` must give the same value, or `\.lovesCount`
 would fail on documents written before that field existed. The macro
 therefore also exposes each field's default to CumulusData. An absent
-optional is `nil`; an absent field with neither throws `DecodingError`, as
-a whole read does.
+optional is `nil`; an absent field with neither throws `PluckFailed`, naming
+the field, where a whole read throws the driver's error.
 
 ### 3. No top-N grouped count
 
