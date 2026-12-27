@@ -111,3 +111,4 @@ sessions append here before implementation begins.
 - [0107 — In development, a 500 or a 400 shows its cause](0107-development-error-page.md)
 - [0108 — `Resources.before(_:except:)`: a filter on some of a resource's actions, and an unserved path is logged](0108-filters-on-some-actions.md)
 - [0109 — No view helpers for paragraphs, plurals or dates: CSS, Swift and Foundation, and the scaffold keeps line breaks](0109-no-view-text-helpers.md)
+- [0110 — The guides site: the Sky look, six groups, a menu at the top, and full-text search](0110-guides-site-design.md)
