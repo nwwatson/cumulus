@@ -9,8 +9,31 @@ production Rails app (Prose); nothing lands here that the port doesn't need.
 
 - **What and why:** [docs/PRD.md](docs/PRD.md)
 - **Decisions:** [docs/adr/](docs/adr/)
-- **Get started:** `bin/setup`
+- **Work on Cumulus itself:** `bin/setup`
 - **Dev conventions (humans and agents):** [CLAUDE.md](CLAUDE.md)
+
+## Install
+
+You need Swift 6.2 or later ([swift.org/install](https://www.swift.org/install), or Xcode 26 on
+macOS) and MongoDB running on your machine. On macOS or Ubuntu 24.04:
+
+```
+git clone https://github.com/nwwatson/cumulus.git
+cumulus/bin/install
+```
+
+That builds the `cumulus` command and links it into `~/.local/bin`; if that directory is not on
+your `PATH`, it prints the line to add. Then make an app and run it:
+
+```
+cumulus new blog
+cd blog
+bin/setup
+cumulus dev
+```
+
+Keep the checkout, since the command is a link into it. To update, `git pull` there and run
+`bin/install` again.
 
 ## Layout
 

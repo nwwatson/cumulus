@@ -31,10 +31,9 @@ extension App.StockItem {
 struct AdminStockItemsTests {
     @Test("index lists the stock items")
     func indexListsThem() async throws {
-        try await withCleanApp { app, db in
+        try await withCleanApp { app, db, browser in
             var record = App.StockItem.filled
             try await record.create(on: db)
-            var browser = TestBrowser()
             let answer = try await get(app, indexPath(), &browser)
             #expect(answer.status == .ok)
             #expect(answer.body.contains(showPath(record.id)))
@@ -43,10 +42,9 @@ struct AdminStockItemsTests {
 
     @Test("show shows a stock item")
     func showShowsOne() async throws {
-        try await withCleanApp { app, db in
+        try await withCleanApp { app, db, browser in
             var record = App.StockItem.filled
             try await record.create(on: db)
-            var browser = TestBrowser()
             let answer = try await get(app, showPath(record.id), &browser)
             #expect(answer.status == .ok)
             #expect(answer.body.contains(#"id="delete_stock_item_form""#))
@@ -55,8 +53,7 @@ struct AdminStockItemsTests {
 
     @Test("new renders the form")
     func newRendersTheForm() async throws {
-        try await withCleanApp { app, db in
-            var browser = TestBrowser()
+        try await withCleanApp { app, db, browser in
             let answer = try await get(app, newPath(), &browser)
             #expect(answer.status == .ok)
             #expect(answer.body.contains(#"id="stock_item_form""#))
@@ -65,8 +62,7 @@ struct AdminStockItemsTests {
 
     @Test("create stores a valid stock item and redirects to it")
     func createStoresAValidOne() async throws {
-        try await withCleanApp { app, db in
-            var browser = TestBrowser()
+        try await withCleanApp { app, db, browser in
             _ = try await get(app, newPath(), &browser)
             let filled = App.StockItem.filled
             let answer = try await submit(app, indexPath(), fields(filled), &browser)
@@ -85,8 +81,7 @@ struct AdminStockItemsTests {
 
     @Test("create refuses an invalid stock item with a 422 and stores nothing")
     func createRefusesAnInvalidOne() async throws {
-        try await withCleanApp { app, db in
-            var browser = TestBrowser()
+        try await withCleanApp { app, db, browser in
             _ = try await get(app, newPath(), &browser)
             let blank = fields(.filled).map { $0.0 == "title" ? ($0.0, "") : $0 }
             let answer = try await submit(app, indexPath(), blank, &browser)
@@ -98,8 +93,7 @@ struct AdminStockItemsTests {
 
     @Test("a form with no category stores nothing")
     func createNeedsAReference() async throws {
-        try await withCleanApp { app, db in
-            var browser = TestBrowser()
+        try await withCleanApp { app, db, browser in
             _ = try await get(app, newPath(), &browser)
             let blank = fields(.filled).map { $0.0 == "categoryID" ? ($0.0, "") : $0 }
             let answer = try await submit(app, indexPath(), blank, &browser)
@@ -110,10 +104,9 @@ struct AdminStockItemsTests {
 
     @Test("edit renders the form")
     func editRendersTheForm() async throws {
-        try await withCleanApp { app, db in
+        try await withCleanApp { app, db, browser in
             var record = App.StockItem.filled
             try await record.create(on: db)
-            var browser = TestBrowser()
             let answer = try await get(app, editPath(record.id), &browser)
             #expect(answer.status == .ok)
             #expect(answer.body.contains(#"<input type="hidden" name="_method" value="patch">"#))
@@ -122,10 +115,9 @@ struct AdminStockItemsTests {
 
     @Test("update saves the changes and redirects to the stock item")
     func updateSavesTheChanges() async throws {
-        try await withCleanApp { app, db in
+        try await withCleanApp { app, db, browser in
             var record = App.StockItem.filled
             try await record.create(on: db)
-            var browser = TestBrowser()
             _ = try await get(app, editPath(record.id), &browser)
             var changed = record
             changed.title = "Changed"
@@ -145,10 +137,9 @@ struct AdminStockItemsTests {
 
     @Test("destroy deletes the stock item and redirects to the index")
     func destroyDeletesIt() async throws {
-        try await withCleanApp { app, db in
+        try await withCleanApp { app, db, browser in
             var record = App.StockItem.filled
             try await record.create(on: db)
-            var browser = TestBrowser()
             _ = try await get(app, showPath(record.id), &browser)
             let answer = try await submit(app, showPath(record.id), [("_method", "delete")], &browser)
             #expect(answer.status == .seeOther)
@@ -188,14 +179,17 @@ struct AdminStockItemsTests {
         Routes.adminStockItems.editPath(id).description
     }
 
-    /// Boots the app, empties `stock_items`, and runs `test`.
-    private func withCleanApp(_ test: (Application, Database) async throws -> Void) async throws {
+    /// Boots the app, empties `stock_items`, and runs `test` with a new browser.
+    private func withCleanApp(
+        _ test: (Application, Database, inout TestBrowser) async throws -> Void
+    ) async throws {
         try await withApp(configure: configure) { app in
             let db = try #require(app.cumulus.database.current)
             for record in try await App.StockItem.all(on: db) {
                 try await record.delete(on: db)
             }
-            try await test(app, db)
+            var browser = TestBrowser()
+            try await test(app, db, &browser)
         }
     }
 

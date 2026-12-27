@@ -307,12 +307,14 @@ struct ScaffoldEmitter {
     // MARK: Components
 
     /// `app/views/components/admin/post_item.html`: one record's fields
-    /// (Rails' `_post.html.erb`).
+    /// (Rails' `_post.html.erb`). A `text` field keeps its line breaks with
+    /// CSS, where a Rails app would call `simple_format` (ADR 0109).
     func itemComponent() -> String {
         Self.file(
             ["@template(\(variable): \(type))"]
                 + fields.map { field in
-                    "<p><strong>\(label(field)):</strong> \(displayValue(field))</p>"
+                    let style = field.type == .text ? " style=\"white-space: pre-line\"" : ""
+                    return "<p\(style)><strong>\(label(field)):</strong> \(displayValue(field))</p>"
                 })
     }
 
@@ -449,17 +451,16 @@ struct ScaffoldEmitter {
 
         let stored = "var \(record) = \(qualified).filled"
         let create = "try await \(record).create(on: db)"
-        let browser = "var browser = TestBrowser()"
         let id = "\(record).id"
 
-        lines += test("index lists the \(names.lowerPlural)", "indexListsThem", [stored, create, browser])
+        lines += test("index lists the \(names.lowerPlural)", "indexListsThem", [stored, create])
         lines += call("let answer = try await get(", "app", "indexPath()", "&browser")
         lines.append("            #expect(answer.status == .ok)")
         lines += call("#expect(answer.body.contains(", "showPath(\(id))", close: "))")
         lines += endTest()
 
         lines += test(
-            "show shows \(SwiftLayout.article(one)) \(one)", "showShowsOne", [stored, create, browser])
+            "show shows \(SwiftLayout.article(one)) \(one)", "showShowsOne", [stored, create])
         lines += call("let answer = try await get(", "app", "showPath(\(id))", "&browser")
         lines += [
             "            #expect(answer.status == .ok)",
@@ -467,7 +468,7 @@ struct ScaffoldEmitter {
         ]
         lines += endTest()
 
-        lines += test("new renders the form", "newRendersTheForm", [browser])
+        lines += test("new renders the form", "newRendersTheForm", [])
         lines += call("let answer = try await get(", "app", "newPath()", "&browser")
         lines += [
             "            #expect(answer.status == .ok)",
@@ -477,7 +478,7 @@ struct ScaffoldEmitter {
 
         lines += test(
             "create stores a valid \(one) and redirects to it", "createStoresAValidOne",
-            [browser, "_ = try await get(app, newPath(), &browser)", "let filled = \(qualified).filled"])
+            ["_ = try await get(app, newPath(), &browser)", "let filled = \(qualified).filled"])
         lines += call("let answer = try await submit(", "app", "indexPath()", "fields(filled)", "&browser")
         lines += [
             "            #expect(answer.status == .seeOther)",
@@ -496,7 +497,7 @@ struct ScaffoldEmitter {
             lines += test(
                 "create refuses an invalid \(one) with a 422 and stores nothing", "createRefusesAnInvalidOne",
                 [
-                    browser, "_ = try await get(app, newPath(), &browser)",
+                    "_ = try await get(app, newPath(), &browser)",
                     "let blank = fields(.filled).map { $0.0 == \"\(required.name)\" ? ($0.0, \"\") : $0 }",
                 ])
             lines += call("let answer = try await submit(", "app", "indexPath()", "blank", "&browser")
@@ -513,7 +514,7 @@ struct ScaffoldEmitter {
             lines += test(
                 "a form with no \(name) stores nothing", "createNeedsAReference",
                 [
-                    browser, "_ = try await get(app, newPath(), &browser)",
+                    "_ = try await get(app, newPath(), &browser)",
                     "let blank = fields(.filled).map { $0.0 == \"\(reference.name)\" ? ($0.0, \"\") : $0 }",
                 ])
             lines += call("let answer = try await submit(", "app", "indexPath()", "blank", "&browser")
@@ -524,7 +525,7 @@ struct ScaffoldEmitter {
             lines += endTest()
         }
 
-        lines += test("edit renders the form", "editRendersTheForm", [stored, create, browser])
+        lines += test("edit renders the form", "editRendersTheForm", [stored, create])
         lines += call("let answer = try await get(", "app", "editPath(\(id))", "&browser")
         lines += [
             "            #expect(answer.status == .ok)",
@@ -532,7 +533,7 @@ struct ScaffoldEmitter {
         ]
         lines += endTest()
 
-        var update = [stored, create, browser, "_ = try await get(app, editPath(\(id)), &browser)"]
+        var update = [stored, create, "_ = try await get(app, editPath(\(id)), &browser)"]
         update.append("var changed = \(record)")
         if let first = fields.first { update.append("changed.\(first.name) = \(changedValue(first))") }
         lines += test("update saves the changes and redirects to the \(one)", "updateSavesTheChanges", update)
@@ -559,7 +560,7 @@ struct ScaffoldEmitter {
 
         lines += test(
             "destroy deletes the \(one) and redirects to the index", "destroyDeletesIt",
-            [stored, create, browser, "_ = try await get(app, showPath(\(id)), &browser)"])
+            [stored, create, "_ = try await get(app, showPath(\(id)), &browser)"])
         lines += call(
             "let answer = try await submit(", "app", "showPath(\(id))", "[(\"_method\", \"delete\")]",
             "&browser")
@@ -574,6 +575,21 @@ struct ScaffoldEmitter {
         lines += helpers()
         return Self.file(lines)
     }
+
+    /// The end of the request tests' `withCleanApp`, which starts signed
+    /// out.
+    static let browserLines = [
+        "            var browser = TestBrowser()",
+        "            try await test(app, db, &browser)",
+    ]
+
+    /// What replaces ``browserLines`` when the routes are behind sign-in,
+    /// with the helper `g auth` writes; the scaffold's printed step.
+    static let signedInBrowserLines = [
+        "            try await withSignedInBrowser(app, db) { browser in",
+        "                try await test(app, db, &browser)",
+        "            }",
+    ]
 
     /// The request tests' helpers: the paths from the route, the app with
     /// an empty collection, the fields a form sends, and the browser's
@@ -609,14 +625,18 @@ struct ScaffoldEmitter {
             "        \(route).editPath(id).description",
             "    }",
             "",
-            "    /// Boots the app, empties `\(names.collection)`, and runs `test`.",
-            "    private func withCleanApp(_ test: (Application, Database) async throws -> Void) async throws {",
+            "    /// Boots the app, empties `\(names.collection)`, and runs `test` with a new browser.",
+            "    private func withCleanApp(",
+            "        _ test: (Application, Database, inout TestBrowser) async throws -> Void",
+            "    ) async throws {",
             "        try await withApp(configure: configure) { app in",
             "            let db = try #require(app.cumulus.database.current)",
             "            for record in try await \(qualified).all(on: db) {",
             "                try await record.delete(on: db)",
             "            }",
-            "            try await test(app, db)",
+        ]
+        lines += Self.browserLines
+        lines += [
             "        }",
             "    }",
             "",
@@ -681,7 +701,7 @@ struct ScaffoldEmitter {
     private func test(_ title: String, _ function: String, _ setup: [String]) -> [String] {
         [
             "    @Test(\"\(title)\")", "    func \(function)() async throws {",
-            "        try await withCleanApp { app, db in",
+            "        try await withCleanApp { app, db, browser in",
         ]
             + setup.flatMap { statement(.text($0)) }
     }
@@ -782,7 +802,6 @@ struct ScaffoldEmitter {
         let suite = GeneratorNames.humanize((names.namespace ?? "") + names.singular) + " forms"
         var lines = [
             "import CumulusTesting",
-            "import CumulusView",
             "import Testing",
             "",
             "@testable import App",
@@ -796,8 +815,6 @@ struct ScaffoldEmitter {
         lines += [
             "@Suite(\"\(suite)\")",
             "struct \(names.formTestsType) {",
-            "    private let context = RenderContext(csrfToken: \"test\")",
-            "",
         ]
         for (page, method) in [("new", "nil"), ("edit", "\"patch\"")] {
             lines += [
@@ -813,7 +830,7 @@ struct ScaffoldEmitter {
                     ")"),
                 indent: 8)
             lines += [
-                "        let html = page.renderedHTML(context: context)",
+                "        let html = renderedPage(page)",
                 "        let form = try RenderedForm(html, id: \"\(names.formID)\")",
                 "        let draft = try form.decode(\(qualified).Draft.self)",
                 "        #expect(form.unsetFields(of: draft).isEmpty)",
@@ -838,7 +855,7 @@ struct ScaffoldEmitter {
                     + [.text("errors: [\"Something is wrong\"]")], ")"),
             indent: 8)
         lines += [
-            "        let html = page.renderedHTML(context: context)",
+            "        let html = renderedPage(page)",
             "        #expect(html.contains(\"<li>Something is wrong</li>\"))",
             "    }",
             "",
@@ -856,7 +873,7 @@ struct ScaffoldEmitter {
                     ")"),
                 indent: 8)
             lines += [
-                "        let html = page.renderedHTML(context: context)",
+                "        let html = renderedPage(page)",
                 "        let form = try RenderedForm(html, id: \"\(names.formID)\")",
             ]
             lines += requiredReferences.map { "        #expect(form[\"\($0.name)\"] == \"\")" }
@@ -869,7 +886,7 @@ struct ScaffoldEmitter {
         lines += SwiftLayout.layout(
             .call("let page = \(names.pageType("show"))(", [.text("\(variable): .filled")], ")"), indent: 8)
         lines += [
-            "        let html = page.renderedHTML(context: context)",
+            "        let html = renderedPage(page)",
             "        let form = try RenderedForm(html, id: \"\(names.deleteFormID)\")",
             "        #expect(form[\"_method\"] == \"delete\")",
             "        #expect(form[\"authenticity_token\"] == \"test\")",

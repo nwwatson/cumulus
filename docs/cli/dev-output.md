@@ -10,6 +10,14 @@ inherit the parent's stdout/stderr, so their own output is interleaved on
 the same stream — a reader must not assume the contract lines below are the
 only lines it sees.
 
+`swift build`'s stderr passes through a filter first (`BuildOutput`, #662;
+`cumulus db` and `cumulus routes` build the same way). It leaves out the
+failed compile command, and it turns the name swiftc has for a view
+(`layouts.application.html:12:35:`) into the file's absolute path. Every
+other line is printed as it came. SwiftPM's older `native` build system, the
+default before Swift 6.4, writes compiler errors to stdout, which is not
+filtered: there a template error keeps the dotted name.
+
 ## Contract lines
 
 | Line | When | Pinned by |

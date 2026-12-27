@@ -597,18 +597,73 @@ struct NewCommandTests {
                 "#!/bin/sh\n\(binary)\n", to: app.appendingPathComponent("bin/tailwindcss"))
         }
 
-        let setup = try String(contentsOf: app.appendingPathComponent("bin/setup"), encoding: .utf8)
-        let start = try #require(setup.range(of: "echo \"== Checking Tailwind ==\"")).lowerBound
-        let end = try #require(setup.range(of: "echo \"== Running the verification gate ==\"")).lowerBound
-        let step = "set -euo pipefail\n" + setup[start..<end]
+        // Only the system tools: a developer's own tailwindcss stays out.
+        let (status, output) = try await Self.runSetupStep(
+            of: app, from: "Checking Tailwind", to: "Running the verification gate",
+            environment: ["PATH": "/usr/bin:/bin"])
+        #expect(status == 0)
+        #expect(output.contains(expected), "\(output)")
+    }
 
-        let (status, output) = try await onBlockingThread { () -> (Int32, String) in
+    /// Runs only the MongoDB step, with a `mongosh` that records its first
+    /// argument, the address, and fails.
+    @Test(
+        "bin/setup pings MONGO_URL from the environment, then .env, then the default, and never prints a password",
+        arguments: [
+            (
+                "mongodb://app:s3cret@db.example:27018/blog?tls=true", nil,
+                "mongodb://app:s3cret@db.example:27018/blog?tls=true", "at db.example:27018 "
+            ),
+            (
+                nil, "# MONGO_URL=mongodb://no\nMONGO_URL=\"mongodb+srv://u:s3cret@env.example/blog\"\n",
+                "mongodb+srv://u:s3cret@env.example/blog", "at env.example "
+            ),
+            ("mongodb://shell:1/a", "MONGO_URL=mongodb://file:2/b\n", "mongodb://shell:1/a", "at shell:1 "),
+            (nil, nil, "mongodb://localhost:27017/hello_development", "at localhost:27017 "),
+        ] as [(String?, String?, String, String)])
+    func setupChecksTheAppsDatabase(
+        variable: String?, envFile: String?, pinged: String, expected: String
+    ) async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cumulus-setup-mongo-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = directory.appendingPathComponent("hello")
+        _ = try AppGenerator(
+            destination: app, appName: "hello", cumulusDependency: .path("../cumulus")
+        ).generate()
+        let tools = directory.appendingPathComponent("tools")
+        try FileManager.default.createDirectory(at: tools, withIntermediateDirectories: true)
+        try await TestScript.write(
+            "#!/bin/sh\nprintf '%s' \"$1\" > pinged\nexit 1\n", to: tools.appendingPathComponent("mongosh"))
+        if let envFile {
+            try Data(envFile.utf8).write(to: app.appendingPathComponent(".env"))
+        }
+        var environment = ["PATH": "\(tools.path):/usr/bin:/bin"]
+        environment["MONGO_URL"] = variable
+
+        let (status, output) = try await Self.runSetupStep(
+            of: app, from: "Checking MongoDB", to: "Checking Tailwind", environment: environment)
+        #expect(status == 0)
+        #expect(output.contains(expected), "\(output)")
+        #expect(!output.contains("s3cret"), "\(output)")
+        #expect(try String(contentsOf: app.appendingPathComponent("pinged"), encoding: .utf8) == pinged)
+    }
+
+    /// Runs the part of the app's `bin/setup` between two `== … ==` lines,
+    /// so a test need not run the full gate.
+    private static func runSetupStep(
+        of app: URL, from first: String, to next: String, environment: [String: String]
+    ) async throws -> (Int32, String) {
+        let setup = try String(contentsOf: app.appendingPathComponent("bin/setup"), encoding: .utf8)
+        let start = try #require(setup.range(of: "echo \"== \(first) ==\"")).lowerBound
+        let end = try #require(setup.range(of: "echo \"== \(next) ==\"")).lowerBound
+        let step = "set -euo pipefail\n" + setup[start..<end]
+        return try await onBlockingThread { () -> (Int32, String) in
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/bin/bash")
             process.arguments = ["-c", step]
             process.currentDirectoryURL = app
-            // Only the system tools: a developer's own tailwindcss stays out.
-            process.environment = ["PATH": "/usr/bin:/bin"]
+            process.environment = environment
             let pipe = Pipe()
             process.standardOutput = pipe
             process.standardError = pipe
@@ -618,8 +673,14 @@ struct NewCommandTests {
             }
             return (status, String(decoding: data, as: UTF8.self))
         }
-        #expect(status == 0)
-        #expect(output.contains(expected), "\(output)")
+    }
+
+    @Test("`cumulus new` ends with the commands to run next, quoting a path that needs it")
+    func newPrintsTheNextSteps() {
+        let steps = New.nextSteps(path: "code/hello")
+        #expect(steps.contains("  cd code/hello\n  bin/setup "), "\(steps)")
+        #expect(steps.contains("\n  cumulus dev "), "\(steps)")
+        #expect(New.nextSteps(path: "my code/it's").contains(#"  cd 'my code/it'\''s'"# + "\n"))
     }
 
     @Test("vendored JavaScript is copied byte for byte")
@@ -896,6 +957,47 @@ struct NewCommandTests {
                 !compose.split(separator: "\n").contains {
                     $0.trimmingCharacters(in: .whitespaces).hasPrefix("SECRET_KEY_BASE:")
                 })
+        }
+    }
+
+    /// #661: an app with uploads deploys from the generated files. The
+    /// storage directory and its volume are ready, vips is a line to
+    /// uncomment, and the README lists all of it in one section.
+    @Test("the Docker files carry what uploads and image variants need")
+    func dockerFilesCarryWhatUploadsNeed() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            _ = try AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
+            ).generate()
+            func read(_ path: String) throws -> String {
+                try String(contentsOf: destination.appendingPathComponent(path), encoding: .utf8)
+            }
+
+            let lines = try read("Dockerfile").split(separator: "\n").map(String.init)
+            let workdir = try #require(lines.lastIndex(of: "WORKDIR /app"))
+            let storage = try #require(lines.firstIndex(of: "RUN install -d -o app -g app storage"))
+            let user = try #require(lines.firstIndex(of: "USER 1000:1000"))
+            #expect(workdir < storage && storage < user)
+            // Installed only on request: about 240 MB.
+            let vips = lines.filter { $0.contains("install -y --no-install-recommends libvips-tools") }
+            #expect(vips.count == 1 && vips.first?.hasPrefix("# RUN ") == true, "\(vips)")
+
+            let compose = try read("compose.yaml")
+            #expect(compose.contains("      - app-storage:/app/storage\n"))
+            #expect(compose.hasSuffix("\nvolumes:\n  mongo-data:\n  app-storage:\n"))
+
+            // Anchored in git only: a .dockerignore pattern is always from the root.
+            #expect(try read(".gitignore").split(separator: "\n").contains("/storage/"))
+            #expect(try read(".dockerignore").split(separator: "\n").contains("storage/"))
+
+            let readme = try read("README.md")
+            let section =
+                try #require(readme.components(separatedBy: "\n### Uploads and images\n").last)
+                .components(separatedBy: "\n#").first ?? ""
+            for pin in ["`storage/`", "`app-storage`", "`libvips-tools`", "`SECRET_KEY_BASE`"] {
+                #expect(section.contains(pin), "the section lacks \(pin)")
+            }
         }
     }
 

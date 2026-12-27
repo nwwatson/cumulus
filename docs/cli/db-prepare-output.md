@@ -27,6 +27,21 @@ reported `undeclared` and dropped by `--prune`.
 with the app's status; the `swift build` it runs first writes to the same
 stream, so a reader must not assume the lines below are the only ones.
 
+## The warning at development start
+
+`App serve` in the development environment runs the `--check` comparison
+once and logs one warning when plain `db prepare` would create something
+(#663):
+
+```
+[ WARNING ] 2 declared indexes are missing from the database (users.email_1, posts.slug_1); run `cumulus db prepare`
+```
+
+A conflict or an undeclared index does not count, because plain `db prepare`
+leaves both alone. Other environments and other commands are not checked, and
+a check that fails never stops the server. Pinned by
+`MissingIndexesBootTests`.
+
 ## Flags
 
 | Flag | Effect |
