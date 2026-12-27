@@ -99,7 +99,7 @@ struct QueueWorkerTests {
             configure: { app in
                 if arguments.contains("assets") {
                     app.directory = DirectoryConfiguration(workingDirectory: root.path + "/")
-                    app.assets.configure()
+                    app.cumulus.assets.configure()
                 }
             }
         ) { apps, db in

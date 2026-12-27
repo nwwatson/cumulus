@@ -80,7 +80,7 @@ private func withCheckoutApp(
         routes: CheckoutRoutes.self, logs: logs,
         setup: { app in
             app.storage[AdminLogKey.self] = log
-            app.assets.configure()
+            app.cumulus.assets.configure()
             addFormTokenPage(to: app)
         }, { app in try await test(app, log) })
 }

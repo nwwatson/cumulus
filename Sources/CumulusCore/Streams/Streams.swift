@@ -50,7 +50,7 @@ extension Application.Cumulus {
         ///   connection, and the browser reconnects and misses what came
         ///   between.
         public func broadcast(to stream: StreamName, _ streams: TurboStream...) {
-            let context = application.assets.broadcastRenderContext()
+            let context = application.cumulus.assets.broadcastRenderContext()
             var buffer = HTMLBuffer()
             for turboStream in streams {
                 turboStream.render(into: &buffer, context: context)

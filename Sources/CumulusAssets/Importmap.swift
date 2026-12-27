@@ -16,7 +16,7 @@ import Foundation
 ///     .pinAll(from: "app/javascript/controllers", under: "controllers"),
 ///     .pin("highlight.js", url: "https://cdn.jsdelivr.net/…", preload: false),
 /// ]
-/// try app.assets.configure(importmap: importmap)
+/// try app.cumulus.assets.configure(importmap: importmap)
 /// ```
 public struct Importmap: Sendable, Equatable, ExpressibleByArrayLiteral {
     /// The pins in declaration order.

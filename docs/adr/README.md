@@ -98,3 +98,4 @@ sessions append here before implementation begins.
 - [0093 — The sanitizer keeps `s` and `u` in rich text](0093-sanitizer-keeps-s-and-u.md)
 - [0094 — `attach` writes the image itself, and every `Attachment` field is in `readonlyFields`](0094-attach-writes-the-image.md)
 - [0096 — `String.parameterized` spells accented letters in ASCII, and keeps `_` a separator](0096-parameterized-transliterates.md)
+- [0097 — `app.cumulus.assets`: the asset pipeline joins the `app.cumulus` namespace](0097-assets-under-app-cumulus.md)

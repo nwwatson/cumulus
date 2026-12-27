@@ -6,7 +6,7 @@ import Vapor
 /// Rails analogue: `ActionController`'s `render` / implicit render. Rendering
 /// is deferred to `encodeResponse(for:)` rather than done inside `render(_:)`
 /// itself: the framework holds the request exactly where it builds the
-/// `RenderContext` (M1 fills the asset paths and the importmap from `app.assets` here, ADR 0011;
+/// `RenderContext` (M1 fills the asset paths and the importmap from `app.cumulus.assets` here, ADR 0011;
 /// M2 fills `flash` and the form token here, ADRs 0029 and 0028, without any
 /// action signature changing) —
 /// the request itself never reaches a template. Branching between rendering
@@ -45,7 +45,7 @@ public struct Rendered<Page: Template>: AsyncResponseEncodable, Sendable {
         var buffer = HTMLBuffer()
         page.render(
             into: &buffer,
-            context: try request.application.assets.renderContext(
+            context: try request.application.cumulus.assets.renderContext(
                 for: request, flash: flash, csrfToken: request.signedCookies[FormToken.cookieName]))
         let body = buffer.withUnsafeBytes { request.byteBufferAllocator.buffer(bytes: $0) }
         let response = Response(status: status, body: .init(buffer: body))

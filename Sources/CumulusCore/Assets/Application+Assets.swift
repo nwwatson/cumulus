@@ -3,18 +3,19 @@ import CumulusView
 import Foundation
 import Vapor
 
-extension Application {
-    /// The asset pipeline's Vapor side (ADR 0011): the `/assets/` middleware,
-    /// the production manifest, and the `assets build` command.
+extension Application.Cumulus {
+    /// The asset pipeline's Vapor side (ADR 0011; its place under
+    /// `app.cumulus` is ADR 0097): the `/assets/` middleware, the production
+    /// manifest, and the `assets build` command.
     ///
     /// Rails analogue: Propshaft's Rails integration — its server
     /// middleware, `asset_path`'s manifest lookup and
     /// `bin/rails assets:precompile`.
     public var assets: Assets {
-        Assets(application: self)
+        Assets(application: application)
     }
 
-    /// The `app.assets` namespace (see ``Application/assets``).
+    /// The `app.cumulus.assets` namespace (see ``assets``).
     public struct Assets: Sendable {
         /// The application this namespace configures.
         public let application: Application
@@ -27,7 +28,7 @@ extension Application {
         /// it:
         ///
         /// ```swift
-        /// app.assets.configure()
+        /// app.cumulus.assets.configure()
         /// app.middleware.use(
         ///     FileMiddleware(
         ///         publicDirectory: app.directory.workingDirectory + "public/",
@@ -55,7 +56,7 @@ extension Application {
         /// with a different map replaces the first.
         ///
         /// ```swift
-        /// try app.assets.configure(importmap: importmap)
+        /// try app.cumulus.assets.configure(importmap: importmap)
         /// ```
         public func configure(importmap: Importmap) throws {
             try importmap.validate()
