@@ -13,9 +13,9 @@ After reading this guide, you will know:
 
 ## Before you start
 
-You need a Cumulus app, and to know how to connect an address to an action.
-[Getting Started](getting-started.md) shows both. The examples use a blog's
-`Post`:
+You need a Cumulus app, which [Getting Started](getting-started.md) builds, and
+to know how to connect an address to an action. [Routing](routing.md) explains
+that. The examples use a blog's `Post`:
 
 ```swift app/models/Post.swift
 # import CumulusData
@@ -310,7 +310,8 @@ and the page with the form.
 
 - `.redirect` sends the browser to another page with status 303. Reloading that
   page does not send the form a second time. The page after it can show the
-  `notice`, with `context.flash.notice` in its template.
+  `notice`, as
+  [Sessions and sign-in](sessions-and-sign-in.md#show-a-message-once) explains.
 - `.invalid` shows a page with status 422, which says that something in the form
   was wrong.
 
@@ -431,6 +432,7 @@ enum Routes: RouteDefinition {
 
 To put a filter on some actions of a resource and not on others, write it on the
 resource, such as `.before(BlogIsOpen(), only: .new, .create)`.
+[Routing](routing.md#run-a-check-before-some-routes) explains this.
 
 A filter cannot return a page. It lets the request through or throws. To send
 the visitor elsewhere, throw a redirect:
@@ -661,8 +663,8 @@ visitors apart.
 
 ## What's next
 
-- [Forms](forms.md) shows how to write the page that sends the data.
-- [The template language](the-template-language.md) explains the pages that
-  `render` makes.
+- [Sessions and sign-in](sessions-and-sign-in.md) shows how to remember a visitor
+  and protect pages.
+- [Turbo](turbo.md) changes part of a page after a form.
 - [Validations and callbacks](validations-and-callbacks.md) explains the rules
   that `create` checks.

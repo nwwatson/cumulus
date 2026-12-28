@@ -13,9 +13,10 @@ After reading this guide, you will know:
 
 ## Before you start
 
-You need a Cumulus app. [Getting Started](getting-started.md) builds one, and
-explains the routes and actions used here. A filter is code that runs before an
-action and can stop the request. The examples use a blog's `Post`:
+You need a Cumulus app. [Getting Started](getting-started.md) builds one.
+[Routing](routing.md) and [Controllers](controllers.md) explain the routes,
+actions and filters used here. A filter is code that runs before an action and
+can stop the request. The examples use a blog's `Post`:
 
 ```swift app/models/Post.swift
 # import CumulusData
@@ -622,5 +623,6 @@ You write the ones you need. This is the part that saves a new user:
 ## What's next
 
 - [Forms](forms.md) shows how to write the forms that the token protects.
+- [Turbo](turbo.md) updates a page without loading it again.
 - [Validations and callbacks](validations-and-callbacks.md) shows how to check
   what a new user types.

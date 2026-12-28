@@ -31,8 +31,8 @@ struct Post {
 
 A controller is a struct whose functions, called actions, each answer one kind
 of request. The ones used here are not all shown, because only their names and
-arguments matter to a route. The guide to controllers explains what goes inside
-them.
+arguments matter to a route. [Controllers](controllers.md) explains what goes
+inside them.
 
 ```swift app/controllers/stand_ins.swift
 # import CumulusCore
@@ -276,7 +276,7 @@ value:
 ```
 
 The same paths work in Swift, where an action uses them to
-redirect.
+[redirect](controllers.md#send-the-visitor-to-another-page).
 
 > **Note:** one mistake is left to the running app. If you ask for `newPath()`
 > and the resource has no `new` action, the link leads to a 404 page, and the
@@ -569,7 +569,8 @@ enum Routes: RouteDefinition {
 
 Filters run in the order you write them, the outer group's first. Here the admin
 pages run `StartFormToken` and then `RequireAuthentication`, and `/up` runs
-neither. The guide to controllers shows how to write a filter.
+neither. [Controllers](controllers.md#run-code-before-an-action) shows how to
+write a filter.
 
 `StartFormToken` comes with Cumulus. It gives visitors the token that protects
 forms, so every page with a form belongs in its group. `cumulus g auth` writes
@@ -685,6 +686,7 @@ Another is a `Get` whose address has a value that its action does not take.
 
 ## What's next
 
+- [Controllers](controllers.md) shows what to write in the actions.
 - [Queries](queries.md) finds the documents they show.
 - [The template language](the-template-language.md) explains the pages that link
   to your routes.

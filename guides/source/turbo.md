@@ -564,8 +564,9 @@ top as the tests that `cumulus g scaffold` wrote there:
 
 ## What's next
 
-- [Forms](forms.md) explains the other answers to a form.
+- [Controllers](controllers.md#answer-a-form) explains the other answers an
+  action can give.
 - [The template language](the-template-language.md) shows how to write the
   components that a stream sends.
-- [Layouts and components](layouts-and-components.md) shows how a page uses
-  them.
+- [Sessions and sign-in](sessions-and-sign-in.md) protects the pages and the
+  forms on them.
