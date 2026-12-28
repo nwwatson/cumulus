@@ -37,6 +37,9 @@ cumulus/bin/install
 If your shell cannot find `cumulus` afterwards, add the line that `bin/install`
 prints to your shell's settings and open a new terminal.
 
+[Installing Cumulus](installing-cumulus.md) has the commands that install Swift,
+MongoDB and Cumulus, on macOS and on Ubuntu.
+
 ## Create the blog
 
 Make a new app and go into its folder:
