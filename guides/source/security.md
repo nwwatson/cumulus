@@ -455,11 +455,13 @@ around everything else, so error pages get the headers too:
 - `Referrer-Policy` sends other sites only the name of your site, and not the
   whole address of the page that a visitor came from.
 - `Strict-Transport-Security` tells the browser to use only HTTPS for your site,
-  here for one day.
+  here for one day after each visit. It does not include subdomains.
 
-> **Warning:** you cannot take back `Strict-Transport-Security` before its time
-> is over. If HTTPS stops working, visitors who have been to your site cannot
-> open it. Start with one day, and choose a longer time when you are sure.
+> **Warning:** a browser remembers `Strict-Transport-Security` until its time is
+> over. If HTTPS stops working, visitors who have been to your site cannot open
+> it. Start with one day, and choose a longer time when you are sure. To turn it
+> off, send `max-age=0` while HTTPS still works. Each browser forgets it on its
+> next visit.
 
 There is one more, `Content-Security-Policy`, which says what scripts a page may
 run. The layout of a Cumulus app has two small scripts in the page itself, from
