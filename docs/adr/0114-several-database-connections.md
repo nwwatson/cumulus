@@ -96,6 +96,15 @@ other compile-time machinery is involved.
    it is passed over for one second, unless all of them are failing. The
    operation's error reaches the caller as today; nothing is retried, because
    a write may have been stored.
+   *Amended 2026-12-28 (concurrency review): one error is. When MongoDB drops
+   its connections, by a restart or a new primary, the first operation makes a
+   cluster reconnect and those beside it get `noAvailableHosts` at once: of 80
+   lookups sent just after a drop, 20 at a time, 33 failed. The driver throws
+   that reason only while it looks for a connection, so nothing was sent and
+   a write is safe to repeat. `run` waits 250 ms and tries once more. While
+   MongoDB is down, a request therefore fails a quarter of a second later.
+   Rejected: more tries (a page would wait longer to say the same), and a
+   retry after a lost reply (the write may be stored).*
 6. **`db.mongo` stays, and is always the first connection.** What an app runs
    through the escape hatch is not counted and does not spread. Inside Cumulus
    nothing uses `db.mongo` any more: operations go through a package-level
