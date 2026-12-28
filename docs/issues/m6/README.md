@@ -49,9 +49,9 @@ app, and Cumulus gains no static-export feature for it.
 - [x] Indexes, migrations and seeds
 - [x] The template language
 - [x] Layouts, components, slots and imports
-- [ ] Forms
-- [ ] Non-HTML templates
-- [ ] Sanitizing HTML and rich text
+- [x] Forms
+- [x] Non-HTML templates
+- [x] Sanitizing HTML and rich text
 - [ ] Routing
 - [ ] Controllers
 - [ ] Sessions, flash, CSRF and auth

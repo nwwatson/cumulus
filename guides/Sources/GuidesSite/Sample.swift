@@ -64,7 +64,7 @@ enum Fence: Equatable {
     case edit(file: String)
     case invalid(String)
 
-    private static let compiled: Set = ["swift", "html", "xml", "rss"]
+    private static let compiled: Set = ["swift", "html", "xml", "rss", "txt"]
 
     init(_ info: String?) {
         let info = info ?? ""
