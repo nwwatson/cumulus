@@ -9,7 +9,7 @@ extension Query {
         // A blank text search is known-empty (ADR 0016 §3); no command is
         // sent — `TextSearchIntegrationTests` proves it with a closed handle.
         guard !isKnownEmpty else { return [] }
-        return try await db.run { try await cursor(in: $0).decode(M.self).drain() }
+        return try await db.run { try await cursor(in: $0).decodeRecords(M.self).drain() }
     }
 
     /// The first matching document in sort order, or `nil` when none
@@ -18,7 +18,7 @@ extension Query {
     public func first(on db: Database) async throws -> M? {
         try checkRunnable()
         guard !isKnownEmpty else { return nil }
-        return try await db.run { try await limit(1).cursor(in: $0).decode(M.self).firstResult() }
+        return try await db.run { try await limit(1).cursor(in: $0).decodeRecords(M.self).firstResult() }
     }
 
     /// The first document whose `keyPath` equals `value` among this query's
