@@ -50,7 +50,7 @@ app, and Cumulus gains no static-export feature for it.
 - [ ] Layouts, components, slots and imports
 - [ ] Forms
 - [ ] Non-HTML templates
-- [ ] Sanitizing HTML and rich text
+- [x] Sanitizing HTML and rich text
 - [ ] Routing
 - [ ] Controllers
 - [ ] Sessions, flash, CSRF and auth
