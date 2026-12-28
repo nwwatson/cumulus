@@ -480,8 +480,8 @@ too, so the answer to the form no longer adds it:
 
 Open the post in two windows and add a comment in one. It appears in both.
 
-A job can broadcast in the same way, for example to show how far a long task has
-come.
+A [job](jobs.md) can broadcast in the same way, for example to show how far a
+long task has come.
 
 > **Warning:** a visitor hears every name you sign for them. Sign only what they
 > may see. A subscription is valid for a day, even if they sign out before that.

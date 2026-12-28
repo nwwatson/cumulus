@@ -60,10 +60,10 @@ app, and Cumulus gains no static-export feature for it.
 - [x] Jobs
 - [x] Mail
 - [x] Attachments and image variants
-- [ ] Testing Cumulus apps
-- [ ] Security
-- [ ] The command line
-- [ ] Configuring Cumulus apps
+- [x] Testing Cumulus apps
+- [x] Security
+- [x] The command line
+- [x] Configuring Cumulus apps
 - [x] Deploying
 
 **Gaps from the Getting Started dry run (2026-12-26)**
