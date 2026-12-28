@@ -200,7 +200,7 @@ The browser shows this as the text that was typed, and runs nothing. You do not
 have to ask for it, and there is no way to turn it off for a `String`.
 
 The one type that is not escaped is `SafeHTML`. It holds markup that is known to
-be safe, such as rich text after Cumulus has cleaned it.
+be safe, such as [rich text](rich-text.md) after Cumulus has cleaned it.
 
 > **Warning:** `SafeHTML(trusted:)` turns any text into `SafeHTML` and checks
 > nothing. Never give it something a visitor typed.
@@ -344,7 +344,8 @@ A few values come with every page, and you do not have to pass them. They are in
 
 - `context.flash.notice` and `context.flash.alert` are messages for the visitor
   from the page before, such as "Post was successfully created."
-- `context.csrfTokenField` is the hidden field that every form needs.
+- `context.csrfTokenField` is the hidden field that every
+  [form](forms.md) needs.
 - `context.assetPath("logo.png")` is the address of a file in `app/assets`.
 
 ## Know where a value cannot go
@@ -464,8 +465,8 @@ A template is a value, so a test can make one without a server or a database.
 
 ## What's next
 
-- [Getting Started](getting-started.md) uses templates in a whole app, with a
-  layout around every page and parts that several pages share.
-- [Queries](queries.md) shows how to load the values that a page needs.
-- [Validations and callbacks](validations-and-callbacks.md) shows how to check
-  what visitors type before you save it.
+- [Layouts and components](layouts-and-components.md) shows how to put a layout
+  around every page, and how several pages can share a part.
+- [Forms](forms.md) shows how to receive what visitors type.
+- [Feeds, sitemaps and plain text](non-html-templates.md) uses templates for
+  files that are not HTML.

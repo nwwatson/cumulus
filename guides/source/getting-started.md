@@ -453,11 +453,13 @@ it is, they are sent to the new post's page.
 ```
 
 `context.csrfTokenField` is the form's token. A tag that starts with a capital
-letter is a component, a template used inside another one. `<PostFields>` is
-`app/views/components/post_fields.html`, and the edit page uses it too.
+letter is a [component](layouts-and-components.md), a template used inside
+another one. `<PostFields>` is `app/views/components/post_fields.html`, and the
+edit page uses it too.
 
 `{ }` escapes what it writes. If a visitor types HTML into a title, the page
-shows it as text and the browser does not run it.
+shows it as text and the browser does not run it. [The template
+language](the-template-language.md) explains the rest of what a page can use.
 
 ## Check a post before saving it
 

@@ -36,7 +36,8 @@ app, and Cumulus gains no static-export feature for it.
 - [x] Swift static site generator set up, with layout (index, TOC, prev/next, highlighting) ([ADR 0110](../../adr/0110-guides-site-design.md))
 - [x] Sample compilation in `bin/check` (`bin/guides check`, ADR 0098)
 - [x] Client-side search ([ADR 0110](../../adr/0110-guides-site-design.md))
-- [ ] Publish to GitHub Pages (a Pages workflow, or `bin/guides publish` to `gh-pages`), and link the site from README.md
+- [x] Publishing workflow for GitHub Pages, off until launch ([ADR 0113](../../adr/0113-guides-on-github-pages.md))
+- [ ] Publish the site at launch and link it from README.md (the steps are in [ADR 0113](../../adr/0113-guides-on-github-pages.md))
 
 **Guides**
 - [x] Getting Started (blog, `cumulus new` → deploy); `bin/guides follow getting-started` builds the finished blog and runs its tests
@@ -51,8 +52,8 @@ app, and Cumulus gains no static-export feature for it.
 - [x] Forms
 - [x] Non-HTML templates
 - [x] Sanitizing HTML and rich text
-- [ ] Routing
-- [ ] Controllers
+- [x] Routing
+- [x] Controllers
 - [x] Sessions, flash, CSRF and auth
 - [ ] Turbo
 - [ ] Assets
