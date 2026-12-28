@@ -366,7 +366,9 @@ struct EncryptedStringTests {
                 #expect(!error.description.contains(String(ciphertext.dropFirst(3))))
                 #expect(!String(reflecting: error).contains(secret))
             }
-            #expect(!malformed.description.contains("abc"))
+            // Without the id, whose random hex digits can hold "abc".
+            #expect(
+                !malformed.description.replacingOccurrences(of: hook.id.hexString, with: "").contains("abc"))
         }
     }
 
