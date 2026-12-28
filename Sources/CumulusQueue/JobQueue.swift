@@ -177,6 +177,11 @@ public struct JobQueue: Sendable {
     /// app.cumulus.queue.pollInterval = .seconds(1)
     /// ```
     ///
+    /// A job enqueued by this process does not wait for it: the enqueue wakes
+    /// the worker. The interval bounds how late a job starts when another
+    /// process enqueued it, or when it became due by itself
+    /// (``enqueue(_:at:)``, a retry).
+    ///
     /// Defaults to 1 second. Read once, when `App serve` starts its worker,
     /// so its place in `configure(_:)` does not matter. Zero or less is a
     /// programmer error and traps, naming the value.
@@ -312,6 +317,8 @@ public struct JobQueue: Sendable {
             id: ObjectID(), name: J.name, payload: try BSONEncoder().encode(job), state: .ready,
             availableAt: availableAt?.snappedToBSONMillisecond ?? now, attempts: 0, enqueuedAt: now)
         try await JobStore(db: db).insert(record)
+        // A job due later is left to polling: a claim now would not find it.
+        if record.availableAt.map({ $0 <= now }) ?? false { worker?.wake() }
     }
 
     /// The stored jobs of type `J` whose state is `ready`, decoded, oldest

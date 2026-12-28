@@ -488,7 +488,8 @@ CumulusData re-exports as that one name (ADR 0086). A target that applies the pl
   must be idempotent. Compare due times against `job.now`, not `Date()`.
   Workers run inside `App serve`; there is no worker command.
   `app.cumulus.queue.concurrency` (default 3) caps jobs in `perform` at
-  once, `app.cumulus.queue.pollInterval` (default 1 s) is the idle wait. At
+  once, `app.cumulus.queue.pollInterval` (default 1 s) is the idle wait, which
+  an enqueue in the same process ends at once. At
   shutdown `perform` is cancelled after 8 s and the job put back without
   using an attempt: let `CancellationError` propagate.
 - Schedules (ADR 0040 §6): `app.cumulus.queue.recurring = [.everyMinute(…),

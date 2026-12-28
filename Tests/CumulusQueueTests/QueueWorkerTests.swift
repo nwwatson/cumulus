@@ -198,6 +198,68 @@ struct QueueWorkerTests {
         }
     }
 
+    @Test("an enqueue wakes an idle worker, which does not wait for pollInterval and does not spin")
+    func enqueueWakesIdleWorker() async throws {
+        try await withServingApps(
+            jobs: [RecordingJob.self], configure: { $0.cumulus.queue.pollInterval = .seconds(600) }
+        ) { apps, _ in
+            let served = apps[0]
+            try await served.app.startup()
+            let worker = try #require(served.worker)
+            try await eventually("the first claim found nothing") { worker.claimsReturned == 1 }
+
+            // `eventually` gives up long before the poll interval passes.
+            for _ in 0..<5 {
+                let token = newToken()
+                try await served.app.cumulus.queue.enqueue(RecordingJob(token: token))
+                try await eventually("the job ran") { runs(token).count == 1 }
+            }
+            #expect(worker.wakes == 5)
+            // Each wake costs the claim that takes the job, the claim that
+            // finds no other, and at most one for a wake that came while a
+            // claim was in flight.
+            #expect(worker.claimsIssued <= 1 + 5 * 3)
+        }
+    }
+
+    @Test("a poll that ends by itself leaves the worker polling at the interval, and still wakeable")
+    func workerIsWakeableAfterPolling() async throws {
+        try await withServingApps(
+            jobs: [RecordingJob.self], configure: { $0.cumulus.queue.pollInterval = .milliseconds(200) }
+        ) { apps, _ in
+            let served = apps[0]
+            let start = ContinuousClock.now
+            try await served.app.startup()
+            let worker = try #require(served.worker)
+            try await eventually("the worker polled twice") { worker.claimsIssued >= 3 }
+            let token = newToken()
+            try await served.app.cumulus.queue.enqueue(RecordingJob(token: token))
+            try await eventually("the job ran") { runs(token).count == 1 }
+            let base = worker.claimsIssued
+            try await eventually("the worker polled twice more") { worker.claimsIssued >= base + 2 }
+            let claims = worker.claimsIssued
+            let elapsed = start.duration(to: .now)
+            // One per interval, the first, and at most three for the wake.
+            #expect(claims <= Int(elapsed / .milliseconds(200)) + 4, "\(claims) claims in \(elapsed)")
+        }
+    }
+
+    @Test("a job enqueued for later does not wake the worker")
+    func laterJobDoesNotWake() async throws {
+        try await withServingApps(
+            jobs: [RecordingJob.self], configure: { $0.cumulus.queue.pollInterval = .seconds(600) }
+        ) { apps, _ in
+            let served = apps[0]
+            try await served.app.startup()
+            let worker = try #require(served.worker)
+            let queue = served.app.cumulus.queue
+            try await queue.enqueue(RecordingJob(token: newToken()), at: Date().addingTimeInterval(3600))
+            #expect(worker.wakes == 0)
+            try await queue.enqueue(RecordingJob(token: newToken()), at: Date().addingTimeInterval(-3600))
+            #expect(worker.wakes == 1)
+        }
+    }
+
     // MARK: Leases
 
     @Test("a running job's lease is renewed, so a job outliving 60 s is not handed to a second worker")
