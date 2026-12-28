@@ -15,8 +15,9 @@ After reading this guide, you will know:
 
 You need a Cumulus app with a page or two. [Getting
 Started](getting-started.md) builds one, and its generator, `cumulus g
-scaffold`, writes forms like the ones in this guide. The examples use this
-`Post`:
+scaffold`, writes forms like the ones in this guide. [The template
+language](the-template-language.md) explains the `@` lines and the braces. The
+examples use this `Post`:
 
 ```swift app/models/Post.swift
 import CumulusData
