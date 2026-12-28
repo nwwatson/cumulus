@@ -534,7 +534,7 @@ Already folded into the facts above and into the drafts:
 - [x] #563 — shrink the prose-swift test suite's Mongo footprint — nwwatson/prose-swift#66
 
 **Wave 6: production.**
-- [ ] #346 — MongoKitten upstream report (any time)
+- [x] #346 — MongoKitten upstream report (closed as not planned 2026-12-28: not filed upstream, the text is kept in #712)
 - [x] #564 — persistent Linux build cache (bin/linux-check)
 - [x] #593 — move the Linux toolchain to swift:6.4-noble (swift-webauthn 1.0.0-beta.4 for GHSA-6hhq-f689-wcc5 needs swift-tools 6.3; lands before #465)
 - [x] #254 — `parameterized` spells accented letters in ASCII (into M5: changing it after launch could change live addresses; ADR 0096)
