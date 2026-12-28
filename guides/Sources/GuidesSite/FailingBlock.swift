@@ -68,11 +68,13 @@ struct BuildProducts {
 extension Guide {
     /// The files a reader has at the end of a `##` section: the last version
     /// each file had by then. A guide that never starts a file over can show
-    /// its files in any order, so there it is all of them.
+    /// its files in any order, so there it is all of them. Tests are left out:
+    /// they import Testing, which only SwiftPM's own build can find.
     func files(after section: Int) -> [String: Sample] {
         let isInOrder = Set(versions.map(\.name)).count < versions.count
+        let compiled = versions.filter { !$0.name.hasPrefix("Tests/") }
         return Dictionary(
-            versions.filter { !isInOrder || $0.section <= section }.map { ($0.name, $0.sample) },
+            compiled.filter { !isInOrder || $0.section <= section }.map { ($0.name, $0.sample) },
             uniquingKeysWith: { $1 })
     }
 
