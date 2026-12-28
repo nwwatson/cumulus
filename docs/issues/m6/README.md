@@ -62,7 +62,7 @@ app, and Cumulus gains no static-export feature for it.
 - [x] Attachments and image variants
 - [x] Testing Cumulus apps
 - [x] Security
-- [ ] The command line
+- [x] The command line
 - [ ] Configuring Cumulus apps
 - [ ] Deploying
 
