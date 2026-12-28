@@ -587,5 +587,5 @@ unique index still applies, because the database checks it.
   and how to ask the database a question inside your own.
 - [Models basics](models-basics.md) explains the fields that your rules check,
   and how to change a model that already has data.
-- [Getting Started](getting-started.md) uses rules in a whole app, with pages,
-  forms and tests.
+- [Forms](forms.md) shows how to build the form, and which HTML to write for
+  each kind of field.

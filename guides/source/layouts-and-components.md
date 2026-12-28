@@ -424,8 +424,8 @@ look at its HTML:
 
 ## What's next
 
+- [Forms](forms.md) uses components for the fields of a form and its errors.
 - [Getting Started](getting-started.md) uses a layout and components in a whole
-  app, with forms and sign-in.
-- [Models basics](models-basics.md) explains the models that you pass to a page.
+  app, with sign-in.
 - [Queries](queries.md) shows how to load what a page and its components need
   without one query for each part.
