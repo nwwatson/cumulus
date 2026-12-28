@@ -62,7 +62,7 @@ extension Query {
     private func pluckedRows(_ paths: [String], on db: Database) async throws -> [Document] {
         try checkRunnable()
         guard !isKnownEmpty else { return [] }
-        return try await cursor(in: db).project(Self.pluckProjection(paths)).drain()
+        return try await db.run { try await cursor(in: $0).project(Self.pluckProjection(paths)).drain() }
     }
 
     /// `{path: 1, …}`, with `_id: 0` unless it is asked for. A path inside
