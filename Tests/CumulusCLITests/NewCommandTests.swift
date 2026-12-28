@@ -882,6 +882,10 @@ struct NewCommandTests {
             #expect(
                 stage.contains(
                     "COPY --from=build --chmod=755 /build/bin/docker-healthcheck ./bin/docker-healthcheck"))
+            // The bundled JavaScript's licenses ship with it, outside public/.
+            #expect(
+                stage.contains(
+                    "COPY --from=build /build/vendor/THIRD_PARTY_NOTICES.md ./vendor/THIRD_PARTY_NOTICES.md"))
             // The probe is compose's, so an operator can override it (#275).
             #expect(!lines.contains { $0.hasPrefix("HEALTHCHECK") })
             let apt = try #require(stage.first { $0.contains("apt-get -q install") })
