@@ -258,7 +258,7 @@ Job lines share the server's log stream: the `cumulus dev` terminal, or
 `docker compose logs app`. They look like this:
 
 ```
-[ INFO ] queue: running jobs in this process, concurrency 3, polling every 1.0 seconds
+[ INFO ] queue: running jobs in this process, concurrency 10, polling every 1.0 seconds
 [ INFO ] newsletter sent [job.attempt: 1, job.id: 6b19d85a9a23392bb91ca1e3, job.name: SendNewsletterJob]
 [ INFO ] job succeeded in 12.3 ms [job.attempt: 1, job.id: 6b19d85a9a23392bb91ca1e3, job.name: SendNewsletterJob]
 [ ERROR ] job failed, retrying at <time>: <error> [job.attempt: 1, job.id: …, job.name: SendNewsletterJob]

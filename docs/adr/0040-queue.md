@@ -148,7 +148,7 @@ public struct JobContext: Sendable {
 public struct JobQueue: Sendable {        // app.cumulus.queue and req.queue
     public var jobs: [any Job.Type] { get nonmutating set }
     public var recurring: [Recurring] { get nonmutating set }
-    public var concurrency: Int { get nonmutating set }          // default 3
+    public var concurrency: Int { get nonmutating set }          // default 10 (was 3, see Workers)
     public var pollInterval: Duration { get nonmutating set }    // default 1 second
     public func enqueue<J: Job>(_ job: J) async throws
 }
@@ -360,6 +360,14 @@ test that `db prepare` starts no worker.
 
 - **Concurrency** is `app.cumulus.queue.concurrency`, default 3 (Prose's
   `JOB_CONCURRENCY` threads). At most that many jobs are in `perform` at once.
+  *Amended 2026-12-28 (concurrency review): the default is 10. In Rails each
+  running job holds a thread and a database connection; here a job that waits
+  for a mail service holds neither. All jobs share one queue in the order
+  they are due, so the number decides how long a password-reset mail waits
+  behind a newsletter: with 200 mails of 0.2 s in front, 14.0 s at 3 and
+  4.2 s at 10. Jobs share the processor with requests, so an app whose jobs
+  compute for a long time sets a lower number. Rejected for now: priorities
+  or a second queue, until an app needs one.*
 - **Polling:** a worker with a free slot claims; when nothing is claimable it
   waits `pollInterval` (default 1 second) before trying again.
   *Amended 2026-12-28 (performance review): an enqueue in the same process

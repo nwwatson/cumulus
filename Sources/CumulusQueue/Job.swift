@@ -42,7 +42,7 @@
 ///
 /// **Jobs run inside `App serve`**; there is no worker command. Each
 /// process runs up to `app.cumulus.queue.concurrency` jobs at once (default
-/// 3) and looks for work every `app.cumulus.queue.pollInterval` (default
+/// 10) and looks for work every `app.cumulus.queue.pollInterval` (default
 /// 1 s) when idle. `db prepare`, `db seed`, `routes`, `assets build` and
 /// tests run none.
 ///
