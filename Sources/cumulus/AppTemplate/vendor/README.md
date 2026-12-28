@@ -5,7 +5,8 @@ This file lives in `vendor/`, not `vendor/javascript/`: everything under
 
 Served through the importmap in `app/config/importmap.swift`; no Node, no
 bundler. Every file is MIT licensed; the license texts are in
-`THIRD_PARTY_NOTICES.md`, beside this file.
+`THIRD_PARTY_NOTICES.md`, beside this file. The `Dockerfile` copies that file
+into the image, because the licenses must travel with the code.
 
 | File | Package | Version | Source |
 |---|---|---|---|

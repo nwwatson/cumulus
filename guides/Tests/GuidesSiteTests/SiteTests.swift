@@ -446,6 +446,14 @@ import Testing
             ])
     }
 
+    @Test func aPlainTextTemplateIsCompiledAndHighlighted() throws {
+        try withGuide(guide("```txt app/views/show.txt\n@template(a: String)\n{ a }\n```")) { root in
+            let site = try site(root)
+            #expect(site.guides[0].samples.map(\.path) == ["Samples/MyGuide/app/views/show.txt"])
+            #expect(site.guides[0].body.value.contains("<span class=\"e\">{ a }</span>"))
+        }
+    }
+
     @Test func templateHighlightingKeepsTheSource() {
         let source = "@template(a: String)\n<p class=\"x\">{ a }</p>\n@if a.isEmpty {\n  <!-- none -->\n}\n"
         let spans = Highlighter.template(source, path: "a.html")
