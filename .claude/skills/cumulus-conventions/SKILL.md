@@ -899,8 +899,8 @@ json: { error: }`, Rails 8 `rate_limit`.
     secret-bearing stream answer also checks
     `res.headers[.cacheControl] == ["no-store"]`; `browser.headers` on
     the same request covers the JavaScript-off 303.
-- Passwords: Vapor's `req.password.async` directly — there is no Cumulus
-  password wrapper. In `configure.swift`:
+- Passwords: `req.passwordHasher` (jobs, tests: `app.cumulus.passwordHasher`),
+  Vapor's hasher on threads of its own (ADR 0116); not `req.password.async`. In `configure.swift`:
   `if app.environment == .testing { app.passwords.use(.bcrypt(cost: 4)) }`.
 
 ### `cumulus g auth` (#212, ADR 0029 §5)
@@ -937,8 +937,8 @@ json: { error: }`, Rails 8 `rate_limit`.
   line when `Package.swift` lacks it.
 - A password a form typed lives in the model's own `password` and
   `passwordConfirmation: String?` fields, for the validations to check. Set
-  them with `user.setPassword(plain, confirmation:, using: req.password.async)`
-  (tests: `app.password.async`), which also hashes, then `create`.
+  them with `user.setPassword(plain, confirmation:, using: req.passwordHasher)`
+  (tests: `app.cumulus.passwordHasher`), which also hashes, then `create`.
   `beforeSave` clears both, and a `nil` optional is not stored, so only the
   bcrypt digest reaches Mongo. `insert(on:)` runs no hooks: never `insert` a user whose
   `password` is set. Seeds pass `passwordDigest: try app.password.hash(…)`

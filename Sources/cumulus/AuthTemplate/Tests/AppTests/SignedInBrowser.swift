@@ -24,9 +24,11 @@ func withSignedInBrowser(
     _ app: Application, _ db: Database, _ test: (inout TestBrowser) async throws -> Void
 ) async throws {
     try await withUsers(db) {
+        // Every test counts as one visitor to the sign-in limit.
+        try await app.cumulus.rateLimits.reset(named: "sign-in")
         let password = "Correct-Horse-9"
         var user = User(displayName: "Ada Lovelace", email: "ada@example.com", role: .admin)
-        try await user.setPassword(password, confirmation: password, using: app.password.async)
+        try await user.setPassword(password, confirmation: password, using: app.cumulus.passwordHasher)
         try await user.create(on: db)
 
         var browser = TestBrowser()

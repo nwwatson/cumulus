@@ -409,14 +409,28 @@ cumulus db prepare
 #     func destroy(_ req: Request) async throws -> FormOutcome { .redirect(to: Routes.root.path()) }
 # }
 #
+# enum Admin {
+#     typealias SessionsController = StandInController
+# }
+#
 # extension Routes {
 #     static let admin = Namespace("admin")
 #     static let adminRoot = Root(in: admin, StandInController.show)
 #     static let adminSetup = Resource(
 #         "setup", in: admin, new: StandInController.new, create: StandInController.create)
+# }
+```
+
+```swift app/config/auth_routes.swift
+# import CumulusCore
+# import CumulusData
+#
+# extension Routes {
 #     static let adminSession = Resource(
-#         "session", in: admin, new: StandInController.new, create: StandInController.create,
-#         destroy: StandInController.destroy)
+#         "session", in: admin,
+#         new: Admin.SessionsController.new, create: Admin.SessionsController.create,
+#         destroy: Admin.SessionsController.destroy
+#     ).before(RateLimit(10, per: .seconds(180), name: "sign-in"), only: .create)
 # }
 ```
 
@@ -542,30 +556,25 @@ Started](getting-started.md#remember-who-wrote-a-post) adds.
 
 ## Slow down guessing
 
-Nothing in the generated code stops a program from trying one password after
-another. Limit how often one address on the network can use the sign-in pages:
+The generated code limits how often one address on the network can try to sign
+in: ten times in three minutes. The next try gets status 429, until the three
+minutes are over. The limit is part of the route:
 
-```swift app/config/routes.swift again
-import CumulusCore
-import CumulusData
-
-enum Routes: RouteDefinition {
-    static var body: some RouteContent {
-        Group(before: StartFormToken(), ResumeSession()) {
-            root
-            posts
-            adminSetup
-            Group(before: RateLimit(20, per: .seconds(300), name: "sign-in")) { adminSession }
-            Group(before: RequireAuthentication()) { adminRoot }
-        }
-    }
-}
+```swift app/config/auth_routes.swift again
+# import CumulusCore
+# import CumulusData
+#
+# extension Routes {
+    static let adminSession = Resource(
+        "session", in: admin,
+        new: Admin.SessionsController.new, create: Admin.SessionsController.create,
+        destroy: Admin.SessionsController.destroy
+    ).before(RateLimit(10, per: .seconds(180), name: "sign-in"), only: .create)
+# }
 ```
 
-This allows 20 requests in five minutes. Opening the page counts as one and
-sending the form as another. The next one gets status 429, until the five
-minutes are over. The counts are in the database, so run `cumulus db prepare`
-once more for their index.
+Change the numbers there. Only sending the form counts, not opening the page.
+The counts are in the database, and `cumulus db prepare` creates their index.
 
 If the app runs behind a proxy, set `app.cumulus.trustedProxies`, as
 [Deploying](deploying.md#prepare-the-app) shows. Otherwise all visitors seem to
@@ -584,7 +593,7 @@ import Vapor
 
 extension User {
     mutating func changePassword(to new: String, confirmation: String, on req: Request) async throws {
-        try await setPassword(new, confirmation: confirmation, using: req.password.async)
+        try await setPassword(new, confirmation: confirmation, using: req.passwordHasher)
         try await save(on: req.db)
         try await Session.where(\.userID == id).deleteAll(on: req.db)
         try await startSession(self, req)
@@ -612,7 +621,7 @@ You write the ones you need. This is the part that saves a new user:
 #
 # func addWriter(name: String, email: String, password: String, on req: Request) async throws -> User {
     var user = User(displayName: name, email: email, role: .writer)
-    try await user.setPassword(password, confirmation: password, using: req.password.async)
+    try await user.setPassword(password, confirmation: password, using: req.passwordHasher)
     try await user.create(on: req.db)
 #     return user
 # }

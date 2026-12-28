@@ -22,6 +22,20 @@ private enum BlogRoutes: RouteDefinition {
     }
 }
 
+/// One thing there is only one of: ADR 0116.
+private enum SessionRoutes: RouteDefinition {
+    static let session = Resource(
+        "session", new: Admin.SessionsController.new, create: Admin.SessionsController.create,
+        destroy: Admin.SessionsController.destroy
+    )
+    .before(Note("limit"), only: .create)
+    .before(Note("known"), except: .new, .create)
+
+    static var body: some RouteContent {
+        CumulusCore.Group(before: Note("group")) { session }
+    }
+}
+
 /// The filter refuses, so an action that runs anyway shows in the log.
 private enum RefusingRoutes: RouteDefinition {
     static let posts = Resources(
@@ -88,6 +102,28 @@ struct ActionFilterTests {
             }
             #expect(Set(log.all) == ["Refuse"])
             try await tester.test(.GET, "/posts/a") { #expect($0.status == .ok) }
+        }
+    }
+
+    @Test("a Resource runs the group's filters, then each action's own")
+    func filtersPerActionOfAResource() async throws {
+        try await withAdminRoutes(SessionRoutes.self) { app, log in
+            let tester = try app.testing()
+            let form = formTokenHeaders(
+                try await formTokenBrowser(tester), contentType: "application/x-www-form-urlencoded")
+            for (method, path, body, expected) in [
+                (.GET, "/session/new", "", ["group"]),
+                (.POST, "/session", "x=1", ["group", "limit"]),
+                (.DELETE, "/session", "", ["group", "known"]),
+                (.POST, "/session", "_method=delete", ["group", "known"]),
+            ] as [(HTTPMethod, String, String, [String])] {
+                let before = log.all.count
+                try await tester.test(method, path, headers: form, body: ByteBuffer(string: body)) { _ in }
+                // The action's own note comes last.
+                #expect(Array(log.all.dropFirst(before).dropLast()) == expected, "\(method) \(path) \(body)")
+            }
+            let counts = app.cumulus.routeTable.map { "\($0.action ?? "-") \($0.filters.count)" }
+            #expect(counts == ["new 1", "create 2", "destroy 2"])
         }
     }
 

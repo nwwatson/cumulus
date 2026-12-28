@@ -173,7 +173,8 @@ for one user type.
 - `SecureToken.urlSafe(bytes: 32)` uses `SystemRandomNumberGenerator`, and gives
   43 base64url characters with no padding.
 - Passwords use Vapor's `req.password.async`, which runs off the event loop.
-  Bcrypt cost is 12. There is no new dependency.
+  Bcrypt cost is 12. There is no new dependency. *(Amended by ADR 0116:
+  `req.passwordHasher`, the same hasher on threads of its own.)*
 - Tests use cost 4. The generator prints the line for `configure.swift`:
   `if app.environment == .testing { app.passwords.use(.bcrypt(cost: 4)) }`.
   Seeds have no request, so they use `app.password`.
@@ -277,7 +278,7 @@ Tests/CumulusFixturesTests/PublicFormTokenTests.swift.)*
 
 **Known gaps:**
 
-- no sign-in rate limit;
+- no sign-in rate limit; *(closed by ADR 0116: the generated sign-in has one)*
 - two setup requests at the same moment can both create an admin;
 - a failed CSRF check returns Vapor's JSON error, so under Turbo a form seems to
   do nothing; #210 must look at this;

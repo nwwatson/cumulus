@@ -117,3 +117,4 @@ sessions append here before implementation begins.
 - [0113 — The guides are published on GitHub Pages, by a workflow that is off until launch](0113-guides-on-github-pages.md)
 - [0114 — An app opens several database connections, and each operation takes the least busy one](0114-several-database-connections.md)
 - [0115 — `App assets build` writes a gzip copy of each text asset, and `/assets/` serves it](0115-compressed-assets.md)
+- [0116 — Sign-in is limited by default, and passwords are hashed on threads of their own](0116-sign-in-limit-and-password-threads.md)

@@ -1,4 +1,5 @@
 import CumulusCore
+import CumulusData
 
 /// The sign-in, sign-out and first-user setup routes `cumulus g auth`
 /// generated (ADR 0029 §5). Rails analogue: the `resource :session` and
@@ -37,8 +38,14 @@ extension Routes {
     /// `GET /admin/session/new`, `POST /admin/session` and
     /// `DELETE /admin/session`: sign in and sign out. Rails analogue:
     /// `resource :session`.
+    ///
+    /// One address on the network can send the sign-in form 10 times in 3
+    /// minutes; after that the answer is a 429. Behind a proxy, set
+    /// `app.cumulus.trustedProxies`, or all visitors share one count. Rails
+    /// analogue: `rate_limit to: 10, within: 3.minutes, only: :create`.
     static let adminSession = Resource(
         "session", in: admin,
         new: Admin.SessionsController.new, create: Admin.SessionsController.create,
-        destroy: Admin.SessionsController.destroy)
+        destroy: Admin.SessionsController.destroy
+    ).before(RateLimit(10, per: .seconds(180), name: "sign-in"), only: .create)
 }

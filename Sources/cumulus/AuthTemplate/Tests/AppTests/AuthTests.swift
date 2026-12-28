@@ -253,7 +253,8 @@ struct AuthTests {
         try await withAuthApp { app, db in
             try await makeUser(app, db, email: "ada@example.com")
             var duplicate = User(displayName: "Ada Again", email: "ADA@example.com", role: .writer)
-            try await duplicate.setPassword(Self.password, confirmation: nil, using: app.password.async)
+            try await duplicate.setPassword(
+                Self.password, confirmation: nil, using: app.cumulus.passwordHasher)
             do {
                 try await duplicate.create(on: db)
                 Issue.record("created a second user with the same email")
@@ -273,7 +274,7 @@ struct AuthTests {
             var user = try await User.find(\.id, made.id, on: db)
             let old = user.passwordDigest
 
-            try await user.setPassword("", confirmation: "", using: app.password.async)
+            try await user.setPassword("", confirmation: "", using: app.cumulus.passwordHasher)
             #expect(user.password == nil)
             #expect(user.passwordConfirmation == nil)
             #expect(user.passwordDigest == old)
@@ -289,7 +290,7 @@ struct AuthTests {
     func emptyPasswordOnCreateIsBlank() async throws {
         try await withAuthApp { app, db in
             var user = User(displayName: "Ada Lovelace", email: "ada@example.com", role: .admin)
-            try await user.setPassword("", confirmation: "", using: app.password.async)
+            try await user.setPassword("", confirmation: "", using: app.cumulus.passwordHasher)
             do {
                 try await user.create(on: db)
                 Issue.record("created a user with an empty password")
@@ -305,7 +306,7 @@ struct AuthTests {
         try await withAuthApp { app, db in
             var user = try await makeUser(app, db, email: "ada@example.com")
             // An update with no typed password skips the password checks.
-            user.passwordDigest = try await app.password.async.hash("").get()
+            user.passwordDigest = try await app.cumulus.passwordHasher.hash("").get()
             try await user.save(on: db)
 
             var browser = TestBrowser()
@@ -369,6 +370,31 @@ struct AuthTests {
             #expect(answer.status == .seeOther)
             #expect(answer.location == "/admin")
             #expect(try await App.Session.count(on: db) == 1)
+        }
+    }
+
+    @Test("the eleventh sign-in within three minutes is refused, and the page still opens")
+    func signInIsLimited() async throws {
+        try await withAuthApp { app, db in
+            try await makeUser(app, db)
+            // A whole number of windows, a day ahead, so none ends meanwhile.
+            let instant = Date(
+                timeIntervalSince1970: ((Date().timeIntervalSince1970 + 86_400) / 180).rounded(.down) * 180)
+            try await app.cumulus.rateLimits.at(instant) {
+                var browser = TestBrowser()
+                _ = try await get(app, "/admin/session/new", &browser)
+                for _ in 1...10 {
+                    let answer = try await post(
+                        app, "/admin/session", [("email", "ada@example.com"), ("password", "")], &browser)
+                    #expect(answer.status == .unprocessableEntity)
+                }
+                let refused = try await post(
+                    app, "/admin/session", [("email", "ada@example.com"), ("password", Self.password)],
+                    &browser)
+                #expect(refused.status == .tooManyRequests)
+                #expect(try await App.Session.count(on: db) == 0)
+                #expect(try await get(app, "/admin/session/new", &browser).status == .ok)
+            }
         }
     }
 
@@ -462,7 +488,11 @@ struct AuthTests {
     private func withAuthApp(_ test: (Application, Database) async throws -> Void) async throws {
         try await withApp(configure: configure) { app in
             let db = try #require(app.cumulus.database.current)
-            try await withUsers(db) { try await test(app, db) }
+            try await withUsers(db) {
+                // Every test counts as one visitor to the sign-in limit.
+                try await app.cumulus.rateLimits.reset(named: "sign-in")
+                try await test(app, db)
+            }
         }
     }
 
@@ -472,7 +502,8 @@ struct AuthTests {
         -> User
     {
         var user = User(displayName: "Ada Lovelace", email: email, role: .admin)
-        try await user.setPassword(Self.password, confirmation: Self.password, using: app.password.async)
+        try await user.setPassword(
+            Self.password, confirmation: Self.password, using: app.cumulus.passwordHasher)
         try await user.create(on: db)
         return user
     }
