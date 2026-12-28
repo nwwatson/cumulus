@@ -15,6 +15,8 @@ func samples(_ name: String) -> Target {
         name: "\(name)Samples",
         dependencies: [
             .product(name: "Cumulus", package: "cumulus"),
+            // An app links it in its tests only; here a guide's tests are in the same module.
+            .product(name: "CumulusTesting", package: "cumulus"),
             .product(name: "Vapor", package: "vapor"),
         ],
         path: "Samples/\(name)",
