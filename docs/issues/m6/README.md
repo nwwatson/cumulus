@@ -55,7 +55,7 @@ app, and Cumulus gains no static-export feature for it.
 - [x] Routing
 - [x] Controllers
 - [x] Sessions, flash, CSRF and auth
-- [ ] Turbo
+- [x] Turbo
 - [ ] Assets
 - [ ] Jobs
 - [ ] Mail

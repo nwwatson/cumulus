@@ -18,6 +18,7 @@ func samples(_ name: String) -> Target {
             // An app links it in its tests only; here a guide's tests are in the same module.
             .product(name: "CumulusTesting", package: "cumulus"),
             .product(name: "Vapor", package: "vapor"),
+            .product(name: "VaporTesting", package: "vapor"),
         ],
         path: "Samples/\(name)",
         swiftSettings: strictWarnings,
