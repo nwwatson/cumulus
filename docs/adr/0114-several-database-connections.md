@@ -1,10 +1,10 @@
 # 0114 — An app opens several database connections, and each operation takes the least busy one
 
-**Status:** proposed · 2026-12-28 · for the owner to accept before any code ·
+**Status:** accepted · 2026-12-28 ·
 extends 0013 §10 and §12 (`req.db`, `db.mongo`)
 
 Milestone M6. The owner asked for this record on 2026-12-28, after a
-performance review.
+performance review, and accepted it the same day with a default of eight.
 
 ## Pulling need
 
