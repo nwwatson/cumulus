@@ -50,7 +50,7 @@ extension Query {
         try refusingSkipOrLimit(for: "updateAll").checkRunnable()
         let update = try FieldUpdate<M>.updateDocument([first] + rest)
         guard !isKnownEmpty else { return 0 }
-        let reply = try await db.mongo[M.collection].updateMany(where: filter, to: update)
+        let reply = try await db.run { try await $0[M.collection].updateMany(where: filter, to: update) }
         // A refused update comes back as `ok: 1` with `writeErrors`, so they
         // are read before the count, as `save` does.
         if let refusal = reply.writeErrors?.first {

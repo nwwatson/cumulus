@@ -89,15 +89,16 @@ public struct RateLimit: BeforeFilter, RouteBootHook {
     /// probe); an older server's duplicate key error (11000) is retried
     /// once here, when the document exists.
     private static func increment(_ key: String, expiresAt: Date, on db: Database) async throws -> Int {
-        let windows = db.mongo[RateLimitWindow.collection]
         let update: Document = [
             "$inc": ["count": 1] as Document,
             "$setOnInsert": ["expiresAt": expiresAt] as Document,
         ]
         func attempt() async throws -> Document? {
-            try await windows.findOneAndUpsert(
-                where: ["_id": key] as Document, replacement: update, returnValue: .modified
-            ).execute().value
+            try await db.run {
+                try await $0[RateLimitWindow.collection].findOneAndUpsert(
+                    where: ["_id": key] as Document, replacement: update, returnValue: .modified
+                ).execute().value
+            }
         }
         let stored: Document?
         do {
@@ -137,14 +138,18 @@ public struct RateLimit: BeforeFilter, RouteBootHook {
     /// CumulusTesting calls it.
     package static func removeWindows(named name: String, on db: Database) async throws {
         let prefix = "^" + NSRegularExpression.escapedPattern(for: name + ":")
-        try await db.mongo[RateLimitWindow.collection].deleteAll(
-            where: ["_id": ["$regex": prefix] as Document] as Document)
+        _ = try await db.run {
+            try await $0[RateLimitWindow.collection].deleteAll(
+                where: ["_id": ["$regex": prefix] as Document] as Document)
+        }
     }
 
     /// Removes every window of every limiter. Only `rateLimits.reset()` in
     /// CumulusTesting calls it (ADR 0090 decision 3). Indexes stay.
     package static func removeAllWindows(on db: Database) async throws {
-        try await db.mongo[RateLimitWindow.collection].deleteAll(where: [:] as Document)
+        _ = try await db.run {
+            try await $0[RateLimitWindow.collection].deleteAll(where: [:] as Document)
+        }
     }
 }
 

@@ -56,7 +56,7 @@ app, and Cumulus gains no static-export feature for it.
 - [x] Controllers
 - [x] Sessions, flash, CSRF and auth
 - [x] Turbo
-- [ ] Assets
+- [x] Assets
 - [x] Jobs
 - [ ] Mail
 - [ ] Attachments and image variants
@@ -87,6 +87,7 @@ app, and Cumulus gains no static-export feature for it.
 - [x] [#694](https://github.com/nwwatson/cumulus/issues/694): a query on a field that isn't stored stops the server ([ADR 0111](../../adr/0111-a-query-that-cannot-run-throws.md))
 - [x] [#697](https://github.com/nwwatson/cumulus/issues/697): other mistakes in a query or a write still stop the server ([ADR 0112](../../adr/0112-query-and-write-mistakes-throw.md))
 - [x] [#701](https://github.com/nwwatson/cumulus/issues/701): inserting many documents, or matching a long `.in` list, slows down with the square of the count
+- [x] One slow query holds up every other visitor: an app opens several database connections ([ADR 0114](../../adr/0114-several-database-connections.md))
 - [ ] [#703](https://github.com/nwwatson/cumulus/issues/703): no data migrations, the ordered `db/migrate` files that run once per database; not needed for launch (owner, 2026-12-27)
 
 **Close-out**

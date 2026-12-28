@@ -317,9 +317,12 @@ extension ValidationRule {
             if caseSensitive {
                 taken = try await others.exists(on: write.db)
             } else {
-                let cursor = write.db.mongo[M.collection].find(others.filter).limit(1).project(["_id": 1])
-                cursor.command.collation = IndexPreparer.caseInsensitiveCollation
-                taken = try await cursor.firstResult() != nil
+                let filter = others.filter
+                taken = try await write.db.run { mongo in
+                    let cursor = mongo[M.collection].find(filter).limit(1).project(["_id": 1])
+                    cursor.command.collation = IndexPreparer.caseInsensitiveCollation
+                    return try await cursor.firstResult() != nil
+                }
             }
             if taken { errors.add(field: field, message) }
         }
