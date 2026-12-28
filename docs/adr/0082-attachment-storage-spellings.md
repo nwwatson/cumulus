@@ -168,6 +168,15 @@ routes` or `App db prepare` run beside a live server on the same volume
 would delete the spool files of requests in flight. The sweep therefore
 runs only when the command is `serve` (or none), in every environment.
 
+*Amended 2026-12-28 (concurrency review): the sweep removes only files that
+nothing has written to for an hour, here and in `tmp/variants/` (ADR 0084
+G7). Two servers can share one root, on purpose or while a deploy starts the
+new container beside the old one, and the second one's start deleted the
+uploads the first was receiving: a 500 for each. A leftover younger than an
+hour stays until a later start. Rejected: a directory for each process,
+because one that crashed never comes back to empty its own, so another
+process would have to judge its age anyway.*
+
 So every command except `assets` needs a writable root outside
 development and testing once `configure` is called, `App routes` and
 `App db prepare` included: a service that runs one must mount the volume.
