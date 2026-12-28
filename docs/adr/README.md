@@ -114,3 +114,4 @@ sessions append here before implementation begins.
 - [0110 — The guides site: the Sky look, six groups, a menu at the top, and full-text search](0110-guides-site-design.md)
 - [0111 — A query on a field that cannot be queried throws when it runs, and never stops the server](0111-a-query-that-cannot-run-throws.md)
 - [0112 — Mistakes in a query or a write throw; only startup mistakes stop the server](0112-query-and-write-mistakes-throw.md)
+- [0113 — The guides are published on GitHub Pages, by a workflow that is off until launch](0113-guides-on-github-pages.md)
