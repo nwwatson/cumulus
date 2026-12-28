@@ -552,8 +552,9 @@ extension Post {
 }
 ```
 
-Store a large import in groups, as here. The time that one `insert` takes grows
-much faster than the number of documents, so many thousands at once are slow.
+Store a large import in groups, as here. One `insert` is one command, and
+MongoDB refuses a command that is larger than 48 MB or has more than 100,000
+documents.
 
 If MongoDB refuses one, for example because its `id` is already stored, `insert`
 throws an error. The documents before it are stored, and the ones after it are

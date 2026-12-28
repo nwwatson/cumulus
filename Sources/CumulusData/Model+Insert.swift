@@ -28,7 +28,17 @@ extension Model {
     /// - Throws: ``InsertFailed`` naming the first refused document.
     public static func insert(_ models: [Self], on db: Database) async throws {
         guard !models.isEmpty else { return }
-        let reply = try await db.mongo[collection].insertManyEncoded(models)
+        let mongo = db.mongo
+        // Not the driver's `insertManyEncoded`: it slows down with the square
+        // of the count (#701, `Document.init(array:)`).
+        var command: Document = ["insert": collection]
+        command["documents"] = Document(array: try models.map { try BSONEncoder().encode($0) })
+        let connection = try await mongo.pool.next(for: .writable)
+        let reply = try await connection.executeCodable(
+            command, decodeAs: InsertReply.self, namespace: mongo.commandNamespace,
+            sessionId: mongo.sessionId ?? connection.implicitSessionId, logMetadata: mongo.logMetadata,
+            traceLabel: "Insert<\(collection)>")
+        guard reply.ok == 1 else { throw reply }
         try throwIfRefused(reply)
     }
 

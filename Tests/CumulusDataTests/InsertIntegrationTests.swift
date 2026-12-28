@@ -52,6 +52,20 @@ struct InsertIntegrationTests {
         }
     }
 
+    /// Linear, this takes seconds in a debug build. With an array built by
+    /// the driver it takes about seven minutes (#701), so the limit leaves
+    /// room for a busy machine and still tells the two apart.
+    @Test("30,000 documents, and a list of their 30,000 ids, take seconds", .timeLimit(.minutes(1)))
+    func manyDocumentsAreLinear() async throws {
+        try await withProbes { db async throws in
+            let many = (0..<30_000).map { probe("\($0)") }
+            try await Probe.insert(many, on: db)
+            #expect(try await Probe.where(.in(\.id, many.map(\.id))).count(on: db) == 30_000)
+            #expect(
+                try await Probe.where(.notIn(\.id, many.dropLast().map(\.id))).all(on: db) == [many[29_999]])
+        }
+    }
+
     @Test("insert(_:on:) writes every document, createdAt carried as given")
     func insertsManyInOrder() async throws {
         try await withProbes { db async throws in
