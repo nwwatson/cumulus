@@ -138,6 +138,9 @@ struct AssetState: Sendable, Equatable {
     /// middleware serves in production.
     var servedNames: Set<String>
 
+    /// Those of ``servedNames`` that have a compressed copy (ADR 0115).
+    var compressedNames: Set<String>
+
     /// How many times the manifest has been loaded.
     var loads: Int
 

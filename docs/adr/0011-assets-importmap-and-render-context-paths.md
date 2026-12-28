@@ -411,5 +411,5 @@ tailwindcss-rails (`app/assets/builds`, `tailwindcss:build`), stimulus-rails
 - The cumulus-conventions skill gains an "Assets" section.
 - Out of scope, as before: image variants and uploads (M5), CSS `url()`
   rewriting (no Prose need, file a gap if a port hits one), pre-compressed
-  gzip/brotli, asset hosts and CDN prefixes, CSP nonces (Prose's CSP is
+  gzip/brotli (gzip: done since, by ADR 0115), asset hosts and CDN prefixes, CSP nonces (Prose's CSP is
   disabled), Turbo Streams (M4).

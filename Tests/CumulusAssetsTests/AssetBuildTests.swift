@@ -304,6 +304,75 @@ struct AssetBuildTests {
         }
     }
 
+    /// A script of 4 KB, big enough to be compressed.
+    private static let large = String(repeating: "export const x = 1;\n", count: 205)
+
+    @Test("text of 1 KB or more gets a compressed copy, which a second run keeps and an edit replaces")
+    func compressedCopies() throws {
+        try withAppRoot { root in
+            try Self.seed(root)
+            try write(Self.large, to: "app/javascript/large.js", in: root)
+            try write(Self.large, to: "app/assets/images/large.png", in: root)
+            let report = try AssetBuild.run(appRoot: root)
+
+            let assets = root.appendingPathComponent("public/assets")
+            let name = "large-\(digest(Self.large)).js"
+            #expect(report.compressed == [name + ".gz"])
+            #expect(
+                report.lines.suffix(2) == [
+                    "compressed 1 files with gzip", "assets: 4 files, manifest written",
+                ])
+            let copy = try Data(contentsOf: assets.appendingPathComponent(name + ".gz"))
+            #expect(copy.starts(with: [0x1f, 0x8b]) && copy.count < Self.large.utf8.count / 10)
+            #expect(
+                try AssetManifest.read(from: assets.appendingPathComponent(".manifest.json")).entries.count
+                    == 4)
+
+            let before = try Self.snapshot(root)
+            #expect(
+                try AssetBuild.run(appRoot: root).lines == ["assets: 4 files, up to date — nothing written"])
+            #expect(try Self.snapshot(root) == before)
+
+            let edited = Self.large + "// edited"
+            try write(edited, to: "app/javascript/large.js", in: root)
+            let after = try AssetBuild.run(appRoot: root)
+            #expect(after.pruned == [name, name + ".gz"])
+            #expect(after.compressed == ["large-\(digest(edited)).js.gz"])
+        }
+    }
+
+    @Test(
+        "without gzip the build succeeds and says what is missing, and a later build with it adds the copies")
+    func gzipMissing() throws {
+        try withAppRoot { root in
+            try write(Self.large, to: "app/javascript/large.js", in: root)
+            let report = try AssetBuild.run(appRoot: root, path: "")
+            #expect(report.gzipMissing && report.compressed == [])
+            #expect(report.lines.contains("no gzip on PATH: browsers will download the assets uncompressed"))
+
+            let later = try AssetBuild.run(appRoot: root)
+            #expect(later.lines == ["compressed 1 files with gzip", "assets: 1 files, manifest unchanged"])
+        }
+    }
+
+    @Test("a gzip that fails stops the build, and leaves no half-written copy")
+    func gzipFails() throws {
+        try withAppRoot { root in
+            try write(Self.large, to: "app/javascript/large.js", in: root)
+            try write("#!/bin/sh\necho partial\nexit 3\n", to: "tools/gzip", in: root)
+            let tools = root.appendingPathComponent("tools")
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o755], ofItemAtPath: tools.appendingPathComponent("gzip").path)
+            #expect {
+                try AssetBuild.run(appRoot: root, path: tools.path)
+            } throws: { error in
+                guard case .compressionFailed(_, status: 3)? = error as? AssetError else { return false }
+                return true
+            }
+            #expect(try Self.snapshot(root).keys.allSatisfy { !$0.hasSuffix(".gz") })
+        }
+    }
+
     @Test("a tree with no load paths builds an empty manifest, then is up to date")
     func noLoadPaths() throws {
         try withAppRoot { root in

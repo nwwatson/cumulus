@@ -23,24 +23,35 @@ public enum AssetBuild {
         /// stylesheet).
         public var tailwindBuilt: Bool
 
+        /// Compressed copies written this run, relative to `public/assets/`
+        /// (ADR 0115).
+        public var compressed: [String]
+
+        /// Whether there were copies to write and no `gzip` to write them
+        /// with. The build is still good; browsers download the whole files.
+        public var gzipMissing: Bool
+
         public init(
             written: [String], pruned: [String], manifestWritten: Bool, assetCount: Int,
-            tailwindBuilt: Bool = false
+            tailwindBuilt: Bool = false, compressed: [String] = [], gzipMissing: Bool = false
         ) {
             self.tailwindBuilt = tailwindBuilt
+            self.compressed = compressed
+            self.gzipMissing = gzipMissing
             self.written = written
             self.pruned = pruned
             self.manifestWritten = manifestWritten
             self.assetCount = assetCount
         }
 
-        /// The console output: one line per written and pruned file, then
-        /// exactly one summary line.
+        /// The console output: one line per written and pruned file, one for
+        /// the compressed copies if there is something to say, then exactly
+        /// one summary line.
         public var lines: [String] {
             let summary: String
             if manifestWritten {
                 summary = "assets: \(assetCount) files, manifest written"
-            } else if written.isEmpty && pruned.isEmpty {
+            } else if written.isEmpty && pruned.isEmpty && compressed.isEmpty {
                 summary = "assets: \(assetCount) files, up to date — nothing written"
             } else {
                 summary = "assets: \(assetCount) files, manifest unchanged"
@@ -48,14 +59,18 @@ public enum AssetBuild {
             return (tailwindBuilt ? ["tailwind: built \(Tailwind.outputPath)"] : [])
                 + written.map { "wrote \(AssetManifest.directory)/\($0)" }
                 + pruned.map { "pruned \(AssetManifest.directory)/\($0)" }
+                + (compressed.isEmpty ? [] : ["compressed \(compressed.count) files with gzip"])
+                + (gzipMissing
+                    ? ["no gzip on PATH: browsers will download the assets uncompressed"] : [])
                 + [summary]
         }
     }
 
     /// Builds Tailwind first when `appRoot` has an entry stylesheet
     /// (``Tailwind/build(in:path:)``; `path` is where to look for the binary
-    /// after `bin/tailwindcss`), then scans the load paths under `appRoot`, writes each
-    /// `public/assets/<stem>-<digest>.<ext>` not already present, deletes
+    /// after `bin/tailwindcss`, and for `gzip`), then scans the load paths under `appRoot`, writes each
+    /// `public/assets/<stem>-<digest>.<ext>` not already present, and beside
+    /// a text file its compressed copy (``AssetCompression``), deletes
     /// every file there the new manifest does not name (and any directory
     /// that leaves empty), and writes
     /// `.manifest.json` only when its entries changed. A second run with
@@ -71,19 +86,31 @@ public enum AssetBuild {
 
         var manifest = AssetManifest()
         var written: [String] = []
+        var copies: [String] = []
+        var compressed: [String] = []
+        let gzip = AssetCompression.locate(path: path)
         for file in files {
             let contents = try Data(contentsOf: file.url)
             let served = AssetDigest.fingerprintedName(for: file.logicalPath, contents: Array(contents))
             manifest.entries[file.logicalPath] = served
             let destination = directory.appendingPathComponent(served)
-            guard !fileManager.fileExists(atPath: destination.path) else { continue }
-            try fileManager.createDirectory(
-                at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try contents.write(to: destination, options: .atomic)
-            written.append(served)
+            if !fileManager.fileExists(atPath: destination.path) {
+                try fileManager.createDirectory(
+                    at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try contents.write(to: destination, options: .atomic)
+                written.append(served)
+            }
+
+            guard AssetCompression.applies(to: served, size: contents.count) else { continue }
+            let copy = served + AssetCompression.suffix
+            copies.append(copy)
+            let copyURL = directory.appendingPathComponent(copy)
+            guard let gzip, !fileManager.fileExists(atPath: copyURL.path) else { continue }
+            try AssetCompression.compressed(destination, gzip: gzip).write(to: copyURL, options: .atomic)
+            compressed.append(copy)
         }
 
-        let keep = Set(manifest.entries.values).union([AssetManifest.fileName])
+        let keep = Set(manifest.entries.values).union(copies).union([AssetManifest.fileName])
         var pruned: [String] = []
         if let enumerator = fileManager.enumerator(atPath: directory.path) {
             while let relative = enumerator.nextObject() as? String {
@@ -105,7 +132,8 @@ public enum AssetBuild {
 
         return Report(
             written: written.sorted(), pruned: pruned.sorted(), manifestWritten: manifestWritten,
-            assetCount: files.count, tailwindBuilt: tailwindBuilt)
+            assetCount: files.count, tailwindBuilt: tailwindBuilt, compressed: compressed.sorted(),
+            gzipMissing: gzip == nil && !copies.isEmpty)
     }
 
     /// Removes each directory under `directory` (never `directory` itself)

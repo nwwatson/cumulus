@@ -269,6 +269,91 @@ struct AssetsProductionTests {
         }
     }
 
+    @Test("a browser that accepts gzip gets the compressed copy; everyone else gets the file")
+    func servesCompressedCopy() async throws {
+        try await withAssetRoot { root in
+            let script = String(repeating: "export const x = 1;\n", count: 205)
+            try writeAsset(script, to: "app/javascript/large.js", in: root)
+            _ = try AssetBuild.run(appRoot: root)
+            let path = "/assets/large-\(AssetDigest.fingerprint(Array(script.utf8))).js"
+            let copy = try Data(contentsOf: root.appendingPathComponent("public\(path).gz"))
+            try await withAssetsApp(.production(), root: root) { app in
+                // A running server, so Vapor's own response handling is in play.
+                let server = try app.testing(method: .running(port: 0))
+                var tag: String?
+                for accept in ["gzip, deflate, br, zstd", "GZIP", "br;q=1.0, gzip;q=0.5", "*"] {
+                    try await server.test(.GET, path, headers: ["Accept-Encoding": accept]) { response in
+                        #expect(response.status == .ok)
+                        #expect(response.headers[.contentEncoding] == ["gzip"], "\(accept)")
+                        #expect(response.headers[.vary] == ["Accept-Encoding"])
+                        #expect(response.headers[.contentType] == ["application/javascript"])
+                        #expect(response.headers[.contentLength] == ["\(copy.count)"])
+                        #expect(response.headers[.cacheControl] == ["public, max-age=31536000, immutable"])
+                        #expect(Data(buffer: response.body) == copy)
+                        tag = response.headers.first(name: .eTag)
+                    }
+                }
+                let match = try #require(tag)
+                try await server.test(
+                    .GET, path, headers: ["Accept-Encoding": "gzip", "If-None-Match": match]
+                ) { response in
+                    #expect(response.status == .notModified)
+                    #expect(response.headers[.vary] == ["Accept-Encoding"])
+                }
+                for accept in ["identity", "br", "gzip;q=0", "gzip;q=0.0, *", "gzip;q=x", ""] {
+                    try await server.test(.GET, path, headers: ["Accept-Encoding": accept]) { response in
+                        #expect(response.headers[.contentEncoding] == [], "\(accept)")
+                        #expect(response.headers[.vary] == ["Accept-Encoding"])
+                        #expect(response.body.string == script)
+                        #expect(response.headers.first(name: .eTag) != match)
+                    }
+                }
+                try await server.test(
+                    .GET, path, headers: ["Accept-Encoding": "gzip", "Range": "bytes=0-5"]
+                ) { response in
+                    #expect(response.status == .partialContent)
+                    #expect(response.headers[.contentEncoding] == [])
+                    #expect(response.body.string == "export")
+                }
+                // Too small for a copy.
+                try await server.test(
+                    .GET, "/assets/\(AssetFixture.digested)", headers: ["Accept-Encoding": "gzip"]
+                ) { response in
+                    #expect(response.headers[.contentEncoding] == [] && response.headers[.vary] == [])
+                    #expect(response.body.string == AssetFixture.css)
+                }
+                try await server.test(.GET, path + ".gz") { response in
+                    #expect(response.status == .notFound)
+                }
+            }
+        }
+    }
+
+    @Test("an app that turned on Vapor's compression does not compress the copy twice")
+    func notCompressedTwice() async throws {
+        try await withAssetRoot { root in
+            let script = String(repeating: "export const x = 1;\n", count: 205)
+            try writeAsset(script, to: "app/javascript/large.js", in: root)
+            _ = try AssetBuild.run(appRoot: root)
+            let path = "/assets/large-\(AssetDigest.fingerprint(Array(script.utf8))).js"
+            let copy = try Data(contentsOf: root.appendingPathComponent("public\(path).gz"))
+            try await withAssetsApp(
+                .production(), root: root,
+                configure: { app in
+                    app.cumulus.assets.configure()
+                    app.http.server.configuration.responseCompression = .enabled
+                }
+            ) { app in
+                try await app.testing(method: .running(port: 0)).test(
+                    .GET, path, headers: ["Accept-Encoding": "gzip"]
+                ) { response in
+                    #expect(Data(buffer: response.body) == copy)
+                    #expect(response.headers[.contentEncoding] == ["gzip"])
+                }
+            }
+        }
+    }
+
     @Test("a logical name is not in the manifest: 404 and the run-assets-build warning")
     func logicalNameIs404WithMessage() async throws {
         try await withAssetRoot { root in

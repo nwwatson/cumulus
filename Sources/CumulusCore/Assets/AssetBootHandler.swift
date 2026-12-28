@@ -28,10 +28,9 @@ package struct AssetBootHandler: LifecycleHandler {
         guard application.environment == .production,
             !Self.isAssetsCommand(application.environment.arguments)
         else { return }
-        let url = URL(fileURLWithPath: application.directory.workingDirectory)
+        let directory = URL(fileURLWithPath: application.directory.workingDirectory)
             .appendingPathComponent(AssetManifest.directory)
-            .appendingPathComponent(AssetManifest.fileName)
-        let manifest = try AssetManifest.read(from: url)
+        let manifest = try AssetManifest.read(from: directory.appendingPathComponent(AssetManifest.fileName))
         let served = manifest.servedPaths()
         var importmapTags = SafeHTML(trusted: "")
         if let importmap = application.cumulus.assets.importmap {
@@ -41,8 +40,13 @@ package struct AssetBootHandler: LifecycleHandler {
             importmapTags = ImportmapTags.render(resolution)
         }
         let previous = application.cumulus.assets.state?.loads ?? 0
+        let servedNames = Set(manifest.entries.values)
+        let compressedNames = servedNames.filter {
+            FileManager.default.fileExists(
+                atPath: directory.appendingPathComponent($0 + AssetCompression.suffix).path)
+        }
         application.cumulus.assets.state = AssetState(
-            paths: served, servedNames: Set(manifest.entries.values), loads: previous + 1,
+            paths: served, servedNames: servedNames, compressedNames: compressedNames, loads: previous + 1,
             importmapTags: importmapTags)
     }
 

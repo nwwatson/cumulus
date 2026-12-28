@@ -39,6 +39,9 @@ public enum AssetError: Error, Equatable, CustomStringConvertible {
     /// `tailwindcss` exited with a non-zero status.
     case tailwindFailed(status: Int32)
 
+    /// `gzip` exited with a non-zero status on the asset at `path`.
+    case compressionFailed(path: String, status: Int32)
+
     public var description: String {
         switch self {
         case .duplicateLogicalPath(let logicalPath, let first, let second):
@@ -61,6 +64,8 @@ public enum AssetError: Error, Equatable, CustomStringConvertible {
             "\(binary) is Tailwind \(version), but \(Tailwind.entryPath) needs Tailwind 4 or later — download the standalone CLI from https://github.com/tailwindlabs/tailwindcss/releases and save it as bin/tailwindcss, which is used before PATH"
         case .tailwindFailed(let status):
             "tailwindcss exited with status \(status)"
+        case .compressionFailed(let path, let status):
+            "gzip exited with status \(status) on \(path)"
         }
     }
 }
