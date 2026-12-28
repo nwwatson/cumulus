@@ -188,7 +188,9 @@ dig +short blog.example.com
 
 **Install Docker** on the server, as [Docker's own
 guide](https://docs.docker.com/engine/install/ubuntu/) shows. It includes the
-`docker compose` command.
+`docker compose` command. Then let your user run Docker without `sudo`, as [the
+next page](https://docs.docker.com/engine/install/linux-postinstall/) of that
+guide shows. The commands below expect it.
 
 **Open three ports:** 22 for `ssh`, and 80 and 443 for the site. Many companies
 have a firewall for this on their website. Use that one if you can: Docker opens
