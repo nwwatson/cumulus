@@ -20,7 +20,8 @@ and comments of its blog.
 
 ## Why HTML has to be cleaned
 
-A template escapes every `String`. If somebody types `<b>Hello</b>`, visitors
+A template [escapes every
+`String`](the-template-language.md#trust-what-a-visitor-typed). If somebody types `<b>Hello</b>`, visitors
 see those characters and not bold text. That is safe, and it is what you want
 for a title.
 
