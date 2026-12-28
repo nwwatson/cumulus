@@ -25,6 +25,43 @@ extension Application.Cumulus {
 public struct DatabaseConfiguration: Sendable {
     let application: Application
 
+    package static let defaultMaxConnections = 8
+
+    /// The most connections this process opens to MongoDB; 8 unless set.
+    /// Rails analogue: `max_connections` in `config/database.yml`, except
+    /// that a connection is shared: an operation takes the least busy one and
+    /// never waits for a free one (ADR 0114).
+    ///
+    /// ```swift
+    /// app.cumulus.database.maxConnections = 16
+    /// try await app.cumulus.database.connect()
+    /// ```
+    ///
+    /// MongoDB answers the commands of one connection one at a time, so with
+    /// 8 connections up to seven slow operations can run without holding up
+    /// the rest. Only the first is opened at boot, the others when they are
+    /// needed. A hosted MongoDB's connection limit must allow this many for
+    /// each running process.
+    ///
+    /// Set it before ``connect()``. A value below 1, or setting it later,
+    /// ends the process with a message.
+    public var maxConnections: Int {
+        get { application.storage[MaxConnectionsKey.self] ?? Self.defaultMaxConnections }
+        nonmutating set {
+            // `fatalError` rather than `preconditionFailure`, so the message
+            // survives `-O`.
+            guard newValue >= 1 else {
+                fatalError("app.cumulus.database.maxConnections must be at least 1, got \(newValue)")
+            }
+            guard current == nil else {
+                fatalError(
+                    "app.cumulus.database.maxConnections was set after connect(); set it before, in configure(_:)"
+                )
+            }
+            application.storage[MaxConnectionsKey.self] = newValue
+        }
+    }
+
     /// Connects to the URL the environment names and keeps the connection
     /// for the application's lifetime:
     ///
@@ -89,7 +126,8 @@ public struct DatabaseConfiguration: Sendable {
         if let existing = current {
             throw DatabaseError.alreadyConnected(url: existing.description)
         }
-        let database = try await Database.connect(to: url, logger: application.logger)
+        let database = try await Database.connect(
+            to: url, maxConnections: maxConnections, logger: application.logger)
         // Best-effort re-check after the await: it catches a connect that
         // stored its result while this one was connecting, but two calls
         // that both finish `Database.connect` before either stores can
@@ -116,6 +154,10 @@ public struct DatabaseConfiguration: Sendable {
     public var current: Database? {
         application.storage[DatabaseKey.self]
     }
+}
+
+private struct MaxConnectionsKey: StorageKey {
+    typealias Value = Int
 }
 
 private struct DatabaseKey: StorageKey {

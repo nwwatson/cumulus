@@ -344,6 +344,8 @@ stored property added by a member macro changes the memberwise initializer.
 - `Database` — wrapped. `db.mongo: MongoDatabase` is the single documented
   escape hatch (the importer's `--replace` drops through it); using it
   requires `import MongoKitten` in the app.
+  *Since ADR 0114:* it is always the first of the app's connections, and
+  Cumulus itself no longer uses it.
 - `Document` — absent from M1's public API (no raw aggregation stage).
 
 #109 turns this list into the source-scanning test.
