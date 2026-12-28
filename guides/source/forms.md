@@ -91,8 +91,9 @@ Cumulus has no special tags for forms. You write HTML, and put values in it:
   `/posts`, where `Resources` runs the `create` action.
 - `context.csrfTokenField` writes a hidden field with a secret token. Put it in
   every form that has `method="post"`.
-- `FormErrors` and `PostFields` are components, files in
-  `app/views/components`. The page for editing a post uses the same two.
+- `FormErrors` and `PostFields` are [components](layouts-and-components.md),
+  files in `app/views/components`. The page for editing a post uses the same
+  two.
 
 The fields are in `app/views/components/post_fields.html`. Start with two:
 
@@ -652,5 +653,5 @@ first one when none is selected, so the test would not notice a missing
   decide whether a form is accepted.
 - [Writes](writes.md) explains what `create` and `save` do, and how two people
   can edit the same post.
-- [Getting Started](getting-started.md#ask-writers-to-sign-in) shows how to let
-  only signed-in users open a form.
+- [Rich text](rich-text.md) shows how to accept text with formatting, such as
+  headings and links.
