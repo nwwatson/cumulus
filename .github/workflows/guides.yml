@@ -1,0 +1,56 @@
+# Publishes the guides site to GitHub Pages (M6, #560, ADR 0113):
+# https://nwwatson.github.io/cumulus/
+#
+# Off until launch: both jobs are skipped, by a merge and by hand, until the
+# repository variable GUIDES_SITE_LIVE is `true`. ADR 0113 has the launch steps.
+#
+# It only builds and publishes. The guides' code is compiled and tested by
+# `bin/guides check` in bin/check, before a merge.
+name: Guides site
+
+on:
+  push:
+    branches: [master]
+    paths: ["guides/**", "bin/guides", ".github/workflows/guides.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time. A running deployment is left to finish.
+concurrency:
+  group: guides-site
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the site
+    if: vars.GUIDES_SITE_LIVE == 'true' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      # `docker run` and not `container:`, where upload-pages-artifact would
+      # write its archive to one path and look for it at another.
+      - name: Build
+        run: |
+          docker run --rm --volume "$PWD:/work" --workdir /work swift:6.4-noble \
+            bin/guides build /work/_site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  # Skipped when `build` is.
+  deploy:
+    name: Publish to GitHub Pages
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
