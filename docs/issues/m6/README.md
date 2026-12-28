@@ -52,7 +52,7 @@ app, and Cumulus gains no static-export feature for it.
 - [x] Non-HTML templates
 - [x] Sanitizing HTML and rich text
 - [ ] Routing
-- [ ] Controllers
+- [x] Controllers
 - [ ] Sessions, flash, CSRF and auth
 - [ ] Turbo
 - [ ] Assets
