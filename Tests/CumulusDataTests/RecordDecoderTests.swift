@@ -10,7 +10,7 @@ import Testing
 struct RecordDecoderTests {
     private func agree<T: Decodable>(_ type: T.Type, _ document: Document, _ note: Comment) {
         func outcome(_ decode: () throws -> T) -> String {
-            do { return "value: \(try decode())" } catch { return "error: \(error)" }
+            do { return "value: \(text(try decode()))" } catch { return "error: \(error)" }
         }
         let expected = outcome { try BSONDecoder().decode(type, from: document) }
         #expect(outcome { try RecordDecoder().decode(type, from: document) } == expected, note)
@@ -142,8 +142,21 @@ struct RecordDecoderTests {
     }
 }
 
-private struct Holder<T: Codable & Sendable>: Codable { var v: T }
-private struct OptionalHolder<T: Codable & Sendable>: Codable { var v: T? }
+/// `value` printed, a dictionary by its sorted keys: two equal dictionaries
+/// can print their keys in different orders.
+private func text(_ value: Any) -> String {
+    guard let pairs = value as? [String: String] else { return "\(value)" }
+    return "\(pairs.sorted { $0.key < $1.key })"
+}
+
+private struct Holder<T: Codable & Sendable>: Codable, CustomStringConvertible {
+    var v: T
+    var description: String { text(v) }
+}
+private struct OptionalHolder<T: Codable & Sendable>: Codable, CustomStringConvertible {
+    var v: T?
+    var description: String { text(v as Any) }
+}
 private enum Color: String, Codable { case red, blue, words }
 private enum Level: Int, Codable { case low = 7, high = 9 }
 private struct Accented: Codable { var é: String }
