@@ -1461,8 +1461,9 @@ address.
 
 ## What's next
 
-You have an app with models, pages, forms, sign-in and tests. This guide left out
-background [jobs](jobs.md), [mail](mail.md) and [uploaded files](attachments.md).
+You have an app with models, pages, forms, sign-in and tests. The `README.md` in
+its folder explains the parts this guide left out, such as seeds, background
+jobs, mail and uploaded files.
 
 [Models basics](models-basics.md) says more about fields, about data inside a
 document and about changing a model that already has data.
