@@ -32,6 +32,9 @@ document by id, over and over, beside one client that repeats a 500 ms query.
 | 8 | 21,187 | 0.5 ms |
 | 16 | 16,469 | 0.7 ms |
 
+The finished code gave the same picture in two runs each: 32 lookups a second
+with a limit of 1, and 20,240 and 22,936 with 8.
+
 With no slow query the gain is small: 64 clients got 29,818 lookups a second
 through one connection and 38,962 through eight. One client alone sees no
 difference. (Release build, MongoDB in Docker on the same Mac, other work
@@ -119,6 +122,8 @@ other compile-time machinery is involved.
 - MongoDB holds up to eight connections for each app process instead of one.
   On a hosted plan with a connection limit, that times the number of processes
   must fit.
+- Memory, measured with the finished code: seven more idle connections took
+  about 1 MB in the app, and 80 took about 13 MB in MongoDB.
 - The first operations of a burst can still wait behind a slow one, until the
   second connection is open.
 - **This does not make a slow query fast,** and does not help when MongoDB

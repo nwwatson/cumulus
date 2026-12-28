@@ -52,7 +52,7 @@ extension Query {
             throw DeleteAllRefused<M>()
         }
         guard !isKnownEmpty else { return 0 }
-        let reply = try await db.mongo[M.collection].deleteAll(where: filter)
+        let reply = try await db.run { try await $0[M.collection].deleteAll(where: filter) }
         // A filter the server cannot run comes back as `ok: 1`, `n: 0` with
         // `writeErrors` (ADR 0100 §4), so they are read before the count.
         if let refusal = reply.writeErrors?.first {

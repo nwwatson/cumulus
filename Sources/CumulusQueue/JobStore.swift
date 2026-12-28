@@ -21,14 +21,17 @@ package struct JobStore: Sendable {
         self.db = db
     }
 
-    private var collection: MongoCollection {
-        db.mongo[JobRecord.collection]
+    /// One command on the least busy connection (ADR 0114).
+    private func run<T>(
+        isolation: isolated (any Actor)? = #isolation, _ body: (MongoCollection) async throws -> T
+    ) async throws -> T {
+        try await db.run { try await body($0[JobRecord.collection]) }
     }
 
     /// Deletes every stored job, whatever its state. Only
     /// `JobQueue.reset()` in CumulusTesting calls it (ADR 0049).
     package func removeAll() async throws {
-        _ = try await collection.deleteAll(where: [:])
+        _ = try await run { try await $0.deleteAll(where: [:]) }
     }
 
     /// Writes `record` as given.
@@ -70,20 +73,22 @@ package struct JobStore: Sendable {
     /// hand copy of this query (filter, sort, update): change both together,
     /// or that test keeps passing on the old query.
     package func claim(at now: Date) async throws -> JobRecord? {
-        let reply = try await collection.findOneAndUpdate(
-            where: ["availableAt": ["$lte": now] as Document],
-            to: [
-                "$set": [
-                    "state": JobRecord.State.running.rawValue,
-                    "availableAt": now.addingTimeInterval(Self.lease),
-                    "claim": ObjectID(),
-                ] as Document,
-                "$inc": ["attempts": 1] as Document,
-            ],
-            returnValue: .modified
-        )
-        .sort(["availableAt": 1] as Document)
-        .execute()
+        let reply = try await run {
+            try await $0.findOneAndUpdate(
+                where: ["availableAt": ["$lte": now] as Document],
+                to: [
+                    "$set": [
+                        "state": JobRecord.State.running.rawValue,
+                        "availableAt": now.addingTimeInterval(Self.lease),
+                        "claim": ObjectID(),
+                    ] as Document,
+                    "$inc": ["attempts": 1] as Document,
+                ],
+                returnValue: .modified
+            )
+            .sort(["availableAt": 1] as Document)
+            .execute()
+        }
         guard let document = reply.value else { return nil }
         do {
             return try BSONDecoder().decode(JobRecord.self, from: document)
@@ -108,7 +113,9 @@ package struct JobStore: Sendable {
 
     /// Success: deletes the job. Returns whether `claim` still held it.
     package func succeed(id: ObjectID, claim: ObjectID) async throws -> Bool {
-        let reply = try await collection.deleteOne(where: ["_id": id, "claim": claim])
+        let reply = try await run {
+            try await $0.deleteOne(where: ["_id": id, "claim": claim])
+        }
         return reply.deletes == 1
     }
 
@@ -117,16 +124,18 @@ package struct JobStore: Sendable {
     package func retry(id: ObjectID, claim: ObjectID, availableAt: Date, lastError: String) async throws
         -> Bool
     {
-        let reply = try await collection.updateOne(
-            where: ["_id": id, "claim": claim],
-            to: [
-                "$set": [
-                    "state": JobRecord.State.ready.rawValue,
-                    "availableAt": availableAt,
-                    "lastError": lastError,
-                ] as Document,
-                "$unset": ["claim": ""] as Document,
-            ])
+        let reply = try await run {
+            try await $0.updateOne(
+                where: ["_id": id, "claim": claim],
+                to: [
+                    "$set": [
+                        "state": JobRecord.State.ready.rawValue,
+                        "availableAt": availableAt,
+                        "lastError": lastError,
+                    ] as Document,
+                    "$unset": ["claim": ""] as Document,
+                ])
+        }
         return reply.updatableCount == 1
     }
 
@@ -135,9 +144,11 @@ package struct JobStore: Sendable {
     /// it; `false` means the lease had already expired and another worker
     /// took the job.
     package func heartbeat(id: ObjectID, claim: ObjectID, availableAt: Date) async throws -> Bool {
-        let reply = try await collection.updateOne(
-            where: ["_id": id, "claim": claim],
-            to: ["$set": ["availableAt": availableAt] as Document])
+        let reply = try await run {
+            try await $0.updateOne(
+                where: ["_id": id, "claim": claim],
+                to: ["$set": ["availableAt": availableAt] as Document])
+        }
         return reply.updatableCount == 1
     }
 
@@ -146,16 +157,18 @@ package struct JobStore: Sendable {
     /// not use up its retries (ADR 0040 §7). Returns whether `claim` still
     /// held it.
     package func release(id: ObjectID, claim: ObjectID, availableAt: Date) async throws -> Bool {
-        let reply = try await collection.updateOne(
-            where: ["_id": id, "claim": claim],
-            to: [
-                "$set": [
-                    "state": JobRecord.State.ready.rawValue,
-                    "availableAt": availableAt,
-                ] as Document,
-                "$unset": ["claim": ""] as Document,
-                "$inc": ["attempts": -1] as Document,
-            ])
+        let reply = try await run {
+            try await $0.updateOne(
+                where: ["_id": id, "claim": claim],
+                to: [
+                    "$set": [
+                        "state": JobRecord.State.ready.rawValue,
+                        "availableAt": availableAt,
+                    ] as Document,
+                    "$unset": ["claim": ""] as Document,
+                    "$inc": ["attempts": -1] as Document,
+                ])
+        }
         return reply.updatableCount == 1
     }
 
@@ -163,16 +176,18 @@ package struct JobStore: Sendable {
     /// and without `availableAt`, so no claim ever finds it again. Returns
     /// whether `claim` still held it.
     package func fail(id: ObjectID, claim: ObjectID, failedAt: Date, lastError: String) async throws -> Bool {
-        let reply = try await collection.updateOne(
-            where: ["_id": id, "claim": claim],
-            to: [
-                "$set": [
-                    "state": JobRecord.State.failed.rawValue,
-                    "failedAt": failedAt,
-                    "lastError": lastError,
-                ] as Document,
-                "$unset": ["availableAt": "", "claim": ""] as Document,
-            ])
+        let reply = try await run {
+            try await $0.updateOne(
+                where: ["_id": id, "claim": claim],
+                to: [
+                    "$set": [
+                        "state": JobRecord.State.failed.rawValue,
+                        "failedAt": failedAt,
+                        "lastError": lastError,
+                    ] as Document,
+                    "$unset": ["availableAt": "", "claim": ""] as Document,
+                ])
+        }
         return reply.updatableCount == 1
     }
 }
