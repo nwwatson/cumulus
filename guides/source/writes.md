@@ -358,9 +358,10 @@ is first:
 # }
 ```
 
-`emailReaders` stands for your own code. MongoDB checks the condition and makes
-the change as one step. The first request gets 1. For the second, `announcedAt`
-is no longer `nil`, so nothing matches and it gets 0.
+`emailReaders` stands for your own code, and [Mail](mail.md) shows how to write
+it. MongoDB checks the condition and makes the change as one step. The first
+request gets 1. For the second, `announcedAt` is no longer `nil`, so nothing
+matches and it gets 0.
 
 The post is marked before the email is sent. If sending fails, the post stays
 marked and nobody is emailed. For most emails that is better than sending them
