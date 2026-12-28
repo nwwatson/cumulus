@@ -51,7 +51,7 @@ app, and Cumulus gains no static-export feature for it.
 - [x] Forms
 - [x] Non-HTML templates
 - [x] Sanitizing HTML and rich text
-- [ ] Routing
+- [x] Routing
 - [ ] Controllers
 - [ ] Sessions, flash, CSRF and auth
 - [ ] Turbo
