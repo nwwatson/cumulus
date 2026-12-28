@@ -63,7 +63,7 @@ app, and Cumulus gains no static-export feature for it.
 - [ ] Testing Cumulus apps
 - [ ] Security
 - [ ] The command line
-- [ ] Configuring Cumulus apps
+- [x] Configuring Cumulus apps
 - [ ] Deploying
 
 **Gaps from the Getting Started dry run (2026-12-26)**
