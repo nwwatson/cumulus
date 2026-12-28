@@ -157,7 +157,7 @@ With `width` and `height`, the browser keeps the space free while the picture
 loads, so the text does not jump.
 
 This is for pictures that belong to your app. A picture that a visitor uploads
-is not an asset.
+is not an asset: [Attachments](attachments.md) is about those.
 
 > **Coming from Rails:** there is no `image_tag` and no `stylesheet_link_tag`.
 > You write the HTML, and `context.assetPath` is `asset_path`.

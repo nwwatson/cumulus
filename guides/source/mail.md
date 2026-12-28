@@ -239,7 +239,8 @@ email in the background.
 ## Send an email
 
 `deliverLater` stores the email in MongoDB and returns. A worker inside your app
-sends it, usually at once, and the visitor does not wait for it:
+sends it as a [job](jobs.md), usually at once, and the visitor does not wait for
+it:
 
 ```swift app/controllers/CommentsController.swift again
 # import CumulusCore
@@ -298,8 +299,8 @@ with its error.
 
 ### Send from a job
 
-A job has a queue and a database but no request. This one tells the author later
-about a comment:
+A [job](jobs.md) has a queue and a database but no request. This one tells the
+author later about a comment:
 
 ```swift app/jobs/NewCommentJob.swift
 import CumulusCore
@@ -513,7 +514,8 @@ Put the same link in the email itself, because not every program has the button.
 ## Know what an email cannot have
 
 - It has one recipient, and no copies (`cc` and `bcc`).
-- It has no attached files. Link to a file instead.
+- It has no attached files. Link to a file instead, such as one that you keep
+  with [Attachments](attachments.md).
 - It has no other reply address: answers go to the sender.
 
 SendGrid can also tell you what happened to an email, such as that it was
@@ -618,6 +620,6 @@ comes from the module `CumulusTesting`:
 
 - [Non-HTML templates](non-html-templates.md) explains the plain text part, and
   shows how to write feeds and other formats.
-- [Layouts and components](layouts-and-components.md) shows how to share a piece
-  of HTML between emails.
+- [Jobs](jobs.md) explains what happens when sending fails, and how to send an
+  email on a schedule.
 - [Forms](forms.md) has the form that a reader fills in to comment.

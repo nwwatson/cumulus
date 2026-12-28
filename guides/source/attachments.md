@@ -443,7 +443,8 @@ sign-in](sessions-and-sign-in.md#protect-a-page) shows how.
 > **Warning:** the filter is the only protection. If the route has none,
 > everyone who knows the id of the contract can read it.
 
-A job can store a file that your app has made itself, such as an export:
+A [job](jobs.md) can store a file that your app has made itself, such as an
+export:
 
 ```swift app/jobs/ExportPostsJob.swift
 # import CumulusCore
