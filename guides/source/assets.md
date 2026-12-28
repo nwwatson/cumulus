@@ -412,6 +412,8 @@ It does this:
 - It runs Tailwind, if your app uses it, and makes the CSS small.
 - It copies every asset into `public/assets` under its new name, and deletes the
   copies that are no longer used.
+- It makes a compressed copy of your scripts, your CSS and your SVG pictures.
+  Browsers download the copy, often a third of the size or less.
 - It writes a list of the old and new names, which `context.assetPath` reads.
 
 The `Dockerfile` of your app runs the command, so you do not need it when you
@@ -428,9 +430,12 @@ and the error says to run this command.
 You can try the command on your own machine. In development the app ignores what
 it made, and git does too, so nothing can go stale.
 
-Cumulus does not make your scripts, your own CSS or your pictures smaller. Save
-pictures at the size you show them, and download libraries in their small form,
-often named `.min.js`.
+The copies need the `gzip` program, which macOS and the `Dockerfile` of your app
+have. Without it the command says so, and browsers download the whole files.
+
+Cumulus does not rewrite your scripts or your own CSS, or make pictures such as
+PNG and JPEG files smaller. Save pictures at the size you show them, and download
+libraries in their small form, often named `.min.js`.
 
 ## What's next
 

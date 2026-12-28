@@ -143,7 +143,7 @@ public enum Tailwind {
     /// wait hangs on Linux. See `Sources/cumulus/Subprocess.swift` for the
     /// full account; this is its twin (the CLI cannot be imported here). A
     /// piped stdout must be drained in `whileRunning`.
-    private static func runToCompletion(
+    static func runToCompletion(
         _ process: Process, whileRunning: () -> Void = {}
     ) throws -> Int32 {
         let exited = DispatchSemaphore(value: 0)
