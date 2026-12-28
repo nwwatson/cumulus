@@ -14,7 +14,7 @@ enum Highlighter {
         let spans: [Span]
         switch sample.path.split(separator: ".").last {
         case "swift": spans = swift(sample.source)
-        case "html", "xml", "rss": spans = template(sample.source, path: sample.path)
+        case "html", "xml", "rss", "txt": spans = template(sample.source, path: sample.path)
         default: spans = [Span(sample.source, nil)]
         }
         var lines = [""]
