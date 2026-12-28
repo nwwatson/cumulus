@@ -41,7 +41,8 @@ package struct WorkerTimings: Sendable, Equatable {
 
 /// The in-process worker `App serve` starts (ADR 0040 §7): it claims jobs
 /// one at a time, runs at most `concurrency` of them at once, waits
-/// `pollInterval` after a claim that found nothing or failed, renews each
+/// `pollInterval` after a claim that found nothing or failed (or until this
+/// process enqueues a job that is due, ``wake()``), renews each
 /// running job's lease, and at shutdown stops claiming, gives running jobs
 /// the grace period, then cancels them and releases their claims.
 ///
@@ -73,6 +74,12 @@ package final class QueueWorker: Sendable {
     /// the worker to have looked, instead of sleeping.
     package var claimsIssued: Int {
         state.claimsIssued.withLock { $0 }
+    }
+
+    /// How many times ``wake()`` has been called — read by tests to know
+    /// that an enqueue did, or did not, wake the worker.
+    package var wakes: Int {
+        state.wakes.withLock { $0 }
     }
 
     private init(loop: WorkerLoop) {
@@ -109,6 +116,15 @@ package final class QueueWorker: Sendable {
             "queue: running jobs in this process, concurrency \(loop.concurrency), polling every \(loop.pollInterval)"
         )
         return QueueWorker(loop: loop)
+    }
+
+    /// Ends the idle wait, so the worker claims now instead of when
+    /// `pollInterval` has passed. ``JobQueue/enqueue(_:)`` calls it for a job
+    /// that is due. Never needed for correctness: a job enqueued by another
+    /// process, or due later, is found by polling (ADR 0040 §7).
+    package func wake() {
+        state.wakes.withLock { $0 += 1 }
+        state.wakeSignal.signal()
     }
 
     /// Stops claiming, gives running jobs the grace period, cancels and
@@ -181,6 +197,9 @@ private final class WorkerState: Sendable {
     let running = Mutex<[ObjectID: Held]>([:])
     let claimsIssued = Mutex(0)
     let claimsReturned = Mutex(0)
+    let wakes = Mutex(0)
+    /// Ends the idle wait early.
+    let wakeSignal = WakeSignal()
 }
 
 /// What one of the supervisor's child tasks reports.
@@ -189,8 +208,8 @@ private enum WorkerEvent: Sendable {
     case claimed(Result<JobRecord?, any Error>, now: Date)
     /// A job's task returned.
     case jobFinished
-    /// The poll interval passed.
-    case pollTimerFired
+    /// The poll interval passed, or an enqueue ended the wait early.
+    case idleWaitEnded
     /// `stop()` was called (or the worker was cancelled).
     case stopRequested
     /// The shutdown grace passed.
@@ -242,16 +261,17 @@ private struct WorkerLoop: Sendable {
                 }
             }
 
-            func startPollTimer(_ group: inout TaskGroup<WorkerEvent>) {
+            func startIdleWait(_ group: inout TaskGroup<WorkerEvent>) {
                 guard !stopping else { return }
                 polling = true
-                group.addTask { [pollInterval] in
-                    do {
-                        try await Task.sleep(for: pollInterval)
-                        return .pollTimerFired
-                    } catch {
-                        return .timerCancelled
+                group.addTask { [pollInterval, state] in
+                    await withTaskGroup(of: Void.self) { wait in
+                        wait.addTask { try? await Task.sleep(for: pollInterval) }
+                        wait.addTask { await state.wakeSignal.wait() }
+                        await wait.next()
+                        wait.cancelAll()
                     }
+                    return Task.isCancelled ? .timerCancelled : .idleWaitEnded
                 }
             }
 
@@ -268,7 +288,7 @@ private struct WorkerLoop: Sendable {
                     }
                 case .claimed(.success(nil), _):
                     claiming = false
-                    startPollTimer(&group)
+                    startIdleWait(&group)
                 case .claimed(
                     .failure(JobStore.ClaimError.undecodableRecord(let id, let lastError, let parked)), _):
                     // A job was consumed and parked, not a failed claim: log it
@@ -303,10 +323,10 @@ private struct WorkerLoop: Sendable {
                     if !(stopping && error is CancellationError) {
                         logger.error("job claim failed: \(error); trying again in \(pollInterval)")
                     }
-                    startPollTimer(&group)
+                    startIdleWait(&group)
                 case .jobFinished:
                     jobsRunning -= 1
-                case .pollTimerFired:
+                case .idleWaitEnded:
                     polling = false
                 case .stopRequested:
                     stopping = true

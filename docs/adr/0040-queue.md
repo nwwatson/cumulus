@@ -362,6 +362,16 @@ test that `db prepare` starts no worker.
   `JOB_CONCURRENCY` threads). At most that many jobs are in `perform` at once.
 - **Polling:** a worker with a free slot claims; when nothing is claimable it
   waits `pollInterval` (default 1 second) before trying again.
+  *Amended 2026-12-28 (performance review): an enqueue in the same process
+  ends that wait, so a job that is due starts within milliseconds instead of
+  half an interval on average. Every process that serves also works, so this
+  covers a job enqueued by a request or by another job. Polling stays, and
+  correctness rests on it alone: it finds jobs enqueued by another process,
+  jobs that become due (`enqueue(_:at:)`, retries) and expired leases. The
+  API does not change. Rejected: a shorter default interval (every idle app
+  would query MongoDB more often, for a delay still many times longer), and
+  a change stream (it needs a replica set, and the generated compose file
+  runs a single MongoDB).*
 - **Shutdown:** on SIGTERM the workers stop claiming and give running jobs
   8 seconds. Jobs still running are cancelled and their claims released
   (decision 4), without counting the attempt, so a deploy does not use up a
