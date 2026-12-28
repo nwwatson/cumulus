@@ -58,7 +58,7 @@ app, and Cumulus gains no static-export feature for it.
 - [x] Turbo
 - [x] Assets
 - [x] Jobs
-- [ ] Mail
+- [x] Mail
 - [ ] Attachments and image variants
 - [ ] Testing Cumulus apps
 - [ ] Security
