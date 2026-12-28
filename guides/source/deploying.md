@@ -155,7 +155,8 @@ It is the `compose.yaml` of your app, with these differences:
   until the disk is full.
 
 If your app needs other variables, such as `SENDGRID_API_KEY`, add them to
-`environment`.
+`environment`. [Configuring](configuring.md#set-the-environment-variables) lists
+the ones a new app knows.
 
 The second file is `deploy/Caddyfile`, the settings of Caddy:
 
@@ -415,5 +416,5 @@ health check. It brings its own HTTPS.
   change data when the app is already online.
 - [Jobs](jobs.md#know-how-jobs-run-in-production) explains what happens to a job
   during a deploy.
-- [Assets](assets.md#build-for-production) explains the files that the image
-  holds.
+- [Security](security.md#before-you-open-your-app-to-everyone) lists what to
+  check before you tell people about your site.

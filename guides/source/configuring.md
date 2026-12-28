@@ -167,7 +167,8 @@ These are the variables that a new app knows:
 The first two are required everywhere except in development and in tests.
 `SECRET_KEY_BASE` is too, as soon as `configure` has the line
 `app.cumulus.secrets.configure()`. An app that stores secrets in its database
-needs `ENCRYPTION_KEY` as well.
+needs `ENCRYPTION_KEY` as well, as
+[Security](security.md#store-a-secret-in-the-database) explains.
 
 Make a key with:
 
@@ -351,4 +352,4 @@ compare its name with the one in `configure.swift`.
 - [Sessions and sign-in](sessions-and-sign-in.md#set-the-secret-key) explains what
   the secret key does.
 - [Mail](mail.md#send-real-emails) sets up the sending of emails.
-- [Jobs](jobs.md) shows what runs in the background.
+- [Deploying](deploying.md) puts the app on a server.
