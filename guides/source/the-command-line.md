@@ -218,7 +218,8 @@ then ask it to do the work. The app is a program with commands of its own:
 - `App assets build` prepares the styles, scripts and pictures for production.
 
 On your computer, put `swift run` in front. On a server, there is only the
-finished program, called `./App`:
+finished program, called `./App`. [Deploying](deploying.md) shows how it gets
+there:
 
 ```bash
 swift run App routes
@@ -324,4 +325,4 @@ swift format --in-place --recursive app Tests
   the command and your app.
 - [Indexes, migrations and seeds](indexes-migrations-and-seeds.md) explains what
   the `db` commands change.
-- [Routing](routing.md) explains the addresses that `cumulus routes` lists.
+- [Testing](testing.md) shows how to write tests and run them.

@@ -195,7 +195,8 @@ someone can send around a link to your site that ends at theirs.
 
 Passwords for services and secret keys belong in environment variables. In
 development, they can be in the file `.env`, which a new app keeps out of Git.
-Read one with `Environment.get`:
+[Configuring](configuring.md#set-the-environment-variables) explains both. Read
+one with `Environment.get`:
 
 ```swift app/config/payment_settings.swift
 # import Vapor
@@ -402,7 +403,7 @@ thousands of addresses. For that, you need a service in front of your app.
 > **Warning:** behind a proxy, all visitors seem to have the proxy's address and
 > share one count. Set `app.cumulus.trustedProxies` to the address of the proxy.
 > Name only the proxy itself, because whoever you trust here can claim any
-> address.
+> address. [Deploying](deploying.md#prepare-the-app) shows how.
 
 ## Add security headers
 

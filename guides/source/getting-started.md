@@ -1455,9 +1455,8 @@ docker compose down
 Your data stays for the next time.
 
 To put the blog on the internet, run the same containers on a server. Cumulus
-does not provide that server, or the HTTPS that a public site needs: use a host
-or a proxy that does. Set `APP_URL` in `compose.yaml` to the site's public
-address.
+does not provide that server, or the HTTPS that a public site needs.
+[Deploying](deploying.md) shows how to set up both.
 
 ## What's next
 

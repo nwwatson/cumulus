@@ -567,8 +567,9 @@ sending the form as another. The next one gets status 429, until the five
 minutes are over. The counts are in the database, so run `cumulus db prepare`
 once more for their index.
 
-If the app runs behind a proxy, set `app.cumulus.trustedProxies`. Otherwise all
-visitors seem to have the proxy's address and share one count.
+If the app runs behind a proxy, set `app.cumulus.trustedProxies`, as
+[Deploying](deploying.md#prepare-the-app) shows. Otherwise all visitors seem to
+have the proxy's address and share one count.
 
 ## Sign someone out everywhere
 
