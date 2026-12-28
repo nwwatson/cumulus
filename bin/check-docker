@@ -213,6 +213,8 @@ if echo "$assets" | grep -q '^README-'; then fail "a README shipped as an asset:
 echo "$assets" | grep -Eq '^tailwind-[0-9a-f]{16}\.css$' || fail "no digested tailwind-<16 hex>.css: $assets"
 "${RUN[@]}" "$IMAGE" cat public/assets/.manifest.json | grep -q '"tailwind.css"' \
   || fail "manifest does not name tailwind.css"
+"${RUN[@]}" "$IMAGE" cat vendor/THIRD_PARTY_NOTICES.md | cmp -s - "$SCRATCH/hello/vendor/THIRD_PARTY_NOTICES.md" \
+  || fail "vendor/THIRD_PARTY_NOTICES.md is missing from the image or differs from the app's"
 [ "$("${RUN[@]}" "$IMAGE" id -u)" = "1000" ] || fail "the process does not run as uid 1000"
 if "${RUN[@]}" "$IMAGE" sh -c 'touch public/x' >/dev/null 2>&1; then
   fail "public/ is writable by the app user"
