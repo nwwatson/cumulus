@@ -299,7 +299,7 @@ private struct Reader {
         cutAfterFirstByte = false
         let bytes: [UInt8] = delimiterCarry + chunk.readableBytesView
         var from = 0
-        while let found = bytes[from...].firstRange(of: delimiter) {
+        while let found = ByteSearch.firstRange(of: delimiter, in: bytes, from: from) {
             let cut = found.upperBound - delimiterCarry.count + 1
             if cut > chunk.readableBytes { cutAfterFirstByte = true } else { cuts.append(cut) }
             from = found.upperBound
@@ -317,8 +317,8 @@ private struct Reader {
         guard total <= limit else { throw Abort(.payloadTooLarge) }
         if inHeaders { headerBytes += chunk.readableBytes }
         if closedAt == nil {
-            let bytes = carry + chunk.readableBytesView
-            if let found = bytes.firstRange(of: close) {
+            let bytes: [UInt8] = carry + chunk.readableBytesView
+            if let found = ByteSearch.firstRange(of: close, in: bytes) {
                 closedAt = start - carry.count + found.upperBound
             } else {
                 carry = Array(bytes.suffix(close.count - 1))
