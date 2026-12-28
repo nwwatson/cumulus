@@ -56,7 +56,7 @@ app, and Cumulus gains no static-export feature for it.
 - [x] Controllers
 - [x] Sessions, flash, CSRF and auth
 - [x] Turbo
-- [ ] Assets
+- [x] Assets
 - [ ] Jobs
 - [ ] Mail
 - [ ] Attachments and image variants
