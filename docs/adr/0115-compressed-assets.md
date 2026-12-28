@@ -1,6 +1,6 @@
 # 0115 — `App assets build` writes a gzip copy of each text asset, and `/assets/` serves it
 
-**Status:** proposed · 2026-12-28 · M6 · changes 0011, which left compressed
+**Status:** accepted · 2026-12-28 · M6 · changes 0011, which left compressed
 assets out of scope
 
 Nothing between a Cumulus app and its visitors compresses: the generated
