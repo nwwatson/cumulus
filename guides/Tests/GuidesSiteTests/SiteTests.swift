@@ -364,6 +364,18 @@ import Testing
         }
     }
 
+    /// swiftc alone cannot find Testing, so a guide's tests are left to
+    /// SwiftPM's build.
+    @Test func aGuidesTestsAreLeftOutOfAnEarlierVersion() throws {
+        let first = "let a = 1\n```\n\n```swift Tests/T.swift\nimport Missing"
+        try withGuide(startingOver(first: first)) { root in
+            let site = try site(root)
+            _ = try site.extract()
+            #expect(FileManager.default.fileExists(atPath: root.path + "/Samples/MyGuide/Tests/T.swift"))
+            #expect(try site.checkFailing(bin: root) == 0)
+        }
+    }
+
     @Test func anEarlierVersionThatDoesNotCompileIsNamed() throws {
         try withGuide(startingOver(first: "let a: Int = \"one\"")) { root in
             let site = try site(root)
