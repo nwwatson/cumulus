@@ -520,8 +520,8 @@ checked.
 ### A file
 
 A form with `<input type="file">` needs `enctype="multipart/form-data"`, a route
-that accepts uploads, and a field of the type `UploadedFile` in the `Draft`. The
-`README.md` of your app shows all three.
+that accepts uploads, and a field of the type `UploadedFile` in the `Draft`.
+[Attachments](attachments.md) shows all three, and how to store the file.
 
 ## Send every field
 
