@@ -49,7 +49,7 @@ app, and Cumulus gains no static-export feature for it.
 - [ ] The template language
 - [ ] Layouts, components, slots and imports
 - [ ] Forms
-- [ ] Non-HTML templates
+- [x] Non-HTML templates
 - [ ] Sanitizing HTML and rich text
 - [ ] Routing
 - [ ] Controllers

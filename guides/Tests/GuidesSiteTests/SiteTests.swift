@@ -364,6 +364,18 @@ import Testing
         }
     }
 
+    /// swiftc alone cannot find Testing, so a guide's tests are left to
+    /// SwiftPM's build.
+    @Test func aGuidesTestsAreLeftOutOfAnEarlierVersion() throws {
+        let first = "let a = 1\n```\n\n```swift Tests/T.swift\nimport Missing"
+        try withGuide(startingOver(first: first)) { root in
+            let site = try site(root)
+            _ = try site.extract()
+            #expect(FileManager.default.fileExists(atPath: root.path + "/Samples/MyGuide/Tests/T.swift"))
+            #expect(try site.checkFailing(bin: root) == 0)
+        }
+    }
+
     @Test func anEarlierVersionThatDoesNotCompileIsNamed() throws {
         try withGuide(startingOver(first: "let a: Int = \"one\"")) { root in
             let site = try site(root)
@@ -432,6 +444,14 @@ import Testing
                 "source/my-guide.md:18:10: error: hidden line",
                 "source/my-guide.md:32:4: error: a template",
             ])
+    }
+
+    @Test func aPlainTextTemplateIsCompiledAndHighlighted() throws {
+        try withGuide(guide("```txt app/views/show.txt\n@template(a: String)\n{ a }\n```")) { root in
+            let site = try site(root)
+            #expect(site.guides[0].samples.map(\.path) == ["Samples/MyGuide/app/views/show.txt"])
+            #expect(site.guides[0].body.value.contains("<span class=\"e\">{ a }</span>"))
+        }
     }
 
     @Test func templateHighlightingKeepsTheSource() {
