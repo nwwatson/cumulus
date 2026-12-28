@@ -64,7 +64,7 @@ app, and Cumulus gains no static-export feature for it.
 - [x] Security
 - [x] The command line
 - [x] Configuring Cumulus apps
-- [ ] Deploying
+- [x] Deploying
 
 **Gaps from the Getting Started dry run (2026-12-26)**
 - [x] [#653](https://github.com/nwwatson/cumulus/issues/653): `g auth` offers no signed-in user on public pages, and reading `Current.user` there stops the whole server
