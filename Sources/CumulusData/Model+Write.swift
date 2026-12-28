@@ -46,10 +46,10 @@ extension Model {
         // the hooks so a refused write leaves `self` unstamped.
         var stamped = self
         stamped.stampTimestamps(at: write.now, creating: true)
-        let reply = try await db.mongo[Self.collection].insertEncoded(stamped)
+        let reply = try await db.run { try await $0[Self.collection].insertEncoded(stamped) }
         if let refusal = reply.writeErrors?.first,
             let taken = Self.duplicateKeyFailure(
-                code: refusal.code, message: refusal.message, databaseName: db.mongo.name)
+                code: refusal.code, message: refusal.message, databaseName: db.name)
         {
             throw taken
         }
@@ -115,10 +115,14 @@ extension Model {
         let reply: UpdateReply
         let readonly = try Self.readonlyFieldNames
         if readonly.isEmpty {
-            reply = try await db.mongo[Self.collection].updateEncoded(where: ["_id": id], to: stamped)
+            reply = try await db.run {
+                try await $0[Self.collection].updateEncoded(where: ["_id": id], to: stamped)
+            }
         } else {
-            reply = try await db.mongo[Self.collection].updateOne(
-                where: ["_id": id], to: try Self.replacementKeeping(readonly, of: stamped))
+            let replacement = try Self.replacementKeeping(readonly, of: stamped)
+            reply = try await db.run {
+                try await $0[Self.collection].updateOne(where: ["_id": id], to: replacement)
+            }
         }
         // A refused replacement also reports zero matched, so `writeErrors`
         // must be read first or a duplicate key would surface as
@@ -126,7 +130,7 @@ extension Model {
         // replacement matches one and modifies none, and must succeed.
         if let refusal = reply.writeErrors?.first {
             if let taken = Self.duplicateKeyFailure(
-                code: refusal.code, message: refusal.message, databaseName: db.mongo.name)
+                code: refusal.code, message: refusal.message, databaseName: db.name)
             {
                 throw taken
             }
@@ -250,7 +254,7 @@ extension Model {
         // and validated collections delete normally), and a command-level
         // failure is thrown by the driver. Surface it here if one is ever
         // found.
-        let reply = try await db.mongo[Self.collection].deleteOne(where: ["_id": id])
+        let reply = try await db.run { try await $0[Self.collection].deleteOne(where: ["_id": id]) }
         return reply.deletes > 0
     }
 

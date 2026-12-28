@@ -19,8 +19,11 @@ package struct RecurringStore: Sendable {
         self.db = db
     }
 
-    private var collection: MongoCollection {
-        db.mongo[Self.collection]
+    /// One command on the least busy connection (ADR 0114).
+    private func run<T>(
+        isolation: isolated (any Actor)? = #isolation, _ body: (MongoCollection) async throws -> T
+    ) async throws -> T {
+        try await db.run { try await body($0[Self.collection]) }
     }
 
     /// The server refused a write to `cumulus_recurring`.
@@ -41,9 +44,11 @@ package struct RecurringStore: Sendable {
     /// document is absent, or another process has already claimed this tick
     /// or a later one.
     package func claim(key: String, tick: Date) async throws -> Bool {
-        let reply = try await collection.updateOne(
-            where: ["_id": key, "lastRunAt": ["$lt": tick] as Document],
-            to: ["$set": ["lastRunAt": tick] as Document])
+        let reply = try await run {
+            try await $0.updateOne(
+                where: ["_id": key, "lastRunAt": ["$lt": tick] as Document],
+                to: ["$set": ["lastRunAt": tick] as Document])
+        }
         // A refused update also reports zero matched, so read the errors first.
         if let refusal = reply.writeErrors?.first {
             throw WriteRefused(key: key, code: refusal.code, message: refusal.message)
@@ -55,7 +60,7 @@ package struct RecurringStore: Sendable {
     /// never run. Only `JobQueue.reset()` in CumulusTesting calls it
     /// (ADR 0049).
     package func removeAll() async throws {
-        _ = try await collection.deleteAll(where: [:])
+        _ = try await run { try await $0.deleteAll(where: [:]) }
     }
 
     /// Releases a claim whose enqueue failed: the conditional update
@@ -66,9 +71,11 @@ package struct RecurringStore: Sendable {
     /// the condition keeps this from undoing that claim — or the document
     /// is gone.
     package func release(key: String, tick: Date, back: Date) async throws -> Bool {
-        let reply = try await collection.updateOne(
-            where: ["_id": key, "lastRunAt": tick],
-            to: ["$set": ["lastRunAt": back] as Document])
+        let reply = try await run {
+            try await $0.updateOne(
+                where: ["_id": key, "lastRunAt": tick],
+                to: ["$set": ["lastRunAt": back] as Document])
+        }
         // A refused update also reports zero matched, so read the errors first.
         if let refusal = reply.writeErrors?.first {
             throw WriteRefused(key: key, code: refusal.code, message: refusal.message)
@@ -82,7 +89,7 @@ package struct RecurringStore: Sendable {
     /// throw for a refused document — it arrives in `writeErrors` on an
     /// `ok: 1` reply — so any other refusal is thrown from here.
     package func insertIfAbsent(key: String, lastRunAt tick: Date) async throws -> Bool {
-        let reply = try await collection.insert(["_id": key, "lastRunAt": tick])
+        let reply = try await run { try await $0.insert(["_id": key, "lastRunAt": tick]) }
         guard let refusal = reply.writeErrors?.first else { return true }
         if refusal.code == 11000 { return false }
         throw WriteRefused(key: key, code: refusal.code, message: refusal.message)

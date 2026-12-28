@@ -9,7 +9,7 @@ extension Query {
         // A blank text search is known-empty (ADR 0016 §3); no command is
         // sent — `TextSearchIntegrationTests` proves it with a closed handle.
         guard !isKnownEmpty else { return [] }
-        return try await cursor(in: db).decode(M.self).drain()
+        return try await db.run { try await cursor(in: $0).decode(M.self).drain() }
     }
 
     /// The first matching document in sort order, or `nil` when none
@@ -18,7 +18,7 @@ extension Query {
     public func first(on db: Database) async throws -> M? {
         try checkRunnable()
         guard !isKnownEmpty else { return nil }
-        return try await limit(1).cursor(in: db).decode(M.self).firstResult()
+        return try await db.run { try await limit(1).cursor(in: $0).decode(M.self).firstResult() }
     }
 
     /// The first document whose `keyPath` equals `value` among this query's
@@ -49,7 +49,7 @@ extension Query {
     public func count(on db: Database) async throws -> Int {
         try checkRunnable()
         guard !isKnownEmpty else { return 0 }
-        return try await db.mongo[M.collection].count(filter)
+        return try await db.run { try await $0[M.collection].count(filter) }
     }
 
     /// Whether any document matches, honouring `skip` (so
@@ -59,7 +59,9 @@ extension Query {
     public func exists(on db: Database) async throws -> Bool {
         try checkRunnable()
         guard !isKnownEmpty else { return false }
-        return try await cursor(in: db).limit(1).project(["_id": 1]).firstResult() != nil
+        return try await db.run {
+            try await cursor(in: $0).limit(1).project(["_id": 1]).firstResult() != nil
+        }
     }
 
     /// How many matching documents hold each value of `keyPath`, in one
@@ -77,10 +79,12 @@ extension Query {
         try checkRunnable()
         let group = try groupStage(for: keyPath)
         guard !isKnownEmpty else { return [:] }
-        let rows = try await db.mongo[M.collection].buildAggregate {
-            Match(where: filter)
-            Group(group)
-        }.decode(GroupRow<V>.self).drain()
+        let rows = try await db.run {
+            try await $0[M.collection].buildAggregate {
+                Match(where: filter)
+                Group(group)
+            }.decode(GroupRow<V>.self).drain()
+        }
         return Dictionary(rows.map { ($0._id, $0.count) }, uniquingKeysWith: +)
     }
 
@@ -106,11 +110,13 @@ extension Query {
         try checkRunnable()
         let path = try Condition<M>.queryPath(keyPath)
         guard !isKnownEmpty else { return [:] }
-        let rows = try await db.mongo[M.collection].buildAggregate {
-            Match(where: filter)
-            Unwind(fieldPath: MongoKitten.FieldPath(components: path.components(separatedBy: ".")))
-            Group(["_id": "$" + path, "count": ["$sum": Int32(1)] as Document])
-        }.decode(GroupRow<E>.self).drain()
+        let rows = try await db.run {
+            try await $0[M.collection].buildAggregate {
+                Match(where: filter)
+                Unwind(fieldPath: MongoKitten.FieldPath(components: path.components(separatedBy: ".")))
+                Group(["_id": "$" + path, "count": ["$sum": Int32(1)] as Document])
+            }.decode(GroupRow<E>.self).drain()
+        }
         return Dictionary(rows.map { ($0._id, $0.count) }, uniquingKeysWith: +)
     }
 
@@ -182,12 +188,14 @@ extension Query {
         try checkRunnable()
         let path = try Condition<M>.queryPath(keyPath)
         guard !isKnownEmpty else { return 0 }
-        let rows = try await db.mongo[M.collection].buildAggregate {
-            Match(where: filter)
-            Group(distinctGroupStage(path))
-            Match(where: nonNullIDStage())
-            Count(to: "count")
-        }.decode(CountRow.self).drain()
+        let rows = try await db.run {
+            try await $0[M.collection].buildAggregate {
+                Match(where: filter)
+                Group(distinctGroupStage(path))
+                Match(where: nonNullIDStage())
+                Count(to: "count")
+            }.decode(CountRow.self).drain()
+        }
         // `$count` emits no row at all when nothing reaches it.
         return rows.first?.count ?? 0
     }
@@ -216,12 +224,14 @@ extension Query {
         let path = try Condition<M>.queryPath(keyPath)
         let groupPath = try Condition<M>.queryPath(groupKey)
         guard !isKnownEmpty else { return [:] }
-        let rows = try await db.mongo[M.collection].buildAggregate {
-            Match(where: filter)
-            Group(distinctPairGroupStage(path, groupedBy: groupPath))
-            Match(where: nonNullPairValueStage())
-            Group(pairCountGroupStage())
-        }.decode(GroupRow<K>.self).drain()
+        let rows = try await db.run {
+            try await $0[M.collection].buildAggregate {
+                Match(where: filter)
+                Group(distinctPairGroupStage(path, groupedBy: groupPath))
+                Match(where: nonNullPairValueStage())
+                Group(pairCountGroupStage())
+            }.decode(GroupRow<K>.self).drain()
+        }
         return Dictionary(rows.map { ($0._id, $0.count) }, uniquingKeysWith: +)
     }
 
@@ -277,12 +287,14 @@ extension Query {
     {
         try checkRunnable()
         guard !isKnownEmpty else { return DateBucketCounts(unit: unit, counts: []) }
-        let rows = try await db.mongo[M.collection].buildAggregate {
-            Match(where: filter)
-            Group(dateBucketGroupStage(path, per: unit))
-            Match(where: nonNullIDStage())
-            Sort(by: "_id", direction: .ascending)
-        }.decode(DateBucketRow.self).drain()
+        let rows = try await db.run {
+            try await $0[M.collection].buildAggregate {
+                Match(where: filter)
+                Group(dateBucketGroupStage(path, per: unit))
+                Match(where: nonNullIDStage())
+                Sort(by: "_id", direction: .ascending)
+            }.decode(DateBucketRow.self).drain()
+        }
         return DateBucketCounts(unit: unit, counts: rows.map { (start: $0._id, count: $0.count) })
     }
 
@@ -334,8 +346,8 @@ extension Query {
 
     /// Every read goes through here, so `all`, `first`, `exists` and `pluck` apply
     /// filter, sort, skip and limit identically.
-    func cursor(in db: Database) -> FindQueryBuilder {
-        var cursor = db.mongo[M.collection].find(filter)
+    func cursor(in mongo: MongoDatabase) -> FindQueryBuilder {
+        var cursor = mongo[M.collection].find(filter)
         if !sortDocument.isEmpty { cursor = cursor.sort(sortDocument) }
         if let skipCount { cursor = cursor.skip(skipCount) }
         if let limitCount { cursor = cursor.limit(limitCount) }

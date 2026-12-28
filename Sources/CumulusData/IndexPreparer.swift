@@ -141,7 +141,7 @@ package struct IndexPreparer {
                 // The server's message names the proof; the error names the
                 // declared index it stands for.
                 try await refusal(collection: collection, index: declared.name) {
-                    try await db.mongo[collection].createIndexes([proofCommand(for: declared)])
+                    try await db.run { try await $0[collection].createIndexes([proofCommand(for: declared)]) }
                 }
                 proofs.append(IndexPlan.proofName(for: declared))
             }
@@ -159,7 +159,7 @@ package struct IndexPreparer {
                     let proof = IndexPlan.proofName(for: replacement.declared)
                     if proofs.contains(proof) {
                         try await refusal(collection: collection, index: proof) {
-                            try await db.mongo[collection].dropIndex(.name(proof))
+                            try await db.run { try await $0[collection].dropIndex(.name(proof)) }
                         }
                         proofs.removeAll { $0 == proof }
                     }
@@ -198,7 +198,7 @@ package struct IndexPreparer {
         mutating func dropProofs() async throws {
             for proof in proofs {
                 do {
-                    try await db.mongo[collection].dropIndex(.name(proof))
+                    try await db.run { try await $0[collection].dropIndex(.name(proof)) }
                 } catch is MongoGenericErrorReply {
                     continue
                 }
@@ -208,14 +208,14 @@ package struct IndexPreparer {
 
         private mutating func drop(_ index: LiveIndex) async throws {
             try await refusal(collection: collection, index: index.name) {
-                try await db.mongo[collection].dropIndex(.name(index.name))
+                try await db.run { try await $0[collection].dropIndex(.name(index.name)) }
             }
             entry.dropped.append(index)
         }
 
         private mutating func create(_ index: IndexSpecification) async throws {
             try await refusal(collection: collection, index: index.name) {
-                try await db.mongo[collection].createIndexes([createCommand(for: index)])
+                try await db.run { try await $0[collection].createIndexes([createCommand(for: index)]) }
             }
             entry.created.append(index)
         }
@@ -231,12 +231,14 @@ package struct IndexPreparer {
             let command = CreateRawIndexes(createIndexes: collection, indexes: [document])
             do {
                 try await refusal(collection: collection, index: index.name) {
-                    let connection = try await db.mongo.pool.next(for: .writable)
-                    try await connection.executeEncodable(
-                        command, namespace: db.mongo.commandNamespace,
-                        sessionId: connection.implicitSessionId,
-                        logMetadata: db.mongo.logMetadata, traceLabel: "CreateIndexes<\(collection)>"
-                    ).assertOK()
+                    try await db.run { mongo in
+                        let connection = try await mongo.pool.next(for: .writable)
+                        try await connection.executeEncodable(
+                            command, namespace: mongo.commandNamespace,
+                            sessionId: connection.implicitSessionId,
+                            logMetadata: mongo.logMetadata, traceLabel: "CreateIndexes<\(collection)>"
+                        ).assertOK()
+                    }
                 }
                 return .restored(index)
             } catch let error as IndexPrepareError {
@@ -279,11 +281,12 @@ package struct IndexPreparer {
     package static func listedIndexes(of collection: String, on db: Database) async throws -> [ListedIndex]? {
         let reply: MongoCursorResponse
         do {
-            let connection = try await db.mongo.pool.next(for: .basic)
-            reply = try await connection.executeCodable(
-                ListIndexes(listIndexes: collection), decodeAs: MongoCursorResponse.self,
-                namespace: db.mongo.commandNamespace, sessionId: nil, logMetadata: db.mongo.logMetadata,
-                traceLabel: "ListIndexes<\(collection)>")
+            reply = try await db.run { mongo in
+                try await mongo.pool.next(for: .basic).executeCodable(
+                    ListIndexes(listIndexes: collection), decodeAs: MongoCursorResponse.self,
+                    namespace: mongo.commandNamespace, sessionId: nil, logMetadata: mongo.logMetadata,
+                    traceLabel: "ListIndexes<\(collection)>")
+            }
         } catch  where isNamespaceNotFound(error) {
             return nil
         }
