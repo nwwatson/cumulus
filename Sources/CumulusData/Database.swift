@@ -14,7 +14,18 @@ public struct Database: Sendable, CustomStringConvertible {
     /// The MongoKitten database — the one documented escape hatch
     /// (ADR 0013 §12) for what the ODM does not cover, such as dropping a
     /// collection. Using it requires `import MongoKitten` in the app.
-    public let mongo: MongoDatabase
+    ///
+    /// It is always the first of the app's connections (ADR 0114): what runs
+    /// here is not spread over the others, so a slow command here holds up
+    /// the queries that share the connection. Inside Cumulus nothing uses it;
+    /// operations go through `run(_:)`.
+    public var mongo: MongoDatabase { pool.first }
+
+    /// The connections every operation is spread over (ADR 0114).
+    let pool: ConnectionPool
+
+    /// The database's name, for reading a server message that quotes it.
+    var name: String { pool.first.name }
 
     /// The connected URL with credentials and query parameters removed
     /// (`mongodb://db:27017/prose`) — safe to log.
@@ -26,32 +37,44 @@ public struct Database: Sendable, CustomStringConvertible {
     /// timestamps compare exactly instead of sleeping.
     package let clock: @Sendable () -> Date
 
-    package init(
-        mongo: MongoDatabase, redactedURL: String, clock: @escaping @Sendable () -> Date = { Date() }
+    init(
+        pool: ConnectionPool, redactedURL: String, clock: @escaping @Sendable () -> Date = { Date() }
     ) {
-        self.mongo = mongo
+        self.pool = pool
         self.description = redactedURL
         self.clock = clock
     }
 
-    /// A copy sharing this database's connection whose writes stamp the
+    /// A copy sharing this database's connections whose writes stamp the
     /// instant `clock` returns.
     package func withClock(_ clock: @escaping @Sendable () -> Date) -> Database {
-        Database(mongo: mongo, redactedURL: description, clock: clock)
+        Database(pool: pool, redactedURL: description, clock: clock)
+    }
+
+    /// Runs one operation on the least busy connection (ADR 0114). Every
+    /// round trip of a cursor belongs inside `body`: the connection counts as
+    /// busy until it returns.
+    package func run<T>(
+        isolation: isolated (any Actor)? = #isolation, _ body: (MongoDatabase) async throws -> T
+    ) async throws -> T {
+        try await pool.run(isolation: isolation, body)
     }
 
     /// Parses `url`, then makes one connection attempt, logging the redacted
     /// URL at `.info` first so a slow connect is never silent. Every failure
     /// is a ``DatabaseError``: a bad URL is `.invalidURL`, anything the
     /// driver throws while connecting is `.unreachable` with the redacted
-    /// URL.
-    package static func connect(to url: String, logger: Logger) async throws(DatabaseError) -> Database {
+    /// URL. More connections open later, up to `maxConnections`.
+    package static func connect(
+        to url: String, maxConnections: Int = DatabaseConfiguration.defaultMaxConnections, logger: Logger
+    ) async throws(DatabaseError) -> Database {
         let settings = try DatabaseURL.settings(from: url)
         let redacted = DatabaseURL.redacted(settings)
         logger.info("Connecting to MongoDB at \(redacted)")
         do {
-            let mongo = try await MongoDatabase.connect(to: settings, logger: logger)
-            return Database(mongo: mongo, redactedURL: redacted)
+            let pool = try await ConnectionPool(
+                connectingTo: settings, limit: maxConnections, logger: logger)
+            return Database(pool: pool, redactedURL: redacted)
         } catch {
             throw .unreachable(url: redacted, reason: String(describing: error))
         }
@@ -65,17 +88,19 @@ public struct Database: Sendable, CustomStringConvertible {
     ///
     /// No deadline of its own: the pool retries a connection a few times, so
     /// a stopped server whose name no longer resolves fails fast, while an
-    /// unroutable one fails after NIO's 10-second connect bound.
+    /// unroutable one fails after NIO's 10-second connect bound. It takes the
+    /// least busy connection, so a health check does not wait behind a slow
+    /// query while another connection is free (ADR 0114).
     public func ping() async throws(DatabaseError) {
         do {
-            try await mongo.pool.next(for: .basic).ping()
+            try await run { try await $0.pool.next(for: .basic).ping() }
         } catch {
             throw .unreachable(url: description, reason: String(describing: error))
         }
     }
 
-    /// Closes the connection pool. Called by the application's shutdown.
+    /// Closes every connection. Called by the application's shutdown.
     package func close() async {
-        await (mongo.pool as? MongoCluster)?.disconnect()
+        await pool.close()
     }
 }

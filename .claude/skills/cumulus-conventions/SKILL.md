@@ -516,7 +516,15 @@ CumulusData re-exports as that one name (ADR 0086). A target that applies the pl
   Swift or use `count(groupedBy:)`; if a page truly needs a pipeline, file
   the gap.
 - Apps never `import MongoKitten`; `db.mongo` is the one documented escape
-  hatch.
+  hatch. It is always the first connection, so a slow command there holds up
+  the queries that share it.
+- An app opens up to 8 connections to MongoDB, when it needs them, and each
+  operation takes the least busy one (ADR 0114). Change the number with
+  `app.cumulus.database.maxConnections = 16` before `connect()`. Two
+  operations started together (`async let`) have no order between them; a
+  write that has returned is visible to the next query. Framework code runs
+  operations through `db.run { mongo in … }`, never `db.mongo`
+  (`DriverBoundaryTests`).
 - Migrations: declarative indexes on the model + (later) ordered data
   migrations. Schema changes Mongo doesn't need (a new optional or
   defaulted field) get no migration at all.

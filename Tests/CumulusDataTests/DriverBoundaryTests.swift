@@ -403,6 +403,26 @@ struct DriverBoundaryTests {
         #expect(violations.isEmpty, "driver import outside CumulusData/CumulusQueue: \(violations)")
     }
 
+    /// ADR 0114 decision 6: `db.mongo` is always the first connection, so an
+    /// operation run through it would wait behind a slow query. Inside
+    /// Cumulus they go through `Database.run(_:)`.
+    @Test("nothing in Cumulus runs an operation through db.mongo")
+    func nothingRunsThroughTheEscapeHatch() throws {
+        let files = Self.swiftFiles(under: "Sources")
+        let pool = "Sources/CumulusData/ConnectionPool.swift"
+        #expect(files.contains(pool))
+        #expect(files.contains("Sources/CumulusQueue/JobStore.swift"))
+
+        let escapeHatch = Self.regex(#"\.mongo\b"#)
+        var violations: [String] = []
+        for file in files where file != pool {
+            for line in try Self.strippedLines(file) where line.text.firstMatch(of: escapeHatch) != nil {
+                violations.append("\(file):\(line.number)")
+            }
+        }
+        #expect(violations.isEmpty, "use db.run { mongo in … } instead of db.mongo: \(violations)")
+    }
+
     @Test("the only re-exports are the scoped ObjectId and Attachment imports")
     func nothingReExportsTheDriver() throws {
         let files = Self.swiftFiles(under: "Sources")
@@ -468,7 +488,7 @@ struct DriverBoundaryTests {
         }
         let allowed: Set<Hit> = [
             Hit(file: "Macros.swift", declaration: "public typealias ObjectID = ObjectId"),
-            Hit(file: "Database.swift", declaration: "public let mongo: MongoDatabase"),
+            Hit(file: "Database.swift", declaration: "public var mongo: MongoDatabase"),
         ]
         #expect(
             hits == allowed,

@@ -50,17 +50,17 @@ extension Model {
         _ keyPath: KeyPath<Self, CumulusCore.Attachment?>, to attachment: CumulusCore.Attachment?,
         on db: Database
     ) async throws -> (found: Bool, replaced: CumulusCore.Attachment?) {
-        let mongo = db.mongo
-        let command = mongo[Self.collection].findOneAndUpdate(
-            where: ["_id": id],
-            to: try FieldUpdate<Self>.updateDocument([.set(keyPath, to: attachment)]),
-            returnValue: .original
-        ).command
-        // Not the builder's `execute()`: its reply type drops `code` and
-        // `errmsg`, so a refused write (`ok: 0`) would read as no document.
-        let reply = try await mongo.pool.next(for: .writable).executeCodable(
-            command, decodeAs: SwapReply.self, namespace: mongo.commandNamespace, sessionId: nil,
-            logMetadata: mongo.logMetadata, traceLabel: "FindAndModify<\(Self.collection)>")
+        let update = try FieldUpdate<Self>.updateDocument([.set(keyPath, to: attachment)])
+        let reply = try await db.run { mongo in
+            let command = mongo[Self.collection].findOneAndUpdate(
+                where: ["_id": id], to: update, returnValue: .original
+            ).command
+            // Not the builder's `execute()`: its reply type drops `code` and
+            // `errmsg`, so a refused write (`ok: 0`) would read as no document.
+            return try await mongo.pool.next(for: .writable).executeCodable(
+                command, decodeAs: SwapReply.self, namespace: mongo.commandNamespace, sessionId: nil,
+                logMetadata: mongo.logMetadata, traceLabel: "FindAndModify<\(Self.collection)>")
+        }
         guard reply.ok == 1 else {
             throw UpdateFailed<Self>(
                 id: id, code: reply.code ?? 0, message: reply.errmsg ?? "the server refused the update")
