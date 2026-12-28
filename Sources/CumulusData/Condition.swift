@@ -96,9 +96,7 @@ public struct Condition<M: Model>: Sendable, CustomStringConvertible {
 
     /// `documents` as a BSON array, for `$and` and `$or`.
     static func array(_ documents: [Document]) -> Document {
-        var array = Document(isArray: true)
-        for document in documents { array.append(document) }
-        return array
+        Document(array: documents)
     }
 
     /// `{path: value}` for a KeyPath and an already-encoded value.
@@ -115,6 +113,20 @@ public struct Condition<M: Model>: Sendable, CustomStringConvertible {
     static func field(_ keyPath: PartialKeyPath<M>, _ op: String, _ value: some Encodable) -> Condition {
         at(keyPath) { [$0: [op: try bson(value, at: $0)] as Document] }
     }
+
+    /// `{path: {op: [values]}}`, encoding each value at the path. Not
+    /// ``field(_:_:_:)`` with the whole array, whose encoding slows down with
+    /// the square of the count (#701). It sends what that encoding sends,
+    /// which leaves out a `nil` among the values.
+    static func list(_ keyPath: PartialKeyPath<M>, _ op: String, _ values: [some Encodable]) -> Condition {
+        at(keyPath) { path in
+            let encoded = try values.compactMap { value -> (any Primitive)? in
+                let primitive = try bson(value, at: path)
+                return primitive is Null && !(value is Null) ? nil : primitive
+            }
+            return [path: [op: Document(array: encoded)] as Document]
+        }
+    }
 }
 
 // MARK: - Factories
@@ -123,26 +135,26 @@ extension Condition {
     /// The field's value is one of `values`. Rails analogue:
     /// `where(status: [:published, :scheduled])`.
     public static func `in`<V: Encodable>(_ keyPath: KeyPath<M, V>, _ values: [V]) -> Condition {
-        field(keyPath, "$in", values)
+        list(keyPath, "$in", values)
     }
 
     /// The optional field's value is one of `values`; a missing or `nil`
     /// field is never in the list.
     public static func `in`<V: Encodable>(_ keyPath: KeyPath<M, V?>, _ values: [V]) -> Condition {
-        field(keyPath, "$in", values)
+        list(keyPath, "$in", values)
     }
 
     /// The field's value is none of `values`. Rails analogue:
     /// `where.not(status: [...])`. Like every Mongo negation, a document
     /// lacking the field matches.
     public static func notIn<V: Encodable>(_ keyPath: KeyPath<M, V>, _ values: [V]) -> Condition {
-        field(keyPath, "$nin", values)
+        list(keyPath, "$nin", values)
     }
 
     /// The optional field's value is none of `values`; a document lacking
     /// the field (or holding `nil`) matches.
     public static func notIn<V: Encodable>(_ keyPath: KeyPath<M, V?>, _ values: [V]) -> Condition {
-        field(keyPath, "$nin", values)
+        list(keyPath, "$nin", values)
     }
 
     /// The array field has `element` among its elements. Rails analogue: a
@@ -155,7 +167,7 @@ extension Condition {
     /// analogue: `joins(:tags).where(tags: {id: ids}).distinct` — the
     /// candidate set of `Post#related_posts` (ADR 0013 §9).
     public static func containsAny<E: Encodable>(_ keyPath: KeyPath<M, [E]>, _ values: [E]) -> Condition {
-        field(keyPath, "$in", values)
+        list(keyPath, "$in", values)
     }
 
     /// The array field shares no element with `values` (`$nin`). A document
@@ -164,7 +176,7 @@ extension Condition {
     /// SubscriberLabeling.where(subscriber_label_id: ids).select(:subscriber_id))`
     /// — Prose's `none_of` segment criterion (ADR 0054 §2).
     public static func containsNone<E: Encodable>(_ keyPath: KeyPath<M, [E]>, _ values: [E]) -> Condition {
-        field(keyPath, "$nin", values)
+        list(keyPath, "$nin", values)
     }
 
     /// The string field has `substring` somewhere in it. Rails analogue:

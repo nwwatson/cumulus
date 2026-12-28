@@ -102,6 +102,32 @@ struct ConditionDocumentTests {
         #expect(condition.document == expected)
     }
 
+    /// `list` encodes the values one by one. It must send what encoding the
+    /// whole Swift array sends.
+    @Test("a list is the same BSON array the encoder makes of it")
+    func listIsTheEncodedArray() throws {
+        enum Status: String, Codable { case draft, published }
+        struct Pair: Codable { var a: Int, b: [String] }
+        func check(_ values: [some Encodable], sourceLocation: SourceLocation = #_sourceLocation) throws {
+            let list = Condition<Article>.list(\.title, "$in", values).document
+            let array = try #require(try BSONEncoder().encodePrimitive(values))
+            let expected: Document = ["title": ["$in": array] as Document]
+            #expect(list.makeData() == expected.makeData(), sourceLocation: sourceLocation)
+        }
+        try check([String]())
+        try check((0..<120).map { "tag-\($0)" })
+        try check([1, -2, .max])
+        try check([1.5, 0])
+        try check([true, false])
+        try check([ObjectID(), ObjectID()])
+        try check([Date(timeIntervalSince1970: 1_700_000_000.25)])
+        try check([Status.draft, .published])
+        try check([Pair(a: 1, b: ["x", "y"]), Pair(a: 2, b: [])])
+        try check([["a"], ["b", "c"]])
+        try check(["a", nil, "b"] as [String?])
+        try check([nil, Status.draft] as [Status?])
+    }
+
     @Test("the description is the fragment")
     func descriptionIsTheFragment() {
         let condition: Condition<Article> = \.title == "a"
