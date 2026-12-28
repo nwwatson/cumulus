@@ -66,6 +66,9 @@ COPY --from=build --chmod=755 /build/bin/docker-entrypoint ./bin/docker-entrypoi
 # compose.yaml's `app` healthcheck runs this: bash only, no curl in the image.
 COPY --from=build --chmod=755 /build/bin/docker-healthcheck ./bin/docker-healthcheck
 COPY --from=build /build/public ./public
+# The licenses of the JavaScript in public/assets/, which must travel with
+# every copy of it. Outside public/, so it is not served.
+COPY --from=build /build/vendor/THIRD_PARTY_NOTICES.md ./vendor/THIRD_PARTY_NOTICES.md
 
 # Vapor reads VAPOR_ENV when --env is absent, so one-off commands
 # (`docker compose run app ./App routes`) are production too.
