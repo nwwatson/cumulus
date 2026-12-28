@@ -512,7 +512,6 @@ the top as the test that the generator wrote:
 ## What's next
 
 - [Writes](writes.md) explains the changes that make a second run harmless.
-- [Queries](queries.md) shows how to go through many documents in a job without
-  loading them all at once.
+- [Mail](mail.md) shows how to send an email, which runs as a job of its own.
 - [Turbo](turbo.md#update-a-page-that-is-already-open) shows how a job can
   change a page that someone has open.
