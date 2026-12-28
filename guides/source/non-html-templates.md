@@ -12,9 +12,9 @@ After reading this guide, you will know:
 
 ## Before you start
 
-You need to know how to write a template and show a value in it.
-[Getting Started](getting-started.md#change-the-first-page) introduces both. The
-examples use this `Post`, from its blog:
+Read [The template language](the-template-language.md) first, or know how to
+write a template and show a value in it. The examples use this `Post`, from the
+blog in [Getting Started](getting-started.md):
 
 ```swift app/models/Post.swift
 import CumulusData
