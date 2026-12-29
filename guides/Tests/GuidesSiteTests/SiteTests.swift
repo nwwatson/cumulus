@@ -114,6 +114,98 @@ import Testing
         }
     }
 
+    /// An agent copies what it reads, so the lines a page hides are not there.
+    @Test func theMarkdownHasEachBlockAsThePageShowsIt() throws {
+        let part = """
+            ```swift Hidden.swift
+            # let standIn = 1
+            ```
+
+            \(twoBlocks)
+            Run `x`:
+
+            ```bash
+            # a comment
+            cumulus new blog
+            ```
+
+            ## Second part
+
+            ```swift A.swift again
+            struct A {}
+            ```
+
+            ```swift B.swift fails: cannot convert
+            # let a = 1
+            let b: String = a
+            ```
+            """
+        try withGuide(guide(part)) { root in
+            let shown = """
+                ```swift A.swift
+                let x = "<b>"
+                ```
+
+                Then:
+
+                ```swift A.swift
+                let y = 1
+                ```
+
+                ```html views/a/b.html
+                <p>{ a }</p>
+                ```
+
+                Run `x`:
+
+                ```bash
+                # a comment
+                cumulus new blog
+                ```
+
+                ## Second part
+
+                ```swift A.swift
+                struct A {}
+                ```
+
+                **Does not compile**, with `error: cannot convert`:
+
+                ```swift B.swift
+                let b: String = a
+                ```
+                """
+            let markdown = try pages(root, "my-guide.md")[0]
+            #expect(markdown == guide(shown))
+        }
+    }
+
+    @Test func agentsFindTheMarkdownOfEveryGuide() throws {
+        try withThreeGuides { root in
+            let pages = try pages(root, "llms.txt", "index.html", "a.html")
+            #expect(pages[0].hasPrefix("# Cumulus Guides\n\n> "))
+            #expect(
+                pages[0].hasSuffix(
+                    """
+                    add to the same file.
+
+                    ## One
+
+                    - [My guide](my-guide.md): An introduction.
+                    - [A guide](a.md): An introduction.
+
+                    ## Two
+
+                    - [Bees](b.md): An introduction.
+
+                    """))
+            #expect(pages[1].contains("<a href=\"llms.txt\">"))
+            #expect(!pages[1].contains("rel=\"alternate\""))
+            #expect(pages[2].contains("<link rel=\"alternate\" type=\"text/markdown\" href=\"a.md\">"))
+            #expect(pages[2].contains("<link rel=\"describedby\" type=\"text/plain\" href=\"llms.txt\">"))
+        }
+    }
+
     /// Three guides, in two groups, and one that is not written yet.
     private func withThreeGuides<T>(_ body: (URL) throws -> T) throws -> T {
         let next = "[M](my-guide.md) [B](b.md)"
@@ -238,6 +330,7 @@ import Testing
         ("```diff\n-a\n+b\n```", 17, "names the file it changes"),
         ("```diff app/A.swift\n-a\n+b\n```", 17, "so it is compiled"),
         ("```diff A.yaml\n+b\n```", 17, "some of the file it changes"),
+        ("- a\n\n  ```swift A.swift\n  let x = 1\n  ```", 19, "is not inside a list or a box"),
         ("> A quote.", 17, "a block quote is a box"),
         ("[a](writes.html)", 17, "is not a web address"),
         ("[a](writes.md)", 17, "there is no guide writes.md"),
