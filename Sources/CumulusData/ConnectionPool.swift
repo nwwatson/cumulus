@@ -21,6 +21,10 @@ package final class ConnectionPool: Sendable {
     /// How long a connection that has just failed is chosen last, and how
     /// long after a failed opening the next one waits.
     static let pause: Duration = .seconds(1)
+    /// How long an operation that found no connection waits before its
+    /// second try: enough to open one to a server in the same region, and
+    /// short enough that a page still answers soon when MongoDB is down.
+    static let retryDelay: Duration = .milliseconds(250)
 
     private struct Member {
         let mongo: MongoDatabase
@@ -55,10 +59,27 @@ package final class ConnectionPool: Sendable {
         state = Mutex(State(members: [Member(mongo: first)]))
     }
 
-    /// Runs one operation on the least busy connection. What `body` throws
-    /// reaches the caller; nothing is retried, because a write may have been
-    /// stored.
+    /// Runs one operation on the least busy connection.
+    ///
+    /// When the driver had no connection to send it on, the operation is
+    /// tried once more after ``retryDelay``: after MongoDB drops its
+    /// connections, the first operation opens a new one and those beside it
+    /// find none. Every other error reaches the caller at once, because a
+    /// write may have been stored. So `body` must send at most one write,
+    /// and nothing before it.
     func run<T>(
+        isolation: isolated (any Actor)? = #isolation, _ body: (MongoDatabase) async throws -> T
+    ) async throws -> T {
+        do {
+            return try await runOnce(body)
+        } catch  where Self.wasNotSent(error) {
+            // A cancelled request does not wait, and gets the first error.
+            guard (try? await Task.sleep(for: Self.retryDelay)) != nil else { throw error }
+            return try await runOnce(body)
+        }
+    }
+
+    private func runOnce<T>(
         isolation: isolated (any Actor)? = #isolation, _ body: (MongoDatabase) async throws -> T
     ) async throws -> T {
         let (index, mongo) = checkOut()
@@ -140,6 +161,13 @@ package final class ConnectionPool: Sendable {
 
     private static func close(_ mongo: MongoDatabase) async {
         await (mongo.pool as? MongoCluster)?.disconnect()
+    }
+
+    /// Whether `error` says the operation never left the app: the driver
+    /// throws this reason only while looking for a connection (MongoKitten
+    /// 7.16.3, `MongoCluster.next(for:)`).
+    static func wasNotSent(_ error: any Error) -> Bool {
+        (error as? MongoError)?.reason == .noAvailableHosts
     }
 
     /// Whether `error` says the connection is broken, rather than that the
