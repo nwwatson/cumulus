@@ -69,6 +69,7 @@ h1 { margin: 0; font-size: 54px; font-weight: 800; line-height: 1.05; letter-spa
 .groups li { margin-bottom: 14px; }
 .groups li a { font-weight: 650; }
 .groups li p { margin: 0; }
+.agents { margin: 0; padding: 0 var(--gutter) 64px; color: var(--muted); }
 
 /* A guide. */
 .page { display: grid; grid-template-columns: minmax(0, 700px) 240px; justify-content: space-between; gap: 32px 72px; padding: 40px var(--gutter) 64px; }

@@ -1,4 +1,4 @@
-@template(title: String, heading: String, description: String, introduction: Slot?, menu: Slot?, children: Slot)
+@template(title: String, heading: String, description: String, markdown: String?, introduction: Slot?, menu: Slot?, children: Slot)
 <!DOCTYPE html>
 <html lang="en">
   <head>
@@ -6,6 +6,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content={ description }>
     <title>{ title }</title>
+    <!-- For coding agents: this page as Markdown, and the list of all guides. -->
+    @if let markdown {
+      <link rel="alternate" type="text/markdown" href={ markdown }>
+    }
+    <link rel="describedby" type="text/plain" href="llms.txt">
     <link rel="stylesheet" href="guides.css">
     <script src="search.js" defer></script>
   </head>

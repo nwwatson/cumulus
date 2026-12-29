@@ -27,6 +27,8 @@ struct Guide {
     let sections: [Section]
     /// Everything after the introduction.
     let body: SafeHTML
+    /// The whole guide as Markdown, without the lines the page hides.
+    let markdown: String
     /// The guide's module, `ActiveModels` for `active-models.md`. Its files
     /// go in `Samples/ActiveModels`.
     let module: String
@@ -67,7 +69,7 @@ struct Guide {
         // later blocks can add to that file.
         var samples = SampleCollector(file: file, directory: "Samples/\(module)")
         samples.visit(document)
-        var writer = GuideWriter(file: file, slug: slug, samples: samples)
+        var writer = GuideWriter(file: file, slug: slug, text: text, samples: samples)
         writer.visit(document)
         let shape = GuideShape.faults(in: document, file: file)
         let errors = (samples.errors + writer.errors + shape).sorted { $0.line < $1.line }
@@ -77,6 +79,7 @@ struct Guide {
             slug: slug, title: title, introduction: SafeHTML(trusted: writer.introduction),
             summary: firstSentence(of: writer.opening.first ?? ""), opening: writer.opening,
             sections: writer.sections, body: SafeHTML(trusted: writer.html),
+            markdown: writer.markdown.text,
             module: module, samples: samples.latest.values.sorted { $0.path < $1.path },
             versions: samples.versions,
             failing: samples.failing.values.sorted { $0.line < $1.line },
@@ -188,6 +191,7 @@ private struct GuideWriter: MarkupWalker {
     let slug: String
     let samples: SampleCollector
     var html = ""
+    var markdown: GuideMarkdown
     var introduction = ""
     var title: String?
     /// The text before the first section, for the search.
@@ -199,10 +203,11 @@ private struct GuideWriter: MarkupWalker {
     var links: [Guide.Link] = []
     var errors: [GuideError] = []
 
-    init(file: String, slug: String, samples: SampleCollector) {
+    init(file: String, slug: String, text: String, samples: SampleCollector) {
         self.file = file
         self.slug = slug
         self.samples = samples
+        markdown = GuideMarkdown(text)
     }
 
     private mutating func fail(_ markup: any Markup, _ message: String) {
@@ -265,8 +270,10 @@ private struct GuideWriter: MarkupWalker {
             index(block.code.split(separator: "\n").map(String.init))
             html += "<pre><code>\(Highlighter.escape(block.code))</code></pre>\n"
         case .sample(let file, _):
-            guard let (version, shown) = samples.shown[block.firstLine], !shown.isEmpty else { return }
+            guard let (version, shown) = samples.shown[block.firstLine] else { return }
             let sample = samples.versions[version].sample
+            replace(block, with: sample, shown: shown, file: file)
+            guard !shown.isEmpty else { return }
             index(shown.map { sample.lines[$0] })
             html += "<figure class=\"sample\"><figcaption>\(Highlighter.escape(file))</figcaption>"
             html += "<pre><code>\(Highlighter.html(sample, shown: shown))</code></pre></figure>\n"
@@ -276,6 +283,7 @@ private struct GuideWriter: MarkupWalker {
             guard !shown.isEmpty else {
                 return fail(block, "a block that is meant to fail shows its mistake")
             }
+            replace(block, with: sample, shown: shown, file: file, error: error)
             index(shown.map { sample.lines[$0] } + [error])
             html += "<figure class=\"sample failing\"><figcaption>\(Highlighter.escape(file)) "
             html += "<strong>Does not compile</strong></figcaption>"
@@ -292,6 +300,20 @@ private struct GuideWriter: MarkupWalker {
             html += "<pre><code>\(lines.joined(separator: "\n"))</code></pre></figure>\n"
         case .invalid: break
         }
+    }
+
+    /// Puts what the page shows of a block in the guide's Markdown.
+    private mutating func replace(
+        _ block: CodeBlock, with sample: Sample, shown: [Int], file: String, error: String? = nil
+    ) {
+        guard let range = block.range else { return }
+        guard range.lowerBound.column == 1 else {
+            return fail(block, "a block of compiled code is not inside a list or a box")
+        }
+        let language = block.language?.prefix { !$0.isWhitespace } ?? ""
+        markdown.replace(
+            range.lowerBound.line, range.upperBound.line, with: sample, shown: shown,
+            language: String(language), file: file, error: error)
     }
 
     mutating func visitParagraph(_ paragraph: Paragraph) {

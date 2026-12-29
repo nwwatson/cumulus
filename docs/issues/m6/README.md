@@ -92,6 +92,7 @@ app, and Cumulus gains no static-export feature for it.
 
 **Coding agents**
 - [x] A new app has an `AGENTS.md` that points to the guides, tried with four agents ([ADR 0117](../../adr/0117-agents-file-in-new-apps.md))
+- [x] The guides site also has each guide as Markdown, listed in `llms.txt` ([ADR 0118](../../adr/0118-guides-as-markdown-for-agents.md))
 
 **Close-out**
 - [ ] M6 demo: cold read-through of Getting Started, recorded in `docs/demos/m6/`

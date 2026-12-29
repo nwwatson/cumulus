@@ -37,6 +37,13 @@ struct Sample: Equatable {
         }
         return shown
     }
+
+    /// The indentation that the lines at the indexes in `shown` have in common,
+    /// which a page leaves out.
+    func indentation(of shown: [Int]) -> Int {
+        shown.map { lines[$0] }.filter { !$0.allSatisfy(\.isWhitespace) }
+            .map { $0.prefix { $0 == " " }.count }.min() ?? 0
+    }
 }
 
 /// One version of a file: a guide that walks through changing a file starts

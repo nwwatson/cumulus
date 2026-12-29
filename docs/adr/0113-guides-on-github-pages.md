@@ -28,7 +28,8 @@ Each step needs the owner's approval, in this order:
 2. In Settings, Pages, set the source to "GitHub Actions".
 3. Set the variable: `gh variable set GUIDES_SITE_LIVE --body true`.
 4. Run it: `gh workflow run guides.yml`. Later changes publish by themselves.
-5. Check the site at its address, then link it from README.md and from the
+5. Check the site at its address, and that `llms.txt` and a guide's `.md` open
+   as text (ADR 0118). Then link the site from README.md and from the
    repository's page.
 
 To stop later changes from publishing, delete the variable. The published site
