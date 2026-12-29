@@ -18,24 +18,17 @@ enum Highlighter {
         default: spans = [Span(sample.source, nil)]
         }
         var lines = [""]
-        var plain = [""]
         for span in spans {
             for (index, piece) in span.text.split(separator: "\n", omittingEmptySubsequences: false)
                 .enumerated()
             {
-                if index > 0 {
-                    lines.append("")
-                    plain.append("")
-                }
-                plain[plain.count - 1] += piece
+                if index > 0 { lines.append("") }
                 guard !piece.isEmpty else { continue }
                 let text = escape(String(piece))
                 lines[lines.count - 1] += span.style.map { "<span class=\"\($0)\">\(text)</span>" } ?? text
             }
         }
-        let indent =
-            shown.map { plain[$0] }.filter { !$0.allSatisfy(\.isWhitespace) }
-            .map { $0.prefix { $0 == " " }.count }.min() ?? 0
+        let indent = sample.indentation(of: shown)
         // Indentation is never styled, so it is a plain prefix of the line.
         return shown.map { String(lines[$0].dropFirst(indent)) }.joined(separator: "\n")
     }

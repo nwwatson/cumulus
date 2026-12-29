@@ -102,8 +102,10 @@ public struct Site {
                 previous: index > 0 ? guides[index - 1] : nil,
                 next: index + 1 < guides.count ? guides[index + 1] : nil)
             try write(page.renderedHTML(), "\(guide.slug).html")
+            try write(guide.markdown, "\(guide.slug).md")
         }
         try write(GuidesIndex(groups: groups).renderedHTML(), "index.html")
+        try write(AgentIndex(groups: groups).text, "llms.txt")
         try write(SearchIndex(guides: guides).script(), "search-index.js")
         for asset in ["guides.css", "search.js"] {
             let data = try Data(contentsOf: root.appendingPathComponent("assets/\(asset)"))

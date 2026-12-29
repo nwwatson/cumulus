@@ -1,5 +1,5 @@
 @template(guide: Guide, groups: [GroupedGuides], previous: Guide?, next: Guide?)
-@layout(Layouts.Guide(title: "\(guide.title) · Cumulus Guides", heading: guide.title, description: guide.summary))
+@layout(Layouts.Guide(title: "\(guide.title) · Cumulus Guides", heading: guide.title, description: guide.summary, markdown: "\(guide.slug).md"))
 @fill(introduction) { { guide.introduction } }
 @fill(menu) {
   <details class="menu">
