@@ -363,19 +363,25 @@ struct AppGenerator {
     }
 
     /// Applies the template placeholders (Files to Touch, `New.swift` doc):
-    /// `__APP_NAME__`, `__DATABASE_NAME__` (#103), and the exact dependency
-    /// expression written for `--path` or the git-branch form.
+    /// `__APP_NAME__`, `__DATABASE_NAME__` (#103), the exact dependency
+    /// expression written for `--path` or the git-branch form, and
+    /// `__CUMULUS_CHECKOUT__`, where that dependency's files are on disk:
+    /// `AGENTS.md` points at the guides there (ADR 0117). SwiftPM clones a git
+    /// dependency to `.build/checkouts/<repository name>`.
     private func substitute(_ text: String) -> String {
         var result = text.replacingOccurrences(of: "__APP_NAME__", with: appName)
         result = result.replacingOccurrences(of: "__DATABASE_NAME__", with: Self.databaseName(for: appName))
         switch cumulusDependency {
         case .path(let path):
             result = result.replacingOccurrences(of: "__CUMULUS_PATH__", with: path)
+            result = result.replacingOccurrences(of: "__CUMULUS_CHECKOUT__", with: path)
         case .gitBranch:
             result = result.replacingOccurrences(
                 of: ".package(name: \"cumulus\", path: \"__CUMULUS_PATH__\")",
                 with: ".package(url: \"https://github.com/nwwatson/cumulus.git\", branch: \"master\")"
             )
+            result = result.replacingOccurrences(
+                of: "__CUMULUS_CHECKOUT__", with: ".build/checkouts/cumulus")
         }
         return result
     }

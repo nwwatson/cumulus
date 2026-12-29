@@ -54,6 +54,10 @@ MongoDB and Tailwind are there, builds the app, runs its tests, creates the
 indexes and writes the example data. Run it again on each computer where someone
 starts to work on the app.
 
+The app also has an `AGENTS.md`, which tells a coding agent to read these guides
+before it writes code. Add your own rules for agents there. `CLAUDE.md` makes
+Claude Code read the same file.
+
 `--path` is for people who work on Cumulus itself. It makes an app that uses
 your own copy of Cumulus instead of the published one:
 `cumulus new blog --path ../cumulus`.
