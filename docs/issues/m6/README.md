@@ -43,7 +43,7 @@ app, and Cumulus gains no static-export feature for it.
 - [x] Client-side search ([ADR 0110](../../adr/0110-guides-site-design.md))
 - [x] Publishing workflow for GitHub Pages, off until launch ([ADR 0113](../../adr/0113-guides-on-github-pages.md))
 - [ ] Try the site in Safari and Firefox before launch (so far tried in Chrome)
-- [ ] Publish the site at launch and link it from README.md (the steps are in [ADR 0113](../../adr/0113-guides-on-github-pages.md))
+- [x] Publish the site at launch, at <https://www.nickonsoftware.com/cumulus/>, and link it from README.md (the steps are in [ADR 0113](../../adr/0113-guides-on-github-pages.md))
 
 **Guides**
 - [x] Getting Started (blog, `cumulus new` → deploy); `bin/guides follow getting-started` builds the finished blog and runs its tests
