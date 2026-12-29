@@ -227,10 +227,17 @@ struct ConnectionPoolTests {
             for _ in 0..<3 {
                 for mongo in db.pool.openConnections {
                     let cluster = try #require(mongo.pool as? MongoCluster)
-                    try await cluster.next(for: .basic).close()
-                    // Until the cluster has noticed, an operation meets the
-                    // closed connection; that error is not retried.
-                    while case .connected = cluster.connectionState { await Task.yield() }
+                    // A burst can leave a cluster with two connections, when
+                    // two operations find none at the same moment.
+                    while case .connected(let count) = cluster.connectionState {
+                        try await cluster.next(for: .basic).close()
+                        // Until the cluster has noticed, an operation meets
+                        // the closed connection; that error is not retried.
+                        // The sleep throws when the time limit cancels it.
+                        while case .connected(count) = cluster.connectionState {
+                            try await Task.sleep(for: .milliseconds(1))
+                        }
+                    }
                 }
                 try await withThrowingTaskGroup(of: Void.self) { group in
                     for _ in 0..<20 {
