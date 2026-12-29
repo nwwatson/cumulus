@@ -498,11 +498,11 @@ nothing about who else can open it.
 The helper deletes all users first, and lets only one test at a time use them.
 So do not call it inside itself, and make other users inside its braces.
 
-> **Note:** if you limit how often someone can sign in, as [Sessions and
-> sign-in](sessions-and-sign-in.md#slow-down-guessing) shows, all your tests
-> count as one visitor, and after a few of them sign-in answers with status 429.
-> Put `try await app.cumulus.rateLimits.reset(named: "sign-in")` at the start of
-> the helper.
+> **Note:** [sign-in is limited](sessions-and-sign-in.md#slow-down-guessing), and
+> all your tests count as one visitor. The helper sets the count back to zero
+> each time. A test of your own that signs in without it starts with
+> `try await app.cumulus.rateLimits.reset(named: "sign-in")`, or it can get
+> status 429.
 
 ## Test an API
 

@@ -92,8 +92,8 @@ extension User {
     }
 
     /// Sets the typed password and confirmation for the validations, and
-    /// the digest from `hasher`: `req.password.async` in a controller,
-    /// `app.password.async` in tests. Rails analogue:
+    /// the digest from `hasher`: `req.passwordHasher` in a controller,
+    /// `app.cumulus.passwordHasher` in tests. Rails analogue:
     /// `user.password = …` with `has_secure_password`.
     ///
     /// An empty `plain` changes nothing, as Rails' `password=` ignores
@@ -122,7 +122,7 @@ extension User {
     /// returns `nil` for a blank password.
     static func authenticate(_ login: Login, on req: Request) async throws -> User? {
         guard !login.password.isEmpty else { return nil }
-        let hasher = req.password.async
+        let hasher = req.passwordHasher
         guard let user = try await User.where(\.email == normalize(login.email)).first(on: req.db) else {
             _ = try await hasher.hash(login.password).get()
             return nil

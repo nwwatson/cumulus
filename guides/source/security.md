@@ -487,9 +487,9 @@ code is there: turn on Dependabot alerts in the settings of the repository.
 
 - Make the first user as soon as the site runs. Until then,
   [anyone can](sessions-and-sign-in.md#add-sign-in).
-- Limit sign-in, as [Sessions and
-  sign-in](sessions-and-sign-in.md#slow-down-guessing) shows. The generated code
-  does not.
+- Check that sign-in is limited, as [Sessions and
+  sign-in](sessions-and-sign-in.md#slow-down-guessing) shows. The code that
+  `cumulus g auth` writes does it for you.
 - Open every private page in a browser that is not signed in.
 - Make sure that nobody but your app can reach the database.
 

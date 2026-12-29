@@ -75,3 +75,4 @@ The filter stays in the routes file and not in the controller, as ADR 0010
   there is nothing to check before a request.
 - **The same on `Resource`, `NestedResources` and `NestedResource`.** Nothing
   has asked for it. Those are listed in the group they need.
+  *(Amended by ADR 0116: `Resource` has both, for the sign-in limit.)*

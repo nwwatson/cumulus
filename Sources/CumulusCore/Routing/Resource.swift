@@ -35,6 +35,9 @@ public struct Resource<C: Controller>: RouteContent {
     var uploadLimit: Int?
     /// Set by ``acceptingBody(upTo:)``.
     var bodyLimit: Int?
+    /// Set by ``before(_:except:)`` and ``before(_:only:)``, in the order
+    /// written.
+    var actionFilters: [ActionFilter] = []
 
     /// Serves, under `/<name>`: `new` at `GET /new`, `create` at `POST`,
     /// `show` at `GET`, `edit` at `GET /edit`, `update` at `PATCH` and `PUT`,
@@ -160,21 +163,56 @@ public struct Resource<C: Controller>: RouteContent {
         return copy
     }
 
+    /// Runs `filters` before every action except the ones named, after the
+    /// filters of the groups this resource is listed in (ADR 0116). It works
+    /// as ``Resources/before(_:except:)`` does; a `Resource` has no `index`.
+    ///
+    /// Rails analogue: `before_action :require_authentication,
+    /// except: :show` in the controller of a `resource`.
+    public func before(_ filters: any BeforeFilter..., except actions: ResourceAction...) -> Self {
+        adding(filters, to: Set(ResourceAction.allCases).subtracting(actions))
+    }
+
+    /// Runs `filters` before the actions named and no other, after the
+    /// filters of the groups this resource is listed in (ADR 0116).
+    ///
+    /// ```swift
+    /// static let session = Resource("session", new: SessionsController.new, create: SessionsController.create)
+    ///     .before(RateLimit(10, per: .seconds(180), name: "sign-in"), only: .create)
+    /// ```
+    ///
+    /// Rails analogue: `rate_limit to: 10, within: 3.minutes, only: :create`.
+    public func before(_ filters: any BeforeFilter..., only actions: ResourceAction...) -> Self {
+        adding(filters, to: Set(actions))
+    }
+
+    private func adding(_ filters: [any BeforeFilter], to actions: Set<ResourceAction>) -> Self {
+        var copy = self
+        copy.actionFilters += filters.map { ActionFilter(filter: $0, actions: actions) }
+        return copy
+    }
+
     public func collect(into registrar: inout RouteRegistrar) {
-        let filters = registrar.filters
-        func filtered(_ action: RouteHandler.Handler?, deferred: Int? = nil) -> RouteHandler.Handler? {
-            action.map { RouteHandler.collection(filters: filters, deferredBody: deferred, action: $0) }
+        let shared = registrar.filters
+        func filters(_ role: ResourceAction) -> [any BeforeFilter] {
+            shared + actionFilters.filter { $0.actions.contains(role) }.map(\.filter)
+        }
+        func filtered(
+            _ role: ResourceAction, _ action: RouteHandler.Handler?, deferred: Int? = nil
+        ) -> RouteHandler.Handler? {
+            action.map { RouteHandler.collection(filters: filters(role), deferredBody: deferred, action: $0) }
         }
         func add(
-            _ method: HTTPMethod, _ suffix: [String], _ role: String?, _ handler: RouteHandler.Handler?
+            _ method: HTTPMethod, _ suffix: [String], _ role: ResourceAction, listed: Bool = true,
+            _ handler: RouteHandler.Handler?
         ) {
             guard let handler else { return }
             let segments = base + suffix
             var route = PendingRoute(
                 method: method, segments: segments.map { .constant($0) }, expectedPlaceholders: 0,
                 pattern: segments.joined(separator: "/"), controller: String(describing: C.self),
-                action: role, file: file, line: line, filters: filters, parameter: nil, constraint: nil,
-                listed: role != nil, handler: handler)
+                action: listed ? role.rawValue : nil, file: file, line: line, filters: filters(role),
+                parameter: nil, constraint: nil, listed: listed, handler: handler)
             let writes = [.POST, .PATCH, .PUT].contains(method)
             route.uploadLimit = writes ? uploadLimit : nil
             route.bodyLimit = writes ? bodyLimit : nil
@@ -185,20 +223,23 @@ public struct Resource<C: Controller>: RouteContent {
         // so a POST is `create` alone (ADR 0081).
         let post: RouteHandler.Handler? =
             if bodyLimit != nil {
-                filtered(create, deferred: bodyLimit)
+                filtered(.create, create, deferred: bodyLimit)
             } else if create == nil && update == nil && destroy == nil {
                 nil
             } else {
                 MethodOverride.handler(
-                    create: filtered(create), update: filtered(update), destroy: filtered(destroy))
+                    create: filtered(.create, create), update: filtered(.update, update),
+                    destroy: filtered(.destroy, destroy))
             }
-        add(.GET, ["new"], "new", filtered(new))
-        if create != nil { add(.POST, [], "create", post) }
-        add(.GET, [], "show", filtered(show))
-        add(.GET, ["edit"], "edit", filtered(edit))
-        add(.PATCH, [], "update", filtered(update, deferred: bodyLimit))
-        add(.PUT, [], "update", filtered(update, deferred: bodyLimit))
-        add(.DELETE, [], "destroy", filtered(destroy))
-        if create == nil, bodyLimit == nil { add(.POST, [], nil, post) }
+        add(.GET, ["new"], .new, filtered(.new, new))
+        if create != nil { add(.POST, [], .create, post) }
+        add(.GET, [], .show, filtered(.show, show))
+        add(.GET, ["edit"], .edit, filtered(.edit, edit))
+        add(.PATCH, [], .update, filtered(.update, update, deferred: bodyLimit))
+        add(.PUT, [], .update, filtered(.update, update, deferred: bodyLimit))
+        add(.DELETE, [], .destroy, filtered(.destroy, destroy))
+        if create == nil, bodyLimit == nil {
+            add(.POST, [], update == nil ? .destroy : .update, listed: false, post)
+        }
     }
 }

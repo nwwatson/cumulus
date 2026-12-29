@@ -23,7 +23,7 @@ extension Admin {
             let setup = try req.form(User.Setup.self)
             var user = User(displayName: setup.displayName, email: setup.email, role: .admin)
             try await user.setPassword(
-                setup.password, confirmation: setup.passwordConfirmation, using: req.password.async)
+                setup.password, confirmation: setup.passwordConfirmation, using: req.passwordHasher)
             do {
                 try await user.create(on: req.db)
             } catch let failed as ValidationFailed<User> {

@@ -94,7 +94,7 @@ struct GeneratorNames: Equatable {
         "Index", "ValidationRule", "Draft", "Controller", "Request", "AsyncResponseEncodable", "FormOutcome",
         "ValidationFailed",
         // The routes file and the printed routes line.
-        "Routes", "Resources", "Namespace", "Get", "Group", "StartFormToken",
+        "Routes", "Resources", "Namespace", "Get", "Group", "StartFormToken", "RateLimit",
         // The pages, the components and the compiled templates.
         "Layouts", "Layout", "FormErrors", "Template", "HTMLBuffer", "RenderContext", "Slot",
         // The app and the generated tests.

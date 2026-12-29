@@ -34,8 +34,8 @@ extension Application.Cumulus {
         /// try app.cumulus.routes(Routes.self)
         /// ```
         ///
-        /// Passwords are Vapor's `req.password.async`; there is no Cumulus
-        /// wrapper. The bcrypt line keeps tests fast (cost 4 instead of 12).
+        /// Passwords are hashed by ``Vapor/Request/passwordHasher``, with
+        /// Vapor's `app.passwords`. The bcrypt line keeps tests fast (cost 4 instead of 12).
         ///
         /// - Development and testing use a fixed, public key and never read
         ///   the variable; their cookies are not `Secure`.
