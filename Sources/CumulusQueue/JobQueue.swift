@@ -151,18 +151,20 @@ public struct JobQueue: Sendable {
     /// How many jobs this process runs at once. Set it in `configure(_:)`:
     ///
     /// ```swift
-    /// app.cumulus.queue.concurrency = 3
+    /// app.cumulus.queue.concurrency = 20
     /// ```
     ///
     /// At most this many jobs are in `perform` at the same time. Defaults to
-    /// 3. Read once, when `App serve` starts its worker, so its place in
+    /// 10: a job that waits for a mail service or the database holds no
+    /// thread. Set it lower when jobs compute for a long time, because they
+    /// share the processor with the app's requests. Read once, when `App serve` starts its worker, so its place in
     /// `configure(_:)` does not matter. A value below 1 is a programmer
     /// error and traps, naming the value.
     ///
     /// Rails analogue: `threads` in Solid Queue's `config/queue.yml` (Prose's
     /// `JOB_CONCURRENCY`).
     public var concurrency: Int {
-        get { application.storage[ConcurrencyKey.self] ?? 3 }
+        get { application.storage[ConcurrencyKey.self] ?? 10 }
         nonmutating set {
             precondition(newValue >= 1, "app.cumulus.queue.concurrency must be at least 1, got \(newValue)")
             application.storage[ConcurrencyKey.self] = newValue

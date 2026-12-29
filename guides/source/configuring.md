@@ -302,7 +302,7 @@ Two settings of Cumulus depend on how busy your app is:
 # func configure(_ app: Application) async throws {
     app.cumulus.database.maxConnections = 16
     try await app.cumulus.database.connect()
-    app.cumulus.queue.concurrency = 5
+    app.cumulus.queue.concurrency = 20
 #     try app.cumulus.routes(Routes.self)
 # }
 ```
@@ -310,8 +310,8 @@ Two settings of Cumulus depend on how busy your app is:
 - `maxConnections` is how many connections to MongoDB the app opens at most. It
   is 8 if you do not set it. Set it before `connect()`. A hosted MongoDB has a
   limit of its own, and each running copy of your app counts.
-- `concurrency` is how many jobs run at the same time. It is 3 if you do not set
-  it. [Jobs](jobs.md#know-how-jobs-run-in-production) says more.
+- `concurrency` is how many jobs run at the same time. It is 10 if you do not
+  set it. [Jobs](jobs.md#know-how-jobs-run-in-production) says more.
 
 Leave both alone until you have measured that something waits.
 
