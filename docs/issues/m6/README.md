@@ -6,10 +6,16 @@ Acceptance (PRD §5): a reader on a clean machine follows Getting Started to
 a running blog without help, the site is published, and every guide sample
 builds in `bin/check`.
 
-**Not expanded yet.** M5 (#22) is still open, so per PLAN.md only this
-coarse checklist exists. `/expand-milestone 6 draft` writes the issue
-drafts here once M5 closes. The epic holds the reasoning: the Rails
-analogue, the compiled-samples divergence, and the known gaps.
+**Status (2026-12-28): all 25 guides are written and the site is built, but
+it is not published yet.** The unticked boxes below are what is left, and
+all but #703 belong to the launch. The launch steps are in
+[ADR 0113](../../adr/0113-guides-on-github-pages.md), and each one needs the
+owner's approval.
+
+M6 was built while M5 (#22) was still open, and was never expanded into
+issues: each guide was a pull request of its own, ticked off here. Only the
+gaps have issues. The epic holds the reasoning: the Rails analogue, the
+compiled-samples divergence, and the known gaps.
 
 M6 is the one milestone not pulled by Prose. The guides pull it instead: a
 guide that cannot be written honestly files a `kind:gap` issue, the
@@ -24,7 +30,6 @@ app, and Cumulus gains no static-export feature for it.
 
 **Planning**
 - [x] Add M6 to PRD §5, PLAN.md, the GitHub milestones and epic #560
-- [ ] Expand the epic into issues (`/expand-milestone 6`, after M5 closes)
 
 **Design first (`needs-adr`)**
 - [x] ADR: guides toolchain: [ADR 0098](../../adr/0098-guides-toolchain.md) (our own generator on swift-markdown; code lives in the guide's Markdown and is compiled; no API reference in M6; the host is chosen before publishing, GitHub Pages recommended)
@@ -37,6 +42,7 @@ app, and Cumulus gains no static-export feature for it.
 - [x] Sample compilation in `bin/check` (`bin/guides check`, ADR 0098)
 - [x] Client-side search ([ADR 0110](../../adr/0110-guides-site-design.md))
 - [x] Publishing workflow for GitHub Pages, off until launch ([ADR 0113](../../adr/0113-guides-on-github-pages.md))
+- [ ] Try the site in Safari and Firefox before launch (so far tried in Chrome)
 - [ ] Publish the site at launch and link it from README.md (the steps are in [ADR 0113](../../adr/0113-guides-on-github-pages.md))
 
 **Guides**
