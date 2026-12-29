@@ -32,13 +32,11 @@ import Vapor
 ///   ``AttachmentError/uploadRouteWithoutStorage(method:path:environment:)``.
 ///
 /// In every environment, when the command is `serve` (or none), the spool
-/// `tmp/uploads/` and the variant scratch directory `tmp/variants/` are
-/// emptied of what a crash left (ADR 0084 decision G7, amended 2026-12-17).
-/// Only then: Vapor boots before it dispatches a command, so `App routes`
-/// beside a live server on the same volume would otherwise delete the files
-/// of requests and builds in flight. `didBoot` runs before the first
-/// request, and builds start only from requests, so the sweep never meets
-/// a build of its own process.
+/// `tmp/uploads/` and the variant scratch directory `tmp/variants/` lose
+/// what a crash left there: every file not written to for an hour (ADR 0082
+/// decision 11 and ADR 0084 decision G7, amended 2026-12-28). A younger file
+/// may belong to another server on the same root, such as the old container
+/// of a deploy, so it stays until a later start.
 ///
 /// Only the sync `didBoot` is implemented: the async default forwards to it,
 /// and `VaporTesting`'s `app.testing()` calls only the sync path.
@@ -64,6 +62,12 @@ package struct AttachmentBootHandler: LifecycleHandler {
             Self.sweep(configuration.layout.variantScratchDirectory, logger: application.logger)
         }
     }
+
+    /// How long a file in `tmp/` must have gone without a write before the
+    /// boot sweep takes it for a leftover. An upload in flight is written to
+    /// all the time and a build ends within its 30 s timeout, so an hour
+    /// leaves room for a slow action and for servers whose clocks differ.
+    static let leftoverAge: TimeInterval = 60 * 60
 
     /// Installs the handler once per application.
     static func installOnce(on application: Application) {
@@ -144,15 +148,25 @@ package struct AttachmentBootHandler: LifecycleHandler {
         throw AttachmentError.vipsUnavailable(reason: reason, environment: environment)
     }
 
-    /// Removes everything in `directory`, one of the root's `tmp/`
-    /// directories; a missing directory is nothing to do.
+    /// Removes the files in `directory`, one of the root's `tmp/`
+    /// directories, that nothing has written to for ``leftoverAge``; a
+    /// missing directory is nothing to do, and so is a file that goes away
+    /// meanwhile, because another server may be at work here.
     static func sweep(_ directory: String, logger: Logger) {
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory) else { return }
+        let files = FileManager.default
+        guard let names = try? files.contentsOfDirectory(atPath: directory) else { return }
+        let cutoff = Date().addingTimeInterval(-leftoverAge)
         for name in names {
+            let path = directory + name
+            guard let written = try? files.attributesOfItem(atPath: path)[.modificationDate] as? Date,
+                written < cutoff
+            else { continue }
             do {
-                try FileManager.default.removeItem(atPath: directory + name)
+                try files.removeItem(atPath: path)
+            } catch CocoaError.fileNoSuchFile {
+                continue
             } catch {
-                logger.warning("A file left by a crash could not be removed: \(directory + name) (\(error))")
+                logger.warning("A file left by a crash could not be removed: \(path) (\(error))")
             }
         }
     }
