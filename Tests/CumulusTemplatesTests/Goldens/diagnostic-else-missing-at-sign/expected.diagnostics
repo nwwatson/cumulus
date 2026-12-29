@@ -1,0 +1,3 @@
+diagnostic-else-missing-at-sign.html:4:3: error: 'else' is missing its '@' — write '@else'
+    4 | } else {
+      |   ^

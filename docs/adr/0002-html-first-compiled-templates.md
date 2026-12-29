@@ -21,3 +21,9 @@ code carries #sourceLocation so errors point at template lines.
 largest single piece of infrastructure and is M0, gated by golden-file tests.
 Literal `{`/`}` in HTML text must be escaped as `\{`/`\}`. Editors keep
 treating views as HTML (Tailwind IntelliSense, Emmet, clean diffs).
+
+**Amended 2026-12-28.** An `else` written without its `@` straight after an
+`@if` or `@else` block (`} else {`, `} else if x {`) is a compile error that
+names the missing `@`. It used to be text followed by an interpolation, so the
+arm's markup reached swiftc as Swift. Text that really says "else" there,
+before a `{ … }`, is written `{ "else" }`.

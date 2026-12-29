@@ -20,6 +20,15 @@ public enum LexError: TemplateDiagnostic, Equatable, Sendable {
     case unterminatedBlockComment(position: SourcePosition)
     /// A `}` in HTML text with no open block. Position: the brace.
     case unmatchedClosingBrace(position: SourcePosition)
+    /// An `else` written without its `@` right after the `}` of an `@if` or
+    /// `@else` block: `} else {`, or `} else if x {`. Left as text, its `{`
+    /// would open an interpolation and hand the arm's markup to swiftc, whose
+    /// error says nothing about the missing `@`. Position: the `else`;
+    /// `isElseIf`: which of the two to write instead.
+    ///
+    /// The cost is a page that really says "else" there, before a `{ … }`:
+    /// it writes the word as `{ "else" }`.
+    case elseMissingAtSign(isElseIf: Bool, position: SourcePosition)
     /// A directive whose Swift runs to the end of the file without reaching
     /// the `{` that opens its block. Position: the `@`.
     case directiveMissingBlock(keyword: DirectiveKeyword, position: SourcePosition)
@@ -78,7 +87,8 @@ public enum LexError: TemplateDiagnostic, Equatable, Sendable {
             .unterminatedBlockComment(let position),
             .unmatchedClosingBrace(let position):
             return position
-        case .unterminatedArgumentList(_, let position),
+        case .elseMissingAtSign(_, let position),
+            .unterminatedArgumentList(_, let position),
             .directiveMissingBlock(_, let position),
             .unclosedBlock(_, let position),
             .fillMissingBlock(_, let position),
@@ -106,6 +116,9 @@ public enum LexError: TemplateDiagnostic, Equatable, Sendable {
             return "Unterminated Swift '/* … */' comment in a template expression"
         case .unmatchedClosingBrace:
             return "Unmatched '}' — escape literal braces as \\}"
+        case .elseMissingAtSign(let isElseIf, _):
+            let word = isElseIf ? "else if" : "else"
+            return "'\(word)' is missing its '@' — write '@\(word)'"
         case .directiveMissingBlock(let keyword, _):
             return "'@\(keyword.rawValue)' is missing its '{' block"
         case .unclosedBlock(let keyword, _):
