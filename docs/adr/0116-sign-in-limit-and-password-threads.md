@@ -1,6 +1,6 @@
 # 0116 — Sign-in is limited by default, and passwords are hashed on threads of their own
 
-**Status:** proposed · 2026-12-28 · amends 0029 §4 and its known gaps, and
+**Status:** accepted · 2026-12-28 (owner) · amends 0029 §4 and its known gaps, and
 0108
 
 It serves M6: every guide that adds sign-in uses this code, and an app should
