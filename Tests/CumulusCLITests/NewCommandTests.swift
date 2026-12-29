@@ -17,6 +17,8 @@ import Testing
 private let generatedTree: [String] = [
     "Package.swift",
     "README.md",
+    "AGENTS.md",
+    "CLAUDE.md",
     ".gitignore",
     ".env.example",
     ".swift-format",
@@ -269,6 +271,9 @@ struct NewCommandTests {
                 let contents = try String(contentsOf: url, encoding: .utf8)
                 #expect(!contents.contains("__APP_NAME__"), "\(path) still contains __APP_NAME__")
                 #expect(!contents.contains("__CUMULUS_PATH__"), "\(path) still contains __CUMULUS_PATH__")
+                #expect(
+                    !contents.contains("__CUMULUS_CHECKOUT__"),
+                    "\(path) still contains __CUMULUS_CHECKOUT__")
                 #expect(!contents.contains("__DATABASE_NAME__"), "\(path) still contains __DATABASE_NAME__")
             }
 
@@ -1401,6 +1406,32 @@ struct NewCommandTests {
                 package.contains(
                     #".package(url: "https://github.com/nwwatson/cumulus.git", branch: "master")"#))
             #expect(!package.contains(".package(name: \"cumulus\", path:"))
+        }
+    }
+
+    /// ADR 0117: `AGENTS.md` sends a coding agent to the guides of the Cumulus
+    /// the app builds with, and `CLAUDE.md` is only the import that makes
+    /// Claude Code read it. `.build/checkouts/cumulus` is where SwiftPM clones
+    /// the git dependency.
+    @Test(
+        "AGENTS.md points at the guides of the app's own Cumulus",
+        arguments: [
+            (CumulusDependency.gitBranch, ".build/checkouts/cumulus/guides/source/"),
+            (.path("../cumulus"), "../cumulus/guides/source/"),
+        ])
+    func agentsFilePointsAtTheGuides(dependency: CumulusDependency, guides: String) throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            _ = try AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: dependency
+            ).generate()
+
+            let agents = try String(
+                contentsOf: destination.appendingPathComponent("AGENTS.md"), encoding: .utf8)
+            #expect(agents.contains("`\(guides)`"))
+            let claude = try String(
+                contentsOf: destination.appendingPathComponent("CLAUDE.md"), encoding: .utf8)
+            #expect(claude == "@AGENTS.md\n")
         }
     }
 
