@@ -122,7 +122,7 @@ struct AttachmentBootTests {
         }
     }
 
-    @Test("the spool and the variant scratch directory are swept at boot for serve, and not for routes")
+    @Test("old files in the spool and the variant scratch directory are swept at boot, for serve only")
     func spoolSweepOnlyForServe() async throws {
         for (arguments, swept) in [
             (["App"], true), (["App", "serve"], true), (["App", "serve", "--port", "8081"], true),
@@ -140,7 +140,17 @@ struct AttachmentBootTests {
                 for name in [stem + ".webp", stem + ".log"] {
                     try Data("left by a crash".utf8).write(to: URL(fileURLWithPath: scratch + name))
                 }
+                // The files of another server at work on the same root.
+                let inFlight = [spool + "uploading", scratch + "building.webp"]
+                for path in inFlight { try Data("x".utf8).write(to: URL(fileURLWithPath: path)) }
+                let crashed = Date().addingTimeInterval(-AttachmentBootHandler.leftoverAge - 60)
+                for path in [spool + "stale", scratch + stem + ".webp", scratch + stem + ".log"] {
+                    try FileManager.default.setAttributes([.modificationDate: crashed], ofItemAtPath: path)
+                }
                 try await app.asyncBoot()
+                for path in inFlight {
+                    #expect(FileManager.default.fileExists(atPath: path), "\(arguments) \(path)")
+                }
                 #expect(FileManager.default.fileExists(atPath: spool + "stale") == !swept, "\(arguments)")
                 for name in [stem + ".webp", stem + ".log"] {
                     #expect(

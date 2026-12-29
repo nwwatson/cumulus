@@ -184,6 +184,68 @@ struct ConnectionPoolTests {
         }
     }
 
+    @Test("an operation that found no connection is tried once more; any other error is not")
+    func retriesOnlyWhatWasNotSent() async throws {
+        try await withDatabase(maxConnections: 1) { db in
+            let notSent = MongoError(.cannotConnect, reason: .noAvailableHosts)
+            var tries = 0
+            let answer = try await db.run { _ in
+                tries += 1
+                if tries == 1 { throw notSent }
+                return "answered"
+            }
+            #expect(answer == "answered")
+            #expect(tries == 2)
+
+            tries = 0
+            await #expect(throws: MongoError.self) {
+                try await db.run { _ in
+                    tries += 1
+                    throw notSent
+                }
+            }
+            #expect(tries == 2)
+
+            // The connection closed with the command under way: a write may
+            // have been stored.
+            tries = 0
+            await #expect(throws: MongoError.self) {
+                try await db.run { _ in
+                    tries += 1
+                    throw MongoError(.queryFailure, reason: .connectionClosed)
+                }
+            }
+            #expect(tries == 1)
+            #expect(db.pool.operationsRunning == [0])
+        }
+    }
+
+    @Test("lookups at the same moment all answer after every connection was lost", .timeLimit(.minutes(1)))
+    func burstAfterALostConnection() async throws {
+        try await withDatabase(maxConnections: 2) { db in
+            try await open(2, on: db)
+            for _ in 0..<3 {
+                for mongo in db.pool.openConnections {
+                    let cluster = try #require(mongo.pool as? MongoCluster)
+                    try await cluster.next(for: .basic).close()
+                    // Until the cluster has noticed, an operation meets the
+                    // closed connection; that error is not retried.
+                    while case .connected = cluster.connectionState { await Task.yield() }
+                }
+                try await withThrowingTaskGroup(of: Void.self) { group in
+                    for _ in 0..<20 {
+                        group.addTask {
+                            _ = try await db.run {
+                                try await $0[Probe.collection].find().limit(1).drain()
+                            }
+                        }
+                    }
+                    try await group.waitForAll()
+                }
+            }
+        }
+    }
+
     @Test("closing closes every connection, and one being opened is not kept")
     func closingClosesAll() async throws {
         try await withDatabase(maxConnections: 3) { db in

@@ -413,6 +413,8 @@ of 0069 (lazy, a CLI child, bounded, coalesced) is unchanged.
   processes on one root: a second server's boot sweep can delete the first
   one's live scratch file; that build fails once (`emptyOutput`, the 500
   page) and the next request rebuilds, as the spool sweep already behaves.
+  *(Closed 2026-12-28: the sweep now leaves files younger than an hour, see
+  0082 decision 11.)*
   The serving guarantee is not affected. `*.tmp.*` files that a build killed
   under the code before this amendment left in a key directory are not
   swept: that code merged on 2026-12-16 with no app deployed on it, such a

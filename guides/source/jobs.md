@@ -396,8 +396,10 @@ let recurring: [Recurring] = [
 
 ## Know how jobs run in production
 
-An app runs up to three jobs at the same time. If your jobs spend most of their
-time waiting for other services, allow more:
+An app runs up to ten jobs at the same time. Most jobs wait for another service,
+such as the one that sends your mail, and a waiting job costs little. If your
+jobs keep the processor busy instead, for example with long calculations, allow
+fewer:
 
 ```swift app/config/configure.swift again
 # import CumulusCore
@@ -409,14 +411,16 @@ time waiting for other services, allow more:
 #     try await app.cumulus.database.connect()
 #     app.cumulus.queue.jobs = [AnnouncePostJob.self]
 #     app.cumulus.queue.recurring = [.everyMinute(PublishDuePostsJob())]
-    app.cumulus.queue.concurrency = 10
+    app.cumulus.queue.concurrency = 2
 #     try app.cumulus.secrets.configure()
 #     try app.cumulus.routes(Routes.self)
 # }
 ```
 
 You can run the app on several servers with one database. Each job goes to one
-of them, and a schedule still starts its job once each time.
+of them, and a schedule still starts its job once each time. Keep the clocks of
+the servers in step, because a server whose clock is a minute ahead can start a
+job that another one is still running.
 
 Jobs share the server with your visitors. Cumulus has no command that runs only
 jobs, so a job that keeps the processor busy for minutes also makes pages

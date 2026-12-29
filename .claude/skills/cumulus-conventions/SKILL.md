@@ -487,7 +487,7 @@ CumulusData re-exports as that one name (ADR 0086). A target that applies the pl
   instant is built from `job.now`. Delivery is **at-least-once**: every job
   must be idempotent. Compare due times against `job.now`, not `Date()`.
   Workers run inside `App serve`; there is no worker command.
-  `app.cumulus.queue.concurrency` (default 3) caps jobs in `perform` at
+  `app.cumulus.queue.concurrency` (default 10) caps jobs in `perform` at
   once, `app.cumulus.queue.pollInterval` (default 1 s) is the idle wait, which
   an enqueue in the same process ends at once. At
   shutdown `perform` is cancelled after 8 s and the job put back without

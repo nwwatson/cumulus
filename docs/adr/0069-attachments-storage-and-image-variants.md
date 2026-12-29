@@ -480,7 +480,8 @@ decision 9's explicit helper is three lines.
 - **Spool cleanup.** The route wrapper removes every spool file the request
   made when the handler returns or throws. A stored upload has already been
   renamed out of `tmp/`. A boot handler empties `tmp/uploads/` (a crash
-  leaves files behind).
+  leaves files behind; since 2026-12-28 only of files older than an hour,
+  ADR 0082 decision 11).
 - **MCP's 16 MiB base64 JSON bodies** (draft 37) are not multipart and
   cannot be spooled by part. The mechanism they fit is the same route-level
   declaration: ADR 0070 decides whether to add a collected-in-memory form
