@@ -92,6 +92,7 @@ app, and Cumulus gains no static-export feature for it.
 
 **Coding agents**
 - [x] A new app has an `AGENTS.md` that points to the guides, tried with four agents ([ADR 0117](../../adr/0117-agents-file-in-new-apps.md))
+- [x] An `else` without its `@` in a template gets an error that says so, found in the agent trial
 
 **Close-out**
 - [ ] M6 demo: cold read-through of Getting Started, recorded in `docs/demos/m6/`

@@ -705,6 +705,67 @@ struct LexerErrorTests {
         #expect(thrown.message == "Unclosed '@fill(head)' block — expected '}'")
     }
 
+    @Test(
+        "an else without its @ is named, whatever its block holds",
+        arguments: [
+            "@if a { x } else { y }",
+            "@if a { x } else{ y }",
+            "@if a { x } else\n{ y }",
+            "@if a { x } else {\n  <p>Don't</p>\n}",
+            "@if a { x } else {\n  <p>never closed</p>",
+        ]
+    )
+    func elseMissingAtSign(source: String) throws {
+        let thrown = try error(source)
+        #expect(
+            thrown
+                == .elseMissingAtSign(
+                    isElseIf: false,
+                    position: SourcePosition(line: 1, column: 13, offset: 12)
+                )
+        )
+        #expect(thrown.message == "'else' is missing its '@' — write '@else'")
+    }
+
+    @Test func elseIfMissingAtSign() throws {
+        let thrown = try error("@if a {\n  x\n}\nelse if b < c {\n  y\n}")
+        #expect(
+            thrown
+                == .elseMissingAtSign(
+                    isElseIf: true,
+                    position: SourcePosition(line: 4, column: 1, offset: 14)
+                )
+        )
+        #expect(thrown.message == "'else if' is missing its '@' — write '@else if'")
+    }
+
+    @Test func elseMissingAtSignAfterAnElseIfArm() throws {
+        #expect(
+            try error("@if a { x } @else if b { y } else { z }")
+                == .elseMissingAtSign(
+                    isElseIf: false,
+                    position: SourcePosition(line: 1, column: 30, offset: 29)
+                )
+        )
+    }
+
+    @Test(
+        "the word else is text where it cannot be a forgotten arm",
+        arguments: [
+            "@if a { x } or else { y }",
+            "@if a { x } else nothing",
+            "@if a { x } elsewhere { y }",
+            "@if a { x } else iffy { y }",
+            "@if a { x } else if you like,\n{ y }",
+            #"@if a { x } { "else" } { y }"#,
+            "@for a in b { x } else { y }",
+            "or else { y }",
+        ]
+    )
+    func elseAsText(source: String) throws {
+        #expect(throws: Never.self) { try Lexer(source: source).tokenize() }
+    }
+
     @Test func unclosedBlockPointsAtWhereItOpened() throws {
         #expect(
             try error("<div>\n@for a in b {\n  <p>x</p>\n")

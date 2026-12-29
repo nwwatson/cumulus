@@ -161,13 +161,49 @@ private struct TemplateScanner {
     }
 
     private mutating func closeBlock() throws(LexError) {
-        guard openBlocks.popLast() != nil else {
+        guard let closed = openBlocks.popLast() else {
             throw LexError.unmatchedClosingBrace(position: cursor.position)
         }
         let position = cursor.position
         flushText()
         cursor.advance()  // '}'
         emit(.blockClose, at: position)
+        switch closed.opener {
+        case .directive(.if), .directive(.else):
+            try rejectElseMissingAtSign()
+        case .directive, .fill:
+            break
+        }
+    }
+
+    /// Refuses `} else {` and `} else if x {`, where the `@` was forgotten.
+    ///
+    /// It is judged here, before the `{` is scanned as an interpolation,
+    /// because the arm's markup is not Swift: an apostrophe or a quote in it
+    /// would fail first, as an unterminated string. An `else` that no `{`
+    /// follows is ordinary text; for `else if` the `{` must be on the same
+    /// line, so prose that merely starts that way is left alone.
+    private func rejectElseMissingAtSign() throws(LexError) {
+        var probe = cursor
+        while probe.peek()?.isWhitespace == true { probe.advance() }
+        let position = probe.position
+        guard probe.match("else") else { return }
+
+        var ahead = 0
+        while probe.peek(ahead)?.isWhitespace == true { ahead += 1 }
+        if probe.peek(ahead) == "{" {
+            throw LexError.elseMissingAtSign(isElseIf: false, position: position)
+        }
+
+        guard ahead > 0 else { return }
+        probe.advance(ahead)
+        guard probe.match("if"), let next = probe.peek(), !Self.isIdentifier(next) else { return }
+        while let character = probe.peek(), !character.isNewline {
+            if character == "{" {
+                throw LexError.elseMissingAtSign(isElseIf: true, position: position)
+            }
+            probe.advance()
+        }
     }
 
     private mutating func scanAtConstruct() throws(LexError) {
