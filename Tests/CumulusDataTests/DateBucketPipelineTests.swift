@@ -75,10 +75,12 @@ struct DateBucketPipelineTests {
     @Test("grouped countDistinct is $match, $group by pair, $ne null on the value, $group with $sum")
     func distinctGrouped() throws {
         let pipeline = try Query<View>().distinctCountPipeline(\.ipHash, groupedBy: \.postID)
+        // A missing group key is null, so it pairs as a stored null does (#753).
+        let key: Document = ["$ifNull": ["$postID", Null()] as Document]
         #expect(
             pipeline == [
                 ["$match": [:] as Document],
-                ["$group": ["_id": ["k": "$postID", "v": "$ipHash"] as Document] as Document],
+                ["$group": ["_id": ["k": key, "v": "$ipHash"] as Document] as Document],
                 ["$match": ["_id.v": ["$ne": Null()] as Document] as Document],
                 ["$group": ["_id": "$_id.k", "count": ["$sum": Int32(1)] as Document] as Document],
             ])

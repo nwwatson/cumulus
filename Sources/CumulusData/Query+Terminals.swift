@@ -219,9 +219,9 @@ extension Query {
     ///     .countDistinct(\.ipHash, groupedBy: \.postID, on: db)  // [ObjectID: Int]
     /// ```
     ///
-    /// The pipeline is `[{$match: filter}, {$group: {_id: {k: "$groupPath",
-    /// v: "$path"}}}, {$match: {"_id.v": {$ne: null}}}, {$group: {_id:
-    /// "$_id.k", count: {$sum: 1}}}]`.
+    /// The pipeline is `[{$match: filter}, {$group: {_id: {k: {$ifNull:
+    /// ["$groupPath", null]}, v: "$path"}}}, {$match: {"_id.v": {$ne:
+    /// null}}}, {$group: {_id: "$_id.k", count: {$sum: 1}}}]`.
     public func countDistinct<V, K: Hashable & Decodable>(
         _ keyPath: KeyPath<M, V>, groupedBy groupKey: KeyPath<M, K>, on db: Database
     ) async throws -> [K: Int] {
@@ -268,9 +268,9 @@ extension Query {
     }
 
     /// The pipeline `countDistinct(_:groupedBy:on:)` sends: `[{$match:
-    /// filter}, {$group: {_id: {k: "$groupPath", v: "$path"}}}, {$match:
-    /// {"_id.v": {$ne: null}}}, {$group: {_id: "$_id.k", count: {$sum:
-    /// 1}}}]`.
+    /// filter}, {$group: {_id: {k: {$ifNull: ["$groupPath", null]}, v:
+    /// "$path"}}}, {$match: {"_id.v": {$ne: null}}}, {$group: {_id:
+    /// "$_id.k", count: {$sum: 1}}}]`.
     package func distinctCountPipeline<V, K>(_ keyPath: KeyPath<M, V>, groupedBy groupKey: KeyPath<M, K>)
         throws -> [Document]
     {
@@ -317,9 +317,12 @@ extension Query {
         ["_id": "$" + path]
     }
 
-    /// `{_id: {k: "$groupPath", v: "$path"}}`: one row per distinct pair.
+    /// `{_id: {k: {$ifNull: ["$groupPath", null]}, v: "$path"}}`: one row per
+    /// distinct pair. A pair leaves out a missing `k`, which would make it
+    /// differ from a pair whose `k` is `null` and count the value twice.
     private func distinctPairGroupStage(_ path: String, groupedBy groupPath: String) -> Document {
-        ["_id": ["k": "$" + groupPath, "v": "$" + path] as Document]
+        let key: Document = ["$ifNull": ["$" + groupPath, Null()] as Document]
+        return ["_id": ["k": key, "v": "$" + path] as Document]
     }
 
     /// `{_id: "$_id.k", count: {$sum: 1}}`: the distinct pairs per group.

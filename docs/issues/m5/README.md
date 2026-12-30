@@ -421,6 +421,7 @@ Already folded into the facts above and into the drafts:
 - [x] #434 (07-design-sanitizer-attachments-and-embeds) — `/design-api` → ADR 0075 accepted
 - [x] #480 (54-odm-date-bucketed-and-distinct-counts) — ADR 0076 accepted; built
 - [x] #500 — ODM docs: state the missing-group-key rule on `countDistinct(_:groupedBy:on:)` (follow-up from #480's review)
+- [x] #753 — ODM: `countDistinct(_:groupedBy:on:)` counts a value twice under `nil` when the group field is missing in one document and `null` in another (found documenting #500)
 - [x] #482 (56-core-off-site-redirect-outcome) — ADR 0077 accepted; built
 - [x] #435 (08-queue-daily-recurring)
 - [x] #481 (55-queue-public-delayed-enqueue) — addendum to ADR 0040 §11; ADR 0080
