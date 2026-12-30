@@ -22,6 +22,11 @@ them, and it is not a first-time reader's opinion.
 | On Ubuntu, `docker compose up` stops with "permission denied" until the user is in the `docker` group. | Both guides say so |
 | The guides asked for 10 GB of disk space. Docker held 12 GB more after two apps were built. | Both guides name the Docker space |
 
+The finished blog with Tailwind after the fix, in a Chrome-based browser on
+2026-12-30:
+
+![A post on the finished blog, with bordered fields, visible buttons and underlined links](finished-blog.jpg)
+
 Three smaller points are not fixed:
 
 - When port 8080 is taken, `cumulus dev` prints a raw `Address already in use`
