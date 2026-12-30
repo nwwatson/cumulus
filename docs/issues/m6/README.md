@@ -6,11 +6,9 @@ Acceptance (PRD §5): a reader on a clean machine follows Getting Started to
 a running blog without help, the site is published, and every guide sample
 builds in `bin/check`.
 
-**Status (2026-12-28): all 25 guides are written and the site is built, but
-it is not published yet.** The unticked boxes below are what is left, and
-all but #703 belong to the launch. The launch steps are in
-[ADR 0113](../../adr/0113-guides-on-github-pages.md), and each one needs the
-owner's approval.
+**Complete (2026-12-30), and epic #560 is closed.** All 25 guides are
+published at <https://www.nickonsoftware.com/cumulus/> since 2026-12-28. What
+the demo did not cover is listed in [its record](../../demos/m6/README.md).
 
 M6 was built while M5 (#22) was still open, and was never expanded into
 issues: each guide was a pull request of its own, ticked off here. Only the
@@ -42,7 +40,7 @@ app, and Cumulus gains no static-export feature for it.
 - [x] Sample compilation in `bin/check` (`bin/guides check`, ADR 0098)
 - [x] Client-side search ([ADR 0110](../../adr/0110-guides-site-design.md))
 - [x] Publishing workflow for GitHub Pages, off until launch ([ADR 0113](../../adr/0113-guides-on-github-pages.md))
-- [ ] Try the site in Safari and Firefox before launch (so far tried in Chrome)
+- [x] Try the site in Safari and Firefox before launch, as well as Chrome (2026-12-28)
 - [x] Publish the site at launch, at <https://www.nickonsoftware.com/cumulus/>, and link it from README.md (the steps are in [ADR 0113](../../adr/0113-guides-on-github-pages.md))
 
 **Guides**
