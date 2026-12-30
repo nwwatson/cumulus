@@ -149,6 +149,29 @@ private final class OneShotServer: @unchecked Sendable {
 
 @Suite("cumulus new")
 struct NewCommandTests {
+    /// Tailwind's reset leaves fields without borders and buttons and links
+    /// looking like text, so a new app puts a plain look back (clean machine
+    /// test, 2026-12-28).
+    @Test("the Tailwind stylesheet gives unstyled elements a look, in the base layer")
+    func tailwindBaseStyles() throws {
+        try Self.withTemporaryDirectory { directory in
+            let destination = directory.appendingPathComponent("hello")
+            _ = try AppGenerator(
+                destination: destination, appName: "hello", cumulusDependency: .path("../cumulus")
+            ).generate()
+            let css = try String(
+                contentsOf: destination.appendingPathComponent("app/assets/tailwind/application.css"),
+                encoding: .utf8)
+            #expect(css.hasPrefix("@import \"tailwindcss\";\n"))
+            // In the base layer, or a Tailwind class on an element would lose.
+            let layer = try #require(css.range(of: "@layer base {"))
+            let rules = css[layer.upperBound...]
+            for selector in ["h1 {", "a {", "ul {", "input:not(", "textarea {", "button,"] {
+                #expect(rules.contains("\n  \(selector)"), "no rule for \(selector)")
+            }
+        }
+    }
+
     @Test("generates the tree")
     func generatesTheTree() throws {
         try Self.withTemporaryDirectory { directory in

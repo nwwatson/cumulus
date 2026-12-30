@@ -75,7 +75,7 @@ app, and Cumulus gains no static-export feature for it.
 **Gaps from the Getting Started dry run (2026-12-26)**
 - [x] [#653](https://github.com/nwwatson/cumulus/issues/653): `g auth` offers no signed-in user on public pages, and reading `Current.user` there stops the whole server
 - [x] [#654](https://github.com/nwwatson/cumulus/issues/654): nothing says how to install the `cumulus` command
-- [ ] [#655](https://github.com/nwwatson/cumulus/issues/655): `docker compose up` fails on a new app while the Cumulus repository is private
+- [x] [#655](https://github.com/nwwatson/cumulus/issues/655): `docker compose up` fails on a new app while the Cumulus repository is private
 - [x] [#656](https://github.com/nwwatson/cumulus/issues/656): clearing a number field in a scaffolded form answers a bare 400, not a 422 with the form
 - [x] [#657](https://github.com/nwwatson/cumulus/issues/657): a scaffolded reference field is a text box prefilled with a random id, and saves an id that matches nothing
 - [x] [#658](https://github.com/nwwatson/cumulus/issues/658): public reading with signed-in writing splits a resource's routes, and `newPath()` then stops the development server
@@ -101,5 +101,11 @@ app, and Cumulus gains no static-export feature for it.
 - [x] An `else` without its `@` in a template gets an error that says so, found in the agent trial
 - [x] The guides site also has each guide as Markdown, listed in `llms.txt` ([ADR 0118](../../adr/0118-guides-as-markdown-for-agents.md))
 
+**Gaps from the clean machine test (2026-12-28)**
+- [x] With Tailwind, a new app's fields, links and buttons looked like plain text: new apps carry base styles
+- [x] The admin page had no link back to the site
+- [x] The guides did not mention the `docker` group on Ubuntu
+- [x] The guides' disk space figure left out Docker
+
 **Close-out**
-- [ ] M6 demo: cold read-through of Getting Started, recorded in `docs/demos/m6/`
+- [x] M6 demo: Getting Started followed on a clean machine, recorded in [`docs/demos/m6/`](../../demos/m6/README.md)

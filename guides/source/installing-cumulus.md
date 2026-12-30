@@ -21,7 +21,8 @@ part for your system and skip the other one. On Ubuntu you need an account that
 can use `sudo`.
 
 You need about 10 GB of free disk space. Swift takes about 4 GB of it, and each
-app you build takes 2 to 3 GB.
+app you build takes 2 to 3 GB. Running an app in Docker, as the last step of
+[Getting Started](getting-started.md) does, needs about 12 GB more.
 
 If you already have Swift 6.2 or later and a running MongoDB, go to [Install the
 cumulus command](#install-the-cumulus-command).
@@ -246,7 +247,9 @@ You can delete the `hello` folder now, or keep it to try things out.
 
 You do not have to install MongoDB on your machine. If you have
 [Docker](https://docs.docker.com/get-started/get-docker/), it can run MongoDB in
-a container:
+a container. On Ubuntu, first [add yourself to the `docker`
+group](https://docs.docker.com/engine/install/linux-postinstall/), or `docker`
+answers "permission denied".
 
 ```bash
 docker run -d --name mongodb -p 127.0.0.1:27017:27017 \
