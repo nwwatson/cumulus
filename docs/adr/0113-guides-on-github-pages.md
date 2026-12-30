@@ -1,10 +1,13 @@
 # 0113 — The guides are published on GitHub Pages, by a workflow that is off until launch
 
 **Status:** accepted · 2026-12-28 · M6, epic #560 · settles 0098 decision 10
-and what 0110 left open
+and what 0110 left open · launched 2026-12-28
 
-The owner chose GitHub Pages on 2026-12-28. No domain of our own is planned, so
-the address is the default one, <https://nwwatson.github.io/cumulus/>.
+The owner chose GitHub Pages on 2026-12-28. The address is
+<https://www.nickonsoftware.com/cumulus/>. This record first gave the default one,
+<https://nwwatson.github.io/cumulus/>. That one redirects, because the owner's
+`nwwatson.github.io` repository has a domain of its own, and GitHub uses it for
+all of the owner's Pages sites.
 
 ## Decisions
 

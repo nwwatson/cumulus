@@ -7,6 +7,8 @@ compiled to Swift, Hotwire, Mongo-backed jobs and caching, mailers, an asset pip
 Personal toolkit, pre-1.0, APIs change without notice. The design center is porting a real
 production Rails app (Prose); nothing lands here that the port doesn't need.
 
+- **Learn it:** [Cumulus Guides](https://www.nickonsoftware.com/cumulus/), starting with
+  [Getting Started](https://www.nickonsoftware.com/cumulus/getting-started.html)
 - **What and why:** [docs/PRD.md](docs/PRD.md)
 - **Decisions:** [docs/adr/](docs/adr/)
 - **Work on Cumulus itself:** `bin/setup`
