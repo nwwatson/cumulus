@@ -15,7 +15,7 @@ on 2026-12-28.
 - `llms.txt`: what Cumulus is, three notes for an agent, and a link to every
   guide's Markdown with its summary, in the groups of the front page.
 
-To use them, give an agent <https://nwwatson.github.io/cumulus/llms.txt>. A
+To use them, give an agent <https://www.nickonsoftware.com/cumulus/llms.txt>. A
 guide's page names its Markdown, and every page names `llms.txt`, in `<link>`
 elements. The front page also has a line with the link, because many tools that
 turn a page into text drop the `<link>` elements.
