@@ -73,7 +73,7 @@ private struct TokenReader {
 
     /// The constructs enclosing the cursor, so a closer that crosses them can
     /// name the construct it violated rather than the one it was written in.
-    private var openBlocks: [(keyword: DirectiveKeyword, position: SourcePosition)] = []
+    private var openBlocks: [(opener: BlockOpener, position: SourcePosition)] = []
     private var openComponents: [(name: String, position: SourcePosition)] = []
 
     private mutating func parseNodes(in context: Context) throws(ParseError) -> [TemplateNode] {
@@ -146,14 +146,12 @@ private struct TokenReader {
                     // The component opened inside the block and is still open
                     // where the block's `}` is written: the `}` is right
                     // there, so the fault is the crossing, not a missing
-                    // brace. With no directive block open, the `}` closes a
-                    // `@fill` the component opened inside
-                    // (`@fill(head) { <Card> }`), and the component is simply
-                    // unclosed.
+                    // brace. `Lexer` refuses a `}` with no open block; a
+                    // hand-built stream that has one gets the simpler error.
                     if let block = openBlocks.last {
                         throw ParseError.componentCrossesBlockClose(
                             name: name,
-                            keyword: block.keyword,
+                            block: block.opener,
                             blockPosition: block.position,
                             position: position
                         )
@@ -178,23 +176,19 @@ private struct TokenReader {
                 // one matches opened outside it. A closer naming no open
                 // component closes nothing, whatever follows — including a
                 // still-open `<Card>`, which is the next compile's fault
-                // under first-error-wins. The `unclosedComponent` fall-through
-                // is reached from a `.fill` context, which pushes no
-                // `openBlocks` entry (`<Card>@fill(head) { </Card> }`): the
-                // component is still open where the fill's body ends. A
-                // `.block`/`.switchBody` context always finds a block, since
-                // `blockBody` pushes `openBlocks` before creating one.
-                if let component = openComponents.last(where: { $0.name == name }) {
-                    if let block = openBlocks.last {
-                        throw ParseError.componentCloseCrossesBlockOpen(
-                            name: component.name,
-                            openPosition: component.position,
-                            keyword: block.keyword,
-                            blockPosition: block.position,
-                            position: token.position
-                        )
-                    }
-                    throw ParseError.unclosedComponent(name: component.name, position: component.position)
+                // under first-error-wins. An open component always comes with
+                // an open block here: this is not `.componentChildren`, and at
+                // the top level no component is open.
+                if let component = openComponents.last(where: { $0.name == name }),
+                    let block = openBlocks.last
+                {
+                    throw ParseError.componentCloseCrossesBlockOpen(
+                        name: component.name,
+                        openPosition: component.position,
+                        block: block.opener,
+                        blockPosition: block.position,
+                        position: token.position
+                    )
                 }
                 throw ParseError.unexpectedComponentClose(name: name, position: token.position)
             case .componentOpen(let name):
@@ -348,9 +342,8 @@ private struct TokenReader {
 
     /// Consumes `{ … }` as the body of `context` — a directive's block, a
     /// `@switch`'s, or a `@fill`'s — and returns it; `unclosed` is the error
-    /// when the stream holds no `{` or no matching `}`. A directive's block
-    /// is pushed onto `openBlocks` so a crossing closer can name it; a
-    /// fill's is not, because `openBlocks` names directives.
+    /// when the stream holds no `{` or no matching `}`. The block is pushed
+    /// onto `openBlocks`, so a component that crosses it can name it.
     private mutating func blockBody(
         opening context: Context,
         unclosed: ParseError
@@ -359,16 +352,18 @@ private struct TokenReader {
         advance()  // '{'
 
         depth += 1
-        let directive: (keyword: DirectiveKeyword, position: SourcePosition)?
+        let block: (opener: BlockOpener, position: SourcePosition)?
         switch context {
         case .block(let keyword, let position), .switchBody(let keyword, let position):
-            directive = (keyword: keyword, position: position)
-        case .topLevel, .componentChildren, .fill:
-            directive = nil
+            block = (opener: .directive(keyword), position: position)
+        case .fill(let name, let position):
+            block = (opener: .fill(name: name), position: position)
+        case .topLevel, .componentChildren:
+            block = nil
         }
-        if let directive { openBlocks.append(directive) }
+        if let block { openBlocks.append(block) }
         let children = try parseNodes(in: context)
-        if directive != nil { openBlocks.removeLast() }
+        if block != nil { openBlocks.removeLast() }
         depth -= 1
 
         guard case .blockClose = current?.kind else { throw unclosed }

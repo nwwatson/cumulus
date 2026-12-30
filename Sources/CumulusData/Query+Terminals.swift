@@ -142,9 +142,9 @@ extension Query {
     /// "$path", unit, timezone: "UTC"}}, count: {$sum: 1}}}, {$match: {_id:
     /// {$ne: null}}}, {$sort: {_id: 1}}]`.
     ///
-    /// `$dateTrunc` needs MongoDB 5.0 or later. A value that is not a date
-    /// stored in the field makes the server fail the query; the driver's error
-    /// is thrown.
+    /// `$dateTrunc` needs MongoDB 5.0 or later. If a document stores something
+    /// other than a date in the field, the server fails the query and the
+    /// driver's error is thrown.
     public func count(groupedBy keyPath: KeyPath<M, Date>, per unit: DateBucketUnit, on db: Database)
         async throws -> DateBucketCounts
     {
@@ -162,9 +162,9 @@ extension Query {
     ///     .count(groupedBy: \.confirmedAt, per: .month, on: db)
     /// ```
     ///
-    /// `$dateTrunc` needs MongoDB 5.0 or later. A value that is not a date
-    /// stored in the field makes the server fail the query; the driver's error
-    /// is thrown.
+    /// `$dateTrunc` needs MongoDB 5.0 or later. If a document stores something
+    /// other than a date in the field, the server fails the query and the
+    /// driver's error is thrown.
     public func count(groupedBy keyPath: KeyPath<M, Date?>, per unit: DateBucketUnit, on db: Database)
         async throws -> DateBucketCounts
     {
@@ -208,6 +208,11 @@ extension Query {
     /// `skip` and `limit` are ignored; a blank text search returns `[:]` and
     /// sends nothing. Rails analogue:
     /// `relation.group(:post_id).distinct.count(:ip_hash)`.
+    ///
+    /// Group on an optional field with an optional `K`: documents whose group
+    /// key is `nil` or missing are counted under a `nil` key. Under a
+    /// non-optional `K`, such a document makes decoding throw, as in
+    /// `count(groupedBy:on:)`, if it holds a value to count.
     ///
     /// ```swift
     /// let viewers = try await PostView.where(\.createdAt >= since)

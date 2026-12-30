@@ -58,24 +58,25 @@ public enum ParseError: TemplateDiagnostic, Equatable, Sendable {
     /// or inside a block whose open components are all named otherwise.
     /// Position: the `</`.
     case unexpectedComponentClose(name: String, position: SourcePosition)
-    /// A component opened inside a directive block and still open where that
-    /// block's `}` is written: the two interleave instead of nesting.
-    /// Position: the component's `<` — the innermost unclosed construct, and
-    /// the line the developer edits; `blockPosition`: the directive's `@`.
+    /// A component opened inside a block — a directive's or a `@fill`'s — and
+    /// still open where that block's `}` is written: the two interleave
+    /// instead of nesting. Position: the component's `<` — the innermost
+    /// unclosed construct, and the line the developer edits; `blockPosition`:
+    /// the block's `@`.
     case componentCrossesBlockClose(
         name: String,
-        keyword: DirectiveKeyword,
+        block: BlockOpener,
         blockPosition: SourcePosition,
         position: SourcePosition
     )
     /// The mirror of `componentCrossesBlockClose`: a closing tag written
-    /// inside a directive block whose component opened outside it. Position:
-    /// the closing tag (as `mismatchedComponentClose` does); `openPosition`:
-    /// the opening tag; `blockPosition`: the directive's `@`.
+    /// inside a block whose component opened outside it. Position: the
+    /// closing tag (as `mismatchedComponentClose` does); `openPosition`: the
+    /// opening tag; `blockPosition`: the block's `@`.
     case componentCloseCrossesBlockOpen(
         name: String,
         openPosition: SourcePosition,
-        keyword: DirectiveKeyword,
+        block: BlockOpener,
         blockPosition: SourcePosition,
         position: SourcePosition
     )
@@ -223,19 +224,19 @@ public enum ParseError: TemplateDiagnostic, Equatable, Sendable {
             return "Unclosed <\(name)> — expected '</\(name)>'"
         case .unexpectedComponentClose(let name, _):
             return "'</\(name)>' closes nothing — no <\(name)> is open"
-        case .componentCrossesBlockClose(let name, let keyword, let blockPosition, _):
+        case .componentCrossesBlockClose(let name, let block, let blockPosition, _):
             return
-                "<\(name)> is still open where the '@\(keyword.rawValue)' block opened at "
+                "<\(name)> is still open where the '\(block.syntax)' block opened at "
                 + "\(blockPosition) closes — a component must open and close inside one block"
         case .componentCloseCrossesBlockOpen(
             let name,
             let openPosition,
-            let keyword,
+            let block,
             let blockPosition,
             _
         ):
             return
-                "'</\(name)>' is inside the '@\(keyword.rawValue)' block opened at "
+                "'</\(name)>' is inside the '\(block.syntax)' block opened at "
                 + "\(blockPosition), but its <\(name)> opened at \(openPosition), outside it — "
                 + "a component must open and close inside one block"
         case .unclosedDirectiveBlock(let keyword, _):

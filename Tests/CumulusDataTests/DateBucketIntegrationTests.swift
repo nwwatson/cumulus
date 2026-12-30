@@ -176,6 +176,19 @@ struct DateBucketIntegrationTests {
         }
     }
 
+    @Test("grouped countDistinct: a missing group key is a nil key, or throws under a non-optional key")
+    func distinctGroupedWithoutAGroupKey() async throws {
+        try await withViews { db async throws in
+            // Neither `postID` nor `confirmedAt`, but a value to count.
+            _ = try await db.mongo[View.collection].insert(["_id": ObjectID(), "ipHash": "c"])
+            let query = View.where(\.ipHash == "c")
+            #expect(try await query.countDistinct(\.ipHash, groupedBy: \.confirmedAt, on: db) == [nil: 1])
+            await #expect(throws: (any Error).self) {
+                try await query.countDistinct(\.ipHash, groupedBy: \.postID, on: db)
+            }
+        }
+    }
+
     @Test("a blank text search sends nothing")
     func blankSearchIssuesNoCommand() async throws {
         try await withApp { app in
