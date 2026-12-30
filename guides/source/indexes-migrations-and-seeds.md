@@ -7,9 +7,9 @@ with example data.
 After reading this guide, you will know:
 
 - which queries need an index, and how to declare one
-- what `cumulus db prepare` changes, and what it leaves alone
+- what `cumulus db prepare` does to indexes, and what it leaves alone
 - how to make sure that no two documents have the same value
-- how to change stored documents without breaking the app that is running
+- how to change stored documents with a migration, and deploy the change
 - how to write example data that you can load again and again
 
 ## Before you start
@@ -343,155 +343,20 @@ creates the new one and reports the old one, which you drop with `--prune`.
 
 ## Change documents that are already stored
 
-Many changes to a model need no migration. MongoDB does not keep a list of
+Many changes to a model need nothing more. MongoDB does not keep a list of
 fields, so there is no table to alter, and [Models
 basics](models-basics.md#change-a-model-that-has-data) shows which changes are
 safe by themselves.
 
 Sometimes the stored documents must change too. Say that posts get a slug, the
 readable part of an address such as `/posts/hello-a4e8f1`. New posts can get one
-when they are created, but those in the database have none.
+when they are created, but those in the database have none. A **migration** gives
+them one.
 
-Cumulus has no migration files and does not record which changes have run. You
-write a command of your own and run it once.
+### Change the model
 
-### Add the field as an optional
-
-Older posts do not have the field, so it must be optional for now:
-
-```swift app/models/Post.swift again
-# import CumulusData
-# import Foundation
-#
-@Model("posts")
-struct Post: Equatable {
-#     enum Status: String, Codable, Sendable {
-#         case draft, published
-#     }
-#
-#     var id: ObjectID
-#     var title: String
-    // …
-    var slug: String?
-#     var body: String
-#     var status: Status = .draft
-#     var publishedAt: Date?
-#     var createdAt: Date
-#     var updatedAt: Date
-#
-#     static var indexes: [Index<Post>] {
-#         [Index(\.status, \.publishedAt)]
-#     }
-
-    mutating func beforeCreate(_ write: WriteContext) async throws {
-        slug = slug ?? Post.slug(for: title, id: id)
-    }
-}
-```
-
-`beforeCreate` runs when a new post is created, just before it is stored. The
-slug is made in `app/models/Post+Slug.swift`, from the title and the end of the
-id, so two posts with the same title get different ones:
-
-```swift app/models/Post+Slug.swift
-import CumulusData
-
-extension Post {
-    static func slug(for title: String, id: ObjectID) -> String {
-        let words = title.lowercased().split { !$0.isLetter && !$0.isNumber }
-        let ending = id.hexString.suffix(6)
-        return (words + [ending]).joined(separator: "-")
-    }
-}
-```
-
-### Write the command
-
-The command goes through the posts without a slug and gives each one its own.
-Put it in `app/commands/AddSlugs.swift`:
-
-```swift app/commands/AddSlugs.swift
-import CumulusCore
-import CumulusData
-import Vapor
-
-struct AddSlugs: AsyncCommand {
-    struct Signature: CommandSignature {}
-
-    let help = "Give a slug to each post that has none."
-
-    func run(using context: CommandContext, signature: Signature) async throws {
-        guard let db = context.application.cumulus.database.current else { return }
-        var changed = 0
-        for try await post in Post.where(\.slug == nil).each(on: db) {
-            let slug = Post.slug(for: post.title, id: post.id)
-            changed += try await Post.where(\.id == post.id, \.slug == nil)
-                .updateAll(.set(\.slug, to: slug), on: db)
-        }
-        context.console.print("Added \(changed) slugs.")
-    }
-}
-```
-
-- **It can run twice.** It looks only for posts without a slug, so if it stops
-  halfway, you run it again and it continues.
-- **It changes one field.** `updateAll` writes the slug and leaves the rest of
-  the document alone. `save` would write the whole post, and could undo what
-  someone else changed in the meantime.
-- **It runs no validations or callbacks,** and `updatedAt` stays as it was. For
-  a change like this, that is what you want.
-- **It does not load all posts at once.** `each` reads 1,000 at a time.
-
-When every document gets the same value, you do not need the loop. One
-`updateAll` does it, as in [Models basics](models-basics.md#add-a-field).
-
-Give the command a name in `app/config/configure.swift`:
-
-```swift app/config/configure.swift again
-# import CumulusCore
-# import CumulusData
-# import Vapor
-#
-# func configure(_ app: Application) async throws {
-#     try await app.cumulus.database.connect()
-#     app.cumulus.models = [Post.self, Tag.self]
-    app.asyncCommands.use(AddSlugs(), as: "add-slugs")
-# }
-```
-
-Now run it on your machine:
-
-```bash
-swift run App add-slugs
-```
-
-```text
-Added 12 slugs.
-```
-
-> **Coming from Rails:** this takes the place of a data migration, or of a Rake
-> task that fills in a new column. There is no `schema_migrations` table, so
-> nothing stops you from running it twice. Write it so that this does no harm.
-
-### Run it in production
-
-Back up the database, and try the command on a copy of it first. Then:
-
-1. Deploy this version of the app. New posts get a slug from now on.
-2. Wait until the old version has stopped. It does not know the field, so it
-   creates posts without a slug, and removes the slug of a post that it saves.
-3. Run the command. In the containers from Getting Started, that is:
-
-```bash
-docker compose run --rm app ./App add-slugs
-```
-
-Run it a second time. When it says `Added 0 slugs.`, every post has one.
-
-## Make the new field required
-
-Now that every post has a slug, a second deploy can rely on it. Remove the `?`
-and add the unique index:
+Write the model as the app needs it from now on. Every post has a slug, and no
+two are the same:
 
 ```swift app/models/Post.swift again
 # import CumulusData
@@ -521,18 +386,79 @@ struct Post: Equatable {
     }
 
     mutating func beforeCreate(_ write: WriteContext) async throws {
-        if slug.isEmpty { slug = Post.slug(for: title, id: id) }
+        if slug.isEmpty { slug = makeSlug(title: title, id: id) }
     }
 }
 ```
 
-`Post.where(\.slug == nil)` no longer compiles, because a slug is never `nil`
-now. Delete the command and its line in `configure.swift`. It has done its work,
-and git remembers it.
+`beforeCreate` runs when a new post is created, just before it is stored. The
+slug is made from the title and the end of the id, so two posts with the same
+title get different ones:
 
-```swift app/commands/AddSlugs.swift again
-# // Deleted: it has run.
+```swift app/models/MakeSlug.swift
+import CumulusData
+
+func makeSlug(title: String, id: ObjectID) -> String {
+    let words = title.lowercased().split { !$0.isLetter && !$0.isNumber }
+    let ending = id.hexString.suffix(6)
+    return (words + [ending]).joined(separator: "-")
+}
 ```
+
+> **Warning:** a post without a slug cannot be read by this version of the app,
+> and every page that lists it fails. The migration has to run first.
+
+### Write the migration
+
+```bash
+cumulus g migration AddSlugs
+```
+
+This writes `app/migrations/AddSlugs.swift`, with an example in comments. Fill it
+in:
+
+```swift app/migrations/AddSlugs.swift
+import CumulusData
+
+struct AddSlugs: Migration {
+    @Model("posts")
+    struct Post {
+        var id: ObjectID
+        var title: String
+        var slug: String?
+    }
+
+    func run(on db: Database) async throws {
+        for try await post in Post.where(\.slug == nil).each(on: db) {
+            let slug = makeSlug(title: post.title, id: post.id)
+            try await Post.where(\.id == post.id, \.slug == nil)
+                .updateAll(.set(\.slug, to: slug), on: db)
+        }
+    }
+}
+```
+
+- **It has its own `Post`,** with only the fields it needs, as the older posts
+  store them: the slug is optional here. Your model in `app/models` can change
+  again later, and the migration still compiles.
+- **It can start twice.** It looks only for posts without a slug. If it stops
+  halfway, the next run continues.
+- **It changes one field.** `updateAll` writes the slug and leaves the rest of
+  the document alone. It runs no validations or callbacks, and `updatedAt` stays
+  as it was.
+- **It does not load all posts at once.** `each` reads 1,000 at a time.
+
+When every document gets the same value, you do not need the loop. One
+`updateAll` does it.
+
+> **Warning:** do not use `save` in a migration. It replaces the whole document,
+> so it would delete every field that the small `Post` leaves out. Cumulus stops
+> the migration with an error instead, before it saves anything.
+
+### Run it
+
+List the migration in `app/config/configure.swift`. Do this after you have
+written it, because each one runs only once:
 
 ```swift app/config/configure.swift again
 # import CumulusCore
@@ -542,16 +468,83 @@ and git remembers it.
 # func configure(_ app: Application) async throws {
 #     try await app.cumulus.database.connect()
 #     app.cumulus.models = [Post.self, Tag.self]
+    app.cumulus.migrations = [AddSlugs.self]
 #     app.cumulus.seeds = seeds
 # }
 ```
 
-> **Warning:** do not make both changes in one deploy. A post without a slug
-> cannot be read by the second version, and every page that lists it fails.
+They run in the order of this list, so add the next one at the end. Then prepare
+the database:
 
-The same two deploys work for other changes: first a version that can read the
-old documents and the new ones, then the command, then a version that needs the
-new ones.
+```bash
+cumulus db prepare
+```
+
+```text
+migrating  AddSlugs
+migrated   AddSlugs (0.1 s)
+ran 1 migration
+create     posts.slug_1  { slug: 1 } unique
+created 1 index
+```
+
+The migration runs before the indexes are created, because MongoDB cannot create
+the unique one while posts have no slug. Cumulus records in the database that
+`AddSlugs` has finished. Run the command again, and it says `nothing to do`.
+
+In development, the server logs a warning at start while a migration is waiting.
+`cumulus db prepare --check` lists the ones that are.
+
+> **Coming from Rails:** this is a file in `db/migrate`, and
+> `cumulus_migrations` in the database is `schema_migrations`. It changes only
+> documents, because the indexes are in the model. There is no `down`: to undo a
+> change, write another migration or restore a backup.
+
+### When a migration fails
+
+The command prints the error and stops with status 1. No later migration runs, and
+no index is created. In the containers, the server does not start.
+
+What the migration wrote before the error stays. Correct the cause and run
+the command again. It starts the same migration from its beginning, which is why
+it must be able to start twice.
+
+If two containers start at the same time, one runs the migration and the other
+waits for it. If the first one is killed, the other takes over after a minute at
+most.
+
+### Deploy it
+
+Back up the database, and try the migration on a copy of it first. Then deploy as
+always. The containers from [Getting
+Started](getting-started.md#run-it-in-containers) run `db prepare` before the
+server, so the posts have their slugs when the new version starts.
+
+**If your old version keeps running while the new one starts,** as on some
+hosting services, use two deploys. The old version does not know the field, so it
+creates posts without a slug, and removes the slug of a post that it saves.
+
+1. First deploy the field as an optional, `var slug: String?`, with the
+   `beforeCreate` that fills it, and without the index.
+2. Then deploy the migration, the required field and the index.
+
+**If the migration takes minutes,** the site is down for as long, because the
+server waits for it. Use the same two deploys. Build the second version, and run
+its migration while the first one still answers. Then start it. `db migrate` runs
+the migrations and creates no index:
+
+```bash
+docker compose run --rm app ./App db migrate
+```
+
+### Delete an old migration
+
+A new database is empty and needs no old migrations. When every database has run
+one, delete its file and its line in `configure.swift`. Check each database first
+with `db migrate --check`, because nothing tells you later that one missed it.
+
+> **Note:** a migration is recorded by the name of its type. If you rename it, it
+> runs again, unless you add `static let name = "AddSlugs"` with the old name.
 
 ## Fill the database with example data
 
@@ -632,8 +625,8 @@ cumulus db seed
 
 Seeds are example data, so `cumulus db seed` refuses to run in production. The
 containers never run it. If the real site needs some documents from the start,
-such as a fixed list of tags, write a command for them as you did for the slugs.
-`firstOrInsert` works there too.
+such as a fixed list of tags, write them in a migration. `firstOrInsert` works
+there too.
 
 `bin/setup`, which a developer runs once after cloning the app, prepares the
 database and then runs the seeds.

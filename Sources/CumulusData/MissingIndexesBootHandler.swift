@@ -3,7 +3,7 @@ import Vapor
 
 /// Warns, when `App serve` starts in development, that declared indexes are
 /// missing from the database, so a `unique` declaration is not enforced yet
-/// (#663). Installed by `app.cumulus.database.connect(…)`.
+/// (#663), or that migrations are pending (ADR 0119). Installed by `app.cumulus.database.connect(…)`.
 ///
 /// Rails analogue: `ActiveRecord::PendingMigrationError`, which stops every
 /// development request. This only logs: an app works without its indexes,
@@ -26,10 +26,19 @@ struct MissingIndexesBootHandler: LifecycleHandler {
             let report = try await IndexPreparer.prepare(
                 models: models, on: db, options: IndexPrepareOptions(check: true))
             if let line = Self.warning(for: report) { application.logger.warning("\(line)") }
+            let pending = try await MigrationRunner(db: db).pending(application.cumulus.migrations)
+            if let line = Self.warning(forPending: pending) { application.logger.warning("\(line)") }
         } catch {
             // The check is a courtesy; it never stops the server.
             application.logger.debug("could not check for missing indexes: \(error)")
         }
+    }
+
+    /// The line to log for pending migrations (ADR 0119 §5), or `nil`.
+    static func warning(forPending pending: [any Migration.Type]) -> String? {
+        guard !pending.isEmpty else { return nil }
+        let names = pending.map { $0.name }.joined(separator: ", ")
+        return "\(MigrationRunner.count(pending.count)) pending (\(names)); run `cumulus db prepare`"
     }
 
     /// The line to log for a `--check` report, or `nil` when plain `db

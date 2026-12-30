@@ -100,7 +100,13 @@ extension Model {
     ///   compound key (code 11000); ``ModelNotFound`` when no document has
     ///   this `_id`; whatever a hook or a custom rule throws, unchanged.
     ///   Nothing is written when any of these throws.
+    ///
+    /// Inside a running ``Migration`` it throws ``SaveInMigration`` before
+    /// anything else, whatever the model (ADR 0119 §2).
     public mutating func save(on db: Database) async throws {
+        if let migration = db.migration {
+            throw SaveInMigration(model: "\(Self.self)", migration: migration)
+        }
         let write = WriteContext(db: db, operation: .update, now: db.clock().snappedToBSONMillisecond)
         // ADR 0026 §1 steps 1 to 3, on `self` (an update has no step 4):
         // what the hooks change stays on the value (ADR 0026 §2).

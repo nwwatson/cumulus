@@ -558,14 +558,21 @@ it, and they read as `nil` or the default. You do not have to change them.
 A default applies when a document is read, and MongoDB does not know about it.
 So `Post.where(\.featured == false)` does not find a post that was saved before
 you added `featured`. `Post.where(\.featured != true)` finds it. To make both
-work, write the default into the older documents once:
+work, write the default into the older documents once, with a
+[migration](indexes-migrations-and-seeds.md#change-documents-that-are-already-stored):
 
-```swift app/models/Post+Featured.swift
+```swift app/migrations/FillInFeatured.swift
 import CumulusData
 
-extension Post {
-    static func fillInFeatured(on db: Database) async throws {
-        try await Post.where(\.featured != true).updateAll(.set(\.featured, to: false), on: db)
+struct FillInFeatured: Migration {
+    @Model("posts")
+    struct Post {
+        var id: ObjectID
+        var featured: Bool?
+    }
+
+    func run(on db: Database) async throws {
+        try await Post.where(\.featured == nil).updateAll(.set(\.featured, to: false), on: db)
     }
 }
 ```
@@ -579,20 +586,37 @@ next time each post is saved.
 ### Rename a field
 
 To Cumulus, a new name is a new field. The old values are still stored under the
-old name, and saving a post deletes its old value. Cumulus has no command for
-this, so rename the field in the database as well, with MongoDB's own shell,
-`mongosh`:
+old name, and saving a post deletes its old value. So rename the field in the
+documents as well, with a migration that knows both names:
 
-```bash
-mongosh blog_development --eval 'db.posts.updateMany({}, {$rename: {subtitle: "summary"}})'
+```swift app/migrations/RenameSubtitle.swift
+import CumulusData
+
+struct RenameSubtitle: Migration {
+    @Model("posts")
+    struct Post {
+        var id: ObjectID
+        var subtitle: String?
+        var summary: String?
+    }
+
+    func run(on db: Database) async throws {
+        for try await post in Post.where(\.subtitle != nil).each(on: db) {
+            try await Post.where(\.id == post.id)
+                .updateAll(.set(\.summary, to: post.subtitle), .set(\.subtitle, to: nil), on: db)
+        }
+    }
+}
 ```
 
-> **Warning:** back up the database first, and stop the app while you rename a
-> field. A post that is saved between the two steps loses the value.
+> **Warning:** back up the database first, and stop the old version of the app
+> before the migration runs. The old version does not know the new name, so a
+> post that it saves afterwards loses the value.
 
 The same care applies when you change a field's type or remove a case from an
 enum. A document that holds the old kind of value can no longer be read, so
-change the documents before you start the new version of the app.
+change the documents in a migration, which runs before the new version of the app
+starts.
 
 ## What's next
 

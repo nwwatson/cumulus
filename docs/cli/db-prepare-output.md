@@ -1,5 +1,9 @@
 # `db prepare` output contract
 
+`App db prepare` runs the pending migrations and then creates indexes. The
+[Migrations](#migrations) section has the lines of the first part, which `App db
+migrate` prints too; the rest of this file is about the second.
+
 `App db prepare` (and `cumulus db prepare`, which builds the app and runs
 it) prints one line per index it creates, drops, or notices, then a summary,
 to **stdout**, and exits with a status a deploy gate can read (#106, ADR
@@ -27,7 +31,36 @@ reported `undeclared` and dropped by `--prune`.
 with the app's status; the `swift build` it runs first writes to the same
 stream, so a reader must not assume the lines below are the only ones.
 
+## Migrations
+
+`app.cumulus.migrations` (#703, ADR 0119). `db prepare` runs what is pending
+before it reads an index, unless two models' declarations conflict: then nothing
+is written, and no migration runs. An app with nothing pending gets none of
+these lines from `db prepare`. The lines are written as they happen by
+`MigrationRunner` (`Sources/CumulusData/MigrationRunner.swift`) and pinned by
+`Tests/CumulusDataTests/MigrationTests.swift`.
+
+| Line | When |
+| --- | --- |
+| `migrating  AddSlugs` | A migration starts. |
+| `migrated   AddSlugs (0.4 s)` | It finished and was recorded. |
+| `waiting    AddSlugs is running in another process` | Another runner holds it. Printed once; the command goes on when it has finished, or runs it when that runner's claim has run out (60 seconds without a renewal). |
+| `lost       AddSlugs was taken over by another process` | This runner could not renew its claim, so it cancelled the migration. It then waits, as above. |
+| `ran 2 migrations` / `another process ran them` | All have finished. The second line when this run had none left to do. |
+| `error      AddSlugs  <error>`, then `stopped at the error; what AddSlugs wrote before it stays, and the next run starts AddSlugs again` | It threw. No later migration runs, no index is touched, exit 1. |
+| `would migrate AddSlugs`, then `--check: 1 migration pending` | `--check`, one line for each. Nothing is written, exit 1. |
+| `no migrations registered in app.cumulus.migrations` | `db migrate` only. Exit 0. |
+| `nothing to do` | `db migrate` only: every one has finished. Exit 0. `db prepare` prints its own `nothing to do` only when no migration was pending either. |
+
+`db migrate` takes `--check` and touches no index.
+
 ## The warning at development start
+
+One line names the missing indexes, below, and one the pending migrations:
+
+```
+[ WARNING ] 1 migration pending (AddSlugs); run `cumulus db prepare`
+```
 
 `App serve` in the development environment runs the `--check` comparison
 once and logs one warning when plain `db prepare` would create something
@@ -46,14 +79,14 @@ a check that fails never stops the server. Pinned by
 
 | Flag | Effect |
 | --- | --- |
-| *(none)* | Create every declared index the database lacks. Never drops anything. |
+| *(none)* | Run the pending migrations, then create every declared index the database lacks. Never drops an index. |
 | `--check` | Plan and report only; write nothing (not even the collection). |
 | `--prune` | Also drop live indexes no registered model declares. Run it by hand, only after every instance of the previous app version is fully drained — a running old version may still be using the index. |
 | `--force` | Resolve each conflict by replacing the live index with the declared one (see [How `--force` replaces an index](#how---force-replaces-an-index)). **Data-affecting**: queries can lose the index during the swap. A declared index that is neither sparse nor text is first built under a temporary name, so a rebuild the data refuses stops before any conflicting index is dropped, and a unique one is enforced throughout the swap; a sparse or text index is dropped first and is not enforced between its drop and its create. Does not resolve a declaration conflict. |
 
 Both generated startup paths (`bin/setup` and the container entrypoint,
 #119) run plain `db prepare` only, so two app versions can share a database
-during a deploy. `NewCommandTests` "generated files never pass --prune or
+during a deploy, as far as the migrations allow it. `NewCommandTests` "generated files never pass --prune or
 --force" scans every generated file for both flags, except the README's
 "When `db prepare` fails at start" section, which names `--force` for an
 operator to run by hand.

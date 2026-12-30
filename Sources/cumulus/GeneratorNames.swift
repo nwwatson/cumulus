@@ -111,6 +111,8 @@ struct GeneratorNames: Equatable {
         "RequestLocal", "ValidationErrors", "Codable", "CustomStringConvertible",
         // What `g job` and `g mailer` write.
         "Job", "JobContext", "Mail", "EmailAddress",
+        // What `g migration` writes.
+        "Migration",
     ]
 
     /// Refuses `type` when it is reserved or is the namespace's own type.
@@ -231,6 +233,14 @@ struct GeneratorNames: Equatable {
         guard let first = name.first, first.isASCII, first.isLetter, name.allSatisfy(isIdentifierCharacter)
         else { throw .invalidName(name) }
         return name.split(separator: "_").map { upperFirst(String($0)) }.joined()
+    }
+
+    /// The type for a migration `name`: `AddSlugs`, from itself or from
+    /// `add_slugs`. A type the generated code spells is refused.
+    static func migrationType(_ name: String) throws(GeneratorNameError) -> String {
+        let type = try typeName(name)
+        try checkType(type, namespace: nil)
+        return type
     }
 
     /// The type for a job or mailer `name` with `suffix` (`Job`, `Mailer`):

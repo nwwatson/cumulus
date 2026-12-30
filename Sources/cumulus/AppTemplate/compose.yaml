@@ -60,7 +60,7 @@ services:
       # Above the 10-second connect bound of a /up ping with MongoDB unroutable.
       timeout: 15s
       retries: 3
-      # The budget for `db prepare`; the first passing probe ends it.
+      # The budget for `db prepare`, migrations included; the first passing probe ends it.
       start_period: 10m
   mongo:
     image: mongo:8

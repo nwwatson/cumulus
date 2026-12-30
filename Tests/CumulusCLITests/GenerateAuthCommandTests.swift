@@ -62,7 +62,7 @@ struct GenerateAuthCommandTests {
 
     @Test(
         "a name that is no generator is an error listing the generators",
-        arguments: ["migration", "modle"])
+        arguments: ["helper", "modle"])
     func unknownGenerator(name: String) {
         do {
             _ = try CumulusCLI.parseAsRoot(["g", name, "AddIndex"])
@@ -73,12 +73,12 @@ struct GenerateAuthCommandTests {
             #expect(
                 message.contains(
                     "there is no '\(name)' generator; the generators are auth, model, controller, scaffold, "
-                        + "job, mailer"), "\(message)")
+                        + "job, mailer, migration"), "\(message)")
             #expect(!message.contains("unknown"), "\(message)")
         }
     }
 
-    @Test("a bare `cumulus g` prints the generator help without the hidden default or a migration generator")
+    @Test("a bare `cumulus g` prints the generator help without the hidden default")
     func bareGeneratePrintsTheGeneratorHelp() {
         do {
             _ = try CumulusCLI.parseAsRoot(["g"])
@@ -87,11 +87,10 @@ struct GenerateAuthCommandTests {
             #expect(CumulusCLI.exitCode(for: error) == .success)
             let message = CumulusCLI.fullMessage(for: error)
             #expect(message.contains("USAGE: cumulus generate <subcommand>"), "\(message)")
-            for generator in ["auth", "model", "controller", "scaffold"] {
+            for generator in ["auth", "model", "controller", "scaffold", "migration"] {
                 #expect(message.contains(generator), "\(message)")
             }
             #expect(!message.contains("unknown"), "\(message)")
-            #expect(!message.contains("migration"), "\(message)")
         }
     }
 

@@ -59,11 +59,10 @@ esac
 echo "== Running the verification gate =="
 bin/check
 
-# Plain `db prepare`, no flags: it only adds indexes, so it is safe while two
-# app versions share the database during a deploy. Dropping indexes is a
-# hand-run step after the old version is drained (`db prepare --help`).
+# Plain `db prepare`, no flags: it runs pending migrations and only adds
+# indexes. Dropping indexes is a hand-run step after the old version is drained (`db prepare --help`).
 # bin/check above already needed MongoDB, so it is reachable here.
-echo "== Preparing the database (indexes) =="
+echo "== Preparing the database (migrations, indexes) =="
 swift run App db prepare
 
 # Rails' bin/setup runs db:prepare, which seeds a new database. Seeds are

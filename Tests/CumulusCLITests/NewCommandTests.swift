@@ -514,7 +514,7 @@ struct NewCommandTests {
             {
                 #expect(line.count <= 78, "over 78 columns: \(line)")
             }
-            #expect(readme.contains("never drops anything"))
+            #expect(readme.contains("never drops an index"))
         }
     }
 
