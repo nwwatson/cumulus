@@ -1,0 +1,3 @@
+diagnostic-component-crosses-fill.html:3:1: error: <Card> is still open where the '@fill(head)' block opened at 2:1 closes — a component must open and close inside one block
+    3 | <Card>
+      | ^

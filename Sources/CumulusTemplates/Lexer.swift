@@ -154,12 +154,6 @@ private struct TemplateScanner {
     /// to its `@if` is the parser's job (#3), not this stack's.
     private var openBlocks: [(opener: BlockOpener, position: SourcePosition)] = []
 
-    /// What opened a block, so an unclosed one is reported by its own name.
-    private enum BlockOpener {
-        case directive(DirectiveKeyword)
-        case fill(name: String)
-    }
-
     private mutating func closeBlock() throws(LexError) {
         guard let closed = openBlocks.popLast() else {
             throw LexError.unmatchedClosingBrace(position: cursor.position)
