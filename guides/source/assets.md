@@ -123,8 +123,13 @@ While `cumulus dev` runs, it also runs Tailwind, which writes
 layout of a new app links to it. Git ignores it, because it is made again each
 time.
 
-Your own Tailwind settings, such as a color, go in
-`app/assets/tailwind/application.css`, after the line that is there:
+Tailwind removes the browser's own look, so a heading without classes is plain
+text. `app/assets/tailwind/application.css` gives headings, links, lists, form
+fields and buttons simple styles to start with. A Tailwind class on an element
+wins over them, and you can change or delete them.
+
+Your own Tailwind settings, such as a color, go in the same file, after its
+first line:
 
 ```css
 @import "tailwindcss";

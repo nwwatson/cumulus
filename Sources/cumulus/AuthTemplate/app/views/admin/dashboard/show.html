@@ -2,6 +2,7 @@
 @layout(Layouts.Auth(title: "Admin"))
 <h1>Admin</h1>
 <p>Signed in as { user.displayName }</p>
+<a href="/">Back to the site</a>
 <form id="sign_out_form" action={ Routes.adminSession.path() } method="post">
   { context.csrfTokenField }
   <input type="hidden" name="_method" value="delete">

@@ -229,7 +229,9 @@ Tailwind is optional. When `app/assets/tailwind/application.css` exists,
 `cumulus dev` also runs the Tailwind standalone CLI in watch mode, writing
 `app/assets/builds/tailwind.css`, which development serves at
 `/assets/tailwind.css` (the layout links it with
-`context.assetPath("tailwind.css")`). It uses `bin/tailwindcss` if present,
+`context.assetPath("tailwind.css")`). The file also gives headings, links,
+lists, form fields and buttons plain styles, because Tailwind removes the
+browser's own; change or delete them. It uses `bin/tailwindcss` if present,
 else `tailwindcss` on `PATH`. The stylesheet needs Tailwind 4 or later: with
 no binary, or an older one, it prints one line and carries on unstyled.
 Download the standalone binary for your platform from

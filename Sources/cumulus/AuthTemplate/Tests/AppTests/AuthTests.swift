@@ -51,6 +51,7 @@ struct AuthTests {
             let admin = try await get(app, "/admin", &browser)
             #expect(admin.status == .ok)
             #expect(admin.body.contains("Welcome! Your admin account has been created."))
+            #expect(admin.body.contains(#"<a href="/">Back to the site</a>"#))
             #expect(admin.body.contains("Ada Lovelace"))
         }
     }

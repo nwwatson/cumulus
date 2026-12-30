@@ -25,7 +25,9 @@ Install these first:
 - [MongoDB](https://www.mongodb.com/docs/manual/installation/), the database
   that stores the blog. It has to be running on your machine.
 - [Docker](https://docs.docker.com/get-started/get-docker/), for the last step
-  only.
+  only. It needs about 12 GB of free disk space. On Ubuntu, also [add yourself to
+  the `docker` group](https://docs.docker.com/engine/install/linux-postinstall/),
+  or the last step stops with "permission denied".
 
 Then install the `cumulus` command:
 
@@ -77,8 +79,10 @@ You will work in these folders:
 - `app/views` holds the HTML templates.
 - `Tests` holds the tests.
 
-> **Note:** pages have no styling unless you add Tailwind 4, a tool that writes
-> CSS. This guide works without it. The app's `README.md` says how to add it.
+> **Note:** your pages have the browser's own look unless you add Tailwind 4, a
+> tool that writes CSS. This guide works without it. In containers, the last
+> step, the pages always have the plain Tailwind styles that come with the app.
+> [Installing Cumulus](installing-cumulus.md#add-tailwind) says how to add it.
 
 ## Change the first page
 
@@ -1353,8 +1357,9 @@ and the delete button only to a signed-in user:
 ```
 
 Open the blog and choose "Sign in". There are no users yet, so you are asked to
-create the first one. Write a post, and its page shows your name. Then sign out:
-you can read the post and comment on it, and the other links are gone.
+create the first one. You then see the admin page. Choose "Back to the site",
+then "Posts", and write a post. Its page shows your name. Then sign out: you can
+read the post and comment on it, and the other links are gone.
 
 > **Note:** there is no page for adding more users, and every signed-in user can
 > edit every post. `User` has a `role` you can check in your own code.
