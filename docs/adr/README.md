@@ -120,3 +120,4 @@ sessions append here before implementation begins.
 - [0116 — Sign-in is limited by default, and passwords are hashed on threads of their own](0116-sign-in-limit-and-password-threads.md)
 - [0117 — A new app has an `AGENTS.md` that sends coding agents to the guides on disk](0117-agents-file-in-new-apps.md)
 - [0118 — The guides site also has each guide as Markdown, and an `llms.txt` that lists them](0118-guides-as-markdown-for-agents.md)
+- [0119 — Data migrations: Swift types in a list, each finished once per database, run by `db prepare` before the indexes (proposed)](0119-data-migrations.md)

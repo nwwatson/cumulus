@@ -94,7 +94,7 @@ app, and Cumulus gains no static-export feature for it.
 - [x] [#697](https://github.com/nwwatson/cumulus/issues/697): other mistakes in a query or a write still stop the server ([ADR 0112](../../adr/0112-query-and-write-mistakes-throw.md))
 - [x] [#701](https://github.com/nwwatson/cumulus/issues/701): inserting many documents, or matching a long `.in` list, slows down with the square of the count
 - [x] One slow query holds up every other visitor: an app opens several database connections ([ADR 0114](../../adr/0114-several-database-connections.md))
-- [ ] [#703](https://github.com/nwwatson/cumulus/issues/703): no data migrations, the ordered `db/migrate` files that run once per database; not needed for launch (owner, 2026-12-27)
+- [ ] [#703](https://github.com/nwwatson/cumulus/issues/703): no data migrations, the ordered `db/migrate` files that run once per database; not needed for launch (owner, 2026-12-27); design proposed in [ADR 0119](../../adr/0119-data-migrations.md)
 
 **Coding agents**
 - [x] A new app has an `AGENTS.md` that points to the guides, tried with four agents ([ADR 0117](../../adr/0117-agents-file-in-new-apps.md))
