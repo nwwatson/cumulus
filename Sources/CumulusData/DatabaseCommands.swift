@@ -4,22 +4,27 @@ import Vapor
 
 /// `App db <command>` — database maintenance inside the app binary,
 /// registered by `app.cumulus.database.connect(…)` (#106). `cumulus db
-/// prepare` and `cumulus db seed` build the app and run `App db prepare` /
-/// `App db seed`.
+/// prepare`, `migrate` and `seed` build the app and run `App db prepare`,
+/// `App db migrate` or `App db seed`.
 struct DatabaseCommandGroup: AsyncCommandGroup {
     var commands: [String: any AnyAsyncCommand] {
-        ["prepare": DatabasePrepareCommand(), "seed": DatabaseSeedCommand()]
+        [
+            "prepare": DatabasePrepareCommand(), "migrate": DatabaseMigrateCommand(),
+            "seed": DatabaseSeedCommand(),
+        ]
     }
 
     var help: String { "Database maintenance" }
 }
 
-/// `App db prepare [--check] [--prune] [--force]` — creates every index the
+/// `App db prepare [--check] [--prune] [--force]` — runs the pending
+/// migrations in `app.cumulus.migrations` (ADR 0119 §5), so that a unique
+/// index finds the values it needs, and then creates every index the
 /// models in `app.cumulus.models` declare and the database lacks, together
 /// with the indexes of the collections the framework owns (`cumulus_jobs`,
 /// ADR 0040 §3, once `app.cumulus.queue.jobs` is set). Rails
-/// analogue: `bin/rails db:prepare`, restricted to indexes (ADR 0013 §8):
-/// idempotent, safe at every deploy, never drops without a flag.
+/// analogue: `bin/rails db:prepare`, for data migrations and indexes (ADR
+/// 0013 §8): idempotent, and never drops an index without a flag.
 /// `--force` proves each rebuild before dropping, where the server allows
 /// it, and puts a dropped index back when its rebuild is refused (#258;
 /// `docs/cli/db-prepare-output.md`).
@@ -55,7 +60,8 @@ struct DatabasePrepareCommand: AsyncCommand {
     }
 
     var help: String {
-        "Create the indexes the models in app.cumulus.models (and the framework's own collections, such as "
+        "Run the pending migrations in app.cumulus.migrations, then create the indexes the models in "
+            + "app.cumulus.models (and the framework's own collections, such as "
             + "cumulus_jobs) declare. Idempotent; drops nothing without --prune or --force."
     }
 
@@ -78,23 +84,112 @@ struct DatabasePrepareCommand: AsyncCommand {
         }
         let options = IndexPrepareOptions(
             check: signature.check, prune: signature.prune, force: signature.force)
+        let models = context.application.cumulus.models + context.application.cumulus.frameworkModels
+        let migrations: MigrationOutcome
         let report: IndexReport
         do {
-            report = try await IndexPreparer.prepare(
-                models: context.application.cumulus.models + context.application.cumulus.frameworkModels,
-                on: db, options: options)
+            // Declarations that conflict stop the run before anything is
+            // written, so they are looked at before a migration writes.
+            let conflicts = try IndexPreparer.hasDeclarationConflicts(models)
+            migrations =
+                conflicts
+                ? .nothing : try await MigrationOutcome.run(in: context, on: db, check: options.check)
+            report = try await IndexPreparer.prepare(models: models, on: db, options: options)
+        } catch let failure as MigrationFailed {
+            for line in failure.lines { context.console.error(line) }
+            await db.close()
+            exit(1)
         } catch {
             context.console.error("error: \(error)")
             await db.close()
             exit(1)
         }
-        for line in report.lines(check: options.check) {
+        for line in report.lines(check: options.check, afterMigrations: migrations != .nothing) {
             context.console.print(line)
         }
-        let status = report.exitStatus(check: options.check)
+        let status = migrations == .pending ? 1 : report.exitStatus(check: options.check)
         if status != 0 {
             await db.close()
             exit(status)
+        }
+    }
+}
+
+/// What the migrations part of a `db` command did.
+enum MigrationOutcome: Equatable {
+    /// Every registered migration had finished already.
+    case nothing
+    /// This run, or another it waited for, finished what was pending.
+    case ran
+    /// `--check` found pending migrations, and ran none.
+    case pending
+
+    /// Runs the app's pending migrations, or lists them under `check`, and
+    /// prints the lines of `docs/cli/db-prepare-output.md` as they happen.
+    /// Throws ``MigrationFailed`` when one throws.
+    static func run(in context: CommandContext, on db: Database, check: Bool) async throws
+        -> MigrationOutcome
+    {
+        let runner = MigrationRunner(db: db)
+        let pending = try await runner.pending(context.application.cumulus.migrations)
+        guard !pending.isEmpty else { return .nothing }
+        let console = context.console
+        if check {
+            for line in MigrationRunner.checkLines(pending) { console.print(line) }
+            return .pending
+        }
+        let count = try await runner.run(pending) { console.print($0) }
+        console.print(count > 0 ? "ran \(MigrationRunner.count(count))" : "another process ran them")
+        return .ran
+    }
+}
+
+/// `App db migrate [--check]` — runs the pending migrations in
+/// `app.cumulus.migrations` and touches no index (ADR 0119 §5). `db prepare`
+/// runs them too; this is for a slow one, run by hand before a deploy so
+/// that the new server does not wait for it. Rails analogue: `bin/rails
+/// db:migrate`, and `--check` for `db:migrate:status`.
+struct DatabaseMigrateCommand: AsyncCommand {
+    struct Signature: CommandSignature {
+        @Flag(name: "check", help: "List the pending migrations and exit 1 if there are any; write nothing.")
+        var check: Bool
+
+        init() {}
+    }
+
+    var help: String {
+        "Run the pending migrations in app.cumulus.migrations, in order, and create no index. Each one "
+            + "finishes once per database."
+    }
+
+    func run(using context: CommandContext, signature: Signature) async throws {
+        // Every non-zero outcome prints and calls `exit(1)` after closing the
+        // pool, for the reason `DatabasePrepareCommand.run` gives.
+        guard let db = context.application.cumulus.database.current else {
+            context.console.error(
+                "db migrate needs a database: call app.cumulus.database.connect() in configure(_:)")
+            exit(1)
+        }
+        let outcome: MigrationOutcome
+        do {
+            outcome = try await MigrationOutcome.run(in: context, on: db, check: signature.check)
+        } catch {
+            for line in (error as? MigrationFailed)?.lines ?? ["error: \(error)"] {
+                context.console.error(line)
+            }
+            await db.close()
+            exit(1)
+        }
+        switch outcome {
+        case .nothing:
+            let none = context.application.cumulus.migrations.isEmpty
+            context.console.print(
+                none ? "no migrations registered in app.cumulus.migrations" : "nothing to do")
+        case .ran:
+            break
+        case .pending:
+            await db.close()
+            exit(1)
         }
     }
 }

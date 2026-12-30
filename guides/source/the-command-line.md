@@ -31,7 +31,8 @@ cumulus g scaffold --help
 - `cumulus dev` runs the app, and builds it again when you save a file.
 - `cumulus g …` writes code: a model, pages, sign-in, a job or an email.
 - `cumulus routes` lists the addresses of the app.
-- `cumulus db prepare` creates the indexes that your models declare.
+- `cumulus db prepare` runs your migrations and creates the indexes that your
+  models declare.
 - `cumulus db seed` fills the database with example data.
 
 `cumulus g` is short for `cumulus generate`.
@@ -100,6 +101,7 @@ yours to change. There are six:
 - `cumulus g auth` writes users, sign-in and a small admin page.
 - `cumulus g job SendNewsletter subject` writes a job that runs in the
   background, and its test.
+- `cumulus g migration AddSlugs` writes a change to the documents you have stored.
 - `cumulus g mailer Subscriber welcome` writes an email, as HTML and as text, and
   its test.
 
@@ -199,25 +201,29 @@ is a 404, or to check that a page is behind sign-in.
 
 ## Prepare the database
 
-`cumulus db prepare` creates the indexes that your models declare and the
-database does not have. Run it after you add one. It never removes or changes an
-index, unless you ask for that with `--prune` or `--force`. `--check` only prints
-what it would do.
+`cumulus db prepare` runs the migrations that this database has not had, and then
+creates the indexes that your models declare and the database does not have. Run
+it after you add either. It never removes or changes an index, unless you ask for
+that with `--prune` or `--force`. `--check` only prints what it would do.
+
+`cumulus db migrate` runs only the migrations. You need it when one is slow, to
+run it before you deploy.
 
 `cumulus db seed` runs the function in `app/config/seeds.swift`. It refuses to do
 so in production.
 
-[Indexes, migrations and seeds](indexes-migrations-and-seeds.md) explains both,
+[Indexes, migrations and seeds](indexes-migrations-and-seeds.md) explains them,
 and what to do when an index cannot be created.
 
 ## Run commands without `cumulus`
 
-`cumulus db prepare`, `cumulus db seed` and `cumulus routes` build your app and
-then ask it to do the work. The app is a program with commands of its own:
+The `cumulus db` commands and `cumulus routes` build your app and then ask it to
+do the work. The app is a program with commands of its own:
 
 - `App serve` starts the server.
 - `App routes` lists the addresses.
-- `App db prepare` creates the indexes.
+- `App db prepare` runs the migrations and creates the indexes.
+- `App db migrate` runs only the migrations.
 - `App db seed` writes the example data.
 - `App assets build` prepares the styles, scripts and pictures for production.
 

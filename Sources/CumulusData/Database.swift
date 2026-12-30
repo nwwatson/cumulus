@@ -37,10 +37,16 @@ public struct Database: Sendable, CustomStringConvertible {
     /// timestamps compare exactly instead of sleeping.
     package let clock: @Sendable () -> Date
 
+    /// The name of the running migration this database was handed to, in
+    /// which `save(on:)` throws ``SaveInMigration`` (ADR 0119 §2).
+    let migration: String?
+
     init(
-        pool: ConnectionPool, redactedURL: String, clock: @escaping @Sendable () -> Date = { Date() }
+        pool: ConnectionPool, redactedURL: String, clock: @escaping @Sendable () -> Date = { Date() },
+        migration: String? = nil
     ) {
         self.pool = pool
+        self.migration = migration
         self.description = redactedURL
         self.clock = clock
     }
@@ -48,7 +54,13 @@ public struct Database: Sendable, CustomStringConvertible {
     /// A copy sharing this database's connections whose writes stamp the
     /// instant `clock` returns.
     package func withClock(_ clock: @escaping @Sendable () -> Date) -> Database {
-        Database(pool: pool, redactedURL: description, clock: clock)
+        Database(pool: pool, redactedURL: description, clock: clock, migration: migration)
+    }
+
+    /// A copy sharing this database's connections, for the migration `name`
+    /// to run on.
+    func inMigration(_ name: String) -> Database {
+        Database(pool: pool, redactedURL: description, clock: clock, migration: name)
     }
 
     /// Runs one operation on the least busy connection (ADR 0114). Every

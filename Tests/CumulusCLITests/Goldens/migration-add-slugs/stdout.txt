@@ -1,0 +1,12 @@
+create  app/migrations/AddSlugs.swift
+
+Next steps:
+
+1. Write the change in app/migrations/AddSlugs.swift, before the next step: a migration runs once.
+
+2. In app/config/configure.swift, add AddSlugs.self at the end of `app.cumulus.migrations`. An app that lists no migrations yet adds this line to `configure(_:)`:
+
+        app.cumulus.migrations = [AddSlugs.self]
+
+3. Run it: swift run App db prepare
+

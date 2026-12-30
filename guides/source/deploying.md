@@ -277,9 +277,10 @@ docker compose logs app
 docker compose logs caddy
 ```
 
-- The last line of the app's log names a setting that is missing or wrong, or an
-  index that could not be created. [Indexes, migrations and
-  seeds](indexes-migrations-and-seeds.md) shows what to do about an index.
+- The last lines of the app's log name a setting that is missing or wrong, a
+  migration that failed, or an index that could not be created. [Indexes,
+  migrations and seeds](indexes-migrations-and-seeds.md) shows what to do about
+  the last two.
 - Caddy's log says why there is no certificate. Often the domain does not lead
   to this server yet, or port 80 is closed.
 
@@ -301,8 +302,9 @@ docker compose up -d --wait
 
 Docker stops the old version and starts the new one. In between, nothing answers
 for a moment, and Caddy holds the requests until the new version is there. A
-visitor sees a slow page. If an index takes longer than 30 seconds to
-create, visitors see an error until it is done.
+visitor sees a slow page. If a migration or a new index takes longer than 30
+seconds, visitors see an error until it is done. You can [run a slow migration
+first](indexes-migrations-and-seeds.md#deploy-it).
 
 If you changed `deploy/Caddyfile`, copy it and run
 `docker compose restart caddy`.

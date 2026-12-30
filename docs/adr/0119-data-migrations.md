@@ -1,9 +1,11 @@
 # 0119 — Data migrations: Swift types in a list, each finished once per database, run by `db prepare` before the indexes
 
-**Status:** proposed · 2026-12-30 · issue #703 · would extend 0013 §8 (`db prepare`)
+**Status:** accepted · 2026-12-30 · M6, issue #703 · extends 0013 §8 (`db prepare`)
 
-Nothing here is built. The owner decides; [Questions for the
-owner](#questions-for-the-owner) lists the choices.
+The owner accepted this the day it was written: migrations run when the app's
+container starts, and they are built now, although M6 launched without them. The
+owner was also told that a way to refuse `save` would be looked for; decision 2
+has it.
 
 ## Pulling need
 
@@ -80,9 +82,11 @@ app.cumulus.migrations = [AddSlugs.self]
 the rest:
 
 ```text
-migrate    AddSlugs (0.4 s)
+migrating  AddSlugs
+migrated   AddSlugs (0.4 s)
+ran 1 migration
 create     posts.slug_1  { slug: 1 } unique
-ran 1 migration, created 1 index
+created 1 index
 ```
 
 A test calls it directly: `try await AddSlugs().run(on: db)`.
@@ -138,9 +142,19 @@ This needs no change to `@Model`. A throwaway test against MongoDB confirmed it:
 - a renamed field works with both names declared as optionals: set the new one,
   and set the old one to `nil`. So `updateAll` needs no `$rename`.
 
-> **The danger:** `save` replaces the whole document (ADR 0026 §7). In the same
-> test, saving the small `Post` deleted the post's `body`. A migration must use
-> `updateAll`. The generated file says so in a comment, and nothing enforces it.
+**`save` throws in a migration.** It replaces the whole document (ADR 0026 §7): in
+the same test, saving the small `Post` deleted the post's `body`. So the
+`Database` that the runner hands to `run(on:)` is marked, and `save(on:)` throws
+`SaveInMigration` on it before it writes anything. Three limits:
+
+- It refuses every model, because a complete one looks the same as a small one.
+  A migration uses `updateAll`.
+- It is found when the migration runs, and not when it compiles. The alternative
+  is an unavailable `save` that `@Model` writes when it stands inside a
+  `Migration`. That adds a case to the macro, and misses a small model declared
+  outside the migration.
+- A test that calls `run(on:)` itself passes an ordinary `Database`, so `save`
+  works there. The mistake then shows at the first `db prepare`.
 
 ### 3. Each one is recorded when it finishes
 
@@ -151,7 +165,8 @@ is pending, and pending ones run in the order of the list.
 **When one fails,** the command prints the error, runs no later migration, creates
 no index, and exits with status 1. What it wrote stays written, because Cumulus
 has no transactions (they need a replica set, and the generated setup has one
-server). The next run starts the same migration from its beginning.
+server). The next run starts the same migration from its beginning. A failed run
+deletes its document, so the next one does not wait.
 
 So a migration **finishes once but can start more than once**, and must be safe
 to repeat. Looking only for documents that still need the change, as above, does
@@ -164,11 +179,11 @@ A runner claims a migration's document for 60 seconds and keeps renewing the
 claim while it works, as a worker does with a job. A second runner waits, sees
 that it is finished, and goes on to the next one. If a runner dies, its claim
 expires and another starts that migration again. A runner that finds its claim
-gone cancels its work.
+gone cancels its work, and waits for the other.
 
-The claim is one atomic `findOneAndUpdate`. Tried in `mongosh`: a second claim is
-refused while the first holds, succeeds after it expires, and the first runner
-can then no longer mark the migration as finished.
+A claim is an insert, or an update that matches only an expired claim. MongoDB
+does each in one step, so of two runners one gets it. The first runner can no
+longer mark the migration as finished once another has taken its claim.
 
 ### 5. `db prepare` runs them, before the indexes
 
@@ -234,29 +249,21 @@ backup, or write another migration.
   one developer with one database. It stops working with a second database or a
   second developer.
 
-## Consequences, if accepted
+## Consequences
 
-- **CumulusData** gains `Migration`, `app.cumulus.migrations`, the runner and its
-  store, and `App db migrate`. `db prepare` checks for conflicting index
-  declarations first, as today, and then runs migrations.
-- **The CLI** gains `cumulus db migrate` and `cumulus g migration`, which prints
-  the line to add to `configure.swift`.
+- **CumulusData** gains `Migration`, `SaveInMigration`, `app.cumulus.migrations`,
+  the runner and its store, and `App db migrate`. `db prepare` checks for
+  conflicting index declarations first, as before, and then runs migrations.
+- **The CLI** gains `cumulus db migrate` and `cumulus g migration`. The generator
+  prints three steps, and the first is to write the change: an empty migration
+  that runs is recorded as finished. It writes no test, because what to check
+  depends on the change.
 - **`db prepare` changes meaning.** Until now it only added indexes, so it was
   always safe while two versions shared a database. With a migration it is as
-  safe as that migration. The comments in the generated files that promise more
-  must change.
-- **Documents to change:** PRD §4.1 (`db/migrate`), `docs/cli/db-prepare-output.md`,
-  the generated `AGENTS.md`, and the guides "Indexes, migrations and seeds",
-  "Models basics", "The command line" and "Deploying".
+  safe as that migration. The generated files no longer promise more.
+- **An existing app** needs no change. With an empty list, `db prepare` prints
+  what it printed before.
+- **`@Model` does not compile inside a `private` type,** so a migration is not
+  private. Found while testing this; it was so before.
+- The PRD's `db/migrate` is now `app/migrations` (§4.1).
 - **No new dependency,** and no change to the `@Model` macro.
-- **Tests,** against a real MongoDB: order, a failure partway and the run after it,
-  two runners at once, a claim that expires, and a generated migration that
-  builds.
-
-## Questions for the owner
-
-1. **When do migrations run?** Recommended: at container start, before the indexes
-   (decision 5). The other choice is only by hand.
-2. **Build it now?** Recommended: yes, since the first change to a model with real
-   data needs it. Waiting for that change is also reasonable, because nothing is
-   blocked.

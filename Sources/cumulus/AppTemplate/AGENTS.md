@@ -48,12 +48,13 @@ edit files there.
 
 ## Rules
 
-- **Data is in MongoDB.** There is no Fluent, no SQL and no schema migration. A
+- **Data is in MongoDB.** There is no Fluent, no SQL and no table to alter. A
   model is a struct with `@Model("collection")`. Give a field you add to an
   existing model a default value or make it optional, because stored documents
-  do not have it.
+  do not have it. If it must be required, fill it in with a migration:
+  `cumulus g migration`. Never call `save` in one.
 - **Start with a generator** when one fits: `cumulus g scaffold`, `model`,
-  `controller`, `auth`, `job` or `mailer`. `cumulus g scaffold --help` lists the
+  `controller`, `auth`, `job`, `mailer` or `migration`. `cumulus g scaffold --help` lists the
   field types. Quote an optional field for the shell: `'rating:int?'`. Then do
   every step it prints. It does not edit your files.
 - **Pages are HTML files in `app/views/`,** compiled to Swift. `{ value }` is

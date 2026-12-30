@@ -4,8 +4,8 @@ import Testing
 
 @testable import cumulus_cli
 
-/// The generator-builds-output tests for `cumulus g job` and `g mailer`
-/// (ADR 0033 decision 1): generate into a fresh `cumulus new` app, apply the
+/// The generator-builds-output tests for `cumulus g job`, `g mailer` and
+/// `g migration` (ADR 0033 decision 1): generate into a fresh `cumulus new` app, apply the
 /// printed registration step, lint with the app's own configuration, build,
 /// and run the generated tests. Both tests share one app, since a second cold
 /// build would cost minutes for nothing; the build is gated like the
@@ -17,6 +17,8 @@ struct GeneratedJobAndMailerBuildTests {
         var lint: (status: Int32, output: String)
         var build: (status: Int32, output: String)
         var mailerTests: (status: Int32, output: String)
+        /// `App db …` in turn, in a new database; empty when none was reachable.
+        var migrations: [(status: Int32, output: String)] = []
         /// `nil` when no database was reachable.
         var appTests: (status: Int32, output: String)?
     }
@@ -57,6 +59,22 @@ struct GeneratedJobAndMailerBuildTests {
         }
     }
 
+    @Test(
+        "a generated migration builds, and db prepare runs it once",
+        .enabled(if: gated, "set CUMULUS_GENERATOR_BUILD=1 to run the nested build (≈4 min)"),
+        .timeLimit(.minutes(30))
+    )
+    func generatedMigrationRuns() async throws {
+        let outcome = try await Self.shared.value
+        #expect(outcome.build.status == 0, "swift build failed:\n\(outcome.build.output)")
+        guard !outcome.migrations.isEmpty else { return }
+        // --check, db prepare, --check.
+        #expect(outcome.migrations.map(\.status) == [1, 0, 0], "\(outcome.migrations)")
+        #expect(outcome.migrations[0].output.contains("would migrate AddSlugs"))
+        #expect(outcome.migrations[1].output.contains("ran 1 migration"))
+        #expect(outcome.migrations[2].output.contains("nothing to do"))
+    }
+
     /// Generates, registers, lints, builds and tests once.
     private static func buildApp() async throws -> Outcome {
         let databaseReachable = await TestDatabase.isReachable()
@@ -79,11 +97,13 @@ struct GeneratedJobAndMailerBuildTests {
                 ["g", "job", "Cleanup"],
                 ["g", "mailer", "Subscriber", "confirmation", "magicLink"],
                 ["g", "mailer", "Digest", "weekly"],
+                ["g", "migration", "AddSlugs"],
             ]
             for arguments in commands {
                 try GeneratorTestSupport.runCommand(arguments + ["--directory", app.path])
             }
-            try applyPrintedStep(to: app, jobs: ["SendNewsletterJob", "CleanupJob"])
+            try applyPrintedStep(
+                to: app, jobs: ["SendNewsletterJob", "CleanupJob"], migration: "AddSlugs")
 
             let lint = try await GeneratorTestSupport.run(
                 [
@@ -94,6 +114,7 @@ struct GeneratedJobAndMailerBuildTests {
                 ["swift", "build", "--build-tests", "--package-path", app.path])
             var mailerTests = (status: Int32(1), output: "the build failed")
             var appTests: (status: Int32, output: String)?
+            var migrations: [(status: Int32, output: String)] = []
             if build.status == 0 {
                 mailerTests = try await GeneratorTestSupport.run(
                     [
@@ -104,10 +125,24 @@ struct GeneratedJobAndMailerBuildTests {
                     appTests = try await GeneratorTestSupport.run(
                         ["swift", "test", "--skip-build", "--package-path", app.path],
                         environment: ["CUMULUS_TEST_MONGO_URL": generatedDatabase])
+                    let bin = try await GeneratorTestSupport.run(
+                        ["swift", "build", "--show-bin-path", "--package-path", app.path])
+                    let path = bin.output.split(separator: "\n").last.map(String.init) ?? ""
+                    let database = try GeneratorTestSupport.generatedDatabaseURL(
+                        named: "cumulus_generated_703")
+                    await GeneratorTestSupport.dropDatabase(database)
+                    for command in [["migrate", "--check"], ["prepare"], ["migrate", "--check"]] {
+                        migrations.append(
+                            try await GeneratorTestSupport.run(
+                                [path.trimmingCharacters(in: .whitespaces) + "/App", "db"] + command,
+                                in: app, environment: ["MONGO_URL": database]))
+                    }
+                    await GeneratorTestSupport.dropDatabase(database)
                 }
             }
             outcome = Outcome(
                 lint: strip(lint), build: strip(build), mailerTests: strip(mailerTests),
+                migrations: migrations.map(strip),
                 appTests: appTests.map(strip))
         }
         return try #require(outcome)
@@ -116,7 +151,7 @@ struct GeneratedJobAndMailerBuildTests {
     /// Applies the printed step from the command's own strings: the import
     /// before `import Vapor` (so the generated app's import order lints) and
     /// the jobs line before the routes.
-    private static func applyPrintedStep(to app: URL, jobs: [String]) throws {
+    private static func applyPrintedStep(to app: URL, jobs: [String], migration: String) throws {
         let url = app.appendingPathComponent("app/config/configure.swift")
         var source = try String(contentsOf: url, encoding: .utf8)
         let anchor = "    try app.cumulus.routes(Routes.self)\n"
@@ -127,7 +162,8 @@ struct GeneratedJobAndMailerBuildTests {
         let line = GenerateJob.jobsLine(jobs[0]).replacingOccurrences(
             of: "[\(jobs[0]).self]", with: "[" + jobs.map { "\($0).self" }.joined(separator: ", ") + "]")
         source = source.replacingOccurrences(of: vapor, with: "import CumulusQueue\n" + vapor)
-        source = source.replacingOccurrences(of: anchor, with: "    \(line)\n\n" + anchor)
+        source = source.replacingOccurrences(
+            of: anchor, with: "    \(line)\n    \(GenerateMigration.migrationsLine(migration))\n\n" + anchor)
         try source.write(to: url, atomically: true, encoding: .utf8)
     }
 

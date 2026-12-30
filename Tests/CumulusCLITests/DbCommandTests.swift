@@ -63,6 +63,19 @@ struct DbCommandTests {
         }
     }
 
+    @Test("db migrate parses --check and the directory, and forwards the flag")
+    func migrateParsesAndForwards() throws {
+        let command = try CumulusCLI.parseAsRoot(["db", "migrate", "--check", "/x"])
+        let migrate = try #require(command as? Db.Migrate)
+        #expect(migrate.check)
+        #expect(migrate.directory == "/x")
+        let plain = try #require(try CumulusCLI.parseAsRoot(["db", "migrate"]) as? Db.Migrate)
+        #expect(!plain.check)
+        #expect(plain.directory == ".")
+        #expect(Db.Migrate.appArguments(check: true) == ["db", "migrate", "--check"])
+        #expect(Db.Migrate.appArguments(check: false) == ["db", "migrate"])
+    }
+
     @Test("db seed parses --allow-production and the directory")
     func seedParsesAllowProduction() throws {
         let command = try CumulusCLI.parseAsRoot(["db", "seed", "--allow-production", "/x"])

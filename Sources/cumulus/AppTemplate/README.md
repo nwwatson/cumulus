@@ -35,6 +35,7 @@ the lines to add by hand:
 | `cumulus g auth` | sign-in, sign-out and first-user setup |
 | `cumulus g job SendNewsletter newsletter:references` | a background job and its test |
 | `cumulus g mailer Subscriber welcome` | a mailer, its templates and its test |
+| `cumulus g migration AddSlugs` | a migration, which changes stored documents once |
 
 `cumulus g <generator> --help` lists the field types and options.
 
@@ -55,14 +56,23 @@ swift run App db prepare
 ```
 
 `db prepare` creates every declared index the database lacks and prints one
-line per index; a second run prints `nothing to do`. It is idempotent and
-only adds indexes, so it is safe to run at every deploy, and `bin/setup`
-runs it. In development the server logs one warning at start while a declared
-index is missing, naming it and this command: until then a `unique` index is
+line per index; a second run prints `nothing to do`. It first runs pending
+migrations (see "Migrations"). Of the indexes it only adds, so run it at every
+deploy; `bin/setup` runs it too. In development the server logs one warning at
+start while a declared index is missing, naming it and this command: until then a `unique` index is
 not enforced. An index whose definition changed, or that no model declares any
 more, is reported but never dropped by default; `db prepare --help` lists
 the options that drop indexes and when it is safe to use them. `db prepare
 --check` exits 1 when anything would change, without writing.
+
+## Migrations
+
+A migration changes documents that are already stored, such as filling in a new
+field. `cumulus g migration AddSlugs` writes `app/migrations/AddSlugs.swift` and
+prints the line that lists it in `app.cumulus.migrations`. `db prepare` runs the
+listed ones in order, each once per database, before it creates indexes; so the
+server starts with the data its models need. `swift run App db migrate` runs them
+without the indexes, for a slow one that should finish before a deploy.
 
 ## Seeds
 
@@ -330,9 +340,9 @@ The `app` container also runs the jobs and the scheduler, and
 `stop_grace_period` in `compose.yaml` gives them time to stop (see "Jobs").
 
 The image's entrypoint (`bin/docker-entrypoint`) runs `./App db prepare`
-before `./App serve`, so a deploy creates missing indexes first; it is
-idempotent and never drops anything. A prepare that fails stops the
-container before the server starts (see "When `db prepare` fails at start"
+before `./App serve`, so a deploy runs pending migrations and creates missing
+indexes first; it is idempotent and never drops an index. A prepare that fails
+stops the container before the server starts (see "When `db prepare` fails at start"
 below). Any other command
 (`docker compose run --rm app ./App routes`) skips it.
 
@@ -440,8 +450,9 @@ repository and the image.
 ### When `db prepare` fails at start
 
 The entrypoint is `set -e`. When `./App db prepare` exits 1, the container
-exits 1 and the server never starts. It exits 1 for a conflict (a live index
-that differs from the declared one, for example in `unique` or `sparse`), for an index the
+exits 1 and the server never starts. It exits 1 for a migration that throws
+(what it wrote stays, and the next start runs it again), for a conflict (a live
+index that differs from the declared one, for example in `unique` or `sparse`), for an index the
 server refuses to build (a unique index over duplicate values), and when it
 cannot reach MongoDB. Indexes created before the failure stay.
 

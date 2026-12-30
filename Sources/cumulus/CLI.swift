@@ -18,10 +18,10 @@ struct CumulusCLI: ParsableCommand {
 struct Generate: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "generate",
-        abstract: "Generate models, controllers, scaffolds, jobs, mailers.",
+        abstract: "Generate models, controllers, scaffolds, jobs, mailers, migrations.",
         subcommands: [
             GenerateAuth.self, GenerateModel.self, GenerateController.self, GenerateScaffold.self,
-            GenerateJob.self, GenerateMailer.self, GenerateUnknown.self,
+            GenerateJob.self, GenerateMailer.self, GenerateMigration.self, GenerateUnknown.self,
         ],
         defaultSubcommand: GenerateUnknown.self,
         aliases: ["g"]
@@ -29,7 +29,7 @@ struct Generate: ParsableCommand {
 }
 
 /// The hidden default subcommand of ``Generate``: a name that is no
-/// generator (`cumulus g migration AddIndex`, `cumulus g modle`) is an error
+/// generator (`cumulus g helper Dates`, `cumulus g modle`) is an error
 /// listing the generators. With no name, as from a bare `cumulus g`,
 /// it asks for ``Generate``'s help instead, so its own name never shows.
 struct GenerateUnknown: ParsableCommand {

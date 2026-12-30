@@ -108,7 +108,7 @@ let stats = try await Post.aggregate(on: db) {                 // aggregation pi
 }
 ```
 
-Dirty tracking and partial updates: models loaded through the ODM carry a change set; `save()` issues `$set` on changed paths only. Migrations are **index migrations** (declarative, diffed against the live database by `cumulus db prepare`) plus **data migrations** (ordered Swift files under `db/migrate` for backfills/renames). `@Model` is a macro emitting Codable conformance, field metadata for KeyPath→BSON path mapping, and the dirty-tracking storage.
+Dirty tracking and partial updates: models loaded through the ODM carry a change set; `save()` issues `$set` on changed paths only. Migrations are **index migrations** (declarative, diffed against the live database by `cumulus db prepare`) plus **data migrations** (Swift types under `app/migrations`, run once per database in the order the app lists them, for backfills/renames; ADR 0119). `@Model` is a macro emitting Codable conformance, field metadata for KeyPath→BSON path mapping, and the dirty-tracking storage.
 
 ### 4.2 CumulusTemplates + CumulusView — HTML-first views
 

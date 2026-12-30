@@ -3,27 +3,30 @@ import Foundation
 
 /// `cumulus db <command>` — database maintenance for the app in a
 /// directory. Rails analogue: `bin/rails db:*`. The work happens inside the
-/// app binary (`App db prepare`, `App db seed`), which knows the app's
-/// models, seeds and `MONGO_URL`; this command builds the app and runs it.
+/// app binary (`App db prepare`, `App db migrate`, `App db seed`), which
+/// knows the app's models, migrations, seeds and `MONGO_URL`; this command builds the app and runs it.
 struct Db: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "db",
         abstract: "Database maintenance for the app in the current directory.",
-        subcommands: [Prepare.self, Seed.self]
+        subcommands: [Prepare.self, Migrate.self, Seed.self]
     )
 
     /// `cumulus db prepare [directory] [--check] [--prune] [--force]` —
-    /// builds the app and runs `App db prepare`, which creates every index
-    /// the models in `app.cumulus.models` declare (#106, ADR 0013 §8).
-    /// Rails analogue: `bin/rails db:prepare`, restricted to indexes.
-    /// Idempotent and safe at every deploy; nothing is dropped without
-    /// `--prune` or `--force`.
+    /// builds the app and runs `App db prepare`, which runs the pending
+    /// migrations in `app.cumulus.migrations` (ADR 0119) and then creates
+    /// every index the models in `app.cumulus.models` declare (#106, ADR
+    /// 0013 §8). Rails analogue: `bin/rails db:prepare`. Idempotent; no
+    /// index is dropped without `--prune` or `--force`.
     struct Prepare: ParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Create the indexes the app's models declare. Idempotent; drops nothing by default.",
+            abstract: """
+                Run pending migrations, then create the indexes the app's models declare. Drops no index \
+                by default.
+                """,
             discussion: """
-                Run plain `db prepare` at every deploy: while two app versions share the database it only \
-                adds indexes. --prune and --force are for a person at a terminal, never for a startup script.
+                Run plain `db prepare` at every deploy, before the server: it finishes each migration once, \
+                and while two app versions share the database it only adds indexes. --prune and --force are for a person at a terminal, never for a startup script.
                 """
         )
 
@@ -61,6 +64,37 @@ struct Db: ParsableCommand {
         static func appArguments(check: Bool, prune: Bool, force: Bool) -> [String] {
             ["db", "prepare"] + (check ? ["--check"] : []) + (prune ? ["--prune"] : [])
                 + (force ? ["--force"] : [])
+        }
+    }
+
+    /// `cumulus db migrate [directory] [--check]` — builds the app and runs
+    /// `App db migrate`, which runs the pending migrations in
+    /// `app.cumulus.migrations`, in order, and creates no index (ADR 0119).
+    /// Rails analogue: `bin/rails db:migrate`.
+    struct Migrate: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Run the app's pending migrations. Creates no index.",
+            discussion: """
+                `db prepare` runs them too, before it creates indexes. Use this for a slow migration, by \
+                hand and before the deploy, so that the new server does not wait for it.
+                """
+        )
+
+        /// The app's root, resolved as `cumulus dev` resolves it.
+        @Argument(help: "Application directory; defaults to the current directory.")
+        var directory: String = "."
+
+        @Flag(help: "List the pending migrations and exit 1 if there are any; write nothing.")
+        var check = false
+
+        func run() throws {
+            try Db.buildAndRun(directory, arguments: Self.appArguments(check: check))
+        }
+
+        /// What `cumulus db migrate` passes to `App`: the subcommand and
+        /// exactly the flag given, nothing added.
+        static func appArguments(check: Bool) -> [String] {
+            ["db", "migrate"] + (check ? ["--check"] : [])
         }
     }
 

@@ -62,22 +62,9 @@ package struct IndexPreparer {
     package static func prepare(
         models: [any Model.Type], on db: Database, options: IndexPrepareOptions
     ) async throws -> IndexReport {
-        for model in models {
-            if let problem = model.registrationProblem { throw InvalidReadonlyFields(message: problem) }
-        }
-        var collections: [String] = []
-        var declared: [String: [IndexDeclaration]] = [:]
-        for model in models {
-            if declared[model.collection] == nil {
-                collections.append(model.collection)
-                declared[model.collection] = []
-            }
-            declared[model.collection, default: []] += declarations(of: model)
-        }
-
         // Every collection is merged before the server is touched: a
         // declaration conflict anywhere stops the run with nothing written.
-        let merged = collections.map { IndexPlan.merge(declared[$0] ?? []) }
+        let (collections, merged) = try merge(models)
         let declarationConflicts = merged.flatMap(\.conflicts)
         if !declarationConflicts.isEmpty {
             return IndexReport(collections: [], declarationConflicts: declarationConflicts)
@@ -106,6 +93,34 @@ package struct IndexPreparer {
             report.collections.append(entry)
         }
         return report
+    }
+
+    /// Whether `prepare` would stop on the declarations alone, before it
+    /// touches the server: a declaration conflict, or the
+    /// ``InvalidReadonlyFields`` it throws. `db prepare` asks before it runs
+    /// migrations, so that nothing is written then either (ADR 0119 §5).
+    package static func hasDeclarationConflicts(_ models: [any Model.Type]) throws -> Bool {
+        try merge(models).merged.contains { !$0.conflicts.isEmpty }
+    }
+
+    /// The distinct collections in registration order, each with its models'
+    /// declarations merged.
+    private static func merge(_ models: [any Model.Type]) throws -> (
+        collections: [String], merged: [MergedDeclarations]
+    ) {
+        for model in models {
+            if let problem = model.registrationProblem { throw InvalidReadonlyFields(message: problem) }
+        }
+        var collections: [String] = []
+        var declared: [String: [IndexDeclaration]] = [:]
+        for model in models {
+            if declared[model.collection] == nil {
+                collections.append(model.collection)
+                declared[model.collection] = []
+            }
+            declared[model.collection, default: []] += declarations(of: model)
+        }
+        return (collections, collections.map { IndexPlan.merge(declared[$0] ?? []) })
     }
 
     /// One collection's plan being carried out: what was dropped and
@@ -614,8 +629,10 @@ package struct IndexReport: Hashable, Sendable {
     }
 
     /// The report as printed, one line per index touched or noticed, then a
-    /// summary — the contract in `docs/cli/db-prepare-output.md`.
-    package func lines(check: Bool) -> [String] {
+    /// summary — the contract in `docs/cli/db-prepare-output.md`. The last
+    /// line is `nothing to do` when no index changes, unless
+    /// `afterMigrations` says that the run had migrations to do.
+    package func lines(check: Bool, afterMigrations: Bool = false) -> [String] {
         var lines: [String] = []
         if collections.isEmpty, error == nil, declarationConflicts.isEmpty {
             lines.append("no models registered in app.cumulus.models")
@@ -719,7 +736,9 @@ package struct IndexReport: Hashable, Sendable {
             if restored > 0 { lines.append("restored \(Self.count(restored, "index", plural: "indexes"))") }
             if created > 0 { lines.append("created \(Self.count(created, "index", plural: "indexes"))") }
         }
-        if error == nil, declarationConflicts.isEmpty, collections.allSatisfy(\.plan.isEmpty) {
+        if !afterMigrations, error == nil, declarationConflicts.isEmpty,
+            collections.allSatisfy(\.plan.isEmpty)
+        {
             lines.append("nothing to do")
         }
         return lines
