@@ -618,7 +618,7 @@ struct ParserErrorTests {
                 == .componentCloseCrossesBlockOpen(
                     name: "Card",
                     openPosition: SourcePosition(line: 1, column: 1, offset: 0),
-                    keyword: .if,
+                    block: .directive(.if),
                     blockPosition: SourcePosition(line: 2, column: 3, offset: 9),
                     position: SourcePosition(line: 3, column: 1, offset: 17)
                 )
@@ -640,7 +640,7 @@ struct ParserErrorTests {
                 == .componentCloseCrossesBlockOpen(
                     name: "Card",
                     openPosition: SourcePosition(line: 1, column: 1, offset: 0),
-                    keyword: .if,
+                    block: .directive(.if),
                     blockPosition: SourcePosition(line: 1, column: 7, offset: 6),
                     position: SourcePosition(line: 1, column: 14, offset: 13)
                 )
@@ -692,7 +692,7 @@ struct ParserErrorTests {
                 == .componentCloseCrossesBlockOpen(
                     name: "Outer",
                     openPosition: SourcePosition(line: 1, column: 1, offset: 0),
-                    keyword: .if,
+                    block: .directive(.if),
                     blockPosition: SourcePosition(line: 1, column: 14, offset: 13),
                     position: SourcePosition(line: 1, column: 21, offset: 20)
                 )
@@ -731,7 +731,7 @@ struct ParserErrorTests {
             thrown
                 == .componentCrossesBlockClose(
                     name: "Card",
-                    keyword: .if,
+                    block: .directive(.if),
                     blockPosition: SourcePosition(line: 1, column: 1, offset: 0),
                     position: SourcePosition(line: 2, column: 3, offset: 10)
                 )
@@ -741,6 +741,57 @@ struct ParserErrorTests {
                 + "a component must open and close inside one block"
         )
         #expect(thrown.position.description == "2:3")
+    }
+
+    /// #141: a `@fill` is a block too, so a component that crosses its braces
+    /// is blamed on the fill — not on a directive further out, whose braces
+    /// the component does not cross.
+    @Test func aComponentCrossingOutOfAFillNamesTheInnermostFill() throws {
+        let thrown = try error("@if a { @fill(h) { <Card> } }")
+        #expect(
+            thrown
+                == .componentCrossesBlockClose(
+                    name: "Card",
+                    block: .fill(name: "h"),
+                    blockPosition: SourcePosition(line: 1, column: 9, offset: 8),
+                    position: SourcePosition(line: 1, column: 20, offset: 19)
+                )
+        )
+        #expect(
+            thrown.message == "<Card> is still open where the '@fill(h)' block opened at 1:9 closes — "
+                + "a component must open and close inside one block"
+        )
+    }
+
+    /// The mirror: here the `<Card>` opened *inside* the `@if`, so blaming
+    /// the `@if` said "opened outside it" of a component that was not.
+    @Test func aClosingTagCrossingIntoAFillNamesTheInnermostFill() throws {
+        let thrown = try error("@if a { <Card> @fill(h) { </Card> } }")
+        #expect(
+            thrown
+                == .componentCloseCrossesBlockOpen(
+                    name: "Card",
+                    openPosition: SourcePosition(line: 1, column: 9, offset: 8),
+                    block: .fill(name: "h"),
+                    blockPosition: SourcePosition(line: 1, column: 16, offset: 15),
+                    position: SourcePosition(line: 1, column: 27, offset: 26)
+                )
+        )
+    }
+
+    /// A fill leaves the stack when it closes: what follows it inside the
+    /// `@if` is the `@if`'s again.
+    @Test func aClosedFillIsNoLongerTheInnermostBlock() throws {
+        let thrown = try error("@if a { @fill(h) { x } <Card> }")
+        #expect(
+            thrown
+                == .componentCrossesBlockClose(
+                    name: "Card",
+                    block: .directive(.if),
+                    blockPosition: SourcePosition(line: 1, column: 1, offset: 0),
+                    position: SourcePosition(line: 1, column: 24, offset: 23)
+                )
+        )
     }
 
     @Test func anElseWithNoIf() throws {

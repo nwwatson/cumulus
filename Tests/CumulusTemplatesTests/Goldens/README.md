@@ -159,8 +159,12 @@ collected, beside the true `unusedChildren` warning),
 placement rule), `diagnostic-fill-without-layout` (a fill with no
 `@layout(…)`), `diagnostic-fill-out-of-place` (a fill after body content and
 one inside an `@if` arm, collected), `diagnostic-duplicate-fill` (a second fill
-of one name, naming the first's position) and
-`diagnostic-fill-in-component-body` (`<Card>@fill(head) { … }</Card>`). Filling
+of one name, naming the first's position),
+`diagnostic-fill-in-component-body` (`<Card>@fill(head) { … }</Card>`), and
+four for a component that crosses a fill's braces, blamed on the fill:
+`diagnostic-component-crosses-fill` and `diagnostic-closer-crosses-fill` at the
+top level, `diagnostic-component-crosses-nested-fill` and
+`diagnostic-closer-crosses-nested-fill` inside an `@if` (#141). Filling
 a slot the layout does not declare is Swift's error at the `@fill` line, not
 the template compiler's; `SourceLocationTests` proves it with `swiftc`, and
 proves that `@slot` inside `@if let` compiles without a warning (ADR 0014).
