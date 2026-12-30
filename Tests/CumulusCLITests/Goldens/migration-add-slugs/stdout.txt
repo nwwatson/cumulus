@@ -8,5 +8,5 @@ Next steps:
 
         app.cumulus.migrations = [AddSlugs.self]
 
-3. Run it: swift run App db prepare
+3. Run it: cumulus db prepare
 

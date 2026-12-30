@@ -397,7 +397,7 @@ struct GenerateAuthCommandTests {
         #expect(
             AuthGenerator.composeSecretLine
                 == "SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE (openssl rand -hex 64)}")
-        #expect(text.contains("swift run App db prepare"))
+        #expect(text.contains("cumulus db prepare"))
     }
 
     @Test("an app that already configures its secrets gets the bcrypt line without the secrets steps")

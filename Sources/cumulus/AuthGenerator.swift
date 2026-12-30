@@ -204,7 +204,7 @@ struct AuthGenerator {
                 + (hasSecrets ? passwordsSnippet : configureSnippet),
         ]
         if !hasSecrets { steps.append(secretHint) }
-        steps.append("Create the indexes: swift run App db prepare")
+        steps.append("Create the indexes: cumulus db prepare")
         if !manifest.contains("CumulusTesting") {
             steps.append(
                 "In Package.swift, add to the AppTests target's dependencies:\n\n\(testingProductLine)")

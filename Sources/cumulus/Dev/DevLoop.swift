@@ -26,7 +26,9 @@ struct DevLoop {
         /// The server exited on its own (not because the runner stopped it).
         /// Carries the generation the runner launched it with; a mismatch is
         /// a server this loop already asked to be replaced, and is ignored.
-        case serverExited(generation: Int, status: Int32)
+        /// `takenPort` is the port another program holds, when that is why
+        /// the server could not start.
+        case serverExited(generation: Int, status: Int32, takenPort: UInt16? = nil)
         case shutdownRequested
     }
 
@@ -91,17 +93,27 @@ struct DevLoop {
             phase = .failed
             return [.print("build failed after \(elapsed) — nothing to serve yet; save a change to rebuild")]
 
-        case .serverExited(let exited, let status):
+        case .serverExited(let exited, let status, let takenPort):
             guard serverRunning, exited == generation else { return [] }
             serverRunning = false
             if phase == .serving { phase = .idle }
             // No automatic relaunch: a crash-looping server would spam.
+            if let takenPort {
+                return [.print(Self.portTaken(takenPort))]
+            }
             return [.print("server exited (status \(status)); waiting for a change to rebuild")]
 
         case .shutdownRequested:
             isFinished = true
             return [.stopChildren]
         }
+    }
+
+    /// The line for a port another program holds. The app's own log above it
+    /// has only the system's words for this (`Address already in use`).
+    static func portTaken(_ port: UInt16) -> String {
+        "port \(port) is in use by another program, so the app did not start — "
+            + "stop that program, then run `cumulus dev` again"
     }
 
     /// `84.2s` — one decimal place, rounded. The output contract, including

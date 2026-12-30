@@ -27,14 +27,15 @@ The finished blog with Tailwind after the fix, in a Chrome-based browser on
 
 ![A post on the finished blog, with bordered fields, visible buttons and underlined links](finished-blog.jpg)
 
-Three smaller points are not fixed:
+Three smaller points were fixed afterwards (2026-12-30):
 
-- When port 8080 is taken, `cumulus dev` prints a raw `Address already in use`
-  warning and then waits for a file change.
-- Getting Started calls `.env` "a file that git ignores", but never has the
-  reader run `git init`.
-- The generators print `swift run App db prepare` where the guide says
-  `cumulus db prepare`. Both work.
+- When port 8080 was taken, `cumulus dev` printed a raw `Address already in use`
+  warning and then waited for a file change. It now says that another program
+  uses the port and what to do.
+- Getting Started called `.env` "a file that git ignores", but never had the
+  reader run `git init`. It now does, right after `cumulus new`.
+- The generators printed `swift run App db prepare` where the guide says
+  `cumulus db prepare`. They now print `cumulus db prepare`.
 
 ## Ubuntu 24.04
 

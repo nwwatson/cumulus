@@ -154,6 +154,22 @@ struct DevLoopTests {
                 == [.print("server exited (status 1); waiting for a change to rebuild")])
     }
 
+    @Test("a taken port is named instead of the exit status, and a change still rebuilds")
+    func takenPortIsNamed() {
+        var loop = Self.serving()
+
+        #expect(
+            loop.handle(.serverExited(generation: 1, status: 1, takenPort: 8080))
+                == [
+                    .print(
+                        "port 8080 is in use by another program, so the app did not start — "
+                            + "stop that program, then run `cumulus dev` again")
+                ])
+        #expect(loop.phase == .idle)
+        #expect(loop.handle(.tick(changes: ["app/a.swift"])) == [])
+        #expect(loop.handle(.tick(changes: [])) == [.startBuild])
+    }
+
     /// A loop whose first build succeeded and whose server is up.
     private static func serving() -> DevLoop {
         var loop = DevLoop()

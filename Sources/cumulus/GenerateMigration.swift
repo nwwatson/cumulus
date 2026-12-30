@@ -60,7 +60,7 @@ struct GenerateMigration: ParsableCommand {
             "In app/config/configure.swift, add \(type).self at the end of `app.cumulus.migrations`. An app "
                 + "that lists no migrations yet adds this line to `configure(_:)`:\n\n        "
                 + migrationsLine(type),
-            "Run it: swift run App db prepare",
+            "Run it: cumulus db prepare",
         ]
     }
 
