@@ -189,6 +189,18 @@ struct DateBucketIntegrationTests {
         }
     }
 
+    @Test("grouped countDistinct: a missing group key and an explicit null are one nil key")
+    func distinctGroupedMissingAndNullKey() async throws {
+        try await withViews { db async throws in
+            // Cumulus leaves a nil field out; the null is another writer's.
+            _ = try await db.mongo[View.collection].insert(["_id": ObjectID(), "ipHash": "c"])
+            _ = try await db.mongo[View.collection].insert(
+                ["_id": ObjectID(), "ipHash": "c", "confirmedAt": Null()])
+            let query = View.where(\.ipHash == "c")
+            #expect(try await query.countDistinct(\.ipHash, groupedBy: \.confirmedAt, on: db) == [nil: 1])
+        }
+    }
+
     @Test("a blank text search sends nothing")
     func blankSearchIssuesNoCommand() async throws {
         try await withApp { app in

@@ -358,7 +358,7 @@ countDistinct(_:):
 
 countDistinct(_:groupedBy:):
 [ {$match: <filter>},
-  {$group: {_id: {k: "$<groupPath>", v: "$<path>"}}},
+  {$group: {_id: {k: {$ifNull: ["$<groupPath>", null]}, v: "$<path>"}}},
   {$match: {"_id.v": {$ne: null}}},
   {$group: {_id: "$_id.k", count: {$sum: 1}}} ]
 ```
@@ -367,6 +367,11 @@ countDistinct(_:groupedBy:):
   `$group` keeps `null` (and, in the pair, omits a missing `v` from the
   `_id` document); the `$ne: null` stage drops both. Without it a missing
   `ipHash` would count as one more viewer.
+- **A missing group key is `null` before it is paired** (`$ifNull`, added
+  2026-12-30, #753). The pair omits a missing `k` as it does a missing `v`,
+  so without it a value held by one document that lacks the group field and
+  by another that stores `null` there made two pairs, and counted twice
+  under the `nil` key.
 - **No match → `0` / `[:]`.** `$count` emits no document on an empty
   input (probed); the terminal reads that as 0. A group whose values are all
   `nil` has no key, as a group with no rows has none in Rails.
