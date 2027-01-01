@@ -85,6 +85,10 @@ save it. If the very first build fails, there is nothing to run yet.
 `cumulus dev` also starts Tailwind when `app/assets/tailwind/application.css` is
 there, so the styles follow your changes. Stop it with Control-C.
 
+If another program already uses port 8080, the app cannot start, and
+`cumulus dev` says so. That program is often a second `cumulus dev` or the app's
+own containers. Stop it, then run `cumulus dev` again.
+
 > **Note:** every build makes the whole app again from the files that changed.
 > The browser does not reload by itself. Reload the page to see the new version.
 
@@ -120,11 +124,11 @@ Next steps:
 
 1. In app/config/configure.swift, add Tag.self to `app.cumulus.models`.
 
-2. Create the indexes: swift run App db prepare
+2. Create the indexes: cumulus db prepare
 ```
 
 Until you do these steps, the new pages have no address and the new model has no
-indexes. `swift run App db prepare` does the same as `cumulus db prepare`.
+indexes.
 
 > **Coming from Rails:** Rails adds the line to `config/routes.rb` for you.
 > There is also no `bin/rails destroy`. To undo a generator, delete the files on

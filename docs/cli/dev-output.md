@@ -57,6 +57,11 @@ These may change wording without notice; #27 must not assert on them:
 
 - `building App…` — printed once, when the loop starts.
 - `server exited (status <N>); waiting for a change to rebuild`
+- `port 8080 is in use by another program, so the app did not start — stop that program, then run `cumulus dev` again`
+  — instead of the line above, when the server exited with an error and
+  `127.0.0.1:8080` cannot be bound. An app that chose another port in
+  `configure(_:)` and stopped for another reason also gets this line if
+  something holds 8080; the app's own error is above it.
 - `tailwind: watching app/assets/tailwind/application.css into app/assets/builds/tailwind.css`
 - `tailwind: could not start <path> (<error>); continuing without it`
 - `tailwind exited (status <N>); continuing without it`

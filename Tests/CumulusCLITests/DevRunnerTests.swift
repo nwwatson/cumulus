@@ -271,6 +271,35 @@ struct DevRunnerTests {
         #expect(builder.binaryPathCount == 2)
     }
 
+    @Test("the probe sees a port another socket listens on, and only while it does")
+    func probeSeesATakenPort() throws {
+        #if canImport(Glibc)
+            let stream = Int32(SOCK_STREAM.rawValue)
+        #else
+            let stream = SOCK_STREAM
+        #endif
+        let descriptor = socket(AF_INET, stream, 0)
+        try #require(descriptor >= 0)
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = UInt32(0x7f00_0001).bigEndian
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        // Port 0: the system picks a free one, read back with `getsockname`.
+        let bound = withUnsafeMutablePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(descriptor, $0, length) == 0 && listen(descriptor, 1) == 0
+                    && getsockname(descriptor, $0, &length) == 0
+            }
+        }
+        let port = UInt16(bigEndian: address.sin_port)
+        let whileListening = PortProbe.isTaken(port)
+        close(descriptor)
+
+        try #require(bound)
+        #expect(whileListening)
+        #expect(!PortProbe.isTaken(port))
+    }
+
     private static func runner(app: URL, builder: any AppBuilding) -> DevRunner {
         var runner = DevRunner(app: app, builder: builder)
         runner.pollInterval = .milliseconds(20)

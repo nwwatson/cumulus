@@ -79,5 +79,5 @@ struct GenerateModel: ParsableCommand {
     }
 
     /// The `db prepare` step.
-    static let prepareStep = "Create the indexes: swift run App db prepare"
+    static let prepareStep = "Create the indexes: cumulus db prepare"
 }

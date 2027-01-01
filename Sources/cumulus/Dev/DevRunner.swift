@@ -33,6 +33,8 @@ struct DevRunner {
     /// leases expire. It is also the generated compose file's
     /// `stop_grace_period`, so a restart here behaves as a deploy does.
     var gracePeriod: Duration = .seconds(30)
+    /// The port `App serve` uses when it is not told another.
+    var port = PortProbe.defaultPort
 
     init(app: URL, builder: (any AppBuilding)? = nil) {
         self.app = app
@@ -94,7 +96,10 @@ struct DevRunner {
                 case .shutdown:
                     return loop.handle(.shutdownRequested)
                 case .serverExited(let generation, let status):
-                    return loop.handle(.serverExited(generation: generation, status: status))
+                    // The server is gone, so a taken port is another program's.
+                    let takenPort = status != 0 && PortProbe.isTaken(port) ? port : nil
+                    return loop.handle(
+                        .serverExited(generation: generation, status: status, takenPort: takenPort))
                 case .tailwindExited(let status):
                     Self.say("tailwind exited (status \(status)); continuing without it")
                     return []

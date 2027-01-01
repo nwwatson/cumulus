@@ -106,6 +106,9 @@ app, and Cumulus gains no static-export feature for it.
 - [x] The admin page had no link back to the site
 - [x] The guides did not mention the `docker` group on Ubuntu
 - [x] The guides' disk space figure left out Docker
+- [x] `cumulus dev` did not say plainly that port 8080 was taken
+- [x] Getting Started never had the reader run `git init`
+- [x] The generators printed `swift run App db prepare` where the guides say `cumulus db prepare`
 
 **Close-out**
 - [x] M6 demo: Getting Started followed on a clean machine, recorded in [`docs/demos/m6/`](../../demos/m6/README.md)

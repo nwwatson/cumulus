@@ -51,7 +51,13 @@ cumulus new blog
 cd blog
 ```
 
-Then set it up:
+Keep the app's history in git, as you do for any project:
+
+```bash
+git init
+```
+
+Then set the app up:
 
 ```bash
 bin/setup

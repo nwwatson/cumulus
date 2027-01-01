@@ -34,7 +34,7 @@ In compose.yaml, under the app service's environment:, add this line (uncomment 
 
 Then set SECRET_KEY_BASE in the environment, or in the .env beside compose.yaml. `openssl rand -hex 64` makes one.
 
-5. Create the indexes: swift run App db prepare
+5. Create the indexes: cumulus db prepare
 
 6. Only if you put `adminStockItems` behind sign-in: in Tests/AppTests/AdminStockItemsTests.swift, at the end of
    `withCleanApp`, replace
